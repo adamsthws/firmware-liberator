@@ -4,6 +4,13 @@ device, every fault - on emulators side by side, on one machine or several
 (docs/testing.md).
 
     fault_suite.py --device MAC prep        the starting devices (needs the cloud)
+    fault_suite.py --device MAC starts [FILE]
+                                          the starting devices FILE's scenarios begin from
+                                          (every scenario's without), those not made, made
+                                          with other firmware, or no longer trusting the
+                                          stub's CA made now, by prep and prep-update;
+                                          --again makes them all anew, --check only says
+                                          what is not ready
     fault_suite.py list                   every scenario, and whether it needs the cloud
     fault_suite.py list quick             those of a routine run (QUICK_OUTAGES)
     fault_suite.py spread [quick] --devices MAC MAC ... [--times-from DIR ...]
@@ -11,10 +18,13 @@ device, every fault - on emulators side by side, on one machine or several
                                           <its results folder>.txt, every scenario
                                           the devices share (share_key) in one alone,
                                           by how long each took here and in each DIR
-    fault_suite.py --device MAC batch [FILE]
+    fault_suite.py --device MAC batch [FILE] [--no-prep]
                                           the scenarios in FILE (one id a line; every
                                           scenario without), skipping those passed,
-                                          and those its skip.txt names as it runs
+                                          and those its skip.txt names as it runs; the
+                                          starting devices they begin from made first
+                                          where not ready (`starts`), unless --no-prep,
+                                          which refuses, naming the command that makes them
     fault_suite.py report                 the latest result of each
     fault_suite.py status [PATH ...] [--ids FILE]
                                           where a batch has got to, from results files (one a
@@ -167,17 +177,73 @@ def saved(name):
     return saved_starts.name(f"stub-{name}" if STUB_CLOUD else name, DEVICE, MAC)
 
 
-def every_start():
+# The routes whose start `prep-update` makes (prep_update): the rest are made by `prep`.
+UPDATE_ROUTES = {"update>tasmota", "update>esphome"}
+# The starts a fault takes whatever its route (the go_* of Scenario that name
+# one), where the route does not say: a converted device of the firmware it
+# acts on.
+FAULT_STARTS = {"lostapp": "suite-tasmota", "notemplate": "suite-tasmota",
+                "safemode": "suite-esphome", "ownbuild": "suite-esphome"}
+
+
+def start_makers():
     """Every saved starting device of the device's routes, as prep and
-    prep-update name it before saved() keys it."""
-    return sorted({route_of[0] for route_of in ROUTES.values()} | {save for save, _ in AFTER_CLOUD.values()})
+    prep-update name it before saved() keys it, with the command that makes
+    it: a route's own, and the ones past the cloud (AFTER_CLOUD)."""
+    makers = {AFTER_CLOUD[route][0]: "prep" for route in AFTER_CLOUD}
+    makers.update({route_of[0]: "prep-update" if route in UPDATE_ROUTES else "prep"
+                   for route, route_of in ROUTES.items()})
+    return makers
 
 
-def refuse_named_before():
-    """A batch stopped where the device's saved starts are only under the
-    names before they were kept per device (saved_starts.named_before)."""
-    saved_starts.refuse_named_before(EMU / "saved", [f"stub-{start}" if STUB_CLOUD else start
-                                                     for start in every_start()], DEVICE, MAC)
+def start_of(sc):
+    """The saved start a scenario begins from, as the names of ROUTES and
+    AFTER_CLOUD give it: None where it begins from Sonoff's firmware fresh, or
+    from an earlier release's own tree (legacy), which no start holds. Follows
+    Scenario.go_watched."""
+    route, step, fault = sc["route"], sc["step"], sc["fault"]
+    if route == READOUT_ALL or fault == "legacy" or step == "C2":
+        return None
+    if is_readout(route):
+        return ROUTES["tasmota>sonoff"][0] if route == "tasmota>readout" else None
+    if fault in FAULT_STARTS:
+        return FAULT_STARTS[fault]
+    if fault == "bootloop" and route in AFTER_CLOUD:
+        return AFTER_CLOUD[route][0]
+    return saved_after_cloud(route, step) or ROUTES[route][0]
+
+
+# The routes whose saved start is a copy of another route's, made on this computer and through no cloud: the
+# one with no backup (no_backup_start) and the update's Tasmota one (prep_update).
+COPIED_ROUTES = {"nobackup>sonoff": "tasmota>sonoff", "update>tasmota": "tasmota>sonoff"}
+
+
+def start_sources():
+    """Which saved start each is made from (their names in the suite): the one past
+    D5 from the stock one it carries on (prep), the one with no backup and the
+    update's Tasmota one from the one converted to Tasmota (no_backup_start,
+    prep_update). One made from another is made again where that is."""
+    sources = {AFTER_CLOUD[route][0]: ROUTES[route][0] for route in AFTER_CLOUD}
+    for route, source in COPIED_ROUTES.items():
+        if route in ROUTES:
+            sources[ROUTES[route][0]] = ROUTES[source][0]
+    return sources
+
+
+def copied_starts():
+    """The saved starts copied here from another (COPIED_ROUTES), which reach no cloud as they are made."""
+    return {ROUTES[route][0] for route in COPIED_ROUTES if route in ROUTES}
+
+
+def needed_starts(todo):
+    """The saved starting devices the scenarios of `todo` begin from, and every
+    one they are made from (start_sources), each with the command that makes it
+    (start_makers)."""
+    makers, sources = start_makers(), start_sources()
+    wanted = {start_of(sc) for sc in todo} - {None}
+    while more := {sources[start] for start in wanted if start in sources} - wanted:
+        wanted |= more
+    return {start: makers[start] for start in sorted(wanted)}
 
 
 MAC = None  # --device: the backed-up device the emulators run copies of
@@ -272,14 +338,27 @@ NO_BACKUP_ROUTES = {"nobackup>sonoff"}
 
 def device_kind(mac):
     """The kind of the device the emulators run copies of, by its record's
-    product model; refused where that names none (saved_starts.device_kind)."""
-    return saved_starts.device_kind(mac)
+    product model; refused where that names none (saved_starts.device_kind).
+    Of a public dump's test copy not made yet (public_dump.of_mac), the kind
+    its recipe is for: it is made only when a run needs its files (own_copy)."""
+    uncopied = copy_to_make(mac)
+    return kinds.find(uncopied[0]) if uncopied else saved_starts.device_kind(mac)
 
 
 def device_copy(mac):
     """Which other test copy of its kind the device is, by its record
-    (public_dump.COPIES): "" for the kind's first, or any other device."""
-    return str((records.read_device(mac) if mac else {}).get("test_copy") or "")
+    (public_dump.COPIES): "" for the kind's first, or any other device. Of
+    a public dump's not made yet, by its recipe."""
+    uncopied = copy_to_make(mac)
+    return uncopied[1] if uncopied else str((records.read_device(mac) if mac else {}).get("test_copy") or "")
+
+
+def copy_to_make(mac):
+    """The (kind's key, copy) of the public dump's test copy `mac` is, where it
+    is one and not made yet (public_dump.of_mac); else None."""
+    from tools.espressif.emulator import public_dump
+    found = public_dump.of_mac(mac) if mac else None
+    return found if found and not (records.device_dir(mac) / records.DEVICE_FILE).exists() else None
 
 
 def routes_for(kind):
@@ -2953,11 +3032,8 @@ class Scenario:
             return self.go_back_to_sonoff()
         if sc.get("putback"):
             return self.go_putback()
-        if step == "C2":
-            source, self.target = None, C2_ROUTES[route]
-        else:
-            source, self.target, _ = ROUTES[route]
-            source = saved_after_cloud(route, step) or source
+        source = start_of(sc)
+        self.target = C2_ROUTES[route] if step == "C2" else ROUTES[route][1]
         fault, arg = sc["fault"], sc["arg"]
         first_fault = ("deviceoff", 1) if (fault, arg) == ("nohook", "cut") else (fault, arg)
         stop = threading.Event()
@@ -2995,7 +3071,7 @@ class Scenario:
         then again, as a person would, until the device runs Sonoff's firmware,
         which must then be as its backup has it (sonoff_not_whole)."""
         sc = self.sc
-        source = saved_after_cloud("sonoff>tasmota", "S1")
+        source = start_of(sc)
         stop, cut = threading.Event(), {}
 
         def first_cut(since):
@@ -3036,7 +3112,7 @@ class Scenario:
         Tasmota. Never given a firmware: the run goes on to Tasmota by
         itself, as it says (sonoff.put_back)."""
         sc = self.sc
-        source, _, _ = ROUTES[sc["route"]]
+        source = start_of(sc)
         stop, cut = threading.Event(), {}
 
         def first_cut(since):
@@ -3102,8 +3178,7 @@ class Scenario:
         the device refuses; then the tool run again, as a person would, until
         the device is converted - the image sent again, whole."""
         sc = self.sc
-        source, self.target, _ = ROUTES[sc["route"]]
-        source = saved_after_cloud(sc["route"], sc["step"]) or source
+        source, self.target = start_of(sc), ROUTES[sc["route"]][1]
         results = [(self.run_tool(self.target, ["--simulate-bad-image", sc["step"]], source=source), None)]
         results[-1] = (results[-1][0], self.screen_result())
         if not self.spoilt_sent():
@@ -3116,8 +3191,7 @@ class Scenario:
         nothing until it is there - tried again by itself, the bootloader
         written only by the try after (record_first) - and the run convert."""
         sc = self.sc
-        source, self.target, _ = ROUTES[sc["route"]]
-        source = saved_after_cloud(sc["route"], sc["step"]) or source
+        source, self.target = start_of(sc), ROUTES[sc["route"]][1]
         results = [(self.run_tool(self.target, ["--simulate-record-failure"], source=source), None)]
         results[-1] = (results[-1][0], self.screen_result())
         if not any("simulated failure (--simulate-record-failure)" in text
@@ -3160,7 +3234,7 @@ class Scenario:
         self.target = sc["route"].split(">")[1]
         # The emulator up with the converted device: asked for what it runs, a
         # run says there is nothing to do.
-        results = [(self.run_tool("tasmota", source="suite-tasmota"), None)]
+        results = [(self.run_tool("tasmota", source=start_of(sc)), None)]
         results[-1] = (results[-1][0], self.screen_result())
         if "nothing to convert" not in results[-1][1]:
             return self.finish(results, "NOT-FIRED")
@@ -3295,7 +3369,7 @@ class Scenario:
         to Tasmota it gives the template alone, the MQTT host kept; to the
         others it leaves Tasmota as from any converted device, never by X1."""
         self.target = self.sc["route"].split(">")[1]
-        results = [(self.run_tool("tasmota", source="suite-tasmota"), None)]
+        results = [(self.run_tool("tasmota", source=start_of(self.sc)), None)]
         results[-1] = (results[-1][0], self.screen_result())
         if "nothing to convert" not in results[-1][1]:
             return self.finish(results, "NOT-FIRED")
@@ -3328,8 +3402,7 @@ class Scenario:
         start ending before 8 s counts as a quick power cycle, kept in flash,
         and at the seventh Tasmota erases every setting, its Wi-Fi too."""
         route = self.sc["route"]
-        source, self.target, _ = ROUTES[route]
-        source = AFTER_CLOUD[route][0] if route in AFTER_CLOUD else source
+        source, self.target = start_of(self.sc), ROUTES[route][1]
         results = [(self.run_tool(self.target, source=source), None)]
         results[-1] = (results[-1][0], self.screen_result())
         while not fault_verdicts.converted(results[-1][1]) and len(results) < MAX_RUNS:
@@ -3374,7 +3447,7 @@ class Scenario:
         start counts as it begins, before Wi-Fi: cut once the update service
         answers. A normal start has its page up by then; safe mode never."""
         self.target = self.sc["route"].split(">")[1]
-        results = [(self.run_tool("esphome", source="suite-esphome"), None)]
+        results = [(self.run_tool("esphome", source=start_of(self.sc)), None)]
         results[-1] = (results[-1][0], self.screen_result())
         if "nothing to convert" not in results[-1][1]:
             return self.finish(results, "NOT-FIRED")
@@ -3427,7 +3500,7 @@ class Scenario:
         then with --replace-own-build, put the published build back over it,
         its calibration kept (own_build.problem)."""
         self.target = "esphome"
-        results = [(self.run_tool("esphome", source="suite-esphome"), None)]
+        results = [(self.run_tool("esphome", source=start_of(self.sc)), None)]
         results[-1] = (results[-1][0], self.screen_result())
         if "nothing to convert" not in results[-1][1]:
             return self.finish(results, "NOT-FIRED")
@@ -3524,7 +3597,7 @@ class Scenario:
         with no failure (FAIL-EXIT), the device sent nothing (FAIL-SENT) and
         keeping its Tasmota and template (FAIL-DISTURBED)."""
         self.target = "tasmota"
-        results = [(self.run_tool("readout", ["--device-ip", self.address()], source=ROUTES["tasmota>sonoff"][0]), None)]
+        results = [(self.run_tool("readout", ["--device-ip", self.address()], source=start_of(self.sc)), None)]
         results[-1] = (results[-1][0], self.readout_result())
         sent = any("serve_tasmota_ota.py" in t for m, _, t in run_logs(self.state) if m >= self.started)
         problems = self.first_stage_kept()
@@ -4341,10 +4414,12 @@ def cloud_of(sc):
     return "stub" if STUB_CLOUD else "real" if needs_cloud(sc) else "none"
 
 
-def batch(ids_file=None):
+def batch(ids_file=None, prep_missing=True):
     """The scenarios in ids_file (every one without) not yet passed here: the
     cloud ones on AUTOFLASH_EMU_CLOUD_WORKERS emulators from instance 1, the rest on
-    AUTOFLASH_EMU_ANY_WORKERS after them."""
+    AUTOFLASH_EMU_ANY_WORKERS after them. The saved starting devices they begin
+    from are made first where not ready (saved_starts.ensure); with `prep_missing`
+    false, refused instead."""
     global WORKERS, EARLIER
     LOGS.mkdir(parents=True, exist_ok=True)
     known = {sc["id"]: sc for sc in scenarios()}
@@ -4355,16 +4430,6 @@ def batch(ids_file=None):
     # Of a file's ids, those this suite has: one it has not, from another
     # checkout's list or a stale re-run file, is left out, as Beken's batch does.
     ids = [i for i in scenario_times.read_ids(ids_file) if i in known] if ids_file else list(known)
-    refuse_named_before()
-    stale = stale_starts(known[i] for i in ids if i not in done)
-    if stale:
-        raise SystemExit(f"Saved devices not on the firmware this checkout installs: {', '.join(stale)}. Run prep.")
-    untrusting = untrusting_starts() if STUB_CLOUD else []
-    if untrusting:
-        raise SystemExit(f"Saved devices not trusting the stub's CA as it is now: {', '.join(untrusting)}. "
-                         "Run prep (prep-update for an -earlier one).")
-    # Said once the batch is sure to start: not before a refusal above, which would have it said and no batch.
-    fault_verdicts.say_lost_again(RESULTS, ids)
     stub_only = 0
     # The longest first, so the batch does not end on one started last (scenario_times).
     took = scenario_times.times(*suite_roots())
@@ -4406,6 +4471,12 @@ def batch(ids_file=None):
     threads = [crew.add(worker, n, cloud, lock, True, None, crew) for n in range(FIRST, first)]
     most = max(na, int(os.environ.get("AUTOFLASH_EMU_MOST_WORKERS", na)))
     emulator_cap.take("espressif", FIRST, first + most - FIRST)
+    # Of those the batch will run, before any does: one begun from a device not made would be NOT-FIRED.
+    with crew.guard():   # told to stop while the starts are made: the stopper exits
+        saved_starts.ensure(needs(crew), [*cloud.queue, *anywhere.queue], prep_missing)
+        own_copy()
+    # Said once the batch is sure to start: not before a refusal, which would have it said and no batch.
+    fault_verdicts.say_lost_again(RESULTS, ids)
     threads += [crew.add(worker, n, anywhere, lock, False, lambda n: n - first < allowed(na), crew)
                 for n in range(first, first + most)]
     stop_log = threading.Event()
@@ -4443,30 +4514,123 @@ def installs(target):
     chip = espressif[DEVICE.chip]
     if target == "esphome":
         return {"image": espressif[DEVICE.key]["esphome"], "bootloader": chip["bootloader"]}
-    return chip[target]
+    # What makes the start: not the earlier release an update looks for (update_firmware.py), which a pin moving
+    # would make every converted start stale for.
+    return {key: value for key, value in chip[target].items() if key != "earlier"}
 
 
 def converted_start(target):
     return EMU / "saved" / saved(ROUTES[f"{target}>sonoff"][0])
 
 
-def stale_starts(todo):
-    """The saved converted devices `todo` would start from that prep did not make
-    with the firmware this checkout installs. A run from one leaves an older
-    firmware than the tool installs, untested for the one it does, and passes."""
-    # A legacy run makes its own device, and Sonoff's firmware is not this checkout's to change.
-    # An update's device is made from one (prep_update), on the release before on purpose.
-    # The way back from the installer starts on the saved start past D5, still Sonoff's.
-    targets = {sc["route"].split(">")[0] for sc in todo if sc["fault"] != "legacy"} - {"sonoff", "update", "installer"}
-    stale = []
-    for target in sorted(targets):
-        try:
-            made = json.loads((converted_start(target) / "firmware.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            made = None
-        if made != installs(STARTS_ON.get(target, target)):
-            stale.append(saved(ROUTES[f"{target}>sonoff"][0]))
-    return stale
+def start_recipes():
+    """What each saved start of the device's routes is made with, by its name in
+    the suite (saved_starts.RECIPE_FILE): the firmware the tool installs in one
+    converted (or copied from one), the earlier Tasmota release an update's
+    holds and the release whose tool converted the other's, the helper's pin
+    in a stock device kept at C2 (the installer sent) or past D5 (the helper
+    started). A run from one made with other leaves an older firmware than the
+    tool installs, untested for the one it does, and passes."""
+    recipes = {}
+    bridge = json.loads((REPO / "artifacts/firmware.json").read_text(encoding="utf-8"))["espressif"][DEVICE.chip]["bridge"]
+    pinned = {key: bridge[key] for key in ("version", "sha256")}
+    for route, (start, _, _) in ROUTES.items():
+        source = route.split(">")[0]
+        if route == "update>tasmota":
+            recipes[start] = {"earlier": earlier_tasmota_pins(DEVICE)[0]["tag"]}
+        elif route == "update>esphome":
+            recipes[start] = {"release": EARLIER_RELEASE}
+        elif source in ("tasmota", "esphome", "nobackup"):
+            recipes[start] = installs(STARTS_ON.get(source, source))
+    for route in AFTER_CLOUD:
+        recipes[ROUTES[route][0]] = recipes[AFTER_CLOUD[route][0]] = {"bridge": pinned}
+    return recipes
+
+
+UNTRUSTING = "its Sonoff firmware does not trust the stub's CA as it is now"
+NO_FETCH = ("it is made from the Tasmota release before this one, fetched from GitHub, which "
+            "AUTOFLASH_EMU_NO_CLOUD=1 says this computer cannot reach")
+NO_ACCOUNT = "AUTOFLASH_EMU_NO_CLOUD=1 says this computer's devices never reach eWeLink, which a run on the real cloud needs"
+# The eWeLink account a run on the real cloud signs in with (unattended-test.sh reads it): only
+# whether it is there is looked at.
+ACCOUNT_FILE = REPO / ".env"
+NO_ACCOUNT_FILE = (f"a run on the real cloud signs in with the eWeLink account in {ACCOUNT_FILE.name}, which this "
+                   "checkout has not (docs/unattended.md)")
+
+
+def start_problems(starts):
+    """Why each saved start of `starts` was not made as this checkout makes it:
+    other firmware (start_recipes), or a Sonoff firmware not trusting the
+    stub's CA as it is now."""
+    recipes = start_recipes()
+    found = {start: why for start in starts if start in recipes
+             and (why := saved_starts.recipe_problem(EMU / "saved" / saved(start), recipes[start]))}
+    untrusting = set(untrusting_starts()) if STUB_CLOUD else set()
+    for start in starts:
+        if saved(start) in untrusting:
+            found.setdefault(start, UNTRUSTING)
+    return found
+
+
+def cannot_make(start, maker):
+    """Why `start`, made by `maker`, cannot be made on this computer: its
+    devices never reach the internet (AUTOFLASH_EMU_NO_CLOUD=1), so not the
+    earlier Tasmota fetched from GitHub, nor anything through the real cloud;
+    or a run on the real cloud has no eWeLink account to sign in with. A start
+    copied here from another (copied_starts) signs in nowhere: its source,
+    needed too (needed_starts), is judged on its own."""
+    if NO_CLOUD and "update>tasmota" in ROUTES and start == ROUTES["update>tasmota"][0]:
+        return NO_FETCH
+    if STUB_CLOUD or start in copied_starts():
+        return None
+    if NO_CLOUD:
+        return NO_ACCOUNT
+    return None if account_there() else NO_ACCOUNT_FILE
+
+
+def account_there():
+    """Whether the checkout has the eWeLink account a run on the real cloud
+    needs, as unattended-test.sh asks (a file that is not empty): never read."""
+    try:
+        return ACCOUNT_FILE.stat().st_size > 0
+    except OSError:
+        return False
+
+
+def start_command(maker):
+    """The command that runs `maker` for the device the suite runs, on an instance of
+    your choice (--first-instance N: one no other run on that computer uses)."""
+    return (f"tools/espressif/emulator/fault_suite.py --device {MAC}{' --stub-cloud' if STUB_CLOUD else ''} "
+            f"--first-instance N {maker}")
+
+
+def own_copy():
+    """The test copy of a public dump the device is, made where it is not there
+    (public_dump.make_missing): for a run that needs its files, and only then."""
+    from tools.espressif.emulator import public_dump
+    public_dump.make_missing(MAC, offline=NO_CLOUD)
+
+
+def needs(crew=None):
+    """What this suite says of its saved starts (saved_starts.Needs): `crew`,
+    the batch's, stops the emulators of the making when it is told to stop; none
+    given, one is made, once, for whichever makers run."""
+    shared = [crew]
+
+    def together():
+        if shared[0] is None:
+            shared[0] = prep_crew()
+        return shared[0]
+
+    def make(maker):
+        def made(starts):
+            own_copy()
+            maker(saved_starts.admitted, together(), starts)
+        return made
+    return saved_starts.Needs(
+        saved=EMU / "saved", whose=whose, needed=needed_starts, name=saved,
+        makers={"prep": make(lambda *given: prep(*given)), "prep-update": make(lambda *given: prep_update(*given))},
+        command=start_command, problems=start_problems, cannot=cannot_make, sources=start_sources())
 
 
 def backup_flash():
@@ -4510,7 +4674,7 @@ def untrusting_starts():
     (unknown_ca), never comes online, and its scenario fails its checks."""
     pem = stub_ca()
     found = []
-    for kept in sorted((EMU / "saved").glob(f"stub-*{saved_starts.SEPARATOR}{saved_starts.device(DEVICE, MAC)}")):
+    for kept in sorted((EMU / "saved").glob(f"stub-*{saved_starts.SEPARATOR}{whose()}")):
         for flash in [kept / "flash.bin", *fault_verdicts.records_under(kept).glob("*/sonoff-backup/flash.bin")]:
             try:
                 trusted = trusts(flash.read_bytes(), pem)
@@ -4539,14 +4703,25 @@ def prep_crew():
     return crew
 
 
-def make_start(save, args, crew, stop_after=None):
+def make_start(save, args, crew, stop_after=None, slot=emulator_cap.holding, recipe=None, finish=None, source=None):
     """One starting device, saved as `save`: a run with `args`, stopped once
-    `stop_after` is done, or else converted."""
+    `stop_after` is done, or else converted, kept under another name until it
+    is whole (saved_starts.making), `finish(path)` done to it and `recipe`
+    written in it - and the flash of `source`, the start it carries on from,
+    where it does (saved_starts.SOURCE_FILE) - then put in place of the one
+    before, which a run that fails leaves as it was. On the batch's first instance, in
+    `slot`: the emulator's slot held for as long as the process runs when
+    made as a command of its own, or taken for the time it runs when made
+    for a batch (emulator_cap.admitted), whose workers take it after."""
     # A run that could not start would count as one that failed, and take the
     # device saved before it away.
     n = emulator_cap.take("espressif", FIRST)[0]
-    if not emulator_cap.hold("espressif", [n], DEVICE.chip):   # no halt is given: it waits for room
-        raise SystemExit("no room for the starting device's emulator")
+    with slot("espressif", [n], DEVICE.chip):   # no halt is given: it waits for room
+        run_start(n, save, args, crew, stop_after, recipe, finish, source)
+
+
+def run_start(n, save, args, crew, stop_after, recipe=None, finish=None, source=None):
+    """make_start's run, on emulator `n`."""
     unattended = str(REPO / "tools/espressif/emulator/unattended-test.sh")
 
     def stopped_after(step, sc, since, stopped):
@@ -4559,63 +4734,99 @@ def make_start(save, args, crew, stop_after=None):
 
     log = OUT / f"prep-{save}.log"
     log.parent.mkdir(parents=True, exist_ok=True)
-    # A fresh device has the cloud from the start, as a C2 scenario's does.
-    fresh = "--fresh" in args
-    sc = Scenario(n, {"id": "prep", "step": "C2" if fresh else "", "fault": "prep", "arg": ""}, log, crew)
-    monitor = DeviceMonitor(sc).start()
-    since = time.time()
-    stopped = threading.Event()
-    if stop_after:
-        threading.Thread(target=stopped_after, args=(stop_after, sc, since, stopped), daemon=True).start()
-    stub = ["--stub-cloud"] if STUB_CLOUD else []
-    try:
-        with open(log, "w", encoding="utf-8") as out:
-            # A conversion: no readout to send, so no API beside it (--no-api).
-            # The device's product as every scenario's run has it (Scenario.run_tool).
-            env = dict(os.environ, AUTOFLASH_EMU_STUB_PRODUCT_MODEL=device_product()) if STUB_CLOUD else None
-            sc.crew.register(name(n))   # --no-api, below
-            try:   # as a scenario's run is (Scenario.run_tool): never for ever
-                crew.run_group([unattended, f"--instance={n}", f"--device={MAC}", f"--save={saved(save)}",
-                                "--no-api", *stub, *args], RUN_LIMIT, stdout=out, stderr=subprocess.STDOUT, env=env)
-            except process_group.OverLimit as over:
-                out.write(over.line() + "\n")
-    finally:   # a clean-up: each step whatever the one before did, the cloud's turn given back
-        # The run's exit trap stops its emulator, but its stop may have failed, and a run timed out
-        # is killed before it: the name is the batch's to stop until a stop confirms it gone
-        # (which releases it, so a TERM later does not wait the whole deadline for none).
-        emulator_harness.cleaned_up(sc.say, monitor.stop.set, lambda: device_internet(n, False, quick=True),
-                                    lambda: CLOUD.release(n), lambda: crew.stop_containers(name(n)))
-    kept = EMU / "saved" / saved(save)
-    crew.defer_if_cut_off()   # told to stop: a run it cut off made no start, and the one saved stays
-    if not prepared(log.read_text(encoding="utf-8", errors="replace"), stop_after, stopped.is_set()):
-        # Not the device it should be: none rather than one every scenario
-        # from it would start wrong.
-        shutil.rmtree(kept, ignore_errors=True)
-        raise SystemExit(f"{saved(save)} NOT MADE: its run did not get there - see {log}")
-    print(saved(save), "saved" if (kept / "flash.bin").exists() else "MISSING", flush=True)
+
+    def run(making):
+        """The run, kept as `making`, and what makes it a start: it got there, and `finish` done."""
+        # A fresh device has the cloud from the start, as a C2 scenario's does.
+        fresh = "--fresh" in args
+        sc = Scenario(n, {"id": "prep", "step": "C2" if fresh else "", "fault": "prep", "arg": ""}, log, crew)
+        monitor = DeviceMonitor(sc).start()
+        since = time.time()
+        stopped = threading.Event()
+        if stop_after:
+            threading.Thread(target=stopped_after, args=(stop_after, sc, since, stopped), daemon=True).start()
+        stub = ["--stub-cloud"] if STUB_CLOUD else []
+        try:
+            with open(log, "w", encoding="utf-8") as out:
+                # A conversion: no readout to send, so no API beside it (--no-api).
+                # The device's product as every scenario's run has it (Scenario.run_tool).
+                env = dict(os.environ, AUTOFLASH_EMU_STUB_PRODUCT_MODEL=device_product()) if STUB_CLOUD else None
+                sc.crew.register(name(n))   # --no-api, below
+                try:   # as a scenario's run is (Scenario.run_tool): never for ever
+                    crew.run_group([unattended, f"--instance={n}", f"--device={MAC}", f"--save={making.name}",
+                                    "--no-api", *stub, *args], RUN_LIMIT, stdout=out, stderr=subprocess.STDOUT, env=env)
+                except process_group.OverLimit as over:
+                    out.write(over.line() + "\n")
+        finally:   # a clean-up: each step whatever the one before did, the cloud's turn given back
+            # The run's exit trap stops its emulator, but its stop may have failed, and a run timed out
+            # is killed before it: the name is the batch's to stop until a stop confirms it gone
+            # (which releases it, so a TERM later does not wait the whole deadline for none).
+            emulator_harness.cleaned_up(sc.say, monitor.stop.set, lambda: device_internet(n, False, quick=True),
+                                        lambda: CLOUD.release(n), lambda: crew.stop_containers(name(n)))
+        crew.defer_if_cut_off()   # told to stop: a run it cut off made no start, and the one saved stays
+        if not (making / "flash.bin").exists() or not prepared(log.read_text(encoding="utf-8", errors="replace"),
+                                                               stop_after, stopped.is_set()):
+            # Not the device it should be: not one every scenario from it would start wrong, and
+            # the one saved before, if any, left as it was (replace).
+            raise SystemExit(f"{saved(save)} NOT MADE: its run did not get there - see {log}")
+        if finish:
+            finish(making)
+    saved_starts.replace(EMU / "saved" / saved(save), run, recipe,
+                         EMU / "saved" / saved(source) if source else None)
+    print(saved(save), "saved", flush=True)
 
 
-def prep():
+def whose():
+    """Whose saved starts the suite's are, as their lock and the stub devices' names say: the device's
+    (saved_starts.device)."""
+    return saved_starts.device(DEVICE, MAC)
+
+
+def making_lock():
+    """The exclusive lock on this device's saved starts, for a making
+    (saved_starts.exclusive): a batch's own is not taken again."""
+    return saved_starts.exclusive(EMU / "saved", whose())
+
+
+def prep(slot=emulator_cap.holding, crew=None, only=None):
     """The starting devices, saved: one converted to each firmware; a stock device
     stopped just after C2 (the installer sent, before the backup) for each;
     and one of those carried on as far as AFTER_CLOUD says (D5), starting the
     helper, so the steps after need no cloud; and the one on Tasmota with no
-    backup, where the device's routes have it (routes_for)."""
-    crew = prep_crew()
-    with crew.guard():   # told to stop (TERM, Ctrl-C), it is the stopper that exits
+    backup, where the device's routes have it (routes_for). Of `only` (the
+    starts, every one without) and what is made from them, never one that
+    is ready besides: a run that fails then leaves it. Under the exclusive lock
+    on the device's starts. `slot` as make_start's; `crew`, the batch's where it
+    makes them, else its own."""
+    crew = crew or prep_crew()
+    sources = start_sources()
+
+    def wanted(start, *made_from):
+        return only is None or start in only or any(made_from)
+    with making_lock(), crew.guard():   # told to stop (TERM, Ctrl-C), it is the stopper that exits
+        remade = {}
         for target in ("tasmota", "esphome"):
-            make_start(ROUTES[f"{target}>sonoff"][0], ["--fresh", "--", "--firmware", target], crew)
-            (converted_start(target) / "firmware.json").write_text(json.dumps(installs(target)), encoding="utf-8")
+            converted = ROUTES[f"{target}>sonoff"][0]
+            recipes = start_recipes()
+            remade[target] = wanted(converted)
+            if remade[target]:
+                make_start(converted, ["--fresh", "--", "--firmware", target], crew, slot=slot,
+                           recipe=recipes[converted])
             stock = ROUTES[f"sonoff>{target}"][0]
-            make_start(stock, ["--fresh", "--", "--firmware", target], crew, stop_after="C2")
             save, after = AFTER_CLOUD[f"sonoff>{target}"]
-            make_start(save, [f"--from={saved(stock)}", "--", "--firmware", target], crew, stop_after=after)
-            helper_started(EMU / "saved" / saved(save) / "flash.bin")
+            remade_stock = wanted(stock)
+            if remade_stock:
+                make_start(stock, ["--fresh", "--", "--firmware", target], crew, stop_after="C2", slot=slot,
+                           recipe=recipes[stock])
+            if wanted(save, remade_stock):
+                make_start(save, [f"--from={saved(sources[save])}", "--", "--firmware", target], crew,
+                           stop_after=after, slot=slot, recipe=recipes[save],
+                           finish=lambda path: helper_started(path / "flash.bin"), source=sources[save])
         out = routes_out(DEVICE)
         for route in sorted(NO_BACKUP_ROUTES):
             if route in out:
                 print(f"{route} skipped: {out[route]}", flush=True)
-            else:
+            elif wanted(ROUTES[route][0], remade["tasmota"]):
                 no_backup_start()
         prune_captures.suggest()
 
@@ -4631,40 +4842,33 @@ def helper_slots(flash, layout):
             == HELPER_PROJECT]
 
 
-def past_d5_flash():
-    """The flash of the device under test's saved start past D5, the one the
-    Tasmota route's scenarios start from (AFTER_CLOUD)."""
-    return EMU / "saved" / saved(AFTER_CLOUD["sonoff>tasmota"][0]) / "flash.bin"
-
-
-def helper_moves(known=False):
-    """Whether the helper moves itself into ota_1 at S1 (S1self) on the device
-    under test: where it starts in ota_0, beside Sonoff's firmware run from
-    ota_1, as on the S60's first test copy - by its saved start past D5.
-    Where there is none yet, as any device might; with `known`, none is
-    refused (ValueError), naming the start to make."""
-    flash = past_d5_flash()
-    if not flash.exists():
-        if known:
-            raise ValueError(no_past_d5(flash))
-        return True
-    return helper_slots(flash.read_bytes(), espressif_images.layout_of(DEVICE)) == [0]
-
-
-def no_past_d5(flash):
-    """Why there is no knowing whether the helper moves, `flash` not saved:
-    which start to make, and where only the other cloud's is."""
-    global STUB_CLOUD
-    STUB_CLOUD = not STUB_CLOUD
+def sonoff_slot():
+    """The app slot the device under test starts Sonoff's firmware from: of a
+    public dump's test copy - made or not, and of the kind `list --kind` is
+    for - its recipe's (public_dump.recipe: a copy is refused where it
+    differs), else its Sonoff backup's (public_dump.sonoff_slot). One fact of
+    the device's start, never of what a batch makes, so a list is the same
+    before its copy and starts are made and after (ValueError with no backup)."""
+    from tools.espressif.emulator import public_dump
+    if not MAC:
+        if DEVICE.key not in {*public_dump.DUMPS, *public_dump.UPDATES}:
+            raise ValueError(f"{DEVICE.key}: no test copy's recipe, which says whether its helper moves")
+        return public_dump.recipe(DEVICE.key).sonoff_slot
+    found = public_dump.of_mac(MAC)
+    if found:
+        return public_dump.recipe(*found).sonoff_slot
     try:
-        other = past_d5_flash()
-    finally:
-        STUB_CLOUD = not STUB_CLOUD
-    said = (f"{MAC}: no {flash.parent.name} saved, its start past D5, which says whether its helper moves: "
-            f"make it with prep{' --stub-cloud' if STUB_CLOUD else ''} first")
-    if other.exists():
-        said += f" (only {other.parent.name} is, the {'real' if STUB_CLOUD else 'stub'} cloud's)"
-    return said
+        return public_dump.sonoff_slot((records.device_dir(MAC) / records.BACKUP / "flash.bin").read_bytes())
+    except OSError:
+        raise ValueError(f"{MAC}: no Sonoff backup, which says whether its helper moves") from None
+
+
+def helper_moves():
+    """Whether the helper moves itself into ota_1 at S1 (S1self), and at R1
+    (R1self), on the device under test: where it starts in ota_0, as C2's
+    update puts it in the slot beside Sonoff's firmware run from ota_1 - the
+    S60's first test copy's (sonoff_slot)."""
+    return sonoff_slot() == 1
 
 
 def helper_started(flash_path):
@@ -4680,19 +4884,23 @@ def helper_started(flash_path):
     slots = helper_slots(flash, layout)
     if len(slots) != 1:
         raise SystemExit(f"{flash_path}: the helper is in {len(slots)} app slots, not one")
+    if slots != [0 if helper_moves() else 1]:
+        raise SystemExit(f"{flash_path}: the helper is in ota_{slots[0]}, not beside Sonoff's firmware in "
+                         f"ota_{sonoff_slot()}, as the scenarios are listed by (helper_moves)")
     selection = plans.otadata_selecting(slots[0])
     flash[layout.otadata:layout.otadata + len(selection)] = selection
     flash_path.write_bytes(bytes(flash))
-    print(f"{flash_path.parent.name}: starts the helper, in ota_{slots[0]}", flush=True)
+    print(f"{saved_starts.final_of(flash_path.parent).name}: starts the helper, in ota_{slots[0]}", flush=True)
 
 
 def no_backup_start():
     """The device saved on Tasmota, copied without its Sonoff backup: a computer
     that never had one. The copy leaves it out; nothing is deleted."""
     kept = converted_start("nobackup")
-    shutil.rmtree(kept, ignore_errors=True)
-    shutil.copytree(converted_start("tasmota"), kept, symlinks=True,
-                    ignore=shutil.ignore_patterns(records.BACKUP))
+    source = EMU / "saved" / saved(start_sources()[ROUTES["nobackup>sonoff"][0]])
+    saved_starts.replace(kept, lambda path: shutil.copytree(source, path, symlinks=True,
+                                                            ignore=shutil.ignore_patterns(records.BACKUP)),
+                         start_recipes()[ROUTES["nobackup>sonoff"][0]], source)
     print(kept.name, "saved", flush=True)
 
 
@@ -4709,30 +4917,40 @@ def earlier_tasmota():
     return app
 
 
-def prep_update():
+def prep_update(slot=emulator_cap.holding, crew=None, only=None):
     """The update scenarios' starting devices, which no run of this checkout can
     make, the tool installing only this release. For update>tasmota, the device
     saved on Tasmota, the release before in its app0; for update>esphome, a
     device EARLIER_RELEASE's tool converted: a build of this checkout's has the device's Wi-Fi
     written in, so cannot simply be put in its slot. Only those the device's
-    routes have (routes_for), saying why of each other."""
+    routes have (routes_for), saying why of each other, and of `only` (the
+    starts, every one without), each kept with what it was made from
+    (start_recipes) and put in place whole, under the exclusive lock on the
+    device's starts."""
     for route, why in sorted(routes_out(DEVICE).items()):
         if route.startswith("update>"):
             print(f"{route} skipped: {why}", flush=True)
-    if "update>tasmota" in ROUTES:
-        kept = EMU / "saved" / saved(ROUTES["update>tasmota"][0])
-        shutil.rmtree(kept, ignore_errors=True)
-        shutil.copytree(converted_start("tasmota"), kept, symlinks=True)
-        app = earlier_tasmota()
-        with open(kept / "flash.bin", "r+b") as flash:
-            flash.seek(APP0_OFFSET)
-            flash.write(app)
-        print(kept.name, "saved", flush=True)
-    if "update>esphome" in ROUTES:
-        crew = prep_crew()
-        with crew.guard():
-            make_start(ROUTES["update>esphome"][0],
-                       ["--fresh", f"--code={legacy_tree(EARLIER_RELEASE)}", "--", "--firmware", "esphome"], crew)
+    recipes, sources = start_recipes(), start_sources()
+    crew = crew or prep_crew()
+    with making_lock(), crew.guard():
+        for route in sorted(UPDATE_ROUTES & set(ROUTES)):
+            start = ROUTES[route][0]
+            if only is not None and start not in only:
+                continue
+            if route == "update>tasmota":
+                kept = EMU / "saved" / saved(start)
+                source = EMU / "saved" / saved(sources[start])
+
+                def fill(path, source=source):
+                    shutil.copytree(source, path, symlinks=True)
+                    with open(path / "flash.bin", "r+b") as flash:
+                        flash.seek(APP0_OFFSET)
+                        flash.write(earlier_tasmota())
+                saved_starts.replace(kept, fill, recipes[start], source)
+                print(kept.name, "saved", flush=True)
+            else:
+                make_start(start, ["--fresh", f"--code={legacy_tree(EARLIER_RELEASE)}", "--", "--firmware", "esphome"],
+                           crew, slot=slot, recipe=recipes[start])
 
 
 def listing(quick=False):
@@ -4883,7 +5101,7 @@ def spread(macs, quick=False, where=Path("."), times_from=()):
         for mac in macs:
             MAC, DEVICE = mac, device_kind(mac)
             ROUTES = routes_for(DEVICE)
-            moves = helper_moves(known=True)
+            moves = helper_moves()
             lists[mac] = [(sc, share_key(sc, moves)) for sc in scenarios(quick)]
             files[mac] = where / f"{device_out(OUT, mac, DEVICE).name}.txt"
     finally:
@@ -4940,19 +5158,21 @@ def main():
     parser.add_argument("--stub-cloud", action="store_true",
                         help="each emulator serves its own local eWeLink stub (offline, fully "
                              "parallel, no cloud lock); the default uses the real cloud")
-    parser.add_argument("command", choices=["prep", "prep-update", "list", "spread", "batch", "report", "found",
-                                            "share"])
-    parser.add_argument("file", nargs="?", help="batch: the scenario ids to run (else all); share: those to "
-                        "share out; list, spread: quick, for a routine run's")
+    parser.add_argument("command", choices=["prep", "prep-update", "starts", "list", "spread", "batch", "report",
+                                            "found", "share"])
+    parser.add_argument("file", nargs="?", help="batch, starts: the scenario ids to run, or to make the starts "
+                        "for (else all); share: those to share out; list, spread: quick, for a routine run's")
     parser.add_argument("--devices", nargs="+", metavar="MAC",
                         help="spread: the devices whose lists to make, each scenario they share run by one")
     parser.add_argument("workers", nargs="*", type=int,
                         help="share: how many emulators each machine runs, one number a machine")
-    emulator_instances.add_first_instance(parser, commands="prep, prep-update, batch")
+    emulator_instances.add_first_instance(parser, commands="prep, prep-update, starts, batch")
+    saved_starts.add_options(parser, "batch", "starts")
     parser.add_argument("--times-from", action="append", default=[], type=Path, metavar="DIR",
                         help="share, spread: another machine's suite folders, copied here, for how long its "
                              "scenarios took")
     args = parser.parse_args()
+    saved_starts.check_options(parser, args)
     FIRST = args.first_instance
     if args.command == "share":
         if not args.file or not args.workers:
@@ -4970,7 +5190,7 @@ def main():
         # take a stub run's passes for its own.
         OUT = EMU / "suite-stub"
         RESULTS, LOGS = OUT / "results.jsonl", OUT / "logs"
-    if args.command in ("prep", "prep-update", "batch") and not args.device:
+    if args.command in ("prep", "prep-update", "starts", "batch") and not args.device:
         parser.error("--device is needed: the backed-up device the emulators run copies of")
     MAC = args.device
     # Without a device (list, report, found), the S60's scenarios and folders.
@@ -4993,7 +5213,8 @@ def main():
             parser.error(str(exc))
         return
     {"prep": prep, "prep-update": prep_update, "list": lambda: listing(args.file == "quick"), "report": report, "found": found,
-     "batch": lambda: batch(args.file)}[args.command]()
+     "starts": lambda: saved_starts.starts(needs(), list(scenarios()), args.file, args.again, args.check),
+     "batch": lambda: batch(args.file, args.prep)}[args.command]()
 
 
 if __name__ == "__main__":

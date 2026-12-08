@@ -611,13 +611,13 @@ class RecordTests(unittest.TestCase):
 
 
 class PrepWiringTests(unittest.TestCase):
-    """The Espressif suite's make_start, which runs a script outside the
+    """The Espressif suite's run_start (make_start's run), which runs a script outside the
     scenarios' own paths (a source test: it starts a real emulator)."""
 
     def make_start(self):
         path = Path(__file__).resolve().parents[2] / "tools/espressif/emulator/fault_suite.py"
         tree = ast.parse(path.read_text(encoding="utf-8"))
-        return next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "make_start")
+        return next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "run_start")
 
     def test_a_prep_releases_its_emulators_name_only_once_a_stop_confirmed_it_gone(self):
         # The run's exit trap may have failed to stop it (or been killed with the run): the name stays

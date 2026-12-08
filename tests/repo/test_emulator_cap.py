@@ -597,7 +597,7 @@ class WiringTests(unittest.TestCase):
     otherwise be passed by it unseen."""
 
     PATHS = {
-        "tools/espressif/emulator/fault_suite.py": ("fault_verdicts.admitted", "emulator_cap.hold", "emulator_cap.take"),
+        "tools/espressif/emulator/fault_suite.py": ("fault_verdicts.admitted", "slot", "emulator_cap.take"),
         "tools/beken/emulator/fault_suite.py": ("fault_verdicts.admitted", "slot", "slot",
                                                 "emulator_cap.take", "emulator_cap.chosen"),
         "tools/repo/fault_verdicts.py": ("emulator_cap.admitted",),
@@ -618,6 +618,20 @@ class WiringTests(unittest.TestCase):
             for name in set(expected):
                 with self.subTest(path=path, call=name):
                     self.assertGreaterEqual(found.count(name), expected.count(name))
+
+    def test_a_prep_run_on_its_own_holds_its_slot_and_one_made_for_a_batch_is_given_admitted(self):
+        """A maker's slot is a parameter (the suites' prep, prep-update, make_start): held for the process's
+        life by default, as a command of its own; a batch's making gives it admitted (saved_starts.ensure)."""
+        for path in ("tools/espressif/emulator/fault_suite.py", "tools/beken/emulator/fault_suite.py"):
+            tree = ast.parse((ROOT / path).read_text(encoding="utf-8"))
+            makers = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)
+                      and "slot" in [argument.arg for argument in node.args.args]]
+            self.assertGreaterEqual(len(makers), 2, path)
+            for node in makers:
+                defaults = dict(zip([argument.arg for argument in node.args.args][-len(node.args.defaults):],
+                                    node.args.defaults, strict=True))
+                with self.subTest(path=path, maker=node.name):
+                    self.assertEqual(ast.unparse(defaults["slot"]), "emulator_cap.holding")
 
     def test_every_chosen_call_names_its_chip(self):
         for path in self.PATHS:

@@ -770,31 +770,6 @@ class SourcesTests(unittest.TestCase):
         self.assertEqual(self.made, [["base", "copy"]])
 
 
-class NamedBeforeTests(unittest.TestCase):
-    def named_before(self, folders, mac=MAC):
-        with tempfile.TemporaryDirectory() as saved:
-            for folder in folders:
-                Path(saved, folder).mkdir()
-            return saved_starts.named_before(Path(saved), ["suite-tasmota", "suite-tasmota-nobackup"],
-                                             kinds.SONOFF_S60, mac)
-
-    def test_a_start_under_the_name_before_is_found(self):
-        self.assertEqual(self.named_before(["suite-tasmota"]), ["suite-tasmota"])
-        self.assertEqual(self.named_before(["suite-tasmota-cdef"]), ["suite-tasmota-cdef"])
-        self.assertEqual(self.named_before(["suite-tasmota"], mac=None), ["suite-tasmota"])
-
-    def test_once_made_again_or_another_devices_it_is_let_be(self):
-        self.assertEqual(self.named_before(["suite-tasmota", "suite-tasmota@sonoff-s60-cdef"]), [])
-        self.assertEqual(self.named_before(["suite-tasmota-1122"]), [])
-        # Another start's name is not taken for it.
-        self.assertEqual(self.named_before(["suite-tasmota-nobackup@sonoff-s60-cdef"]), [])
-
-    def test_a_start_named_for_its_kind_alone_is_one_before_too(self):
-        """The Beken suite's names before they carried the MAC: any flash of the kind's."""
-        self.assertEqual(self.named_before(["suite-tasmota@sonoff-s60"]), ["suite-tasmota@sonoff-s60"])
-        self.assertEqual(self.named_before(["suite-tasmota@sonoff-s60"], mac=None), [])
-
-
 class OfKindTests(unittest.TestCase):
     def test_every_device_of_the_kind_and_no_other(self):
         with tempfile.TemporaryDirectory() as saved:

@@ -16,9 +16,9 @@ chose it by whose records it found saved there, and two preps side by side,
 neither saved yet, both took the same name, one device's start then
 written over, or taken for, the other's.
 
-A start saved under the name before (no `@`) is refused rather than read:
-that name is the one two devices could share, so what it holds may be
-another device's (named_before, PREP_AGAIN).
+A start saved under the name before (no `@`) is never read: that name is the
+one two devices could share, so what it holds may be another device's. The
+device's own name is not there, so the start is made again (ensure).
 
 A batch needs the starts its scenarios begin from, and makes the ones that
 are missing, or made with other firmware than this checkout installs, before
@@ -47,12 +47,6 @@ from tools.autoflash import kinds, records
 from tools.repo import emulator_cap, scenario_times
 
 SEPARATOR = "@"
-
-
-# What a suite says of a start saved under its name from before per-device names.
-PREP_AGAIN = ("Saved starting devices named as before they were kept per device: {names}. "
-              "One may be another device's, so none is used. Run prep again for this device "
-              "(prep-update too for an update's start).")
 
 
 # What a suite says of a device whose kind it cannot tell, rather than take it
@@ -103,29 +97,6 @@ def of_kind(saved: Path, start: str, kind) -> list[Path]:
     """The saved starts `start` in `saved` of every device of `kind`."""
     whose = re.compile(re.escape(f"{start}{SEPARATOR}{kind.key}") + r"(-[0-9a-f]{4})?")
     return sorted(path for path in saved.glob(f"{start}{SEPARATOR}*") if whose.fullmatch(path.name))
-
-
-def named_before(saved: Path, starts, kind, mac: str | None = None) -> list[str]:
-    """The folders in `saved` named as each of `starts` was before saved starts
-    were kept per device - the start alone, or, on the Espressif suite, with
-    the MAC's last four digits after it, or on the Beken suite named for the
-    kind alone - where the device has none of its own of that start: from a
-    tree prepared before, to be prepared again."""
-    found = []
-    for start in starts:
-        if (saved / name(start, kind, mac)).exists():
-            continue
-        earlier = [start] + ([f"{start}-{device(kind, mac).rsplit('-', 1)[1]}", name(start, kind)] if mac else [])
-        found += [old for old in earlier if (saved / old).is_dir()]
-    return sorted(found)
-
-
-def refuse_named_before(saved: Path, starts, kind, mac: str | None = None) -> None:
-    """A batch stopped, saying what to do, where the device's starts are only
-    under the names before (named_before)."""
-    found = named_before(saved, starts, kind, mac)
-    if found:
-        raise SystemExit(PREP_AGAIN.format(names=", ".join(found)))
 
 
 def results(out: Path, kind, first, copy: str = "") -> Path:

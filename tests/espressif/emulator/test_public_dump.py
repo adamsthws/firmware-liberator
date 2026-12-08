@@ -5,6 +5,8 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import json
+import os
+import shutil
 import struct
 import tempfile
 import unittest
@@ -301,12 +303,35 @@ class RunningFrom(unittest.TestCase):
         self.assertNotIn(ota0.mac, [made.mac for made in (*public_dump.DUMPS.values(),
                                                           *public_dump.UPDATES.values(), *others)])
 
-    def built(self, dump: public_dump.Dump) -> tuple[bytes, mock.Mock]:
+    def built(self, dump: public_dump.Dump, runs_in: int | None = None) -> tuple[bytes, mock.Mock]:
+        """What built makes of `dump`, its flash starting Sonoff's firmware
+        from ota_<runs_in> (by default where its recipe says)."""
         with mock.patch.object(public_dump, "fetched"), \
                 mock.patch.object(public_dump, "anonymised", return_value=DUMPED), \
                 mock.patch.object(public_dump, "running_from", return_value=b"moved".ljust(public_dump.FLASH_SIZE)) \
-                as moved, mock.patch.object(public_dump.flashmap, "chip_of", return_value="esp32"):
+                as moved, mock.patch.object(public_dump.flashmap, "chip_of", return_value="esp32"), \
+                mock.patch.object(public_dump, "sonoff_slot",
+                                  return_value=dump.sonoff_slot if runs_in is None else runs_in):
             return public_dump.built(dump)[0], moved
+
+    def test_each_copy_starts_sonoff_from_the_slot_its_recipe_says(self):
+        # What the fault suite lists a copy by, made or not (fault_suite.helper_moves).
+        slots = {(key, copy): public_dump.recipe(key, copy).sonoff_slot
+                 for key in {*public_dump.DUMPS, *public_dump.UPDATES} for copy in ("", *public_dump.COPIES.get(key, {}))}
+        self.assertEqual({at for at, slot in slots.items() if slot == 1}, {("sonoff-s60", "")})
+        self.assertEqual(set(slots.values()), {0, 1})
+
+    def test_a_copy_starting_sonoff_elsewhere_than_its_recipe_says_is_refused(self):
+        with self.assertRaisesRegex(SystemExit, r"starts Sonoff's firmware from ota_0, where its recipe says ota_1"):
+            self.built(public_dump.recipe("sonoff-s60"), runs_in=0)
+        self.built(public_dump.recipe("sonoff-s60"), runs_in=1)
+
+    def test_its_slot_is_the_one_its_boot_selection_starts_or_the_first(self):
+        for running in (0, 1):
+            self.assertEqual(public_dump.sonoff_slot(two_slots(running)), running)
+        flash = bytearray(two_slots(1))
+        flash[0x1D000:0x1F000] = b"\xff" * 0x2000
+        self.assertEqual(public_dump.sonoff_slot(bytes(flash)), 0)
 
     def test_only_a_copy_that_asks_is_moved(self):
         flash, moved = self.built(public_dump.recipe("sonoff-s60", "ota0"))
@@ -414,6 +439,101 @@ class Main(unittest.TestCase):
     def test_a_copy_another_kind_has_is_refused(self):
         with mock.patch("sys.stderr"), self.assertRaises(SystemExit):
             self.main("--copy", "ota0", "sonoff-dualr3")
+
+
+class MakeMissing(unittest.TestCase):
+    """A test copy a recipe gives is made where a run of the fault suite needs it and it is not there."""
+
+    def made(self, mac: str, present: bool = False, **options) -> mock.Mock:
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(public_dump.records, "DEVICES", Path(tmp)), \
+                mock.patch.object(public_dump, "make") as make:
+            if present:
+                self.whole(Path(tmp) / public_dump.records.folder_name(mac))
+            public_dump.make_missing(mac, **options)
+        return make
+
+    @staticmethod
+    def whole(folder: Path) -> None:
+        for name in public_dump.COMPLETE:
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            (folder / name).write_bytes(b"")
+
+    def test_a_kinds_copy_the_recipes_give_is_made_whichever_way_its_mac_is_written(self):
+        mac = public_dump.recipe("sonoff-pow-elite").mac
+        for written in (mac, mac.upper(), mac.replace(":", "-")):
+            self.made(written).assert_called_once_with("sonoff-pow-elite", "")
+
+    def test_another_copy_of_a_kind_is_made_as_that_copy(self):
+        self.made(public_dump.recipe("sonoff-s60", "ota0").mac).assert_called_once_with("sonoff-s60", "ota0")
+        self.made(public_dump.recipe("sonoff-dualr3", "motor").mac).assert_called_once_with("sonoff-dualr3", "motor")
+        self.assertEqual(public_dump.of_mac(public_dump.recipe("sonoff-s60", "ota0").mac), ("sonoff-s60", "ota0"))
+        self.assertIsNone(public_dump.of_mac("12:34:56:ab:cd:ef"))
+
+    def test_one_already_there_or_no_recipes_is_let_be(self):
+        self.made(public_dump.recipe("sonoff-pow-elite").mac, present=True).assert_not_called()
+        self.made("12:34:56:ab:cd:ef").assert_not_called()
+
+    def test_a_copy_there_that_is_not_whole_stops_the_run_naming_it_and_how_to_make_it(self):
+        mac = public_dump.recipe("sonoff-pow-elite").mac
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(public_dump.records, "DEVICES", Path(tmp)), \
+                mock.patch.object(public_dump, "make") as make:
+            (Path(tmp) / public_dump.records.folder_name(mac)).mkdir()
+            with self.assertRaisesRegex(SystemExit, r"not a whole test copy.*public_dump.py sonoff-pow-elite"):
+                public_dump.make_missing(mac)
+        make.assert_not_called()
+
+    def test_where_it_cannot_be_fetched_the_run_stops_clearly_not_with_a_traceback(self):
+        mac = public_dump.recipe("sonoff-pow-elite").mac
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(public_dump.records, "DEVICES", Path(tmp)), \
+                mock.patch.object(public_dump, "CACHE", Path(tmp, "cache")):
+            with mock.patch.object(public_dump, "make", side_effect=public_dump.urllib.error.URLError("no route")), \
+                    self.assertRaisesRegex(SystemExit, r"could not be fetched \(.*no route.*public_dump.py sonoff-pow-elite"):
+                public_dump.make_missing(mac)
+            with mock.patch.object(public_dump, "make") as make, \
+                    self.assertRaisesRegex(SystemExit, r"AUTOFLASH_EMU_NO_CLOUD=1.*public_dump.py sonoff-pow-elite"):
+                public_dump.make_missing(mac, offline=True)
+            make.assert_not_called()
+
+    def test_offline_it_is_made_from_what_is_cached(self):
+        mac = public_dump.recipe("sonoff-pow-elite").mac
+        with mock.patch.object(public_dump, "cached", return_value=True):
+            self.made(mac, offline=True).assert_called_once_with("sonoff-pow-elite", "")
+
+    def test_a_make_is_put_in_place_whole_and_a_second_at_the_same_time_leaves_the_first(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(public_dump.records, "DEVICES", Path(tmp)):
+            flash = b"f" * public_dump.FLASH_SIZE
+            with mock.patch.object(public_dump, "built", return_value=(flash, b"e")):
+                target = public_dump.make("sonoff-pow-elite")
+                self.assertTrue(public_dump.complete(target))
+                self.assertEqual([path.name for path in Path(tmp).iterdir()], [target.name])   # no .making left
+                # Another make winning the rename: the loser leaves the winner's, and its own is gone.
+                shutil.rmtree(target, ignore_errors=True)
+                real = os.replace
+
+                def lost(source, destination):
+                    self.whole(Path(destination))
+                    return real(source, destination)
+                with mock.patch.object(public_dump.os, "replace", side_effect=lost):
+                    self.assertEqual(public_dump.make("sonoff-pow-elite"), target)
+                self.assertEqual([path.name for path in Path(tmp).iterdir()], [target.name])
+
+    def test_a_make_stopped_part_way_leaves_nothing_and_one_killed_is_cleared_by_the_next(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(public_dump.records, "DEVICES", Path(tmp)), \
+                mock.patch.object(public_dump, "built", return_value=(b"f" * public_dump.FLASH_SIZE, b"e")):
+            with mock.patch.object(public_dump.json, "dumps", side_effect=KeyboardInterrupt), \
+                    self.assertRaises(KeyboardInterrupt):
+                public_dump.make("sonoff-pow-elite")
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+            # A kill leaves its folder: the next make clears one old enough, never one being made now.
+            whole = Path(tmp) / public_dump.records.folder_name(public_dump.recipe("sonoff-pow-elite").mac)
+            killed, now = (Path(f"{whole}{public_dump.MAKING}{name}") for name in ("killed", "now"))
+            for folder in (killed, now):
+                self.whole(folder)
+                (folder / "sonoff-backup" / "flash.bin").chmod(0o400)
+            old = os.stat(killed).st_mtime - public_dump.LEFTOVER_AGE - 1
+            os.utime(killed, (old, old))
+            target = public_dump.make("sonoff-pow-elite")
+            self.assertEqual(sorted(path.name for path in Path(tmp).iterdir()), sorted([target.name, now.name]))
 
 
 if __name__ == "__main__":

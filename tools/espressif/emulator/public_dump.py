@@ -30,9 +30,13 @@ import argparse
 import dataclasses
 import hashlib
 import json
+import os
+import shutil
 import struct
 import sys
+import tempfile
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
@@ -60,10 +64,17 @@ class Dump:
     sha256: str
     number: int
     runs_from: int | None = None  # the app slot its running firmware is moved to (running_from), if any
+    runs_in: int = 0   # the app slot the dump's own boot selection starts Sonoff's firmware from
 
     @property
     def url(self) -> str:
         return f"{FLASH_DUMPS}/{self.file}"
+
+    @property
+    def sonoff_slot(self) -> int:
+        """The app slot the test copy starts Sonoff's firmware from (sonoff_slot):
+        what the fault suite lists by before the copy is made (helper_moves)."""
+        return self.runs_in if self.runs_from is None else self.runs_from
 
     @property
     def mac(self) -> str:
@@ -90,7 +101,7 @@ DUMPS = {
     # An S60TPG's: its test copy is the one the fault suite and the S60's
     # check run on, and its flash the donor of the ESP32-C3 updates below.
     "sonoff-s60": Dump("Sonoff_S60TPG_UK_Plug_ESP32-C3_SM-049_1.2.0.bin",
-                       "a638d7251c20a20ff14cf0eef9be3058bedd26ed80e260d7d0107d6b2599dff4", 0xF0),
+                       "a638d7251c20a20ff14cf0eef9be3058bedd26ed80e260d7d0107d6b2599dff4", 0xF0, runs_in=1),
 }
 
 
@@ -178,6 +189,7 @@ class Update:
     mac = Dump.mac
     deviceid = Dump.deviceid
     apikey = Dump.apikey
+    sonoff_slot = 0   # with_update puts its firmware in the first slot, the selection cleared
 
 
 # A POW Elite on Sonoff's 1.2.0: eWeLink's update for it run on the public
@@ -453,9 +465,19 @@ def running_from(flash: bytes, slot: int) -> bytes:
     return bytes(out)
 
 
+def sonoff_slot(flash: bytes) -> int:
+    """The app slot `flash` starts Sonoff's firmware from: the one its boot
+    selection names, or with none, ota_0, as the bootloader takes it."""
+    otadata = otadata_of(flash)
+    selected = dump_stock_flash.selected_ota_slot(flash[otadata.offset:otadata.offset + otadata.size], 2)
+    return 0 if selected is None else selected
+
+
 def built(dump: "Dump | Update") -> tuple[bytes, bytes]:
     """The test copy's flash and eFuses, made from the fetched dump: the same
-    bytes each time, for the same recipe."""
+    bytes each time, for the same recipe. One that starts Sonoff's firmware
+    from another slot than the recipe says (sonoff_slot) is refused: the
+    fault suite lists a copy by the recipe's, made or not."""
     if isinstance(dump, Update):
         flash = with_update(fetched(DUMPS[dump.donor]), dump)
     else:
@@ -464,6 +486,9 @@ def built(dump: "Dump | Update") -> tuple[bytes, bytes]:
             flash = running_from(flash, dump.runs_from)
     if len(flash) != FLASH_SIZE:
         raise SystemExit(f"{dump.url} is not a whole flash")
+    if sonoff_slot(flash) != dump.sonoff_slot:
+        raise SystemExit(f"{dump.url} starts Sonoff's firmware from ota_{sonoff_slot(flash)}, where its recipe "
+                         f"says ota_{dump.sonoff_slot} (Dump.runs_in)")
     # An emulated C3 is the revision its firmware needs, or its bootloader stops there.
     efuse = flashmap.esp32_efuse(dump.mac) if flashmap.chip_of(flash) == "esp32" else flashmap.esp32c3_efuse(
         dump.mac, flashmap.min_chip_revision(flash, flashmap.app_slots(flash)[0]))
@@ -492,21 +517,121 @@ def make(key: str, copy: str = "") -> Path:
         copy_device.remove(dump.mac)  # a real device's backup is left alone: it stops here
         print(f"{target} was made by an earlier version of this; it is made again "
               "(emu.sh --fresh puts an emulator that ran it on the new one).", file=sys.stderr)
-    backup.mkdir(parents=True, mode=0o700)
-    report = {"note": f"From the public dump {dump.url}, its identity made up."}
-    (backup / "flash.bin").write_bytes(flash)
-    (backup / "efuse.bin").write_bytes(efuse)
-    (backup / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    (backup / "README.txt").write_text(f"{report['note']}\nA test copy, for the emulator.\n", encoding="utf-8")
-    (target / "device.json").write_text(json.dumps({
-        "backed_up": time.strftime("%Y-%m-%d"), "ewelink_name": "Emulator test copy",
-        "mac": dump.mac, "stock_version": "", "test_copy_of": dump.url,
-        "product_model": kinds.find(key).example_product_model if kinds.find(key) else "",
-        **({"test_copy": copy} if copy else {}),   # its fault suite's results apart (fault_suite.device_copy)
-    }, indent=2) + "\n", encoding="utf-8")
-    for path in backup.iterdir():
-        path.chmod(0o400)
-    return target
+    # Made under another name, and put in place whole: a make that stops, or a second at the
+    # same time, never leaves a copy that is only part of one (complete).
+    records.DEVICES.mkdir(parents=True, exist_ok=True)
+    whole = target
+    clear_leftovers(whole)
+    target = Path(tempfile.mkdtemp(prefix=f"{whole.name}{MAKING}", dir=records.DEVICES))
+    try:
+        backup = target / "sonoff-backup"
+        backup.mkdir(mode=0o700)
+        report = {"note": f"From the public dump {dump.url}, its identity made up."}
+        (backup / "flash.bin").write_bytes(flash)
+        (backup / "efuse.bin").write_bytes(efuse)
+        (backup / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        (backup / "README.txt").write_text(f"{report['note']}\nA test copy, for the emulator.\n", encoding="utf-8")
+        (target / "device.json").write_text(json.dumps({
+            "backed_up": time.strftime("%Y-%m-%d"), "ewelink_name": "Emulator test copy",
+            "mac": dump.mac, "stock_version": "", "test_copy_of": dump.url,
+            "product_model": kinds.find(key).example_product_model if kinds.find(key) else "",
+            **({"test_copy": copy} if copy else {}),   # its fault suite's results apart (fault_suite.device_copy)
+        }, indent=2) + "\n", encoding="utf-8")
+        for path in backup.iterdir():
+            path.chmod(0o400)
+        os.replace(target, whole)
+    except OSError:   # another make put its own there first, or the folder is not empty
+        discard(target)
+        if not complete(whole):
+            raise
+    except BaseException:   # stopped part way: nothing of it left behind
+        discard(target)
+        raise
+    return whole
+
+
+# A test copy being made is in a folder named so, beside where it goes, until it is whole (make).
+MAKING = ".making-"
+# Seconds after which one is taken for a make that was killed: a make writes it in well under one.
+LEFTOVER_AGE = 600
+
+
+def discard(folder: Path) -> None:
+    """A copy made part way, or not put in place, removed: its backup's files
+    are read-only (make)."""
+    for path in (folder / "sonoff-backup").glob("*"):
+        path.chmod(0o600)
+    shutil.rmtree(folder, ignore_errors=True)
+
+
+def clear_leftovers(whole: Path) -> None:
+    """What a make of the copy at `whole` that was killed left beside it
+    (MAKING), removed once LEFTOVER_AGE has passed: not one being made now."""
+    for folder in whole.parent.glob(f"{whole.name}{MAKING}*"):
+        try:
+            old = time.time() - folder.stat().st_mtime > LEFTOVER_AGE
+        except OSError:
+            continue
+        if old:
+            discard(folder)
+
+
+def of_mac(mac: str) -> tuple[str, str] | None:
+    """The kind's key and test copy ("" for the first) whose made-up MAC `mac` is
+    (DUMPS, UPDATES, COPIES), or None for any other device."""
+    digits = mac.replace(":", "").replace("-", "").lower()
+    for key in sorted({*DUMPS, *UPDATES}):
+        for copy in ("", *COPIES.get(key, {})):
+            if recipe(key, copy).mac.replace(":", "").lower() == digits:
+                return key, copy
+    return None
+
+
+# What a test copy holds whole: make puts it in place only when it does.
+COMPLETE = ("device.json", "sonoff-backup/flash.bin", "sonoff-backup/efuse.bin", "sonoff-backup/report.json")
+
+
+def complete(target: Path) -> bool:
+    """Whether the test copy in `target` holds every file make writes."""
+    return all((target / name).is_file() for name in COMPLETE)
+
+
+def cached(dump: "Dump | Update") -> bool:
+    """Whether what a copy is made from is in CACHE already (donor included), so it
+    is made with no network."""
+    wanted = [dump, *([DUMPS[dump.donor]] if isinstance(dump, Update) else [])]
+    return all((CACHE / each.file).is_file()
+               and hashlib.sha256((CACHE / each.file).read_bytes()).hexdigest() == each.sha256 for each in wanted)
+
+
+def make_missing(mac: str, offline: bool = False) -> Path | None:
+    """The test copy under `mac`, where `mac` is one this module's recipes give
+    (of_mac) and the folder is not there yet: made, as the fault suite does for
+    a device it runs, so a gate's classic sample needs no step before it. None
+    for any other device, or one already there (make refreshes one that differs:
+    that is its own command's to ask). A copy that is there and not whole stops
+    the run, naming it. Where what it is made from cannot be fetched - `offline`,
+    or no answer - SystemExit says so, and how to make it where it can."""
+    found = of_mac(mac)
+    if found is None:
+        return None
+    key, copy = found
+    target = records.DEVICES / records.folder_name(mac)
+    if target.exists():
+        if not complete(target):
+            raise SystemExit(f"{target} is not a whole test copy (an earlier make stopped part way): remove it, "
+                             f"then python3 tools/espressif/emulator/public_dump.py {key}"
+                             f"{f' --copy {copy}' if copy else ''} makes it")
+        return None
+    how = f"python3 tools/espressif/emulator/public_dump.py {key}{f' --copy {copy}' if copy else ''}"
+    if offline and not cached(recipe(key, copy)):
+        raise SystemExit(f"the test copy of {mac} is not made, and what it is made from is not here and cannot be "
+                         f"fetched with AUTOFLASH_EMU_NO_CLOUD=1: make it where it can ({how})")
+    try:
+        return make(key, copy)
+    except (urllib.error.URLError, TimeoutError) as error:
+        raise SystemExit(f"the test copy of {mac} is not made: {recipe(key, copy).url} could not be fetched "
+                         f"({error}). Make it where it can: {how}") from None
 
 
 def main(argv: list[str] | None = None) -> int:

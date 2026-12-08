@@ -4,6 +4,7 @@ scenarios it lists. The names a device may go by are every suite's
 
 import contextlib
 import itertools
+import hashlib
 import json
 import os
 import struct
@@ -21,8 +22,43 @@ from tools.autoflash.routes import espressif, route_source
 from tools.autoflash.state import RunState
 from tools.espressif import app_desc
 from tools.espressif.emulator import fault_suite as fs
+from tools.repo import saved_starts
 
 MAC = "12:34:56:ab:cd:ef"
+
+
+def helper_flash(kind, helper_slot):
+    """A whole flash of `kind`'s layout with the helper in ota_<helper_slot>,
+    Sonoff's firmware in the other, the boot selection naming Sonoff's: as a
+    start saved past D5 holds them, before helper_started."""
+    from tools.autoflash import plans
+    from tools.autoflash.routes.espressif import images
+    layout = images.layout_of(kind)
+    flash = bytearray(b"\xff" * 0x400000)
+    for slot, name in ((helper_slot, fs.HELPER_PROJECT), (1 - helper_slot, "esp32_fw")):
+        at = layout.ota[slot] + app_desc.OFFSET
+        struct.pack_into("<I", flash, at, app_desc.MAGIC)
+        at += app_desc.FIELDS["project"][0]
+        flash[at:at + len(name) + 1] = name.encode() + b"\0"
+    flash[layout.otadata:layout.otadata + 0x2000] = plans.otadata_selecting(1 - helper_slot)
+    return flash
+
+
+def made_as_a_batch_makes_it(mac, kind, copy=""):
+    """The test copy `mac` of `kind` as a batch leaves it: its record, and its
+    starts past D5 (both clouds') saved with the helper where C2 put it, beside
+    Sonoff's firmware (records.DEVICES and fs.EMU patched by the caller)."""
+    records.device_dir(mac).mkdir(parents=True)
+    (records.device_dir(mac) / records.DEVICE_FILE).write_text(json.dumps(
+        {"product_model": kind.example_product_model, **({"test_copy": copy} if copy else {})}), encoding="utf-8")
+    from tools.espressif.emulator import public_dump
+    flash = helper_flash(kind, 1 - public_dump.recipe(kind.key, copy).sonoff_slot)
+    with mock.patch.object(fs, "MAC", mac), mock.patch.object(fs, "DEVICE", kind):
+        for stub in (False, True):
+            with mock.patch.object(fs, "STUB_CLOUD", stub):
+                start = fs.EMU / "saved" / fs.saved(fs.AFTER_CLOUD["sonoff>tasmota"][0]) / "flash.bin"
+            start.parent.mkdir(parents=True)
+            start.write_bytes(bytes(flash))
 # A command in the emulator that answered nothing, as sh() gives it.
 ANSWERED = mock.Mock(returncode=0, stdout="", stderr="")
 
@@ -330,34 +366,25 @@ class SavedDeviceTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def stale(self, made, todo):
-        # A saved device's name from its route; its firmware as prep recorded it.
+    def stale(self, made, start="suite-esphome"):
+        # A saved device by its name in the suite; its firmware as prep recorded it: why it is stale, if so.
         with tempfile.TemporaryDirectory() as emu:
-            start = Path(emu) / "saved" / fs.saved("suite-esphome")
-            start.mkdir(parents=True)
+            folder = Path(emu) / "saved" / fs.saved(start)
+            folder.mkdir(parents=True)
             if made is not None:
-                (start / "firmware.json").write_text(made, encoding="utf-8")
+                (folder / "firmware.json").write_text(made, encoding="utf-8")
             with mock.patch.object(fs, "EMU", Path(emu)), \
                     mock.patch.object(fs, "installs", return_value={"version": "2"}):
-                return fs.stale_starts(todo)
+                return fs.start_problems({start}).get(start)
 
     def test_a_batch_is_told_when_a_saved_device_is_not_on_this_checkout_s_firmware(self):
         # Seen: ESPHome moved on and every esphome> scenario still started from
         # the release before, passing, until the tool began offering it an update.
-        todo = [{"route": "esphome>tasmota", "fault": "crash"}]
-        name = fs.saved("suite-esphome")
-        self.assertEqual(self.stale('{"version": "1"}', todo), [name])
-        self.assertEqual(self.stale(None, todo), [name])
-        self.assertEqual(self.stale("not json", todo), [name])
-        self.assertEqual(self.stale('{"version": "2"}', todo), [])
+        for made in ('{"version": "1"}', None, "not json"):
+            self.assertRegex(self.stale(made), "firmware", made)
+        self.assertIsNone(self.stale('{"version": "2"}'))
 
-    def test_a_batch_refuses_to_start_from_one(self):
-        with mock.patch.object(fs, "scenarios", return_value=[{"id": "a", "route": "esphome>tasmota", "fault": "crash"}]), \
-                mock.patch.object(fs.fault_verdicts, "latest", return_value={}), mock.patch.object(fs, "LOGS"), \
-                mock.patch.object(fs, "stale_starts", return_value=["suite-esphome"]), \
-                mock.patch.object(fs, "worker", side_effect=AssertionError("a scenario was run")):
-            with self.assertRaisesRegex(SystemExit, "suite-esphome.*Run prep"):
-                fs.batch()
+    # What a batch does about a start not ready: SavedStartsTests.
 
     def untrusting(self, saved: dict[str, dict[str, bytes]], rsa: bool, cas: dict[str, bytes]):
         """untrusting_starts over saved devices {name: {path: flash}}, of a device whose
@@ -416,15 +443,6 @@ class SavedDeviceTests(unittest.TestCase):
                  "suite-tasmota": {backup.format("12-34-56-ab-cd-ef"): b"sonoff COOLKIT"}}
         self.assertEqual(self.untrusting(saved, False, {"stub-cloud": b"EC"}), [])
 
-    def test_a_stub_batch_refuses_to_start_from_one(self):
-        with mock.patch.object(fs, "scenarios", return_value=[{"id": "a", "route": "tasmota>sonoff", "fault": "crash"}]), \
-                mock.patch.object(fs.fault_verdicts, "latest", return_value={}), mock.patch.object(fs, "LOGS"), \
-                mock.patch.object(fs, "stale_starts", return_value=[]), mock.patch.object(fs, "STUB_CLOUD", True), \
-                mock.patch.object(fs, "untrusting_starts", return_value=["stub-suite-tasmota"]), \
-                mock.patch.object(fs, "worker", side_effect=AssertionError("a scenario was run")):
-            with self.assertRaisesRegex(SystemExit, "stub-suite-tasmota.*Run prep"):
-                fs.batch()
-
     def test_the_connection_log_says_each_connection_once_up_and_once_gone(self):
         session = "ipv4 2 tcp 6 300 ESTABLISHED src=192.168.60.50 dst=192.0.2.81 sport=50280 dport=443 "
         closing = "ipv4 2 tcp 6 10 CLOSE src=192.168.60.50 dst=192.0.2.81 sport=50280 dport=443 "
@@ -459,7 +477,7 @@ class SavedDeviceTests(unittest.TestCase):
             while not todo.empty():
                 ran.append(todo.get()["id"])
         with mock.patch.object(fs, "scenarios", return_value=rows), mock.patch.object(fs.fault_verdicts, "latest", return_value={}), \
-                mock.patch.object(fs, "LOGS"), mock.patch.object(fs, "stale_starts", return_value=[]), \
+                mock.patch.object(fs, "LOGS"), mock.patch.object(fs, "own_copy"), mock.patch.object(fs.saved_starts, "ensure"), \
                 mock.patch.object(fs, "STUB_CLOUD", False), mock.patch.object(fs, "NO_CLOUD", False), \
                 mock.patch.dict(fs.os.environ, {"AUTOFLASH_EMU_CONNECTION_LOG": "0"}), \
                 mock.patch.object(fs, "cloud_workers", return_value=1), mock.patch.object(fs, "worker", worker), \
@@ -519,7 +537,7 @@ class SavedDeviceTests(unittest.TestCase):
                    mock.patch.object(fs, "report", side_effect=lambda: events.append(("report",))),
                    mock.patch.object(fs, "scenarios", return_value=[]),
                    mock.patch.object(fs.fault_verdicts, "latest", return_value={}),
-                   mock.patch.object(fs, "LOGS"), mock.patch.object(fs, "stale_starts", return_value=[]),
+                   mock.patch.object(fs, "LOGS"), mock.patch.object(fs, "own_copy"), mock.patch.object(fs.saved_starts, "ensure"),
                    mock.patch.object(fs, "STUB_CLOUD", False), mock.patch.object(fs, "NO_CLOUD", False),
                    mock.patch.object(fs, "FIRST", 71),
                    mock.patch.dict(fs.os.environ, {"AUTOFLASH_EMU_CONNECTION_LOG": "0", "AUTOFLASH_EMU_ANY_WORKERS": "0"}),
@@ -587,7 +605,7 @@ class SavedDeviceTests(unittest.TestCase):
                                      side_effect=lambda *names, **_: events.append(("stop", names)) or True),
                    mock.patch.object(fs, "report"), mock.patch.object(fs, "scenarios", return_value=[]),
                    mock.patch.object(fs.fault_verdicts, "latest", return_value={}),
-                   mock.patch.object(fs, "LOGS"), mock.patch.object(fs, "stale_starts", return_value=[]),
+                   mock.patch.object(fs, "LOGS"), mock.patch.object(fs, "own_copy"), mock.patch.object(fs.saved_starts, "ensure"),
                    mock.patch.object(fs, "STUB_CLOUD", False), mock.patch.object(fs, "NO_CLOUD", False),
                    mock.patch.object(fs, "FIRST", 81),
                    mock.patch.dict(fs.os.environ, {"AUTOFLASH_EMU_CONNECTION_LOG": "0", "AUTOFLASH_EMU_ANY_WORKERS": "0"}),
@@ -616,7 +634,7 @@ class SavedDeviceTests(unittest.TestCase):
         self.assertEqual(events[-2:], [("send",), ("report",)])
     def test_a_batch_told_to_stop_ends_each_of_its_emulators_and_the_api_beside_it(self):
         with mock.patch.object(fs, "scenarios", return_value=[]), mock.patch.object(fs.fault_verdicts, "latest", return_value={}), \
-                mock.patch.object(fs, "LOGS"), mock.patch.object(fs, "stale_starts", return_value=[]), \
+                mock.patch.object(fs, "LOGS"), mock.patch.object(fs, "own_copy"), mock.patch.object(fs.saved_starts, "ensure"), \
                 mock.patch.object(fs, "STUB_CLOUD", False), mock.patch.object(fs, "NO_CLOUD", False), \
                 mock.patch.object(fs, "FIRST", 71), \
                 mock.patch.dict(fs.os.environ, {"AUTOFLASH_EMU_CONNECTION_LOG": "0", "AUTOFLASH_EMU_ANY_WORKERS": "0"}), \
@@ -962,8 +980,7 @@ class SavedDeviceTests(unittest.TestCase):
                 taken.append(todo.get())
         with mock.patch.object(fs, "scenarios", return_value=rows), \
                 mock.patch.object(fs.fault_verdicts, "latest", return_value={}), \
-                mock.patch.object(fs, "LOGS"), mock.patch.object(fs, "stale_starts", return_value=[]), \
-                mock.patch.object(fs, "untrusting_starts", return_value=[]), \
+                mock.patch.object(fs, "LOGS"), mock.patch.object(fs, "own_copy"), mock.patch.object(fs.saved_starts, "ensure"), \
                 mock.patch.object(fs, "STUB_CLOUD", True), mock.patch.object(fs, "FIRST", 1), \
                 mock.patch.object(fs, "worker", worker), \
                 mock.patch.dict(fs.os.environ, {"AUTOFLASH_EMU_STUB_WORKERS": "2"}), \
@@ -986,8 +1003,7 @@ class SavedDeviceTests(unittest.TestCase):
             while not todo.empty():
                 ran.append(todo.get()["id"])
         with mock.patch.object(fs, "scenarios", return_value=rows), mock.patch.object(fs.fault_verdicts, "latest", return_value={}), \
-                mock.patch.object(fs, "LOGS"), mock.patch.object(fs, "stale_starts", return_value=[]), \
-                mock.patch.object(fs, "untrusting_starts", return_value=[]), \
+                mock.patch.object(fs, "LOGS"), mock.patch.object(fs, "own_copy"), mock.patch.object(fs.saved_starts, "ensure"), \
                 mock.patch.object(fs, "STUB_CLOUD", True), mock.patch.object(fs, "worker", worker), \
                 mock.patch.dict(fs.os.environ, {"AUTOFLASH_EMU_STUB_WORKERS": "1"}), \
                 mock.patch.object(fs.time, "sleep"), mock.patch.object(fs, "report"), \
@@ -1013,8 +1029,7 @@ class SavedDeviceTests(unittest.TestCase):
             with mock.patch.object(fs, "scenarios", return_value=rows), \
                     mock.patch.object(fs.fault_verdicts, "latest", return_value={}), \
                     mock.patch.object(fs, "LOGS"), \
-                    mock.patch.object(fs, "stale_starts", side_effect=lambda todo: checked.extend(todo) or []), \
-                    mock.patch.object(fs, "untrusting_starts", return_value=[]), \
+                    mock.patch.object(fs, "own_copy"), mock.patch.object(fs.saved_starts, "ensure", side_effect=lambda needs, todo, *rest, **more: checked.extend(todo)), \
                     mock.patch.object(fs, "STUB_CLOUD", True), mock.patch.object(fs, "worker", worker), \
                     mock.patch.dict(fs.os.environ, {"AUTOFLASH_EMU_STUB_WORKERS": "1"}), \
                     mock.patch.object(fs.time, "sleep"), mock.patch.object(fs, "report"), \
@@ -1034,8 +1049,7 @@ class SavedDeviceTests(unittest.TestCase):
                 ran.append(todo.get()["id"])
         with mock.patch.object(fs, "scenarios", return_value=rows), \
                 mock.patch.object(fs.fault_verdicts, "latest", return_value=retired), \
-                mock.patch.object(fs, "LOGS"), mock.patch.object(fs, "stale_starts", return_value=[]), \
-                mock.patch.object(fs, "untrusting_starts", return_value=[]), \
+                mock.patch.object(fs, "LOGS"), mock.patch.object(fs, "own_copy"), mock.patch.object(fs.saved_starts, "ensure"), \
                 mock.patch.object(fs, "STUB_CLOUD", True), mock.patch.object(fs, "worker", worker), \
                 mock.patch.dict(fs.os.environ, {"AUTOFLASH_EMU_STUB_WORKERS": "1"}), \
                 mock.patch.object(fs.time, "sleep"), mock.patch.object(fs, "report"), \
@@ -1046,17 +1060,16 @@ class SavedDeviceTests(unittest.TestCase):
         said = [call.args[0] for call in printed.call_args_list if call.args]
         self.assertEqual(sum("EMULATOR-LOST-AGAIN" in line and ": a." in line for line in said), 1)
 
-    def test_a_batch_refused_for_stale_saved_devices_has_said_nothing_of_retired_scenarios(self):
+    def test_a_batch_refused_for_saved_devices_not_ready_has_said_nothing_of_retired_scenarios(self):
         rows = [{"id": "a", "route": "sonoff>tasmota", "step": "D1", "fault": "crash", "arg": 60}]
         retired = {"a": {"id": "a", "verdict": "EMULATOR-LOST-AGAIN"}}
         with mock.patch.object(fs, "scenarios", return_value=rows), \
                 mock.patch.object(fs.fault_verdicts, "latest", return_value=retired), \
-                mock.patch.object(fs, "LOGS"), mock.patch.object(fs, "refuse_named_before"), \
-                mock.patch.object(fs, "stale_starts", return_value=["suite-esphome"]), \
+                mock.patch.object(fs, "LOGS"), mock.patch.object(fs.saved_starts, "ensure", side_effect=SystemExit("refused")), \
                 mock.patch.object(fs.scenario_times, "times", return_value={}), \
                 mock.patch("builtins.print") as printed, self.assertRaises(SystemExit):
             fs.batch()
-        self.assertFalse(printed.called)   # a batch that does not start does not announce its retired ones
+        self.assertFalse([call for call in printed.call_args_list if "EMULATOR-LOST-AGAIN" in str(call)])   # a batch that does not start does not announce its retired ones
 
     def numbered(self, first, stub, running=frozenset()):
         """The instances a batch's workers are given, each with whether it is a cloud one."""
@@ -1067,8 +1080,7 @@ class SavedDeviceTests(unittest.TestCase):
             given.append((n, cloud))
         with mock.patch.object(fs, "scenarios", return_value=rows), \
                 mock.patch.object(fs.fault_verdicts, "latest", return_value={}), \
-                mock.patch.object(fs, "LOGS"), mock.patch.object(fs, "stale_starts", return_value=[]), \
-                mock.patch.object(fs, "untrusting_starts", return_value=[]), \
+                mock.patch.object(fs, "LOGS"), mock.patch.object(fs, "own_copy"), mock.patch.object(fs.saved_starts, "ensure"), \
                 mock.patch.object(fs, "STUB_CLOUD", stub), mock.patch.object(fs, "FIRST", first), \
                 mock.patch.object(fs, "worker", worker), mock.patch.object(fs, "cloud_workers", return_value=1), \
                 mock.patch.object(fs.TUNER, "most", 2), mock.patch.object(fs, "log_connections"), \
@@ -1092,9 +1104,8 @@ class SavedDeviceTests(unittest.TestCase):
             with self.subTest(kind=kind.key), mock.patch.object(fs, "DEVICE", kind), \
                     mock.patch.object(fs, "scenarios", return_value=rows), \
                     mock.patch.object(fs.fault_verdicts, "latest", return_value={}), \
-                    mock.patch.object(fs, "LOGS"), mock.patch.object(fs, "stale_starts", return_value=[]), \
-                    mock.patch.object(fs, "untrusting_starts", return_value=[]), \
-                    mock.patch.object(fs, "STUB_CLOUD", True), mock.patch.object(fs, "FIRST", 81), \
+                    mock.patch.object(fs, "LOGS"), mock.patch.object(fs, "own_copy"), mock.patch.object(fs.saved_starts, "ensure"), \
+                        mock.patch.object(fs, "STUB_CLOUD", True), mock.patch.object(fs, "FIRST", 81), \
                     mock.patch.object(fs, "worker", lambda n, *rest: given.append(n)), \
                     mock.patch.object(fs, "log_connections"), \
                     mock.patch.object(fs.emulator_instances, "running", return_value=set()), \
@@ -1114,9 +1125,13 @@ class SavedDeviceTests(unittest.TestCase):
             self.numbered(1, stub=True, running={2})
         self.assertIn("--first-instance 3", str(refused.exception))
 
-    def test_runs_that_start_from_no_converted_device_ask_nothing_of_it(self):
-        self.assertEqual(self.stale('{"version": "1"}', [{"route": "sonoff>esphome", "fault": "crash"},
-                                                         {"route": "esphome>sonoff", "fault": "legacy"}]), [])
+    def test_a_stock_device_or_one_past_d5_is_made_with_the_helper_it_carries_not_a_converted_firmware(self):
+        # Sonoff's firmware is not this checkout's to change, but the helper in it is: its pin only, so
+        # a pin of Tasmota or ESPHome moving leaves them be, and the helper's remakes them.
+        recipes = fs.start_recipes()
+        for start in ("suite-stockC2-tasmota", "suite-stockC2-esphome", "suite-afterD5-tasmota", "suite-afterD5-esphome"):
+            self.assertEqual(set(recipes[start]), {"bridge"}, start)
+        self.assertEqual(recipes["suite-afterD5-tasmota"], recipes["suite-stockC2-esphome"])
 
     def test_a_starting_device_is_kept_only_when_its_run_got_there(self):
         # All six once listed as saved, each run stopped at "Discovering the device".
@@ -1144,21 +1159,6 @@ class SavedDeviceTests(unittest.TestCase):
             before = self.saved_as("12:34:56:00:11:22")
             (Path(emu) / "saved" / before / "captures/devices/12-34-56-ab-cd-ef").mkdir(parents=True)
             self.assertEqual(self.saved_as("12:34:56:00:11:22"), before)
-
-    def test_a_batch_refuses_starts_saved_under_the_names_before(self):
-        # Under those names one device's could be another's: prep again.
-        for old in ("stub-suite-esphome", "stub-suite-esphome-cdef"):
-            with self.subTest(old=old), tempfile.TemporaryDirectory() as emu, \
-                    mock.patch.object(fs, "EMU", Path(emu)), mock.patch.object(fs, "STUB_CLOUD", True), \
-                    mock.patch.object(fs, "MAC", MAC), mock.patch.object(fs, "DEVICE", kinds.SONOFF_S60), \
-                    mock.patch.object(fs, "scenarios", return_value=[]), mock.patch.object(fs, "LOGS", Path(emu)), \
-                    mock.patch.object(fs, "worker", side_effect=AssertionError("a scenario was run")):
-                (Path(emu) / "saved" / old).mkdir(parents=True)
-                with self.assertRaisesRegex(SystemExit, rf"as before.*{old}\. .*Run prep again"):
-                    fs.batch()
-                # Made again under the new name, the old one is let be.
-                (Path(emu) / "saved" / fs.saved("suite-esphome")).mkdir()
-                fs.refuse_named_before()
 
     def test_two_kinds_prepped_in_one_tree_take_names_of_their_own(self):
         # Seen: a POW Elite's and a Dual R3's prep side by side in one tree both
@@ -1601,10 +1601,24 @@ class ScenarioTests(unittest.TestCase):
         self.assertGreater(fs.fault_wait(180), 180)
         self.assertEqual(fs.fault_wait("once"), 120)
 
-    def test_an_updates_earlier_release_is_never_stale(self):
-        with mock.patch.object(fs, "converted_start", side_effect=AssertionError("asked")):
-            self.assertEqual(fs.stale_starts([{"route": "update>tasmota", "fault": "deviceoff"},
-                                               {"route": "update>esphome", "fault": "deviceoff"}]), [])
+    def test_an_updates_start_is_made_with_the_earlier_release_it_names_not_this_checkouts_pins(self):
+        # Its copy of the converted device's firmware.json claimed the current pins.
+        recipes = fs.start_recipes()
+        self.assertEqual(recipes["suite-esphome-earlier"], {"release": fs.EARLIER_RELEASE})
+        self.assertEqual(recipes["suite-tasmota-earlier"], {"earlier": fs.earlier_tasmota_pins(fs.DEVICE)[0]["tag"]})
+        self.assertNotIn(recipes["suite-tasmota-earlier"], (fs.installs("tasmota"), fs.installs("esphome")))
+
+    def test_an_update_start_made_for_another_earlier_release_or_with_the_current_pins_is_stale(self):
+        with tempfile.TemporaryDirectory() as emu, mock.patch.object(fs, "EMU", Path(emu)):
+            starts = set()
+            for start, made in (("suite-esphome-earlier", {"release": "v0.0.1"}),
+                                ("suite-tasmota-earlier", fs.installs("tasmota")),
+                                ("suite-tasmota", fs.installs("tasmota"))):
+                folder = Path(emu) / "saved" / fs.saved(start)
+                folder.mkdir(parents=True)
+                fs.saved_starts.write_recipe(folder, made)
+                starts.add(start)
+            self.assertEqual(sorted(fs.start_problems(starts)), ["suite-esphome-earlier", "suite-tasmota-earlier"])
 
     def test_a_silent_start_looked_at_as_the_next_begins_is_still_a_brick(self):
         # ESPHome's bootloader on an S60 with no table prints nothing: looked
@@ -1902,8 +1916,9 @@ class ScenarioTests(unittest.TestCase):
         self.assertEqual(fs.RESTARTS["tasmota"], [{"event": "phase", "phase": "tasmota-restart"}])
 
     def test_the_way_back_from_the_installer_starts_on_no_converted_device(self):
-        # Seen on the first batch: stale_starts took "installer" for a firmware (KeyError).
-        self.assertEqual(fs.stale_starts([{"route": "installer>sonoff", "fault": "deviceoff"}]), [])
+        # Seen on the first batch: the staleness check took "installer" for a firmware (KeyError).
+        start = fs.start_of({"route": "installer>sonoff", "step": "R1", "fault": "deviceoff"})
+        self.assertNotIn(fs.start_recipes()[start], (fs.installs("tasmota"), fs.installs("esphome")))
 
     def test_an_identity_a_device_keeps_in_its_backup_alone_is_not_cut(self):
         # A BASICR4's (ais SDK): I1 and S1 write none, and the points never came.
@@ -3278,7 +3293,7 @@ class ScenarioTests(unittest.TestCase):
     def test_a_saved_device_is_made_with_no_api_beside_it(self):
         # A conversion sends no readout: an API beside it would be a container for nothing.
         import inspect
-        self.assertIn('"--no-api"', inspect.getsource(fs.make_start))
+        self.assertIn('"--no-api"', inspect.getsource(fs.run_start))
 
     def test_prep_refuses_an_instance_in_use_and_leaves_the_saved_devices(self):
         with mock.patch.object(fs.emulator_instances, "running", return_value={1}), \
@@ -3292,17 +3307,10 @@ class ScenarioTests(unittest.TestCase):
     def test_the_device_saved_past_the_cloud_starts_the_helper(self):
         # Saved after D5, it started Sonoff's firmware, and every step after
         # sent the installer again through the cloud (2026-11-24).
-        import tempfile
         from tools.autoflash import plans
         from tools.autoflash.routes.espressif import images
         layout = images.layout_of(fs.DEVICE)
-        flash = bytearray(b"\xff" * 0x400000)
-        for slot, name in ((0, fs.HELPER_PROJECT), (1, "esp32_fw")):
-            at = layout.ota[slot] + app_desc.OFFSET
-            struct.pack_into("<I", flash, at, app_desc.MAGIC)
-            at += app_desc.FIELDS["project"][0]
-            flash[at:at + len(name) + 1] = name.encode() + b"\0"
-        flash[layout.otadata:layout.otadata + 0x2000] = plans.otadata_selecting(1)
+        flash = helper_flash(fs.DEVICE, 0)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "flash.bin"
             path.write_bytes(bytes(flash))
@@ -3311,6 +3319,16 @@ class ScenarioTests(unittest.TestCase):
             saved = path.read_bytes()
         self.assertEqual(saved[layout.otadata:layout.otadata + 0x2000], plans.otadata_selecting(0))
         self.assertEqual(saved[:layout.otadata], bytes(flash[:layout.otadata]))
+
+    def test_a_start_past_d5_whose_helper_is_not_where_the_list_says_is_refused(self):
+        # The scenarios are listed by the slot Sonoff's firmware starts from
+        # (helper_moves): a start that disagrees would run another list.
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "flash.bin"
+            path.write_bytes(bytes(helper_flash(fs.DEVICE, 1)))   # the S60's helper goes in ota_0
+            with self.assertRaisesRegex(SystemExit, r"the helper is in ota_1, not beside Sonoff's firmware in ota_1"):
+                fs.helper_started(path)
+            self.assertEqual(path.read_bytes(), bytes(helper_flash(fs.DEVICE, 1)))
 
     def test_prep_says_how_to_clear_old_trees_and_images(self):
         # As the Beken suite's prep does: one line, where there is much to clear.
@@ -3744,22 +3762,56 @@ class EndChecksTests(unittest.TestCase):
         # --no-api: no API container beside it to wait for at a TERM, which never existed.
         self.assertEqual(sc.crew._containers, {"autoflash-emu-24"})
 
-    def test_a_starting_devices_emulator_is_no_more_the_batchs_to_stop_once_its_run_has_ended(self):
-        # The run's exit trap stopped it: left registered, a TERM later would wait out its deadline for it.
+    def start_made(self, got_there=True, existing=b"old"):
+        """make_start("start") with its run stood in for (its emulator never started): what the crew had
+        registered as it ran, and the start's flash after (None where there is none)."""
         crew = fs.batch_workers.printing()
-        registered = []
+        registered, said = [], []
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fs, "OUT", Path(tmp)), \
                 mock.patch.object(fs, "EMU", Path(tmp) / "emu"), \
                 mock.patch.object(fs.emulator_cap, "take", return_value=[24]), \
                 mock.patch.object(fs.emulator_cap, "hold", return_value=True), \
                 mock.patch.object(fs, "DeviceMonitor"), mock.patch.object(fs, "device_internet"), \
                 mock.patch.object(fs, "device_product", return_value="p"), \
-                mock.patch.object(fs, "prepared", return_value=True), \
-                mock.patch.object(fs.batch_workers.Workers, "run_group",
-                                  side_effect=lambda *a, **k: registered.append(set(crew._containers)) or 0):
-            fs.make_start("start", ["--fresh"], crew)
+                mock.patch.object(fs, "prepared", return_value=got_there):
+            final = Path(tmp) / "emu" / "saved" / fs.saved("start")
+            if existing:
+                final.mkdir(parents=True)
+                (final / "flash.bin").write_bytes(existing)
+
+            def run(*args, **options):
+                registered.append(set(crew._containers))
+                making = fs.saved_starts.making(final)
+                making.mkdir(parents=True, exist_ok=True)
+                (making / "flash.bin").write_bytes(b"new")
+                return 0
+            with mock.patch.object(fs.batch_workers.Workers, "run_group", side_effect=run):
+                try:
+                    fs.make_start("start", ["--fresh"], crew, recipe={"v": 1}, finish=lambda path: (path / "finished").touch())
+                except SystemExit as stopped:
+                    said.append(str(stopped))
+                finally:
+                    flash = final / "flash.bin"
+                    after = (flash.read_bytes() if flash.exists() else None,
+                             (final / "finished").exists(), fs.saved_starts.making(final).exists(),
+                             fs.saved_starts.recipe_problem(final, {"v": 1}) is None if final.exists() else None)
+        self.said = said
+        return registered, crew, after
+
+    def test_a_starting_devices_emulator_is_no_more_the_batchs_to_stop_once_its_run_has_ended(self):
+        # The run's exit trap stopped it: left registered, a TERM later would wait out its deadline for it.
+        registered, crew, _ = self.start_made()
         self.assertEqual(registered, [{"autoflash-emu-24"}])
         self.assertEqual(crew._containers, set())
+
+    def test_a_start_made_takes_the_place_of_the_one_before_whole_with_its_recipe(self):
+        _, _, (flash, finished, making, recipe) = self.start_made()
+        self.assertEqual((flash, finished, making, recipe), (b"new", True, False, True))
+
+    def test_a_start_whose_run_did_not_get_there_leaves_the_one_that_was_ready(self):
+        _, _, (flash, finished, making, recipe) = self.start_made(got_there=False)
+        self.assertRegex(self.said[0], "NOT MADE")
+        self.assertEqual((flash, finished, making), (b"old", False, False))
 
     def test_a_run_that_is_sent_to_an_api_has_the_api_container_in_the_registry_too(self):
         sc = fs.Scenario(24, {"id": "x", "route": "sonoff>readout", "step": "start", "fault": "none",
@@ -4806,7 +4858,8 @@ class DeviceRoutesTests(unittest.TestCase):
             start.mkdir(parents=True)
             (start / "flash.bin").write_bytes(bytes(fs.APP0_OFFSET + 16))
             fs.prep_update()
-            saved = sorted(path.name.split("@")[0] for path in (Path(emu) / "saved").iterdir() if path != start)
+            saved = sorted(path.name.split("@")[0] for path in (Path(emu) / "saved").iterdir()
+                           if path != start and not path.name.startswith("."))
         return saved + made, " ".join(str(call.args[0]) for call in said.call_args_list)
 
     def test_prep_update_makes_only_the_update_starts_a_device_has(self):
@@ -4846,7 +4899,8 @@ class DeviceRoutesTests(unittest.TestCase):
     def test_prep_makes_the_no_backup_start_only_where_the_device_has_its_route(self):
         for kind, made in ((kinds.SONOFF_S60, True), (kinds.SONOFF_BASICR4, False)):
             with self.subTest(kind=kind.key), mock.patch.object(fs, "DEVICE", kind), \
-                    mock.patch.object(fs, "ROUTES", fs.routes_for(kind)), \
+                    mock.patch.object(fs, "ROUTES", fs.routes_for(kind)), tempfile.TemporaryDirectory() as emu, \
+                    mock.patch.object(fs, "EMU", Path(emu)), mock.patch.object(fs, "prep_crew"), \
                     mock.patch.object(fs, "make_start"), mock.patch.object(fs, "helper_started"), \
                     mock.patch.object(fs, "converted_start", return_value=Path(os.devnull)), \
                     mock.patch.object(Path, "write_text"), mock.patch.object(fs.prune_captures, "suggest"), \
@@ -4890,7 +4944,8 @@ class DeviceRoutesTests(unittest.TestCase):
             with self.subTest(kind.key), mock.patch.object(fs, "DEVICE", kind):
                 self.assertEqual(fs.installs("esphome"), {"image": pins[kind.key]["esphome"],
                                                           "bootloader": pins[kind.chip]["bootloader"]})
-                self.assertEqual(fs.installs("tasmota"), pins[kind.chip]["tasmota"])
+                self.assertEqual(fs.installs("tasmota"),
+                                 {key: value for key, value in pins[kind.chip]["tasmota"].items() if key != "earlier"})
 
     def test_the_own_table_only_where_there_is_a_temporary_one(self):
         for kind in (kinds.SONOFF_S60, kinds.SONOFF_POW_ELITE):
@@ -4979,10 +5034,8 @@ class DeviceRoutesTests(unittest.TestCase):
             self.assertFalse(fs.own_template({"NAME": "Sonoff-THR320D"}, {"Module": {"1": "Sonoff Basic"}}))
 
     def test_its_start_counts_as_the_tasmota_one(self):
-        with mock.patch.object(fs, "installs", side_effect=lambda target: {"tasmota": {"v": 1}}[target]), \
-                mock.patch.object(fs, "converted_start", return_value=Path("/nonexistent")):
-            self.assertEqual(fs.stale_starts([{"route": "nobackup>sonoff", "fault": "deviceoff"}]),
-                             [fs.saved("suite-tasmota-nobackup")])
+        with mock.patch.object(fs, "installs", side_effect=lambda target: {"v": 1}):
+            self.assertEqual(fs.start_recipes()["suite-tasmota-nobackup"], {"v": 1})
 
 
 class ReaddressTests(unittest.TestCase):
@@ -5121,6 +5174,55 @@ class ReaddressTests(unittest.TestCase):
 
 
 
+class ListedBeforeAndAfterTests(unittest.TestCase):
+    """A device's scenarios are the same before its test copy and starts are
+    made and after (helper_moves, by sonoff_slot)."""
+
+    def test_the_helper_moves_where_sonoff_starts_from_ota_1(self):
+        from tools.espressif.emulator import public_dump
+        for (key, copy), moves in {("sonoff-s60", ""): True, ("sonoff-s60", "ota0"): False,
+                                   ("sonoff-pow-elite", ""): False, ("sonoff-pow-elite", "1.2.0"): False,
+                                   ("sonoff-basicr4", ""): False}.items():
+            with self.subTest(key=key, copy=copy), mock.patch.object(fs, "MAC", public_dump.recipe(key, copy).mac):
+                self.assertIs(fs.helper_moves(), moves)
+        # Without a device (list, --kind): its kind's first test copy's.
+        for kind, moves in ((kinds.SONOFF_S60, True), (kinds.SONOFF_POW_ELITE, False)):
+            with mock.patch.object(fs, "MAC", None), mock.patch.object(fs, "DEVICE", kind):
+                self.assertIs(fs.helper_moves(), moves)
+
+    def test_any_other_device_by_its_backup(self):
+        from tools.espressif.emulator import public_dump
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(records, "DEVICES", Path(tmp)), \
+                mock.patch.object(fs, "MAC", MAC), \
+                mock.patch.object(public_dump, "sonoff_slot", side_effect=lambda flash: flash[0]):
+            backup = records.device_dir(MAC) / records.BACKUP
+            backup.mkdir(parents=True)
+            for slot in (0, 1):
+                (backup / "flash.bin").write_bytes(bytes([slot]))
+                self.assertIs(fs.helper_moves(), slot == 1)
+
+    def test_a_copys_list_is_the_same_before_it_and_its_starts_are_made_and_after(self):
+        # Seen: a POW Elite batch in a fresh tree listed S1self, its helper
+        # taken to move; once its start past D5 was saved, a second listed
+        # neither S1self nor R1self.
+        from tools.espressif.emulator import public_dump
+        for key in sorted({*public_dump.DUMPS, *public_dump.UPDATES}):
+            for copy in ("", *public_dump.COPIES.get(key, {})):
+                mac = public_dump.recipe(key, copy).mac
+                with self.subTest(key=key, copy=copy), tempfile.TemporaryDirectory() as tmp, \
+                        mock.patch.object(records, "DEVICES", Path(tmp, "devices")), \
+                        mock.patch.object(fs, "EMU", Path(tmp, "emulation")):
+                    lists = []
+                    for made in (False, True):
+                        if made:
+                            made_as_a_batch_makes_it(mac, kinds.find(key), copy)
+                        kind = fs.device_kind(mac)
+                        with mock.patch.object(fs, "MAC", mac), mock.patch.object(fs, "DEVICE", kind), \
+                                mock.patch.object(fs, "ROUTES", fs.routes_for(kind)):
+                            lists.append([sc["id"] for sc in fs.scenarios()])
+                    self.assertEqual(lists[0], lists[1])
+
+
 class SpreadTests(unittest.TestCase):
     """One list across devices that share it (spread)."""
 
@@ -5225,24 +5327,14 @@ class SpreadTests(unittest.TestCase):
             self.assertEqual([laid in files[kind] for kind in (pow_elite, powct)], [True, True], laid)
         self.assertEqual(sum("sonoff>tasmota:F2:outage-30" in ids for ids in files.values()), 1)
 
-    def test_a_device_with_no_start_past_d5_is_refused(self):
+    def test_a_device_with_no_backup_is_refused(self):
         # Without it, whether its helper moves would be guessed.
         mac = "12:34:56:ab:cd:01"
-        with tempfile.TemporaryDirectory() as emu, mock.patch.object(fs, "EMU", Path(emu)), \
-                mock.patch.object(fs, "STUB_CLOUD", True), \
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(records, "DEVICES", Path(tmp)), \
                 mock.patch.object(fs, "device_kind", return_value=kinds.SONOFF_POW_ELITE), \
                 mock.patch.object(fs, "device_copy", return_value=""):
-            with self.assertRaisesRegex(ValueError, rf"^{mac}: no stub-suite-afterD5-tasmota@sonoff-pow-elite-cd01 "
-                                                    rf"saved.* first$"):
-                fs.spread([mac], where=Path(emu))
-            # Made for the real cloud alone, which a stub batch would refuse.
-            real = Path(emu, "saved/suite-afterD5-tasmota@sonoff-pow-elite-cd01/flash.bin")
-            real.parent.mkdir(parents=True)
-            real.write_bytes(b"")
-            with self.assertRaisesRegex(ValueError, r"prep --stub-cloud first \(only "
-                                                    r"suite-afterD5-tasmota@sonoff-pow-elite-cd01 is, the real cloud's\)"):
-                fs.spread([mac], where=Path(emu))
-            self.assertTrue(fs.STUB_CLOUD)
+            with self.assertRaisesRegex(ValueError, rf"^{mac}: no Sonoff backup, which says whether its helper moves$"):
+                fs.spread([mac], where=Path(tmp))
 
     def test_a_scenario_named_in_no_class_is_the_devices_own(self):
         with mock.patch.object(fs, "DEVICE", kinds.SONOFF_POW_ELITE):
@@ -5348,6 +5440,418 @@ class NameTests(unittest.TestCase):
                   "esp32_wifi: guest SoftAP autoflash-recovery-CDEF up\nesp32_wifi: guest SoftAP ESP_ABCDF0 up\n")
         with mock.patch.object(sc, "dhcp_log", return_value=""), mock.patch.object(sc, "serial_text", return_value=serial):
             self.assertEqual(sc.names_seen(), ([], ["autoflash-recovery-CDEF", "ESP_ABCDF0"]))
+
+
+class StartsTests(unittest.TestCase):
+    """The saved starting devices a batch needs are made before it runs (saved_starts.ensure)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.emu = Path(tmp.name)
+        self.made = []
+        self.only = []
+        for patch in (mock.patch.object(fs, "EMU", self.emu), mock.patch.object(fs, "MAC", MAC),
+                      mock.patch.object(fs, "DEVICE", kinds.SONOFF_S60),
+                      mock.patch.object(fs, "ROUTES", fs.routes_for(kinds.SONOFF_S60)),
+                      mock.patch.object(fs, "STUB_CLOUD", True), mock.patch.object(fs, "NO_CLOUD", False),
+                      mock.patch.object(fs, "LOGS", self.emu / "logs"),
+                      mock.patch.object(fs, "untrusting_starts", return_value=[]),
+                      mock.patch.object(fs.emulator_instances, "running", return_value=set()),
+                      mock.patch.object(fs.saved_starts, "POLL", 0.01), mock.patch("builtins.print")):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.addCleanup(lambda: [fs.saved_starts.HELD.pop(path).close() for path in list(fs.saved_starts.HELD)])
+
+    def ensure(self, rows, **options):
+        saved_starts.ensure(fs.needs(), rows, **options)
+
+    def row(self, route, step="D5", fault="crash", **more):
+        return {"id": f"{route}:{step}:{fault}", "route": route, "step": step, "fault": fault, "arg": 1, **more}
+
+    def make(self, start, recipe=None, flash=b"\0"):
+        """`start` saved with `flash`, made from the start it is made from as that is now
+        (every one's flash is the same unless given)."""
+        folder = self.emu / "saved" / fs.saved(start)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "flash.bin").write_bytes(flash)
+        if recipe is not None:
+            fs.saved_starts.write_recipe(folder, recipe)
+        source = fs.start_sources().get(start)
+        if source:
+            made_from = fs.saved_starts.flash_digest(self.emu / "saved" / fs.saved(source))
+            (folder / fs.saved_starts.SOURCE_FILE).write_text(made_from or hashlib.sha256(b"\0").hexdigest(),
+                                                              encoding="utf-8")
+
+    def makers(self):
+        """prep and prep-update stood in for: each makes the starts it makes (as `start_makers` says)."""
+        def maker(name):
+            def make(slot=None, crew=None, only=None):
+                self.made.append((name, slot))
+                self.only.append(only)
+                for start, by in fs.start_makers().items():
+                    if by == name:
+                        self.make(start, fs.start_recipes().get(start))
+            return make
+        return mock.patch.multiple(fs, prep=maker("prep"), prep_update=maker("prep-update"))
+
+    def test_a_scenario_begins_from_the_start_of_its_route_past_the_cloud_where_it_has_one(self):
+        self.assertEqual(fs.start_of(self.row("esphome>tasmota", "F2")), "suite-esphome")
+        self.assertEqual(fs.start_of(self.row("sonoff>tasmota", "C3")), "suite-stockC2-tasmota")
+        self.assertEqual(fs.start_of(self.row("sonoff>tasmota", "S1")), "suite-afterD5-tasmota")
+        self.assertEqual(fs.start_of(self.row("installer>sonoff", "R1")), "suite-afterD5-tasmota")
+        self.assertEqual(fs.start_of(self.row("update>esphome", "U1")), "suite-esphome-earlier")
+        self.assertEqual(fs.start_of(self.row("tasmota>readout", "start", "none")), "suite-tasmota")
+
+    def test_a_scenario_from_sonoffs_firmware_or_an_earlier_releases_tree_needs_none(self):
+        for sc in (self.row("sonoff>tasmota", "C2"), self.row("sonoff>tasmota", "C2", "legacy"),
+                   self.row("tasmota>esphome", "start", "legacy"), self.row("sonoff>readout", "start", "none"),
+                   self.row(fs.READOUT_ALL, "start", "none")):
+            self.assertIsNone(fs.start_of(sc), sc)
+
+    def test_a_fault_that_names_its_firmware_begins_from_that_one_whatever_its_route(self):
+        for fault, start in fs.FAULT_STARTS.items():
+            self.assertEqual(fs.start_of(self.row("tasmota>sonoff", "start", fault)), start)
+        self.assertEqual(fs.start_of(self.row("sonoff>tasmota", "start", "bootloop")), "suite-afterD5-tasmota")
+        self.assertEqual(fs.start_of(self.row("esphome>tasmota", "start", "bootloop")), "suite-esphome")
+
+    def test_every_scenario_of_every_ready_device_begins_from_a_start_a_command_makes(self):
+        # A start named in the suite's code and made by none would be NOT-FIRED on every scenario from it.
+        for kind in (k for k in kinds.READY if k.family == "espressif"):
+            with mock.patch.object(fs, "DEVICE", kind), mock.patch.object(fs, "ROUTES", fs.routes_for(kind)), \
+                    mock.patch.object(fs, "helper_moves", return_value=True):
+                makers = fs.start_makers()
+                self.assertEqual(set(makers.values()) - {"prep", "prep-update"}, set())
+                for sc in fs.scenarios():
+                    start = fs.start_of(sc)
+                    self.assertTrue(start is None or start in makers, (kind.key, sc["id"], start))
+
+    def test_every_start_the_code_names_is_made_by_a_command(self):
+        import ast
+        tree = ast.parse(Path(fs.__file__).read_text(encoding="utf-8"))
+        named = {node.value for node in ast.walk(tree) if isinstance(node, ast.Constant) and isinstance(node.value, str)
+                 and node.value.startswith("suite-") and " " not in node.value} - {"suite-stub"}   # the results folder
+        self.assertTrue(named)
+        self.assertLessEqual(named, set(fs.start_makers()))
+        self.assertEqual(set(fs.FAULT_STARTS.values()) - set(fs.start_makers()), set())
+
+    def test_update_routes_are_made_by_prep_update_and_the_rest_by_prep(self):
+        self.assertEqual({route for route in fs.ROUTES if route.startswith("update>")}, fs.UPDATE_ROUTES)
+        self.assertEqual({fs.ROUTES[route][0] for route in fs.UPDATE_ROUTES},
+                         {start for start, maker in fs.start_makers().items() if maker == "prep-update"})
+        # The update>tasmota start is a copy of the converted Tasmota one, which prep makes first.
+        self.assertEqual(fs.needed_starts([self.row("update>tasmota", "U5"), self.row("update>esphome", "U1")]),
+                         {"suite-esphome-earlier": "prep-update", "suite-tasmota": "prep",
+                          "suite-tasmota-earlier": "prep-update"})
+        self.assertEqual(fs.needed_starts([self.row("update>esphome", "U1")]),
+                         {"suite-esphome-earlier": "prep-update"})
+        self.assertEqual(fs.needed_starts([self.row("sonoff>esphome", "D5"), self.row("sonoff>esphome", "I1")]),
+                         {"suite-stockC2-esphome": "prep", "suite-afterD5-esphome": "prep"})
+
+    def test_a_tree_with_no_starts_has_them_made_before_any_scenario_runs(self):
+        rows = [self.row("update>tasmota", "U5"), self.row("esphome>tasmota", "F2")]
+        ran = []
+
+        def worker(n, todo, lock, cloud, *rest):
+            ran.append(list(self.made))
+        with self.makers(), mock.patch.object(fs, "scenarios", return_value=rows), \
+                mock.patch.object(fs.fault_verdicts, "latest", return_value={}), mock.patch.object(fs, "worker", worker), \
+                mock.patch.dict(fs.os.environ, {"AUTOFLASH_EMU_STUB_WORKERS": "1"}), mock.patch.object(fs.time, "sleep"), \
+                mock.patch.object(fs, "report"), mock.patch.object(fs.scenario_times, "times", return_value={}), \
+                mock.patch("builtins.print"):
+            fs.batch()
+        # In their order, the slot a batch's makers take, and done before the first worker ran.
+        self.assertEqual([name for name, _ in self.made], ["prep", "prep-update"])
+        for _, slot in self.made:   # the slot a batch's makers take: a bounded wait for room
+            self.assertIs(slot, saved_starts.admitted)
+        self.assertEqual(ran, [self.made])
+
+    def test_no_prep_refuses_naming_the_start_and_the_command_before_any_scenario_runs(self):
+        rows = [self.row("update>esphome", "U1")]
+        self.make("suite-esphome")
+        with self.makers(), mock.patch.object(fs, "scenarios", return_value=rows), \
+                mock.patch.object(fs.fault_verdicts, "latest", return_value={}), \
+                mock.patch.object(fs, "worker", side_effect=AssertionError("a scenario was run")), \
+                self.assertRaises(SystemExit) as refused:
+            fs.batch(prep_missing=False)
+        text = str(refused.exception)
+        self.assertIn(fs.saved("suite-esphome-earlier"), text)
+        self.assertIn(f"fault_suite.py --device {MAC} --stub-cloud --first-instance N prep-update", text)
+        self.assertEqual(self.made, [])
+        self.assertFalse((fs.LOGS.parent / "results.jsonl").exists())
+
+    def test_a_start_made_with_other_firmware_or_on_a_ca_the_stub_no_longer_serves_is_made_again(self):
+        rows = [self.row("esphome>tasmota", "F2")]
+        with self.makers(), mock.patch.object(fs, "installs", return_value={"v": 1}):
+            self.make("suite-esphome", {"v": 1})
+            self.ensure(rows)
+            self.assertEqual(self.made, [])
+            with mock.patch.object(fs, "installs", return_value={"v": 2}):
+                self.ensure(rows)
+            self.assertEqual([name for name, _ in self.made], ["prep"])
+            fs.saved_starts.write_recipe(fs.converted_start("esphome"), {"v": 1})
+            with mock.patch.object(fs, "untrusting_starts",
+                                   side_effect=lambda: [] if len(self.made) > 1 else [fs.saved("suite-esphome")]):
+                self.ensure(rows)
+            self.assertEqual([name for name, _ in self.made], ["prep", "prep"])
+
+    def test_a_start_saved_under_a_name_before_is_not_read_the_devices_own_is_made(self):
+        rows = [self.row("esphome>tasmota", "F2")]
+        for old in ("stub-suite-esphome", "stub-suite-esphome-cdef"):
+            (self.emu / "saved" / old).mkdir(parents=True)
+            (self.emu / "saved" / old / "flash.bin").write_bytes(b"\0")
+        with self.makers():
+            self.ensure(rows)
+        self.assertEqual([name for name, _ in self.made], ["prep"])
+        self.assertTrue((self.emu / "saved" / fs.saved("suite-esphome") / "flash.bin").exists())
+
+    def test_the_earlier_tasmota_is_refused_where_this_computer_cannot_fetch_it(self):
+        rows = [self.row("update>tasmota", "U5")]
+        for stub in (True, False):
+            with self.subTest(stub=stub), self.makers(), mock.patch.object(fs, "NO_CLOUD", True), \
+                    mock.patch.object(fs, "STUB_CLOUD", stub):
+                self.make("suite-tasmota", fs.start_recipes()["suite-tasmota"])
+                with self.assertRaisesRegex(SystemExit, r"suite-tasmota-earlier\S* cannot be made.*GitHub.*NO_CLOUD=1.*"
+                                                        r"prep-update"):
+                    self.ensure(rows)
+            self.assertEqual(self.made, [])
+        # Made on a computer that can, it is used.
+        self.make("suite-tasmota-earlier", fs.start_recipes()["suite-tasmota-earlier"])
+        with self.makers(), mock.patch.object(fs, "NO_CLOUD", True):
+            self.ensure(rows)
+
+    def test_where_no_device_reaches_ewelink_every_start_a_real_cloud_prep_would_make_is_refused_at_once(self):
+        # Else prep ran against the real cloud for up to an hour a start and failed.
+        rows = [self.row("esphome>tasmota", "F2"), self.row("sonoff>tasmota", "S1")]
+        with self.makers(), mock.patch.object(fs, "NO_CLOUD", True), mock.patch.object(fs, "STUB_CLOUD", False), \
+                self.assertRaisesRegex(SystemExit, r"cannot be made on this computer.*never reach eWeLink.*"
+                                                   r"--device \S+ --first-instance N prep\.$"):
+            self.ensure(rows)
+        self.assertEqual(self.made, [])
+        # The copy with no backup reaches no cloud: where its source is ready, it is made all the same.
+        with self.makers(), mock.patch.object(fs, "NO_CLOUD", True), mock.patch.object(fs, "STUB_CLOUD", False):
+            self.make("suite-tasmota", fs.start_recipes()["suite-tasmota"])
+            self.ensure([self.row("nobackup>sonoff", "R1")])
+        self.assertEqual(self.only, [{"suite-tasmota-nobackup"}])
+        self.made.clear()
+        # A stub run has no eWeLink to need; one with every start ready asks nothing.
+        with self.makers(), mock.patch.object(fs, "NO_CLOUD", True), mock.patch.object(fs, "STUB_CLOUD", True):
+            self.ensure(rows)
+        self.assertEqual([name for name, _ in self.made], ["prep"])
+
+    def test_a_real_cloud_making_without_the_account_is_refused_at_once_naming_the_command(self):
+        # It went into prep, which stopped on "No .env", and the batch said only NOT MADE, see the log.
+        rows = [self.row("esphome>tasmota", "F2"), self.row("update>tasmota", "U5")]
+        unread = mock.Mock(spec=["stat"], **{"stat.side_effect": FileNotFoundError})   # no way to read it
+        with self.makers(), mock.patch.object(fs, "STUB_CLOUD", False), mock.patch.object(fs, "ACCOUNT_FILE", unread), \
+                self.assertRaisesRegex(SystemExit, r"suite-esphome\S* cannot be made on this computer: .*eWeLink account.*"
+                                                   r"--device \S+ --first-instance N prep\.$"):
+            self.ensure(rows)
+        self.assertEqual(self.made, [])
+        absent = self.emu / "no-account"
+        with mock.patch.object(fs, "STUB_CLOUD", False), mock.patch.object(fs, "ACCOUNT_FILE", absent):
+            # The update>tasmota and nobackup starts are copies made here: made without one.
+            self.assertIsNone(fs.cannot_make("suite-tasmota-earlier", "prep-update"))
+            self.assertIsNone(fs.cannot_make("suite-tasmota-nobackup", "prep"))
+            absent.write_text("", encoding="utf-8")   # empty, as unattended-test.sh refuses it
+            self.assertEqual(fs.cannot_make("suite-esphome", "prep"), fs.NO_ACCOUNT_FILE)
+            absent.write_text("x", encoding="utf-8")
+            self.assertIsNone(fs.cannot_make("suite-esphome", "prep"))
+
+    def test_the_starts_an_update_start_is_copied_from_are_checked_too(self):
+        # An update>tasmota-only batch never names suite-tasmota in a route, but copies it.
+        rows = [self.row("update>tasmota", "U5")]
+        with self.makers(), mock.patch.object(fs, "installs", return_value={"v": 1}):
+            for start in ("suite-tasmota", "suite-tasmota-earlier"):
+                self.make(start, fs.start_recipes()[start])
+            self.ensure(rows)
+            self.assertEqual(self.made, [])
+            with mock.patch.object(fs, "installs", return_value={"v": 2}):   # the pin moved: the base is stale
+                self.ensure(rows)
+        # The base is made again, and so is the copy of it the update's start is.
+        self.assertEqual([name for name, _ in self.made], ["prep", "prep-update"])
+        self.assertEqual(self.only, [{"suite-tasmota"}, {"suite-tasmota-earlier"}])
+
+    def test_a_copy_of_a_start_made_again_since_by_another_batch_is_made_again(self):
+        # A batch with no update scenario, after a Tasmota pin moved, made suite-tasmota again; the update's
+        # start, a copy of it, was then found ready, and ran from the old Tasmota start.
+        rows = [self.row("update>tasmota", "U5")]
+        recipes = fs.start_recipes()
+        with self.makers():
+            self.make("suite-tasmota", recipes["suite-tasmota"])
+            self.make("suite-tasmota-earlier", recipes["suite-tasmota-earlier"])
+            self.ensure(rows)
+            self.assertEqual(self.made, [])
+            self.make("suite-tasmota", recipes["suite-tasmota"], flash=b"made again")
+            self.ensure(rows)
+        self.assertEqual(self.only, [{"suite-tasmota-earlier"}])
+
+    def test_each_start_made_from_another_keeps_which_flash_it_was_made_from(self):
+        kept = {}
+        with mock.patch.object(fs, "make_start", side_effect=lambda save, *a, **k: kept.update({save: k.get("source")})), \
+                mock.patch.object(fs, "helper_started"), mock.patch.object(fs.prune_captures, "suggest"), \
+                mock.patch.object(fs, "prep_crew"), mock.patch.object(fs, "legacy_tree"), \
+                mock.patch.object(fs, "earlier_tasmota", return_value=b""), \
+                mock.patch.object(fs.saved_starts, "replace",
+                                  side_effect=lambda final, fill, recipe, source=None: kept.update({final.name: source})):
+            fs.prep()
+            fs.prep_update()
+        sources = fs.start_sources()
+        self.assertEqual(kept["suite-afterD5-tasmota"], sources["suite-afterD5-tasmota"])
+        for start in ("suite-tasmota-nobackup", "suite-tasmota-earlier"):
+            self.assertEqual(kept[fs.saved(start)], self.emu / "saved" / fs.saved(sources[start]))
+        self.assertIsNone(kept["suite-tasmota"])
+
+    def test_prep_makes_only_the_starts_given_and_what_is_made_from_them(self):
+        made = []
+        with mock.patch.object(fs, "make_start", side_effect=lambda save, *a, **k: made.append(save)), \
+                mock.patch.object(fs, "helper_started"), mock.patch.object(fs, "no_backup_start") as nobackup, \
+                mock.patch.object(fs.prune_captures, "suggest"), mock.patch.object(fs, "prep_crew"):
+            fs.prep(only={"suite-stockC2-esphome"})
+            # The converted device and the one past D5 are left; the one past D5 is made from the stock one.
+            self.assertEqual(made, ["suite-stockC2-esphome", "suite-afterD5-esphome"])
+            nobackup.assert_not_called()
+            made.clear()
+            fs.prep(only={"suite-tasmota"})
+            self.assertEqual(made, ["suite-tasmota"])
+            nobackup.assert_called_once()   # a copy of the one remade
+            made.clear()
+            fs.prep()
+            self.assertEqual(len(made), 6)
+
+    def test_prep_update_makes_only_the_starts_given_each_with_its_own_recipe(self):
+        made, recipes = [], {}
+        with mock.patch.object(fs, "make_start", side_effect=lambda save, *a, **k: made.append(save)), \
+                mock.patch.object(fs, "legacy_tree"), mock.patch.object(fs, "prep_crew"), \
+                mock.patch.object(fs, "earlier_tasmota", return_value=b"x"), \
+                mock.patch.object(fs.saved_starts, "replace",
+                                  side_effect=lambda final, fill, recipe, source: recipes.update({final.name: recipe})):
+            fs.prep_update(only={"suite-esphome-earlier"})
+            self.assertEqual((made, recipes), (["suite-esphome-earlier"], {}))
+            fs.prep_update(only={"suite-tasmota-earlier"})
+        self.assertEqual(recipes, {fs.saved("suite-tasmota-earlier"): fs.start_recipes()["suite-tasmota-earlier"]})
+        self.assertEqual(made, ["suite-esphome-earlier"])
+
+    def test_starts_makes_what_a_file_needs_and_check_says_what_is_not_ready(self):
+        rows = [self.row("update>tasmota", "U5"), self.row("esphome>tasmota", "F2")]
+        ids = self.emu / "ids.txt"
+        ids.write_text(rows[1]["id"] + "\n", encoding="utf-8")
+        with self.makers(), mock.patch.object(fs, "scenarios", return_value=rows):
+            with self.assertRaisesRegex(SystemExit, "suite-esphome@"):
+                saved_starts.starts(fs.needs(), list(fs.scenarios()), str(ids), False, True)
+            self.assertEqual(self.made, [])
+            saved_starts.starts(fs.needs(), list(fs.scenarios()), str(ids), False, False)
+            self.assertEqual([name for name, _ in self.made], ["prep"])
+
+    def test_an_option_of_another_command_is_an_error_not_ignored(self):
+        for command, option in (("prep", "--again"), ("batch", "--check"), ("starts", "--no-prep")):
+            with self.subTest(command=command, option=option), mock.patch.object(fs.sys, "argv", ["fault_suite.py", "--device", MAC,
+                                                                                    command, option]), \
+                    mock.patch("sys.stderr"), self.assertRaises(SystemExit) as refused:
+                fs.main()
+            self.assertEqual(refused.exception.code, 2)
+
+    def test_the_test_copy_of_a_public_dump_is_made_only_by_a_run_that_needs_it_never_before_a_refusal(self):
+        rows = [self.row("esphome>tasmota", "F2")]
+        with self.makers(), mock.patch.object(fs, "own_copy") as copy, mock.patch.object(fs, "scenarios", return_value=rows):
+            with self.assertRaises(SystemExit):   # --no-prep: refused with nothing fetched or made
+                saved_starts.ensure(fs.needs(), rows, build=False)
+            copy.assert_not_called()
+            saved_starts.ensure(fs.needs(), rows)   # a maker runs: the copy first
+            copy.assert_called_once_with()
+
+    def test_the_device_of_a_copy_not_made_yet_is_told_by_its_recipe_not_its_record(self):
+        from tools.espressif.emulator import public_dump
+        mac = public_dump.recipe("sonoff-pow-elite").mac
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fs.records, "DEVICES", Path(tmp)):
+            self.assertIs(fs.device_kind(mac), kinds.SONOFF_POW_ELITE)
+            self.assertEqual(fs.device_copy(public_dump.recipe("sonoff-s60", "ota0").mac), "ota0")
+
+    def test_the_starts_a_start_is_made_from_are_needed_too_whichever_routes_name_them(self):
+        # Seen as "No device kept as ..." and a FileNotFoundError: the one past D5 is made from the stock one,
+        # the one with no backup and the update's from the converted Tasmota one.
+        self.assertEqual(fs.needed_starts([self.row("sonoff>tasmota", "S1")]),
+                         {"suite-afterD5-tasmota": "prep", "suite-stockC2-tasmota": "prep"})
+        self.assertEqual(fs.needed_starts([self.row("nobackup>sonoff", "R1")]),
+                         {"suite-tasmota": "prep", "suite-tasmota-nobackup": "prep"})
+        self.assertEqual(fs.needed_starts([self.row("installer>sonoff", "R1")]),
+                         {"suite-afterD5-tasmota": "prep", "suite-stockC2-tasmota": "prep"})
+        sources = fs.start_sources()
+        # Every one of them is a start a command makes.
+        self.assertLessEqual(set(sources) | set(sources.values()), set(fs.start_makers()))
+
+    def test_a_start_made_from_a_stale_source_is_made_again_with_it(self):
+        rows = [self.row("sonoff>tasmota", "S1")]
+        recipes = fs.start_recipes()
+        with self.makers():
+            for start in ("suite-stockC2-tasmota", "suite-afterD5-tasmota"):
+                self.make(start, recipes[start])
+            self.ensure(rows)
+            self.assertEqual(self.made, [])
+            with mock.patch.object(fs, "start_recipes", return_value={**recipes, "suite-stockC2-tasmota": {"bridge": 0}}):
+                self.ensure(rows)
+        self.assertEqual(self.only, [{"suite-stockC2-tasmota", "suite-afterD5-tasmota"}])
+
+    def test_a_pin_of_the_earlier_tasmota_moving_leaves_a_converted_start_ready(self):
+        # installs() had `earlier` in it: moving that pin made every converted Tasmota start stale.
+        before = fs.start_recipes()["suite-tasmota"]
+        self.assertNotIn("earlier", before)
+        with mock.patch.object(fs, "earlier_tasmota_pins", return_value=[{"tag": "v0.0.1"}]):
+            recipes = fs.start_recipes()
+        self.assertEqual(recipes["suite-tasmota"], before)
+        self.assertEqual(recipes["suite-tasmota-earlier"], {"earlier": "v0.0.1"})
+
+    def test_a_prep_on_its_own_makes_its_starts_under_the_exclusive_lock_and_a_batchs_takes_it_once(self):
+        held = []
+        with mock.patch.object(fs, "make_start", side_effect=lambda *a, **k: held.append(set(saved_starts.LOCKED))), \
+                mock.patch.object(fs, "helper_started"), mock.patch.object(fs, "no_backup_start"), \
+                mock.patch.object(fs.prune_captures, "suggest"), mock.patch.object(fs, "prep_crew"), \
+                mock.patch.object(fs, "earlier_tasmota", return_value=b""), mock.patch.object(fs, "legacy_tree"), \
+                mock.patch.object(fs.saved_starts, "replace"):
+            fs.prep()
+            fs.prep_update()
+        self.assertTrue(held and all(len(locked) == 1 for locked in held), held)
+        self.assertEqual(saved_starts.LOCKED, set())
+        # A second making of the device, another process's, is refused while one holds it.
+        with mock.patch.object(saved_starts, "MAKE_WAIT", 0.1), mock.patch.object(saved_starts, "POLL", 0.01):
+            saved = self.emu / "saved"
+            with fs.making_lock():
+                other = open(saved / saved_starts.LOCK_FILE.format(whose=saved_starts.device(fs.DEVICE, MAC)), "a+",
+                             encoding="utf-8")
+                self.addCleanup(other.close)
+                with self.assertRaises(BlockingIOError):
+                    saved_starts.fcntl.flock(other, saved_starts.fcntl.LOCK_EX | saved_starts.fcntl.LOCK_NB)
+
+    def test_the_makers_of_one_command_share_one_crew_and_so_one_stopper(self):
+        crews = []
+        with mock.patch.object(fs, "prep_crew", side_effect=lambda: crews.append(object()) or crews[-1]), \
+                mock.patch.object(fs, "own_copy"), \
+                mock.patch.object(fs, "prep", side_effect=lambda slot, crew, names: self.made.append(crew)), \
+                mock.patch.object(fs, "prep_update", side_effect=lambda slot, crew, names: self.made.append(crew)):
+            needs = fs.needs()
+            needs.makers["prep"](set())
+            needs.makers["prep-update"](set())
+        self.assertEqual(len(crews), 1)
+        self.assertEqual(self.made, [crews[0], crews[0]])
+
+    def test_the_refusals_ask_for_an_instance_of_ones_own_choice(self):
+        self.assertIn("--first-instance N", fs.start_command("prep"))
+
+    def test_the_starts_are_looked_at_before_any_instance_or_test_copy_is_asked_for_by_a_refusal(self):
+        rows = [self.row("esphome>tasmota", "F2")]
+        with mock.patch.object(fs.emulator_cap, "take", side_effect=AssertionError("took an instance")), \
+                mock.patch.object(fs, "own_copy", side_effect=AssertionError("made the copy")), \
+                self.assertRaises(SystemExit):
+            self.ensure(rows, build=False)
+
+    def test_the_commands_take_the_options(self):
+        with mock.patch.object(fs.sys, "argv", ["fault_suite.py", "--device", MAC, "batch", "--no-prep"]), \
+                mock.patch.object(fs, "device_kind", return_value=kinds.SONOFF_S60), \
+                mock.patch("tools.espressif.emulator.public_dump.make_missing") as copy, \
+                mock.patch.object(fs, "batch") as batch:
+            fs.main()
+        batch.assert_called_once_with(None, False)
+        copy.assert_not_called()   # batch makes it itself, once its starts are ready
 
 
 if __name__ == "__main__":

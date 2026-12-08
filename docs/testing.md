@@ -1005,8 +1005,11 @@ saying so (as it does cut in D5 before D5's own record) - else one of what
 was still Sonoff's will do. Past these steps the device runs the
 firmware it went to, which says what it is. `S1self`, the helper moving to
 `ota_1` with its record, is left out on a copy whose helper starts there (the
-`ota0` copy, the classic ESP32s'), as are the cuts in its move: by the saved
-start past D5 (`helper_moves`).
+`ota0` copy, the classic ESP32s'), as are the cuts in its move: by the slot
+the device starts Sonoff's firmware from, the helper going beside it
+(`helper_moves`) - a public dump's test copy's recipe, made or not, or else the
+device's backup, never a start a batch makes, so a batch lists the same
+scenarios before its copy and starts are made as after.
 
 **The helper's writes riding out the network by themselves** (`blips-3`,
 `lossy-phase`, at S1, I1 and R1, `BLIP_STEPS`): two 3 s outages, at 10% and
@@ -1297,28 +1300,33 @@ AUTOFLASH_EMU_ANY_WORKERS=3 \
 tools/espressif/emulator/fault_suite.py report
 ```
 
-**A batch makes the starting devices it needs.** Before any scenario runs,
-`batch` looks at the devices its scenarios begin from (`needed_starts`: each
-route's own, the one past the cloud, and the converted device a fault such as
-`lostapp` or `safemode` acts on) and runs `prep`, then `prep-update`, for those
-that are missing, that `prep` made with other firmware than your checkout
-installs (a firmware change), or that no longer trust the stub's CA (below).
-Without them a scenario begun from a missing device is `NOT-FIRED`: `update>`
-ones were, all 83 of them, in a tree that had run `prep` alone. The making
-takes the batch's first emulator instance, holding its slot for the time it
-takes only, and a lock the tree keeps for the device's starting devices
-(`saved/.making-<device>.lock`): a batch holds it for as long as it runs, so a
-device is never made again under a batch reading it, and a second maker waits
-up to two minutes for the batches to end, then refuses. On the real cloud it
-makes them through your eWeLink account, as `prep` does. With
-`AUTOFLASH_EMU_NO_CLOUD=1` it will not make `suite-tasmota-earlier`, which is
-fetched from Tasmota's releases: make that one on a computer that can reach
-them. `batch --no-prep` refuses instead, naming each device, why, and the
-command that makes it; `starts [FILE]` makes them without running a batch
-(`--check` only says what is not ready, `--again` makes every one anew).
-A `--device` that is one of the public dumps' test copies
-(`tools/espressif/emulator/public_dump.py`) is made first where it is not
-there yet.
+**A batch makes the starting devices it needs**, as both suites do
+([how](#the-fault-suites)). Here they are each route's own, the one past the
+cloud, the converted device a fault such as `lostapp` or `safemode` acts on
+(`needed_starts`), and every device one of them is made from: the one past D5
+from its stock device, the one with no backup and the update's Tasmota one
+from the converted Tasmota one. A device's `firmware.json` holds the firmware
+the tool installs in a converted one (not the earlier Tasmota pin an update
+looks for), the helper's pin in a stock one or one past D5, and the earlier
+Tasmota release or the earlier tool release (`EARLIER_RELEASE`) in an
+update's. A stub device that no longer trusts the stub's CA (below) is made
+again too. Without them a scenario begun from a missing device is
+`NOT-FIRED`: every `update>` one was, in a tree that had run `prep` alone. On
+the real cloud the making signs in with your eWeLink account, as `prep`
+does; with no `.env` holding it, or with `AUTOFLASH_EMU_NO_CLOUD=1`, it makes
+only the devices copied on your computer from another (the one with no
+backup, the update's Tasmota one), which sign in nowhere, and with
+`AUTOFLASH_EMU_NO_CLOUD=1` not `suite-tasmota-earlier` either, which is
+fetched from Tasmota's releases. What it cannot make it refuses at once,
+naming the command to run on a computer that can (`--first-instance N` is
+yours to choose). A `--device` that is one of the
+public dumps' test copies (`tools/espressif/emulator/public_dump.py`) needs no
+copy to list or to be refused: it is made once a making or a batch has passed
+its refusals and a run needs its files, from a fetch (not with
+`AUTOFLASH_EMU_NO_CLOUD=1`, which says to make it elsewhere), under a name of
+its own and put in place whole, so a second make at the same time, or one
+that stops, leaves no half copy (one killed leaves a folder the next make
+clears). `list gate` takes the kind by `--kind KEY` for the same reason.
 
 **Each device's own starting devices.** `prep` saves each starting device in
 `captures/emulation/saved/` under a name of the device's own: the start, then
