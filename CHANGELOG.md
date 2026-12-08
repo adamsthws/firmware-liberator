@@ -28,6 +28,10 @@ check.
   from one to the other. The go-ahead before a run's first write no longer
   says it is not yet proven
   ([its page](devices/sonoff-s61/README.md#testing)).
+- The Sonoff BASICR4 is now **Supported**: six real ones were converted to
+  ESPHome and reported, each passing the end-of-run checks. The go-ahead
+  before a run's first write no longer says it is not yet proven
+  ([its page](devices/sonoff-basicr4/README.md#testing)).
 - An S61 on Sonoff's 1.1.0 converts on Windows again, and on a computer
   whose Python has an LZMA library older than 5.4 (Ubuntu 22.04, Debian
   11): the run no longer stops at stage 4 saying Sonoff's update file is

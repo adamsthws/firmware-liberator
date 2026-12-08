@@ -6,13 +6,19 @@
 
 ## Testing
 
+**For real:** six BASICR4s on stock 1.1.0 went from Sonoff's firmware to
+ESPHome with releases 3.2.0 and 3.3.0, on Linux and macOS, each passing the
+end-of-run checks, as their runs'
+[reports](../../docs/what-the-tool-sends.md) showed. Tasmota, and going back
+to Sonoff's firmware, have not been reported yet.
+
 **In the emulator:** it converts to Tasmota and to ESPHome, each then to the
 other, and from Tasmota back to Sonoff's firmware. There its official update
 file runs on the S60's flash laid out on a real BASICR4's partition table, as
 no whole dump of one is published. The emulator has none of its hardware but
 its button, so its wiring below is what its sources say, not what was seen.
 
-**Worth checking:** whether the relay, button and LED work, and that the
+**Worth checking:** whether the button and LED work, and that the
 conversion found its table where its firmware reads it (`Partition table at 0xc000`
 in the run's log).
 
