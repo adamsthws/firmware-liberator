@@ -9,9 +9,15 @@
     "emulator",
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "From the design notes (esp8266-own-bootloader-2026-11-27.md): what boot_v1.7's disassembly (NONOS SDK v3.0.6) says about loading, to shape the test:\n- boot.bin's code is 2,592 B of IRAM at 0x40100000; a 760-byte load stub is copied to 0x4010fc00. The stub loads every segment of the e9 part to its address, XORs them from 0xEF and compares with the image's checksum byte. A mismatch counts as a failure only after the segments have overwritten RAM, boot.bin's own IRAM possibly included, so what follows a bad checksum is undefined (read, not run).\n- For an ea 04 image (every helper link and Sonoff's own files) boot.bin skips 16 + the IROM block's length and loads only the e9 part. The IROM block is not checked at all, and neither is the file's CRC-32 trailer (only Sonoff's updater checks that). So a body spoilt in the IROM block loads cleanly and the app crashes later: no retry, no fallback. Only a spoilt RAM segment reaches the checksum path.\n- So try at least two spoilt bodies: one byte in the e9 part's RAM segments, and one in the IROM block. Expect the second to loop, not fall back.\n- The retry counter is the word at RTC 0x600011dc: n is its low byte when (word AND 0x5a5a5a00) equals 0x5a5a5a00, else 0. It is a mask test, so a word of all ones counts as 255, and a cold start whose RTC word happens to have those bits set falls back at once (harmless: the fallback is the link the helper came from). In enhanced mode with byte 0 bit 2 clear, n of 3 or more stops with \"backup boot failed.\" rather than falling back.",
+      "timestamp": "2026-12-08T00:48:33Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "boot.bin's fallback is proven for a helper link with a spoilt body, not only a spoilt magic",
   "type": "research",
-  "updated_at": "2026-12-08T00:05:51Z"
+  "updated_at": "2026-12-08T00:48:33Z"
 }
