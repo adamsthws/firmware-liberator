@@ -9,9 +9,15 @@
     "beken"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "Settled 2026-12-08: its 1.0.4 update (FOTA container, RBL, decoded by rbl.unpack to 1.41 MB) has every stock point stock_points.py looks for, each once, and on a flash rebuilt from the public S61 dump (rebuild_dump.rebuild) it boots in bekensim and comes online on the stub (beken-emu.sh device, laptop). Its strings show a metering plug: sonoffws01, outlet, relayLight, a bl0937b meter. Pins not known (not needed for a readout). Next: the build task filed for its kind, after it is listed (xq7.26).",
+      "timestamp": "2026-12-08T21:07:36Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "[RESEARCH] WS01TPF-E: does its BK7238 update run on the S61's flash, as the Basic Gen5's did",
   "type": "research",
-  "updated_at": "2026-12-08T20:26:07Z"
+  "updated_at": "2026-12-08T21:07:36Z"
 }
