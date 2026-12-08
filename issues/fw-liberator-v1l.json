@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:53Z",
+  "description": "It still parses `esp_app_desc_t` itself, on purpose: an edit makes the ESP32-C3 bridge's inputs stale. Switch it when that bridge is next rebuilt. Done when: done in the same change as the next ESP32-C3 bridge rebuild. Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-v1l",
+  "labels": [
+    "espressif",
+    "repo"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "build_vendor_ota.py reads the app description through app_desc.py",
+  "type": "task",
+  "updated_at": "2026-12-08T00:05:53Z"
+}
