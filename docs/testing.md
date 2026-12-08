@@ -579,10 +579,40 @@ Both suites run a batch the same way:
   tools/beken/emulator/fault_suite.py list quick > beken-quick.txt
   ```
 
+  `list gate [small]` is the [parity gate's](emulator.md#the-parity-gate): a
+  cover chosen by what each scenario tries (`tools/repo/fault_gate.py`).
+
 - `batch` runs what has not passed yet, longest first so as not to end on a
   long one started last, by how long each last took (from the suite's
   results in `captures/emulation/*/`, and those kept from other machines);
   one never run counts as a typical one plus its fault's length.
+- `batch` first makes the starting devices its scenarios begin from that
+  are not ready: missing, made with other firmware than your checkout
+  installs (each carries a `firmware.json` saying what it was made with; one
+  with none is made again), or made from another starting device that is
+  being made again, or has been since (`made-from.sha256` records that one's
+  flash). Without them every scenario from a missing device would fail or be
+  `NOT-FIRED`. Both suites do it through one module,
+  `tools/repo/saved_starts.py`: the suite's `prep`, then `prep-update`, for
+  those not ready only, each made under another name and put in place whole
+  (a kill in between is put right by the next making of that device's), so
+  one that fails leaves the device that was ready. The making takes the
+  batch's first emulator instance, holding its slot only while it runs and
+  waiting for room no more than `ADMIT_WAIT`, and a lock the tree keeps for
+  each device's starting devices (`saved/.making-<device>.lock`). A batch
+  holds it for as long as it runs, so a device is never made again under a
+  batch reading it: a making waits up to `MAKE_WAIT` for the batches to end,
+  and a batch up to `MAKER_WAIT` for a making, then refuses. A second batch
+  of the device that finds the first making what it needs waits for it and
+  uses what it made. `prep` and `prep-update` on their own take the same
+  lock. What cannot be made here is refused at once, naming the command to
+  run where it can; `batch --no-prep` refuses instead of making anything,
+  naming each device, why, and the command that makes it, without waiting
+  for a run making them. `starts [FILE]` makes them without running a batch
+  (`--check` only says what is not ready; `--again` makes every one anew);
+  `--no-prep` is for `batch`, and `--again` and `--check` for `starts`.
+  What differs between the families: [Espressif](#running-it-espressif),
+  [Beken](#running-it-beken).
 - A running batch leaves out each scenario named in `skip.txt` in its
   suite's folder (`scenario_times.SKIP`), one a line, from when the file
   names it: one found stuck, say, or moved to another machine.
@@ -1260,14 +1290,35 @@ tools/espressif/emulator/fault_suite.py --device=12:34:56:e3:2d:f1 --stub-cloud 
 
 ```sh
 tools/espressif/emulator/fault_suite.py --device=MAC prep           # the starting devices (eWeLink)
+tools/espressif/emulator/fault_suite.py --device=MAC starts all.txt  # those a file's scenarios begin from, where not ready
 tools/espressif/emulator/fault_suite.py list > all.txt            # every scenario: cloud, stub or any
 AUTOFLASH_EMU_ANY_WORKERS=3 \
     tools/espressif/emulator/fault_suite.py --device=MAC batch all.txt   # what has not passed yet
 tools/espressif/emulator/fault_suite.py report
 ```
 
-`batch` refuses a converted starting device `prep` made with other firmware
-than your checkout installs: run `prep` again after a firmware change.
+**A batch makes the starting devices it needs.** Before any scenario runs,
+`batch` looks at the devices its scenarios begin from (`needed_starts`: each
+route's own, the one past the cloud, and the converted device a fault such as
+`lostapp` or `safemode` acts on) and runs `prep`, then `prep-update`, for those
+that are missing, that `prep` made with other firmware than your checkout
+installs (a firmware change), or that no longer trust the stub's CA (below).
+Without them a scenario begun from a missing device is `NOT-FIRED`: `update>`
+ones were, all 83 of them, in a tree that had run `prep` alone. The making
+takes the batch's first emulator instance, holding its slot for the time it
+takes only, and a lock the tree keeps for the device's starting devices
+(`saved/.making-<device>.lock`): a batch holds it for as long as it runs, so a
+device is never made again under a batch reading it, and a second maker waits
+up to two minutes for the batches to end, then refuses. On the real cloud it
+makes them through your eWeLink account, as `prep` does. With
+`AUTOFLASH_EMU_NO_CLOUD=1` it will not make `suite-tasmota-earlier`, which is
+fetched from Tasmota's releases: make that one on a computer that can reach
+them. `batch --no-prep` refuses instead, naming each device, why, and the
+command that makes it; `starts [FILE]` makes them without running a batch
+(`--check` only says what is not ready, `--again` makes every one anew).
+A `--device` that is one of the public dumps' test copies
+(`tools/espressif/emulator/public_dump.py`) is made first where it is not
+there yet.
 
 **Each device's own starting devices.** `prep` saves each starting device in
 `captures/emulation/saved/` under a name of the device's own: the start, then
@@ -1282,10 +1333,9 @@ names no model the tools know is refused, never run as an S60 or an S61. So
 devices of other kinds, and other test copies of one kind, can be prepared
 and run in one tree, side by side, each from its own. A starting device saved
 under a name before (`stub-suite-tasmota`, with the MAC's last four digits
-after it, or the Beken suite's for the kind alone) is not used: that name was the one two devices' preps could
-both take, so what it holds may be another device's. `batch` refuses to start
-while the device has one of those and not its own: run `prep` again, and
-`prep-update` for an update's device.
+after it, or the Beken suite's for the kind alone) is never used: that name was the one two devices' preps could
+both take, so what it holds may be another device's. The device's own is not
+there, so `batch` makes it.
 
 `prep-update` makes the devices the update scenarios (`update>tasmota`,
 `update>esphome`) start from, which no run can, as the tool installs only the
@@ -1321,10 +1371,10 @@ AUTOFLASH_EMU_STUB_WORKERS=3 tools/espressif/emulator/fault_suite.py --device=MA
 run on the same computer ([several at once](emulator.md#several-at-once)).
 
 A stub device's Sonoff firmware, on it and in its backup, trusts the stub's
-CA as it was when `prep` made it. `batch` refuses one that does not trust the
+CA as it was when `prep` made it. `batch` makes again one that does not trust the
 CA the stub serves it now (`captures/emulation/stub-cloud*/`, made again only
 if gone), as it would turn the stub down, never come online and fail its
-checks: run `prep` again, and `prep-update` for an `-earlier` device.
+checks.
 
 **On the real cloud.** `list` marks each scenario `cloud`, `stub` or `any`. A
 real-cloud batch runs only the 70 `cloud` ones, which test eWeLink's own
@@ -1472,7 +1522,7 @@ or `--ssh-config FILE`:
 ```sh
 tools/repo/remote_tree.py HOST send try                  # this branch, only what it lacks sent
 tools/repo/remote_tree.py HOST devices try --from SOMEWHERE/captures/devices 12:34:56:ab:cd:ef
-tools/repo/remote_tree.py HOST prep try espressif --device 12:34:56:ab:cd:ef   # once a device
+tools/repo/remote_tree.py HOST prep try espressif --device 12:34:56:ab:cd:ef   # a device's starts, where not ready
 tools/repo/remote_tree.py HOST prep try beken --device sonoff-basic-1gs   # a Beken device by its kind's key
     # (--first-instance N: on N, not the first free one, clear of another session's)
 tools/repo/remote_tree.py HOST run try --family espressif --emulators 4 -- \
@@ -1481,6 +1531,10 @@ tools/repo/remote_tree.py HOST stop try                  # a batch under way end
 tools/repo/remote_tree.py HOST fetch try                 # to captures/emulation/kept/HOST-try/
 tools/repo/remote_tree.py HOST remove try                # fetched first, then deleted there
 ```
+
+`prep` runs the suite's `starts` (`prep` and `prep-update`'s devices, those not
+ready only, so asking again costs a few file checks; `--again` makes every one
+anew); a batch there makes any it needs itself too.
 
 `run` and `remove` go by every process in the command's session, not only its
 shell, an Espressif run's own group included: a stray background process in a command (`cmd &`) keeps `run` waiting,
@@ -2201,6 +2255,7 @@ for a Beken device, found by its hardware address as every device is.
 ```sh
 tools/beken/emulator/fault_suite.py prep      # the starting devices: on the installer, OpenBeken, ESPHome
 tools/beken/emulator/fault_suite.py prep-update   # and on an earlier release's OpenBeken and ESPHome
+tools/beken/emulator/fault_suite.py starts beken.txt   # those the scenarios in a file begin from, where not ready
 tools/beken/emulator/fault_suite.py list > beken.txt
 AUTOFLASH_BEKEN_EMU_WORKERS=2 tools/beken/emulator/fault_suite.py batch beken.txt   # what has not passed yet
 tools/beken/emulator/fault_suite.py report
@@ -2212,15 +2267,31 @@ emulators from N, as on the Espressif suite, to keep clear of another run on the
 
 `prep` saves the starting devices in `captures/emulation/beken/saved/`, each
 named for the device's kind and MAC (`esphome@sonoff-s61-cdef`), as the
-Espressif suite's are ([each device's own](#running-it-espressif)); `batch`
-refuses one under a name before (`esphome`, `esphome@sonoff-s61`): run `prep`
-again. Another kind's results and prep
-logs go beside the S61's, in `suite-<its key>/`, unless
+Espressif suite's are ([each device's own](#running-it-espressif)); one under
+a name before (`esphome`, `esphome@sonoff-s61`) is never used. Another kind's
+results and prep logs go beside the S61's, in `suite-<its key>/`, unless
 `AUTOFLASH_BEKEN_EMU_SUITE_DIR` says where.
+
+**A batch makes the starting devices it needs**, as both suites do
+([how](#the-fault-suites)). Here an `outdated>` scenario begins from
+`outdated-openbeken` or `outdated-esphome`, which `prep-update` makes, and the
+others from what `prep` makes. A device's `firmware.json` holds the OpenBeken
+or ESPHome pin of a converted one, the helper's pin of the one on the
+installer, and the earlier release of an update's. Without them a scenario
+would fail on every one beginning from the missing device, an `ERROR` for
+each. The names the devices are kept under are read from the public dump,
+which is fetched (`beken-emu.sh dump`, within `FETCH_LIMIT`; a failure stops
+the run) only once a making is to be done: `batch --no-prep` and `starts
+--check` refuse without fetching or reading it, and with
+`AUTOFLASH_EMU_NO_CLOUD=1` a making that would fetch it refuses at once.
 
 `prep-update` makes the update scenarios' devices through the earlier
 release's own suite, which takes no `--first-instance`: its prep is made to
-start on the instance given (`earlier_on`). `list openbeken` gives the four scenarios a new OpenBeken
+start on the instance given (`earlier_on`), in a tree of the device's own
+(`captures/emulation/beken/legacy/<release>-<device>/`), so two devices' are
+made side by side, within `EARLIER_PREP_LIMIT`, its log in
+`prep-update.log`; a batch told to stop while it runs stops it and its
+emulator too. `list openbeken` gives the four scenarios a new OpenBeken
 build must pass ([updating-firmware.md](updating-firmware.md#5-test)).
 `check` runs each final firmware with no faults, installed from Sonoff's
 firmware and then each taken to the other, and holds each way to the

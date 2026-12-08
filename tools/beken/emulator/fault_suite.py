@@ -11,6 +11,12 @@ does for the Espressif devices.
     fault_suite.py prep-update [--first-instance N]
                                         the update scenarios' starting devices: on OpenBeken
                                         and on ESPHome as an earlier release converts them
+    fault_suite.py starts [FILE] [--first-instance N] [--again] [--check]
+                                        the starting devices FILE's scenarios begin from
+                                        (every scenario's without), those not made or
+                                        made with other firmware made now, by prep and
+                                        prep-update; --again makes them all anew,
+                                        --check only says what is not ready
     fault_suite.py check [--instances N,M]
                                         the final firmware, with no faults: each installed
                                         from Sonoff's, then each device taken to the other,
@@ -20,10 +26,13 @@ does for the Espressif devices.
     fault_suite.py list quick           those of a routine run (QUICK_OUTAGES)
     fault_suite.py list openbeken       those a new OpenBeken build is checked with
                                         (docs/updating-firmware.md)
-    fault_suite.py batch [FILE] [--first-instance N]
+    fault_suite.py batch [FILE] [--first-instance N] [--no-prep]
                                         the scenarios in FILE (one id a line; every
                                         scenario without), skipping those done,
-                                        and those its skip.txt names as it runs
+                                        and those its skip.txt names as it runs; the
+                                        starting devices they begin from made first
+                                        where not ready (`starts`), unless --no-prep,
+                                        which refuses, naming the command that makes them
     fault_suite.py report               the latest result of each
     fault_suite.py status [PATH ...] [--ids FILE]
                                         where a batch has got to, from results files (one a
@@ -158,7 +167,7 @@ from tools.autoflash.routes.beken import images as beken_images  # noqa: E402
 from tools.beken import backup, layouts  # noqa: E402
 from tools.beken.emulator import folders  # noqa: E402
 from tools.ewelink.stub_cloud import accounts  # noqa: E402
-from tools.repo import access_point, batch_workers, cpu_load, disk_space, emulator_cap, emulator_harness, emulator_instances, emulator_stats, fault_points, fault_status, fault_verdicts, fault_yield, own_build, prune_captures, saved_starts, scenario_times  # noqa: E402
+from tools.repo import access_point, batch_workers, cpu_load, disk_space, emulator_cap, emulator_harness, emulator_instances, emulator_stats, fault_points, fault_status, fault_verdicts, fault_yield, own_build, process_group, prune_captures, saved_starts, scenario_times  # noqa: E402
 from tools.repo.earlier_attempts import keep_earlier  # noqa: E402
 from tools.repo.memory_pressure import MemoryWatch  # noqa: E402
 
@@ -316,6 +325,9 @@ EARLIER_IMAGE = f"autoflash-beken-emu-{EARLIER_RELEASE}"
 # The Docker network its emulator makes for instance N, which its prep leaves
 # behind (seen twice on a test machine): removed once it is done.
 EARLIER_NETWORK = "autoflash-beken-{n}"
+# The containers its emulator runs for instance N (its Instance's names), which
+# a batch told to stop while its prep runs stops with its own.
+EARLIER_CONTAINERS = ("autoflash-s61-{n}", "autoflash-s61-computer-{n}")
 # How long its --rm containers may take to go once stopped.
 EARLIER_NETWORK_EMPTY_WITHIN = 10
 # The outages as the Espressif suite's, each length where it can lead somewhere
@@ -376,6 +388,9 @@ TOKEN_STEPS = {"B2"}
 DISKFULL = ("sonoff>openbeken", "B4")
 DISKFULL_LIMIT = 1_000_000   # bytes a file may grow to while it lasts, for a minute
 RUN_LIMIT = 1500       # seconds one run of the tool may take
+# Seconds EARLIER_RELEASE's prep may take (prep_update): its three runs of the tool, and the starts between;
+# a batch waits for a making longer (saved_starts.MAKER_WAIT).
+EARLIER_PREP_LIMIT = 4 * RUN_LIMIT
 RECOVERY_RUNS = 4      # runs after the fault before a scenario fails
 ONLINE_WITHIN = 300    # seconds a device has to be online once started or back, on Sonoff's firmware or another
 # The steps whose image the stock bootloader installs, and the tool can send
@@ -1310,8 +1325,12 @@ def finish(run: subprocess.Popen, instance: Instance) -> None:
         emulator_harness.answered("kill", instance.computer)
 
 
-# Every saved device prep and prep-update make (start_of's), before saved() keys them.
-STARTS = ("installer", "openbeken", "esphome", "outdated-openbeken", "outdated-esphome")
+# Every saved device prep and prep-update make (start_of's), before saved() keys
+# them, each with the command that makes it: a batch makes those its scenarios
+# begin from that are missing, in this order (prep-update's are made with an earlier
+# release's suite, which needs nothing prep made).
+STARTS = {"installer": "prep", "openbeken": "prep", "esphome": "prep",
+          "outdated-openbeken": "prep-update", "outdated-esphome": "prep-update"}
 
 
 def saved(start: str) -> Path:
@@ -1320,15 +1339,31 @@ def saved(start: str) -> Path:
     return SAVED / saved_starts.name(start, STATS_DEVICE, device_mac())
 
 
+def whose() -> str:
+    """Whose saved starts the suite's are, as their lock and an earlier release's tree name it: the device's
+    (saved_starts.device)."""
+    return saved_starts.device(STATS_DEVICE, device_mac())
+
+
 @functools.lru_cache(maxsize=None)
 def device_mac() -> str:
     """The MAC of the device the suite runs, from the factory data of the flash
     it starts from (AUTOFLASH_BEKEN_EMU_FLASH, else the public dump): what
     tells two flashes of one kind apart, as an Espressif device's own MAC
-    does. Read once, as it never changes while the suite runs."""
-    from tools.repo import emulator_check
+    does. Read once, as it never changes while the suite runs. The public dump
+    is fetched first (`beken-emu.sh dump`, from upstream's repository, within
+    FETCH_LIMIT seconds) where it is not there yet: a tree with no starts has
+    none of it either, and a batch makes the starts; a fetch that fails or
+    takes longer stops the run, saying so."""
     given = os.environ.get("AUTOFLASH_BEKEN_EMU_FLASH")
-    flash = Path(given) if given else folders.FIRMWARES / emulator_check.S61_DUMP[0]
+    flash = start_flash()
+    if not given and not flash.exists():
+        try:
+            fetched = subprocess.run([str(BK_EMU), "dump"], capture_output=True, text=True, timeout=FETCH_LIMIT)
+        except subprocess.TimeoutExpired:
+            raise SystemExit(f"beken-emu.sh dump did not finish in {FETCH_LIMIT} s: the public dump is not there") from None
+        if fetched.returncode:
+            raise SystemExit(f"beken-emu.sh dump failed ({fetched.returncode}): {fetched.stderr.strip()}")
     try:
         with open(flash, "rb") as data:
             data.seek(records.BEKEN_REGION[0])
@@ -1338,10 +1373,101 @@ def device_mac() -> str:
                          "beken-emu.sh dump fetches the public dump.") from exc
 
 
+# Seconds the public dump's fetch may take (4 MB).
+FETCH_LIMIT = 300
+
+
+def start_flash() -> Path:
+    """The flash the suite's device starts from: AUTOFLASH_BEKEN_EMU_FLASH, else
+    the public dump (which device_mac fetches where it is not there)."""
+    from tools.repo import emulator_check
+    given = os.environ.get("AUTOFLASH_BEKEN_EMU_FLASH")
+    return Path(given) if given else folders.FIRMWARES / emulator_check.S61_DUMP[0]
+
+
 def start_of(route: str) -> str:
     """The saved device a route starts from: an update's is for its firmware."""
     source, target = route.split(">")
     return f"outdated-{target}" if source == "outdated" else source
+
+
+def recipe_of(start: str) -> object:
+    """What a saved device was made with, kept in it (saved_starts.write_recipe):
+    the firmware the tool installed in a converted one, the release whose suite
+    made an update's, the helper's pin in the one on the installer (as the
+    Espressif suite's stock devices record it)."""
+    if start.startswith("outdated-"):
+        return {"release": EARLIER_RELEASE}
+    if start == beken_images.INSTALLER:
+        pinned = beken_images.PINS[DEVICE.chip]["bridge"]
+        return {"bridge": {key: pinned[key] for key in ("version", "sha256")}}
+    return {start: LATEST[start]}
+
+
+def start_problem(start: str) -> str | None:
+    """Why the saved device `start` was not made as this checkout makes it
+    (saved_starts.recipe_problem), else None."""
+    return saved_starts.recipe_problem(saved(start), recipe_of(start))
+
+
+def needed_starts(todo: list[dict]) -> dict[str, str]:
+    """The saved devices the scenarios of `todo` begin from, each with the
+    command that makes it (STARTS): a device fresh from Sonoff's firmware is
+    the dump itself, saved by none."""
+    return {start: STARTS[start] for start in sorted({start_of(sc["route"]) for sc in todo} - {"sonoff"})}
+
+
+def prep_command(maker: str) -> str:
+    """The command that runs `maker` for the device the suite runs."""
+    device = "" if STATS_DEVICE is DEVICE else f"AUTOFLASH_BEKEN_EMU_FLASH_DEVICE={STATS_DEVICE.key} "
+    return f"{device}tools/beken/emulator/fault_suite.py {maker}"
+
+
+def dump_absent() -> str | None:
+    """Why no saved start can be ready yet: the flash they are named for (its MAC) is
+    not here. A refusal (--no-prep) says so without fetching it (device_mac would,
+    and a refusal must not wait for it); a batch without --no-prep fetches it."""
+    flash = start_flash()
+    return None if flash.exists() else (f"the public dump they are named for is not in {flash.parent}: "
+                                        "a batch without --no-prep fetches it")
+
+
+def cannot_make(start: str, maker: str) -> str | None:
+    """Why `start` cannot be made on this computer: the public dump is fetched
+    from GitHub, which AUTOFLASH_EMU_NO_CLOUD=1 says it cannot reach."""
+    if os.environ.get("AUTOFLASH_EMU_NO_CLOUD") == "1" and dump_absent():
+        return "the public dump is fetched from GitHub, which AUTOFLASH_EMU_NO_CLOUD=1 says this computer cannot reach"
+    return None
+
+
+def needs(n: int, crew: batch_workers.Workers | None = None) -> saved_starts.Needs:
+    """What this suite says of its saved starts (saved_starts.Needs), made on
+    emulator instance `n` and its slot, which the batch's workers take after it
+    (`crew`: the batch's, which stops the making's emulator when it is told to
+    stop; none given, one is made, once, for whichever makers run). Nothing
+    here reads the flash, which may have to be fetched, until a start is to be
+    looked at."""
+    shared = [crew]
+
+    def together() -> batch_workers.Workers:
+        if shared[0] is None:
+            shared[0] = prep_crew()
+        return shared[0]
+    return saved_starts.Needs(
+        saved=SAVED, whose=whose, needed=needed_starts,
+        name=lambda start: saved(start).name,
+        makers={"prep": lambda starts: prep(n, saved_starts.admitted, together(), starts),
+                "prep-update": lambda starts: prep_update(n, saved_starts.admitted, together(), starts)},
+        command=prep_command, cannot=cannot_make, absent=dump_absent,
+        problems=lambda starts: {start: why for start in starts if (why := start_problem(start))})
+
+
+def starts(ids_file: str | None, first: int, again: bool, check: bool) -> None:
+    """The saved devices the scenarios of `ids_file` (every one without) begin
+    from, made where missing (`check`: only said, by refusing where one is, and
+    claiming no instance)."""
+    n = first if check else emulator_cap.take("beken", first)[0]
+    saved_starts.starts(needs(n), scenarios(), ids_file, again, check)
 
 
 JOIN_AGAIN_EVERY = 15.0   # seconds between tries of a join that has not taken, while the run asks
@@ -2232,18 +2358,15 @@ def record(sc: dict, outcome: dict) -> None:
                                         fault_verdicts.POINTS: True, **outcome})
 
 
-def batch(ids_file: str | None = None, first: int = 1) -> None:
-    saved_starts.refuse_named_before(SAVED, STARTS, STATS_DEVICE, device_mac())
+def batch(ids_file: str | None = None, first: int = 1, prep_missing: bool = True) -> None:
     every = {sc["id"]: sc for sc in scenarios()}
     wanted = scenario_times.read_ids(ids_file) if ids_file else list(every)
     earlier = fault_verdicts.latest(RESULTS)   # those run here before: a re-run's pass rate is apart (emulator_stats)
     passed = {i for i, entry in earlier.items() if fault_verdicts.done(entry)}
-    fault_verdicts.say_lost_again(RESULTS, [i for i in wanted if i in every])
     todo: queue.Queue = queue.Queue()
     # The longest first, so the batch does not end on one started last (scenario_times).
-    for sc in scenario_times.longest_first([every[i] for i in wanted if i in every and i not in passed],
-                                           scenario_times.times(*suite_roots())):
-        todo.put(sc)
+    remaining = scenario_times.longest_first([every[i] for i in wanted if i in every and i not in passed],
+                                             scenario_times.times(*suite_roots()))
     count = int(os.environ.get("AUTOFLASH_BEKEN_EMU_WORKERS", cpu_load.emulators_at_once(DEVICE.chip, 2)))
     short = cpu_load.cores_short([DEVICE.chip] * count)
     if short:
@@ -2253,6 +2376,13 @@ def batch(ids_file: str | None = None, first: int = 1) -> None:
     # here, before the instances are taken (nothing is running before it).
     workers.stop_on_signals()
     numbers = emulator_cap.take("beken", first, count)
+    # Before any scenario runs: one begun from a device not made would be an error.
+    with workers.guard():   # told to stop while the starts are made: the stopper exits
+        saved_starts.ensure(needs(numbers[0], workers), remaining, prep_missing)
+    # Said once the batch is sure to start: not before a refusal, which would have it said and no batch.
+    fault_verdicts.say_lost_again(RESULTS, [i for i in wanted if i in every])
+    for sc in remaining:
+        todo.put(sc)
     lock = threading.Lock()
     instances = {n: Instance(n, workers) for n in numbers}
 
@@ -2326,16 +2456,29 @@ def batch(ids_file: str | None = None, first: int = 1) -> None:
         workers.end()
 
 
-def prep(first: int = 1) -> None:
+def making_lock():
+    """The exclusive lock on this device's saved starts, for a making
+    (saved_starts.exclusive): a batch's own is not taken again."""
+    return saved_starts.exclusive(SAVED, whose())
+
+
+def prep(first: int = 1, slot=emulator_cap.holding, crew: batch_workers.Workers | None = None,
+         only: set[str] | None = None) -> None:
     """The starting devices, converted by the tool from the dump on instance
     `first`: on the installer (a run to ESPHome stopped once its backup has
     begun), on OpenBeken, then on ESPHome, each saved with the captures its
-    runs left."""
-    crew = batch_workers.printing()
-    crew.stop_on_signals()   # as a batch's, when told to stop
+    runs left. Run on its own it holds the instance's slot for as long as it
+    runs and stops on a signal as a batch does; a batch's making of it gives
+    `slot` (emulator_cap.admitted) for the time it runs alone, and its own
+    `crew`, which stops this one's emulator with the batch's. The run is the
+    same whichever are wanted, but only those of `only` (the starts, every one
+    without) are put in place: a ready one is never lost to it. The lock on the
+    starts is taken before the slot, as the Espressif suite's prep does: a
+    making waits for room under it (bounded, in a batch: saved_starts.admitted)."""
+    crew = crew or prep_crew()
     instance = Instance(emulator_cap.take("beken", first)[0], crew)
-    emulator_cap.hold(DEVICE.family, [instance.n], DEVICE.chip)
-    with crew.guard():   # told to stop (TERM, Ctrl-C), it is the stopper that exits, after this one's clean-up
+    # Told to stop (TERM, Ctrl-C), it is the stopper that exits, after this one's clean-up.
+    with making_lock(), slot(DEVICE.family, [instance.n], DEVICE.chip), crew.guard():
         try:
             instance.reset("sonoff")
             if not instance.start("sonoff"):
@@ -2346,7 +2489,7 @@ def prep(first: int = 1) -> None:
             if not wait_for_step(instance, "B4", run):
                 raise SystemExit(f"the device did not start the installer: see {log}")
             emulator_harness.answered("kill", instance.computer)   # no answer: the run lives on, never saved
-            save(instance, "installer")
+            save(instance, "installer", only)
             instance.reset("sonoff")
             if not instance.start("sonoff"):
                 raise SystemExit("the device did not come online")
@@ -2363,47 +2506,82 @@ def prep(first: int = 1) -> None:
                 else:
                     raise SystemExit(f"the device was not converted to {target}: see {log}")
                 instance.starts.starting()   # its own restart, as the scenarios' are
-                save(instance, target)
+                save(instance, target, only)
                 instance.start(target)
         finally:   # a clean-up, once: said where it fails, never in the way of what raised
             emulator_harness.cleaned_up(print, instance.finish)
     prune_captures.suggest()
 
 
-def save(instance: Instance, firmware: str) -> None:
+def prep_crew() -> batch_workers.Workers:
+    """The workers a prep or prep-update run on its own runs under, which end
+    its emulators when it is told to stop (remote_tree.py's `stop`), as a
+    batch's do."""
+    crew = batch_workers.printing()
+    crew.stop_on_signals()
+    return crew
+
+
+def save(instance: Instance, firmware: str, only: set[str] | None = None) -> None:
+    """The device as it is kept as the start `firmware`, put in place whole
+    (saved_starts.replace) where `only` (starts; every one without) has it."""
     instance.stop()
-    folders.clear(saved(firmware))
-    shutil.copytree(instance.state, saved(firmware), ignore=keep_for_saving)
-    print(f"saved the device on {firmware} in {saved(firmware)}", flush=True)
+    if only is None or firmware in only:
+        saved_starts.replace(saved(firmware), lambda path: shutil.copytree(instance.state, path, ignore=keep_for_saving),
+                             recipe_of(firmware))
+        print(f"saved the device on {firmware} in {saved(firmware)}", flush=True)
 
 
-def prep_update(first: int = 1) -> None:
+def prep_update(first: int = 1, slot=emulator_cap.holding, crew: batch_workers.Workers | None = None,
+                only: set[str] | None = None) -> None:
     """The update scenarios' starting devices: on OpenBeken and on ESPHome as
     EARLIER_RELEASE converts them, which no run of this checkout can make. That
     release's own suite makes them, from its tagged files, on instance `first`:
-    in its tree, its folders are named as that release names them (v2.3.0's
-    after the S61), and its emulator image of its own (EARLIER_IMAGE)."""
-    emulator_cap.hold(DEVICE.family, emulator_cap.take(DEVICE.family, first), DEVICE.chip)
-    tree = folders.LEGACY / EARLIER_RELEASE
-    folders.clear(tree)
-    (tree / "captures/emulation").mkdir(parents=True)
-    archive = subprocess.run(["git", "-C", str(REPO), "archive", EARLIER_RELEASE], capture_output=True, check=True).stdout
-    subprocess.run(["tar", "-x", "-C", str(tree)], input=archive, check=True)
-    shutil.copytree(folders.FIRMWARES, tree / EARLIER_FIRMWARES)
-    earlier_on(tree / "tools/beken/emulator/fault_suite.py", first)
-    try:
-        try:
-            subprocess.run([str(tree / "tools/beken/emulator/fault_suite.py"), "prep"], check=True,
-                           env={**os.environ, "AUTOFLASH_BEKEN_IMAGE": EARLIER_IMAGE})
-        finally:
-            remove_earlier_network(first)
-        for firmware in ("openbeken", "esphome"):
-            kept = saved(f"outdated-{firmware}")
-            folders.clear(kept)
-            shutil.copytree(tree / EARLIER_SAVED / firmware, kept)
-            print(f"saved the device on {EARLIER_RELEASE}'s {firmware} in {kept}", flush=True)
-    finally:
+    in a tree of the device's own (two devices' side by side would clear each
+    other's), its folders named as that release names them (v2.3.0's after
+    the S61), and its emulator image of its own (EARLIER_IMAGE). `slot` and
+    `crew` as prep's: its run is in the crew's process groups, within
+    EARLIER_PREP_LIMIT, and its emulator's containers (EARLIER_CONTAINERS) are
+    stopped with the crew's, and after it. Of `only` (starts, every one
+    without) are the ones put in place."""
+    numbers = emulator_cap.take(DEVICE.family, first)
+    crew = crew or prep_crew()
+    with making_lock(), slot(DEVICE.family, numbers, DEVICE.chip), crew.guard():
+        tree = folders.LEGACY / f"{EARLIER_RELEASE}-{whose()}"
         folders.clear(tree)
+        (tree / "captures/emulation").mkdir(parents=True)
+        archive = subprocess.run(["git", "-C", str(REPO), "archive", EARLIER_RELEASE], capture_output=True,
+                                 check=True).stdout
+        subprocess.run(["tar", "-x", "-C", str(tree)], input=archive, check=True)
+        shutil.copytree(folders.FIRMWARES, tree / EARLIER_FIRMWARES)
+        earlier_on(tree / "tools/beken/emulator/fault_suite.py", first)
+        containers = [name.format(n=first) for name in EARLIER_CONTAINERS]
+        try:
+            crew.register(*containers)
+            log = OUT / "prep-update.log"
+            OUT.mkdir(parents=True, exist_ok=True)
+            try:
+                with open(log, "w", encoding="utf-8") as out:
+                    code = crew.run_group([str(tree / "tools/beken/emulator/fault_suite.py"), "prep"],
+                                          EARLIER_PREP_LIMIT, stdout=out, stderr=subprocess.STDOUT,
+                                          env={**os.environ, "AUTOFLASH_BEKEN_IMAGE": EARLIER_IMAGE})
+            except process_group.OverLimit as over:
+                raise SystemExit(f"{EARLIER_RELEASE}'s prep did not finish: {over.line()} - see {log}") from None
+            finally:
+                emulator_harness.cleaned_up(print, lambda: crew.stop_containers(*containers),
+                                            lambda: remove_earlier_network(first))
+            crew.defer_if_cut_off()   # told to stop: what it cut off is not saved
+            if code:
+                raise SystemExit(f"{EARLIER_RELEASE}'s prep failed ({code}): see {log}")
+            for firmware in ("openbeken", "esphome"):
+                start = f"outdated-{firmware}"
+                if only is not None and start not in only:
+                    continue
+                saved_starts.replace(saved(start), lambda path, firmware=firmware: shutil.copytree(
+                    tree / EARLIER_SAVED / firmware, path), recipe_of(start))
+                print(f"saved the device on {EARLIER_RELEASE}'s {firmware} in {saved(start)}", flush=True)
+        finally:
+            folders.clear(tree)
 
 
 def remove_earlier_network(n: int) -> None:
@@ -2616,19 +2794,22 @@ def main(argv: list[str]) -> int:
     emulator_stats.mark("check" if command == "check" else "fault")   # its runs not taken for ones by hand
     for line in folders.migrate():
         print(line, file=sys.stderr)
-    if command in ("prep", "prep-update", "batch"):
+    if command in ("prep", "prep-update", "starts", "batch"):
         import argparse
         parser = argparse.ArgumentParser(prog=f"fault_suite.py {command}")
-        if command == "batch":
+        if command in ("starts", "batch"):
             parser.add_argument("file", nargs="?")
         emulator_instances.add_first_instance(parser)
+        saved_starts.add_options(parser, command)
         args = parser.parse_args(argv[1:])
         if command == "prep":
             prep(args.first_instance)
         elif command == "prep-update":
             prep_update(args.first_instance)
+        elif command == "starts":
+            starts(args.file, args.first_instance, args.again, args.check)
         else:
-            batch(args.file, args.first_instance)
+            batch(args.file, args.first_instance, args.prep)
             return 0 if all_passed(args.file) else 1
     elif command == "check":
         import argparse

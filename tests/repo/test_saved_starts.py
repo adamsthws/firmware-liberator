@@ -6,6 +6,7 @@ import fcntl
 import os
 import shutil
 import struct
+import subprocess
 import tempfile
 import threading
 import time
@@ -77,8 +78,35 @@ class BekenMacTests(unittest.TestCase):
                     self.assertRaisesRegex(SystemExit, "No MAC"):
                 device_mac()
             with mock.patch.dict(os.environ, {"AUTOFLASH_BEKEN_EMU_FLASH": str(Path(tmp, "none.bin"))}), \
+                    mock.patch.object(beken_suite.subprocess, "run") as fetched, \
                     self.assertRaisesRegex(SystemExit, "dump fetches"):
                 device_mac()
+            fetched.assert_not_called()   # a flash of its own, given, is not the public dump to fetch
+
+    def fetch(self, **result):
+        """device_mac in a tree with no public dump, `beken-emu.sh dump` run as `result` says."""
+        device_mac = beken_suite.device_mac.__wrapped__
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(beken_suite.folders, "FIRMWARES", Path(tmp)), \
+                mock.patch.dict(os.environ), mock.patch.object(beken_suite.subprocess, "run", **result) as fetched:
+            os.environ.pop("AUTOFLASH_BEKEN_EMU_FLASH", None)
+            try:
+                device_mac()
+            finally:
+                self.fetched = fetched
+
+    def test_the_public_dump_is_fetched_where_a_tree_has_none_yet_within_a_time(self):
+        done = subprocess.CompletedProcess([], 0, "", "")
+        with self.assertRaisesRegex(SystemExit, "No MAC"):   # (the fetch is stood in for: nothing there after)
+            self.fetch(return_value=done)
+        self.fetched.assert_called_once()
+        self.assertEqual(self.fetched.call_args.args[0], [str(beken_suite.BK_EMU), "dump"])
+        self.assertEqual(self.fetched.call_args.kwargs["timeout"], beken_suite.FETCH_LIMIT)
+
+    def test_a_fetch_that_fails_or_takes_too_long_stops_the_run_saying_so(self):
+        with self.assertRaisesRegex(SystemExit, r"dump failed \(3\): no network"):
+            self.fetch(return_value=subprocess.CompletedProcess([], 3, "", "no network\n"))
+        with self.assertRaisesRegex(SystemExit, f"did not finish in {beken_suite.FETCH_LIMIT} s"):
+            self.fetch(side_effect=subprocess.TimeoutExpired("dump", 1))
 
 
 class DeviceKindTests(unittest.TestCase):
@@ -451,6 +479,10 @@ class NeedsTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "x@dev cannot be made.*cloud"):
             saved_starts.ensure(self.needs(cannot=lambda start, maker: f"{start} needs the cloud"), self.ROWS[:1])
 
+    def test_a_batch_waits_for_a_maker_longer_than_any_one_maker_of_either_family_may_take(self):
+        for limit in (beken_suite.EARLIER_PREP_LIMIT, beken_suite.RUN_LIMIT, espressif_suite.RUN_LIMIT):
+            self.assertGreater(saved_starts.MAKER_WAIT, saved_starts.ADMIT_WAIT + limit)
+
 
 class OptionTests(unittest.TestCase):
     def parser(self):
@@ -756,14 +788,6 @@ class NamedBeforeTests(unittest.TestCase):
         self.assertEqual(self.named_before(["suite-tasmota-1122"]), [])
         # Another start's name is not taken for it.
         self.assertEqual(self.named_before(["suite-tasmota-nobackup@sonoff-s60-cdef"]), [])
-
-    def test_a_beken_batch_refuses_one(self):
-        with tempfile.TemporaryDirectory() as saved, mock.patch.object(beken_suite, "SAVED", Path(saved)), \
-                mock.patch.object(beken_suite, "scenarios", side_effect=AssertionError("a scenario was listed")):
-            Path(saved, "openbeken").mkdir()
-            with self.assertRaisesRegex(SystemExit, r"as before.*: openbeken\. .*Run prep again"), \
-                    mock.patch.object(beken_suite, "device_mac", return_value=MAC):
-                beken_suite.batch()
 
     def test_a_start_named_for_its_kind_alone_is_one_before_too(self):
         """The Beken suite's names before they carried the MAC: any flash of the kind's."""

@@ -22,7 +22,7 @@ from tools.autoflash.routes import beken
 from tools.autoflash.state import RunState
 from tools.beken.emulator import fault_suite
 from tests.repo.emulator_fakes import containers, gone_beside_its_network
-from tools.repo import emulator_harness, fault_verdicts
+from tools.repo import emulator_harness, fault_verdicts, saved_starts
 
 # The device's MAC, as its flash would give it: the public dump is not
 # fetched where the tests run (device_mac itself: tests/repo/test_saved_starts.py).
@@ -542,6 +542,18 @@ class UpdateScenarioTests(unittest.TestCase):
         self.assertEqual(fault_suite.start_of("esphome>openbeken"), "esphome")
 
 
+def saved_starts_kept_apart(test: unittest.TestCase) -> None:
+    """The suite's saved starts, and the lock a batch or a prep takes on them,
+    in a folder of `test`'s own, not this checkout's."""
+    tmp = tempfile.TemporaryDirectory()
+    test.addCleanup(tmp.cleanup)
+    patcher = mock.patch.object(fault_suite, "SAVED", Path(tmp.name))
+    patcher.start()
+    test.addCleanup(patcher.stop)
+    test.addCleanup(lambda: [saved_starts.HELD.pop(path).close() for path in list(saved_starts.HELD)
+                             if path.parent == Path(tmp.name)])
+
+
 class PrepUpdateTests(unittest.TestCase):
     def setUp(self):
         patcher = mock.patch.object(fault_suite.emulator_instances, "running", return_value=set())
@@ -565,22 +577,69 @@ class PrepUpdateTests(unittest.TestCase):
         cleared.assert_not_called()
         ran.assert_not_called()
 
+    def prep_update(self, run=None, code=0, mac=MAC, only=None):
+        """prep_update(81) in a tree of its own, with what it runs stood in for: `run`, for the
+        commands outside the crew (git, tar, docker), and the earlier release's prep, which the
+        crew runs, ending with `code` (or raising it). The crew, with what prep_update raised
+        (`raised`) and the trees it cleared (`trees`)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            crew = mock.MagicMock()
+            if isinstance(code, BaseException):
+                crew.run_group.side_effect = code
+            else:
+                crew.run_group.return_value = code
+            crew.defer_if_cut_off.return_value = False
+            trees = []
+            real_clear = fault_suite.folders.clear
+            with mock.patch.object(fault_suite.subprocess, "run",
+                                   side_effect=run or (lambda command, **options: SimpleNamespace(stdout=b"", returncode=0))), \
+                    mock.patch.object(fault_suite.folders, "LEGACY", Path(tmp, "legacy")), \
+                    mock.patch.object(fault_suite.folders, "clear", side_effect=lambda tree: trees.append(tree) or real_clear(tree)), \
+                    mock.patch.object(fault_suite, "SAVED", Path(tmp, "saved")), mock.patch.object(fault_suite, "OUT", Path(tmp, "suite")), \
+                    mock.patch.object(fault_suite, "device_mac", return_value=mac), \
+                    mock.patch.object(fault_suite, "earlier_on"), mock.patch.object(fault_suite.saved_starts, "replace"), \
+                    mock.patch.object(fault_suite.shutil, "copytree"), mock.patch.object(fault_suite, "print", create=True), \
+                    mock.patch.object(fault_suite.time, "sleep"):
+                try:
+                    fault_suite.prep_update(81, crew=crew, only=only)
+                    crew.raised = None
+                except SystemExit as exc:
+                    crew.raised = exc
+            crew.trees = trees
+        return crew
+
     def test_the_earlier_releases_prep_never_moves_the_shared_image_tag(self):
         # Seen: left to its default, that release's bk-emu.sh tagged the shared
         # autoflash-beken-emu as its own older image, under every other suite.
-        def run(command, **options):
-            return SimpleNamespace(stdout=b"", returncode=0)
-        with mock.patch.dict(fault_suite.os.environ, {"AUTOFLASH_BEKEN_IMAGE": "autoflash-beken-emu"}), \
-                mock.patch.object(fault_suite.subprocess, "run", side_effect=run) as ran, \
-                mock.patch.object(fault_suite.folders, "clear"), mock.patch.object(fault_suite, "earlier_on"), \
-                mock.patch.object(fault_suite.shutil, "copytree"), mock.patch.object(fault_suite, "print", create=True), \
-                mock.patch.object(fault_suite.Path, "mkdir"), mock.patch.object(fault_suite, "remove_earlier_network"):
-            fault_suite.prep_update(81)
-        prep = [call for call in ran.call_args_list if call.args[0][-1:] == ["prep"]]
-        self.assertEqual(len(prep), 1)
-        image = prep[0].kwargs["env"]["AUTOFLASH_BEKEN_IMAGE"]
+        with mock.patch.dict(fault_suite.os.environ, {"AUTOFLASH_BEKEN_IMAGE": "autoflash-beken-emu"}):
+            crew = self.prep_update()
+        crew.run_group.assert_called_once()
+        self.assertEqual(crew.run_group.call_args.args[0][-1:], ["prep"])
+        image = crew.run_group.call_args.kwargs["env"]["AUTOFLASH_BEKEN_IMAGE"]
         self.assertEqual(image, f"autoflash-beken-emu-{fault_suite.EARLIER_RELEASE}")
         self.assertNotEqual(image.split(":")[0], "autoflash-beken-emu")
+
+    def test_the_earlier_releases_prep_is_the_batchs_to_stop_and_never_runs_for_ever(self):
+        # It ran outside the batch's crew, with no limit: told to stop, the batch left it and its emulator running.
+        containers = [name.format(n=81) for name in fault_suite.EARLIER_CONTAINERS]
+        for code in (0, 1):
+            with self.subTest(code=code):
+                crew = self.prep_update(code=code)
+                self.assertEqual(crew.run_group.call_args.args[1], fault_suite.EARLIER_PREP_LIMIT)
+                crew.register.assert_called_once_with(*containers)
+                crew.stop_containers.assert_called_once_with(*containers)   # after it, whatever it did
+                crew.guard.assert_called_once_with()
+                self.assertEqual(crew.raised is not None, bool(code))
+        over = fault_suite.process_group.OverLimit(["prep"], fault_suite.EARLIER_PREP_LIMIT, True)
+        self.assertRegex(str(self.prep_update(code=over).raised), "did not finish.*over its limit")
+
+    def test_two_devices_prep_updates_each_have_a_tree_of_their_own(self):
+        # One tree for every device: two side by side cleared each other's earlier release mid-run.
+        trees = [{tree.relative_to(tree.parent.parent) for tree in self.prep_update(mac=mac).trees}
+                 for mac in (MAC, "12:34:56:ab:cd:01")]
+        for found in trees:
+            self.assertEqual(len(found), 1)   # cleared before and after, the same one
+        self.assertNotEqual(trees[0], trees[1])
 
     def docker_network(self, attached, prep_fails=False):
         """prep_update(81), docker stubbed: the earlier release's network
@@ -597,19 +656,9 @@ class PrepUpdateTests(unittest.TestCase):
                     return SimpleNamespace(stdout="" if now is None else f"{now}\n",
                                            returncode=1 if now is None else 0)
                 return SimpleNamespace(stdout="", returncode=0)
-            if command[-1:] == ["prep"] and prep_fails:
-                raise fault_suite.subprocess.CalledProcessError(1, command)
             return SimpleNamespace(stdout=b"", returncode=0)
-        raised = False
-        with mock.patch.object(fault_suite.subprocess, "run", side_effect=run), \
-                mock.patch.object(fault_suite.folders, "clear"), mock.patch.object(fault_suite, "earlier_on"), \
-                mock.patch.object(fault_suite.shutil, "copytree"), mock.patch.object(fault_suite, "print", create=True), \
-                mock.patch.object(fault_suite.Path, "mkdir"), mock.patch.object(fault_suite.time, "sleep"):
-            try:
-                fault_suite.prep_update(81)
-            except fault_suite.subprocess.CalledProcessError:
-                raised = True
-        return networks, raised
+        crew = self.prep_update(run, code=1 if prep_fails else 0)
+        return networks, crew.raised is not None
 
     def test_the_earlier_releases_network_is_removed_once_nothing_is_on_it(self):
         # Seen twice on a test machine: v2.3.0's prep left autoflash-beken-81 behind.
@@ -642,6 +691,228 @@ class PrepUpdateTests(unittest.TestCase):
                 fault_suite.earlier_on(suite, 82)
 
 
+class SavedStartsTests(unittest.TestCase):
+    """The starting devices a batch needs are made before it runs (saved_starts.ensure)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.saved = Path(tmp.name)
+        for patch in (mock.patch.object(fault_suite, "SAVED", self.saved),
+                      mock.patch.object(fault_suite.emulator_instances, "running", return_value=set()),
+                      mock.patch.object(fault_suite, "dump_absent", return_value=None),
+                      mock.patch.object(saved_starts, "POLL", 0.01), mock.patch("builtins.print")):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.addCleanup(lambda: [saved_starts.HELD.pop(path).close() for path in list(saved_starts.HELD)])
+        self.addCleanup(saved_starts.LOCKED.clear)
+        self.made = []
+        self.only = []
+
+    def route_rows(self, *routes):
+        return [{"id": f"{route}:U1:deviceoff-1", "route": route, "step": "U1", "fault": "deviceoff", "arg": 1,
+                 "at": 40} for route in routes]
+
+    def make(self, start):
+        folder = fault_suite.saved(start)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "flash.bin").write_bytes(b"\0")
+        recipe = fault_suite.recipe_of(start)
+        if recipe is not None:
+            saved_starts.write_recipe(folder, recipe)
+
+    def makers(self):
+        def prep(first=1, slot=None, crew=None, only=None):
+            self.made.append(("prep", first, slot))
+            self.only.append(only)
+            for start in ("installer", "openbeken", "esphome"):
+                self.make(start)
+
+        def prep_update(first=1, slot=None, crew=None, only=None):
+            self.made.append(("prep-update", first, slot))
+            self.only.append(only)
+            for start in ("outdated-openbeken", "outdated-esphome"):
+                self.make(start)
+        return mock.patch.multiple(fault_suite, prep=prep, prep_update=prep_update, prep_crew=mock.DEFAULT)
+
+    def test_every_route_begins_from_a_start_a_command_makes_or_from_sonoffs_firmware(self):
+        for sc in fault_suite.scenarios():
+            start = fault_suite.start_of(sc["route"])
+            self.assertTrue(start == "sonoff" or start in fault_suite.STARTS, sc["id"])
+        self.assertEqual(set(fault_suite.STARTS.values()), {"prep", "prep-update"})
+
+    def test_a_scenario_needs_the_start_of_its_route_and_the_command_that_makes_it(self):
+        todo = self.route_rows("outdated>esphome", "esphome>openbeken", "sonoff>esphome", "outdated>esphome")
+        self.assertEqual(fault_suite.needed_starts(todo), {"esphome": "prep", "outdated-esphome": "prep-update"})
+        self.assertEqual(fault_suite.needed_starts(self.route_rows("sonoff>openbeken")), {})
+
+    def test_a_tree_with_no_starts_has_them_made_in_the_commands_order_before_a_scenario_runs(self):
+        rows = self.route_rows("outdated>esphome", "installer>esphome")
+        with self.makers(), mock.patch.object(fault_suite, "scenarios", return_value=rows), \
+                mock.patch.object(fault_suite.fault_verdicts, "latest", return_value={}), \
+                mock.patch.object(fault_suite, "Instance"), mock.patch.object(fault_suite, "record"), \
+                mock.patch.object(fault_suite, "run_scenario",
+                                  side_effect=lambda instance, sc: self.made.append(("ran", sc["id"], None)) or {"verdict": "PASS"}), \
+                mock.patch.object(fault_suite.scenario_times, "times", return_value={}), \
+                mock.patch.object(fault_suite.cpu_load, "wait_for_room"), \
+                mock.patch.object(fault_suite.emulator_stats, "fault_run"), \
+                mock.patch.dict(fault_suite.os.environ, {"AUTOFLASH_BEKEN_EMU_WORKERS": "1"}), \
+                mock.patch("builtins.print") as said:
+            fault_suite.batch(first=81)
+        made = [step for step in self.made if step[0] != "ran"]
+        self.assertEqual([step[0] for step in made], ["prep", "prep-update"])
+        # On the batch's first instance, with the slot a batch's makers take: released as they end.
+        self.assertEqual([step[1] for step in made], [81, 81])
+        for step in made:
+            self.assertIs(step[2], saved_starts.admitted)   # a bounded wait for room
+        self.assertEqual([step[0] for step in self.made], ["prep", "prep-update", "ran", "ran"],
+                         "made before any scenario ran")
+        self.assertTrue(any("making prep's saved starts" in str(call.args[0]) for call in said.call_args_list if call.args))
+
+    def test_no_prep_refuses_with_the_command_and_no_scenario_runs(self):
+        self.make("installer")
+        rows = self.route_rows("outdated>esphome")
+        with self.makers(), mock.patch.object(fault_suite, "scenarios", return_value=rows), \
+                mock.patch.object(fault_suite.fault_verdicts, "latest", return_value={}), \
+                mock.patch.object(fault_suite, "Instance") as instance, mock.patch.object(fault_suite, "record") as recorded, \
+                mock.patch.object(fault_suite.scenario_times, "times", return_value={}), \
+                self.assertRaises(SystemExit) as refused:
+            fault_suite.batch(prep_missing=False)
+        self.assertIn("outdated-esphome@", str(refused.exception))
+        self.assertIn("tools/beken/emulator/fault_suite.py prep-update", str(refused.exception))
+        self.assertEqual(self.made, [])
+        instance.assert_not_called()
+        recorded.assert_not_called()
+
+    def test_no_prep_and_check_look_at_no_flash_and_fetch_nothing_where_the_dump_is_not_here(self):
+        rows = self.route_rows("esphome>openbeken", "outdated>esphome")
+        with mock.patch.object(fault_suite, "dump_absent", return_value="no dump here"), \
+                mock.patch.object(fault_suite, "device_mac", side_effect=AssertionError("looked at the flash")), \
+                mock.patch.object(fault_suite.subprocess, "run", side_effect=AssertionError("fetched")):
+            with self.assertRaisesRegex(SystemExit, r"esphome \(no dump here\), outdated-esphome \(no dump here\).*"
+                                                    r"prep; .*prep-update"):
+                saved_starts.ensure(fault_suite.needs(81), rows, build=False)
+            with mock.patch.object(fault_suite, "scenarios", return_value=rows), \
+                    self.assertRaisesRegex(SystemExit, "no dump here"):
+                fault_suite.starts(None, 81, again=False, check=True)
+
+    def test_where_the_dump_is_not_here_and_cannot_be_fetched_the_making_is_refused_at_once(self):
+        rows = self.route_rows("esphome>openbeken")
+        with mock.patch.object(fault_suite, "dump_absent", return_value="no dump here"), \
+                mock.patch.dict(fault_suite.os.environ, {"AUTOFLASH_EMU_NO_CLOUD": "1"}), self.makers(), \
+                self.assertRaisesRegex(SystemExit, r"esphome cannot be made on this computer: the public dump is "
+                                                   r"fetched from GitHub.*NO_CLOUD=1.*fault_suite.py prep\."):
+            saved_starts.ensure(fault_suite.needs(81), rows)
+        self.assertEqual(self.made, [])
+
+    def test_a_prep_on_its_own_takes_the_lock_on_the_starts_as_a_batchs_makers_do(self):
+        import ast
+        tree = ast.parse(Path(fault_suite.__file__).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef) and node.name in ("prep", "prep_update"):
+                with self.subTest(node.name):
+                    calls = [ast.unparse(call.func) for call in ast.walk(node) if isinstance(call, ast.Call)]
+                    self.assertIn("making_lock", calls)
+        with mock.patch.object(fault_suite.saved_starts, "exclusive") as lock:
+            fault_suite.making_lock()
+        lock.assert_called_once_with(self.saved, saved_starts.device(fault_suite.STATS_DEVICE, MAC))
+
+    def test_the_makers_of_one_command_share_one_crew_and_so_one_stopper(self):
+        crews, given = [], []
+        with mock.patch.object(fault_suite, "prep_crew", side_effect=lambda: crews.append(object()) or crews[-1]), \
+                mock.patch.object(fault_suite, "prep", side_effect=lambda n, slot, crew, only: given.append(crew)), \
+                mock.patch.object(fault_suite, "prep_update", side_effect=lambda n, slot, crew, only: given.append(crew)):
+            needs = fault_suite.needs(81)
+            needs.makers["prep"](set())
+            needs.makers["prep-update"](set())
+        self.assertEqual(len(crews), 1)
+        self.assertEqual(given, [crews[0], crews[0]])
+
+    def test_a_maker_is_given_the_names_it_is_to_make_only_so_a_ready_start_is_not_lost_to_it(self):
+        self.make("installer")
+        self.make("openbeken")
+        rows = self.route_rows("outdated>esphome", "installer>esphome", "openbeken>esphome", "esphome>openbeken")
+        with self.makers():
+            saved_starts.ensure(fault_suite.needs(81), rows)
+        self.assertEqual(self.only, [{"esphome"}, {"outdated-esphome"}])
+
+    def test_save_puts_the_device_in_place_whole_where_wanted_and_leaves_a_ready_start_when_it_fails(self):
+        instance = SimpleNamespace(state=self.saved / "state", stop=lambda: None)
+        instance.state.mkdir()
+        (instance.state / "flash.bin").write_bytes(b"new")
+        self.make("esphome")
+        fault_suite.save(instance, "esphome", only={"openbeken"})   # not wanted: untouched
+        self.assertEqual((fault_suite.saved("esphome") / "flash.bin").read_bytes(), b"\0")
+        with mock.patch.object(fault_suite.shutil, "copytree", side_effect=OSError("disk full")), \
+                self.assertRaises(OSError):
+            fault_suite.save(instance, "esphome")
+        self.assertEqual((fault_suite.saved("esphome") / "flash.bin").read_bytes(), b"\0")
+        fault_suite.save(instance, "esphome")
+        self.assertEqual((fault_suite.saved("esphome") / "flash.bin").read_bytes(), b"new")
+        self.assertIsNone(fault_suite.start_problem("esphome"))
+
+    def test_a_start_made_with_other_firmware_is_made_again_and_one_with_the_pins_is_not(self):
+        for start in ("installer", "openbeken", "esphome", "outdated-openbeken", "outdated-esphome"):
+            self.make(start)
+        rows = self.route_rows("esphome>openbeken", "outdated>esphome")
+        self.assertEqual(fault_suite.start_problem("esphome"), None)
+        with self.makers():
+            saved_starts.ensure(fault_suite.needs(81), rows)
+            self.assertEqual(self.made, [])
+            # The pin moved since: the converted start holds the earlier one.
+            with mock.patch.dict(fault_suite.LATEST, {"esphome": "0.0.0-made-up"}):
+                self.assertRegex(fault_suite.start_problem("esphome"), "other firmware")
+                saved_starts.ensure(fault_suite.needs(81), rows)
+            self.assertEqual([step[0] for step in self.made], ["prep"])
+            # The earlier release moved: the update's start was made by another.
+            with mock.patch.object(fault_suite, "EARLIER_RELEASE", "v0.0.1"):
+                saved_starts.ensure(fault_suite.needs(81), rows)
+            self.assertEqual([step[0] for step in self.made], ["prep", "prep", "prep-update"])
+
+    def test_a_start_with_no_record_of_its_firmware_is_made_again(self):
+        self.make("esphome")
+        (fault_suite.saved("esphome") / saved_starts.RECIPE_FILE).unlink()
+        self.assertRegex(fault_suite.start_problem("esphome"), "no record")
+
+    def test_the_start_on_the_installer_is_made_again_when_the_helpers_pin_moves(self):
+        # It recorded nothing, so a scenario from it ran the helper as it was and passed.
+        self.make("installer")
+        self.assertIsNone(fault_suite.start_problem("installer"))
+        pinned = fault_suite.beken_images.PINS[fault_suite.DEVICE.chip]["bridge"]
+        with mock.patch.dict(fault_suite.beken_images.PINS[fault_suite.DEVICE.chip],
+                             {"bridge": {**pinned, "version": "0.0.0-made-up"}}):
+            self.assertRegex(fault_suite.start_problem("installer"), "other firmware")
+
+    def test_starts_check_says_what_is_not_ready_and_makes_nothing(self):
+        rows = self.route_rows("outdated>openbeken", "esphome>openbeken")
+        with self.makers(), mock.patch.object(fault_suite, "scenarios", return_value=rows), \
+                self.assertRaisesRegex(SystemExit, "esphome@.*outdated-openbeken@"), \
+                mock.patch.object(fault_suite, "device_mac", return_value=MAC):
+            fault_suite.starts(None, 81, again=False, check=True)
+        self.assertEqual(self.made, [])
+
+    def test_starts_makes_those_a_file_needs_and_again_makes_every_one_anew(self):
+        rows = self.route_rows("outdated>openbeken", "esphome>openbeken")
+        ids = self.saved / "ids.txt"
+        ids.write_text(rows[0]["id"] + "\n", encoding="utf-8")
+        with self.makers(), mock.patch.object(fault_suite, "scenarios", return_value=rows):
+            fault_suite.starts(str(ids), 81, again=False, check=False)
+            self.assertEqual([step[0] for step in self.made], ["prep-update"])
+            fault_suite.starts(None, 81, again=False, check=False)
+            self.assertEqual([step[0] for step in self.made], ["prep-update", "prep"])
+            fault_suite.starts(None, 81, again=True, check=False)
+        self.assertEqual([step[0] for step in self.made], ["prep-update", "prep", "prep", "prep-update"])
+
+    def test_the_commands_take_the_options(self):
+        with mock.patch.object(fault_suite.folders, "migrate", return_value=[]), \
+                mock.patch.object(fault_suite, "batch") as batch, mock.patch.object(fault_suite, "starts") as starts, \
+                mock.patch.object(fault_suite, "all_passed", return_value=True):
+            fault_suite.main(["batch", "--no-prep", "--first-instance", "81"])
+            fault_suite.main(["starts", "ids", "--again", "--check"])
+        batch.assert_called_once_with(None, 81, False)
+        starts.assert_called_once_with("ids", 1, True, True)
+
+
 class StatusTests(unittest.TestCase):
     def test_status_reads_the_results_given_as_the_espressif_suite_does(self):
         with mock.patch.object(fault_suite.folders, "migrate", return_value=[]), \
@@ -658,6 +929,7 @@ class BatchResultTests(unittest.TestCase):
         patcher = mock.patch.object(fault_suite.emulator_instances, "running", return_value=set())
         patcher.start()
         self.addCleanup(patcher.stop)
+        saved_starts_kept_apart(self)
         # Not a SIGTERM handler for the test run itself.
         self.stop_on_signals_patch = mock.patch.object(fault_suite.batch_workers.Workers, "stop_on_signals")
         self.stop_on_signals = self.stop_on_signals_patch.start()
@@ -1084,7 +1356,7 @@ class BatchResultTests(unittest.TestCase):
     def test_a_scenario_waits_for_room_before_it_starts(self):
         from unittest import mock
         events = []
-        with mock.patch.object(fault_suite, "scenarios", return_value=[{"id": "a", "arg": 1}]), \
+        with mock.patch.object(fault_suite, "scenarios", return_value=[{"id": "a", "arg": 1, "route": "sonoff>openbeken"}]), \
                 mock.patch.object(fault_suite.fault_verdicts, "latest", return_value={}), \
                 mock.patch.object(fault_suite, "Instance"), mock.patch.object(fault_suite, "record"), \
                 mock.patch.object(fault_suite, "run_scenario",
@@ -1122,7 +1394,7 @@ class BatchResultTests(unittest.TestCase):
 
     def test_a_worker_that_dies_stops_the_batch_loudly(self):
         from unittest import mock
-        rows = [{"id": i, "arg": 1} for i in "abcdef"]
+        rows = [{"id": i, "arg": 1, "route": "sonoff>openbeken"} for i in "abcdef"]
         ran, said, code = self.batch_of(rows, record=mock.Mock(side_effect=OSError(28, "No space left on device")))
         self.assertIn("No space left on device", code)
         self.assertTrue(any("batch: stopping - a worker died" in line for line in said))
@@ -1131,7 +1403,7 @@ class BatchResultTests(unittest.TestCase):
 
     def test_a_disk_that_stays_full_stops_the_batch_before_any_scenario(self):
         from unittest import mock
-        ran, said, code = self.batch_of([{"id": "a", "arg": 1}],
+        ran, said, code = self.batch_of([{"id": "a", "arg": 1, "route": "sonoff>openbeken"}],
                                         disk_space=mock.Mock(wait_for_room=mock.Mock(return_value=False),
                                                              stop_reason=mock.Mock(return_value="disk full")))
         self.assertEqual((ran, code), ([], "batch stopped before its end: disk full"))
@@ -1139,14 +1411,14 @@ class BatchResultTests(unittest.TestCase):
     def test_a_scenario_its_skip_file_names_is_left_out_as_the_batch_runs(self):
         with tempfile.TemporaryDirectory() as out:
             Path(out, "skip.txt").write_text("a\n", encoding="utf-8")
-            ran, _, _ = self.batch_of([{"id": i, "arg": 1} for i in "ab"], workers="1", OUT=Path(out))
+            ran, _, _ = self.batch_of([{"id": i, "arg": 1, "route": "sonoff>openbeken"} for i in "ab"], workers="1", OUT=Path(out))
         self.assertEqual(ran, ["b"])
 
     def raised(self, starts, error=None):
         """The outcome recorded of a scenario that raises `error`, on an emulator `starts` watched."""
         def run(instance, sc):
             raise error or FileNotFoundError(2, "No such file or directory")
-        with mock.patch.object(fault_suite, "scenarios", return_value=[{"id": "a", "arg": 1}]), \
+        with mock.patch.object(fault_suite, "scenarios", return_value=[{"id": "a", "arg": 1, "route": "sonoff>openbeken"}]), \
                 mock.patch.object(fault_suite.fault_verdicts, "latest", return_value={}), \
                 mock.patch.object(fault_suite, "Instance", return_value=mock.Mock(starts=starts, state=Path("/nonexistent"))), \
                 mock.patch.object(fault_suite, "record") as record, \
@@ -3564,6 +3836,9 @@ class CancelRunsTests(unittest.TestCase):
 
 
 class PrepTests(unittest.TestCase):
+    def setUp(self):
+        saved_starts_kept_apart(self)
+
     def test_two_kinds_prepped_in_one_tree_keep_their_own_saved_devices(self):
         # As two Espressif kinds' preps in one tree once took the same names:
         # an S61's and a Basic 1GS's device on OpenBeken, each kept.
@@ -3607,7 +3882,7 @@ class PrepTests(unittest.TestCase):
                 mock.patch.object(fault_suite, "wait_for_step", return_value=True), \
                 mock.patch.object(fault_suite.emulator_harness, "answered"), \
                 mock.patch.object(fault_suite, "converted", return_value=True), \
-                mock.patch.object(fault_suite, "save", side_effect=lambda instance, firmware: saved.append(firmware)), \
+                mock.patch.object(fault_suite, "save", side_effect=lambda instance, firmware, only=None: saved.append(firmware)), \
                 mock.patch.object(fault_suite.prune_captures, "suggest"), mock.patch("builtins.print"):
             fault_suite.prep(first=81)
         self.assertEqual(saved, ["installer", "openbeken", "esphome"])

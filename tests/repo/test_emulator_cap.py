@@ -598,7 +598,7 @@ class WiringTests(unittest.TestCase):
 
     PATHS = {
         "tools/espressif/emulator/fault_suite.py": ("fault_verdicts.admitted", "emulator_cap.hold", "emulator_cap.take"),
-        "tools/beken/emulator/fault_suite.py": ("fault_verdicts.admitted", "emulator_cap.hold", "emulator_cap.hold",
+        "tools/beken/emulator/fault_suite.py": ("fault_verdicts.admitted", "slot", "slot",
                                                 "emulator_cap.take", "emulator_cap.chosen"),
         "tools/repo/fault_verdicts.py": ("emulator_cap.admitted",),
         "tools/repo/attended_suite.py": ("emulator_cap.admitted", "emulator_cap.limit"),

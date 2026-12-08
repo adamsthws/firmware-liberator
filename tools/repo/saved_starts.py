@@ -154,11 +154,12 @@ SOURCE_FILE = "made-from.sha256"
 # holds it exclusive, so a start is never rewritten under a batch that reads it.
 LOCK_FILE = ".making-{whose}.lock"
 # How long a maker waits for the batches reading the starts to end before it
-# refuses, how long a batch waits for a maker (one takes up to about half an
-# hour, an earlier release's emulator image built first) (seconds), and how
-# often it looks and says it still waits.
+# refuses, how long a batch waits for a maker - longer than one maker may
+# take, its wait for room (ADMIT_WAIT) and its run's limit, the longest a Beken
+# prep-update's (EARLIER_PREP_LIMIT, which a test holds below it) (seconds),
+# and how often it looks and says it still waits.
 MAKE_WAIT = 120.0
-MAKER_WAIT = 3600.0
+MAKER_WAIT = 3 * 3600.0
 POLL = 1.0
 REPORT_EVERY = 60.0
 # A start made is under this name until it is whole, then put in place of the
