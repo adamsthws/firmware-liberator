@@ -236,7 +236,14 @@ MOTOR_COPIES = {"sonoff-dualr3": {
 # (running_from): the copy differs from the first only in where each app is,
 # the other release kept in the other slot as on an updated device, and C2's
 # update writes the installer over it before the tool reads a backup.
-COPIES = {**MOTOR_COPIES, "sonoff-s60": {"ota0": dataclasses.replace(DUMPS["sonoff-s60"], number=0xF1, runs_from=0)}}
+# "1.2.0", a POW Elite on Sonoff's 1.2.0, eWeLink's update for it run on the
+# public dump's own flash, its 1.0.0 settings kept, as Sonoff's own update
+# leaves them: a real one's readout ran the same app, byte for byte.
+COPIES = {**MOTOR_COPIES, "sonoff-s60": {"ota0": dataclasses.replace(DUMPS["sonoff-s60"], number=0xF1, runs_from=0)},
+          "sonoff-pow-elite": {"1.2.0": Update(
+              "SONOFF_POWR316D_(FWSW-E32POWP-POWPRO-ESP32D0WDV3)_ESP32_v1.2.0_user1.bin",
+              "90a4d06b8bc59e1127bdeaefaf089323aecc426fc8f8406d9cb307abf1240946", 14,
+              "sonoff-pow-elite", "SN-ESP32D0-POWR3-01", 190)}}
 
 
 def identities(frame: dict, dump: Dump) -> dict[bytes, bytes]:
