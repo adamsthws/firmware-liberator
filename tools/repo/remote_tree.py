@@ -26,9 +26,10 @@ venv module.
 `devices` copies the named devices' folders from DIR, a captures/devices
 folder on that machine, into the tree's, each backup's files as hard links:
 the backup is not copied twice nor ever written, and removing the tree
-leaves it where it was. `prep` runs the family's fault-suite prep once
-for each device (again after --again), on the first free emulator instance or N, where
-others are kept clear of. `run` starts COMMAND in the tree, `{first}` in it
+leaves it where it was. `prep` makes the family's fault-suite starting
+devices for each device, those not ready only (every one after --again: the
+suite's `starts`, which `prep-update`'s are part of), on the first free emulator
+instance or N, where others are kept clear of. `run` starts COMMAND in the tree, `{first}` in it
 the first of N free emulator instances (emulator_instances), and waits for
 it unless --detach; its output is in ~/autoflash-trees/NAME.runs/ there.
 `stop` ends what `run` started there: TERM to its process group (the command
@@ -82,38 +83,30 @@ from tools.repo import emulator_instances, main_checkout, process_group, scenari
 TREES = "autoflash-trees"
 REPO = f"{TREES}/.repo.git"
 
-# Each family's fault-suite prep of a device, with its first instance: what
-# saved starts a batch there starts from. The Espressif suite's on the stub,
-# needing no eWeLink account, of the device by its MAC; the Beken suite has
+# Each family's fault-suite making of a device's saved starts (`starts`), with
+# its first instance: what a batch there starts from, all of a device's made
+# where not ready, which `prep-update`'s are too. The Espressif suite's on the
+# stub, needing no eWeLink account, of the device by its MAC; the Beken suite has
 # no account to need, and runs the device by its kind's key, the S61 from its
 # public dump unless another is given, any other from the flash
 # tools/repo/emulator_check.py rebuilds for it there (BEKEN_REBUILT).
 PREP = {
     "espressif": "tools/espressif/emulator/fault_suite.py --device {device} --stub-cloud "
-                 "--first-instance {first} prep",
+                 "--first-instance {first} starts{again}",
     "beken": "AUTOFLASH_BEKEN_EMU_FLASH_DEVICE={device} {flash}"
-             "tools/beken/emulator/fault_suite.py prep --first-instance {first}",
+             "tools/beken/emulator/fault_suite.py starts --first-instance {first}{again}",
 }
 BEKEN_PUBLIC_DUMP = kinds.SONOFF_S61
 BEKEN_REBUILT = f"{folders.REBUILT.relative_to(folders.ROOT)}/{{device}}.bin"
 # How many emulators each prep runs at once.
 PREP_EMULATORS = {"espressif": 1, "beken": 1}
 
-# A file a tree's prep made, so it is made once: for each device, whose
-# saved starts are its own (saved_starts), so a second device's prep in one
-# tree is made too.
-PREPPED = ".prepped-{family}-{device}"
 
-
-def prepped(family: str, device: str) -> str:
-    """The file a tree's prep of `family`'s `device` (a MAC, or a Beken kind's key) leaves."""
-    return PREPPED.format(family=family, device=device.replace(":", "-").lower())
-
-
-def prep_command(family: str, device: str, first: int) -> str:
-    """The prep of `family`'s `device` on instances from `first` (PREP)."""
+def prep_command(family: str, device: str, first: int, again: bool = False) -> str:
+    """The making of `family`'s `device`'s saved starts on instances from `first` (PREP)."""
     flash = "" if device == BEKEN_PUBLIC_DUMP.key else f"AUTOFLASH_BEKEN_EMU_FLASH={BEKEN_REBUILT.format(device=device)} "
-    return PREP[family].format(device=device, first=first, flash=flash)
+    return PREP[family].format(device=device, first=first, flash=flash, again=" --again" if again else "")
+
 
 # What a fetch brings back of the tree's captures/emulation/, laid out as it
 # is there (rsync's filter, the first rule a path matches deciding): every
@@ -695,7 +688,7 @@ def main(argv: list[str] | None = None) -> int:
     one.add_argument("name")
     one.add_argument("--from", dest="source", required=True, help="a captures/devices folder there")
     one.add_argument("macs", nargs="+")
-    one = commands.add_parser("prep", help="the family's saved starts, made once")
+    one = commands.add_parser("prep", help="the family's saved starts, made where not ready")
     one.add_argument("name")
     one.add_argument("family", choices=sorted(PREP))
     one.add_argument("--device", help="espressif: the device's MAC, in the tree's captures/devices; beken: its "
@@ -703,7 +696,7 @@ def main(argv: list[str] | None = None) -> int:
     one.add_argument("--first-instance", type=int, metavar="N",
                      help="the emulator instance it runs on, not the first free one: clear of those another "
                           "session there uses (the suite refuses one in use)")
-    one.add_argument("--again", action="store_true", help="made again, though made before")
+    one.add_argument("--again", action="store_true", help="every one made anew, though ready")
     one = commands.add_parser("run", help="a command in the tree")
     one.add_argument("name")
     one.add_argument("--family", choices=sorted(PREP), help="the emulators' family, for {first}")
@@ -739,13 +732,8 @@ def main(argv: list[str] | None = None) -> int:
             args.device = args.device or BEKEN_PUBLIC_DUMP.key
             if getattr(kinds.find(args.device), "family", None) != "beken":
                 parser.error(f"prep beken's --device is a Beken device's kind's key, not {args.device}")
-        marker = prepped(args.family, args.device)
-        if not args.again and remote.run(f"[ -f {tree(args.name)}/{marker} ]", check=False).returncode == 0:
-            print(f"{args.family} saved starts already made in {args.name} (--again to make them anew)")
-            return 0
         first = args.first_instance or free(remote, args.name, args.family, PREP_EMULATORS[args.family])
-        command = prep_command(args.family, args.device, first)
-        return run(remote, args.name, f"{command} && touch {marker}", detach=False)
+        return run(remote, args.name, prep_command(args.family, args.device, first, args.again), detach=False)
     elif args.command == "run":
         if not cmd:
             parser.error("run needs a command, after --")

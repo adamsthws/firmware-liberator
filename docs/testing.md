@@ -1541,8 +1541,8 @@ tools/repo/remote_tree.py HOST remove try                # fetched first, then d
 ```
 
 `prep` runs the suite's `starts` (`prep` and `prep-update`'s devices, those not
-ready only, so asking again costs a few file checks; `--again` makes every one
-anew); a batch there makes any it needs itself too.
+ready only, so asking again costs a look at each device's flash and record, and on the stub
+at a Sonoff flash's CA; `--again` makes every one anew); a batch there makes any it needs itself too.
 
 `run` and `remove` go by every process in the command's session, not only its
 shell, an Espressif run's own group included: a stray background process in a command (`cmd &`) keeps `run` waiting,

@@ -369,29 +369,32 @@ class InstanceTests(unittest.TestCase):
         # Seen: preps took 1 to 3, which another session there may hold.
         free, command = self.prep()
         free.assert_called_once()
-        self.assertIn("--first-instance 1 ", command)
+        self.assertTrue(command.endswith("--first-instance 1"), command)
         free, command = self.prep("--first-instance", "81")
         free.assert_not_called()
-        self.assertIn("--first-instance 81 ", command)
+        self.assertTrue(command.endswith("--first-instance 81"), command)
 
-    def test_a_second_devices_prep_in_one_tree_is_made_too(self):
-        # Each device's saved starts are its own (saved_starts): the first
-        # device's prep once counted as every device's.
-        markers = {remote_tree.prepped("espressif", mac) for mac in ("12:34:56:e3:2d:01", "12:34:56:e3:2d:07")}
-        self.assertEqual(markers, {".prepped-espressif-12-34-56-e3-2d-01", ".prepped-espressif-12-34-56-e3-2d-07"})
-        self.assertEqual(remote_tree.prepped("beken", "sonoff-s61"), ".prepped-beken-sonoff-s61")
+    def test_a_prep_makes_the_starts_not_ready_each_time_and_all_of_them_again(self):
+        """The suite's `starts` costs a few file checks where none is unmade, so no
+        marker is kept; a second device's is its own (saved_starts), made too."""
+        _, command = self.prep()
+        self.assertIn(" starts --first-instance 1", command)
+        self.assertNotIn("--again", command)
+        self.assertNotIn("prepped", command)
+        self.assertTrue(self.prep("--again")[1].endswith(" --again"))
+        for family, device in (("espressif", "12:34:56:ab:cd:ef"), ("beken", "sonoff-s61")):
+            self.assertIn(" starts", remote_tree.prep_command(family, device, 81))
+            self.assertTrue(remote_tree.prep_command(family, device, 81, True).endswith(" --again"))
 
-    def test_a_beken_prep_is_of_the_device_given_and_marked_for_it(self):
+    def test_a_beken_prep_is_of_the_device_given(self):
         """As an Espressif one: a second Beken kind's prep in one tree is
         made too, from its rebuilt flash (emulator_check.rebuilt_flash)."""
         _, command = self.prep()
         self.assertIn("AUTOFLASH_BEKEN_EMU_FLASH_DEVICE=sonoff-s61 ", command)
         self.assertNotIn("AUTOFLASH_BEKEN_EMU_FLASH=", command, "the public dump's own")
-        self.assertIn("touch .prepped-beken-sonoff-s61", command)
         _, command = self.prep("--device", "sonoff-basic-1gs")
         self.assertIn("AUTOFLASH_BEKEN_EMU_FLASH_DEVICE=sonoff-basic-1gs "
                       "AUTOFLASH_BEKEN_EMU_FLASH=captures/emulation/beken/rebuilt/sonoff-basic-1gs.bin ", command)
-        self.assertIn("touch .prepped-beken-sonoff-basic-1gs", command)
         with self.assertRaises(SystemExit), mock.patch("sys.stderr"):
             self.prep("--device", "sonoff-s60")
 
