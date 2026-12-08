@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:51Z",
+  "description": "`fault_coverage.NOT_YET` lists `ownnet-given` for an Espressif readout, and `ownnet-cut` and `ownnet-dropupload` for a Beken conversion. (Its `legacy` entry belongs to fw-liberator-jvn.) Done when: each has a scenario and is gone from NOT_YET. Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-7k6",
+  "labels": [
+    "beken",
+    "emulator",
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "The fault suites try the own-network cells left in NOT_YET",
+  "type": "task",
+  "updated_at": "2026-12-08T00:05:51Z"
+}
