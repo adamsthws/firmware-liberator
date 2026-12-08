@@ -2,6 +2,8 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-08T21:07:35Z",
+  "close_reason": "locked: signed for secure boot v2; recorded on its page",
   "created": "2026-12-08T20:26:07Z",
   "description": "First-stage readout: SN-ESP32C3-MINIR4M 1.2.0, ESP32-C3. Matter versions are usually locked (secure boot or flash encryption), as the M5s are. Look at eWeLink's update file for it (held from the readout) for an encrypted image or FOTA container. Done when: it is known locked (recorded on its page, stays Not supported yet), or it gets a test copy and kind and its readout is proven, status readout-wanted.",
   "id": "fw-liberator-xq7.21",
@@ -16,7 +18,7 @@
     }
   ],
   "priority": 3,
-  "status": "open",
+  "status": "closed",
   "title": "[RESEARCH] MINIR4M: is the Matter MINI Extreme locked, and if not, does its readout run in the emulator",
   "type": "research",
   "updated_at": "2026-12-08T21:07:35Z"
