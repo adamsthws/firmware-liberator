@@ -9,9 +9,15 @@
     "beken",
     "openbeken"
   ],
+  "comments": [
+    {
+      "text": "2026-12-08: cannot be reproduced: Sonoff's S61 1.0.8 is neither public nor in any whole readout (eWeLink offered those devices the public 1.1.0, fd5d81c7...). A report says only checks passed/failed (report_data checks_word), never which check. Likely cause, unproven without logs: four relay-check fixes landed after 3.3.0 and are in 4.0.0: 44605a1a7 (a device gone part way through the check is waited for, not given up as 'could not be checked'), 3d5acdbff (read again once back), 003b74a43 (a state lost once back keeps what the switches found), bdc277739 (the meter read again until it settles; Sonoff's S61 firmware took about 8.4 s to show a switch off). 'Could not be checked' counts as a failed check (RELAY_LINES UNCHECKED_LINE -\u003e False). Next: the report field that says which check failed (filed), then judge 4.0.0's S61 reports.",
+      "timestamp": "2026-12-08T21:07:46Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "[RESEARCH] Why six real S61 runs from Sonoff's firmware to OpenBeken reported a failed end-of-run check",
   "type": "task",
-  "updated_at": "2026-12-08T19:28:16Z"
+  "updated_at": "2026-12-08T21:07:46Z"
 }
