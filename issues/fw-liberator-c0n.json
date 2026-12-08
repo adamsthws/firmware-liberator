@@ -28,11 +28,15 @@
     {
       "text": "2026-12-08: review round 2 (on eb6b771c2): 2 bugs, 9 should-fix, 9 nits, all sent to the builder. Bugs: (1) standalone prep/prep-update take no per-device lock, so they can swap a start under a running batch; (2) Espressif needed_starts does not close over sources (after-D5 needs the stock start, nobackup needs the converted Tasmota start). Should-fix: stock/after-D5 starts have no recipe (staleness unseen); put_in_place not crash-safe between its two renames; Beken needs() fetches the dump before refusing; public_dump.make_missing runs before refusals (raw URLError offline, mkdir race, half-made copy counted as made); 'list gate' must NOT make a test copy, so take the kind by key (round 1's exception rejected); the exclusive lock is held across unbounded emulator admission; the installs recipe includes 'earlier', which over-invalidates; missing tests (NO_ACCOUNT, crash window, standalone lock, closure, --no-prep fetching nothing) and docs to match; fault_gate.lists accepts an empty list. Nits 12-20: wording, --first-instance in the suggested command, double prep_crew, an unbounded LOCK_SH, variant str() merging 1 and '1', run_start duplicating replace, one ensure_starts style, stale .making/.old cleanup.",
       "timestamp": "2026-12-08T18:08:21Z"
+    },
+    {
+      "text": "2026-12-08: the round 2 fixer was stopped part-way (the build pipeline now uses a fresh agent per round). It left the branch rebased onto main 04d551148 (5 commits, baf968d7f..3251ea292; backup/gate-blind-spots-before-review2-fixes-2026-12-08 is the tip before) and ~500 lines of uncommitted partial fixes in 6 files (public_dump, saved_starts, both fault suites, fault_gate, test_public_dump). A fresh fixer takes over with the attached findings file (gate-review2-findings.md).",
+      "timestamp": "2026-12-08T18:13:58Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The parity gate covers its blind spots",
   "type": "task",
-  "updated_at": "2026-12-08T18:08:21Z"
+  "updated_at": "2026-12-08T18:13:58Z"
 }
