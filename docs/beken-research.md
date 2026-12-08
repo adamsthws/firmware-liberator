@@ -350,7 +350,7 @@ context `*0x4044ac`, with its state byte at `ctx+0x290`. `ais_cloud_start`
 literals are at `0x35820` and `0x35824`, giving the entry `0x35aa9`). That is a
 Thumb veneer to the ARM function `0x14070`, which allocates a stack and a
 `0x5c`-byte control block and copies the task's name into it; 17 call sites
-start tasks through it, the key-driver timer thread's
+start tasks through it, the `bk_timer` thread's
 ([below](#the-button)) among them. `ais_cloud_start` has one call site, the
 start-cloud handler at `0x2c204`:
 
@@ -1462,54 +1462,71 @@ passes only if given the real device's id, or with the result forced.
 
 [`integrity_gate.py`](../archive/s61-research/integrity_gate.py) forces it: the
 `memcmp` result at `0x29c3c` reads "equal", as on real hardware. Within about
-3.5 s, with nothing else called, `key_add` registers the button on GPIO pins 0
-and 2, the provisioned check (`0x48cc4`) runs, and `ais_appfw_task` is
-created.
+3.5 s, with nothing else called, the meter's open (`0x41f64`) puts PWM
+channels 0 and 2 into capture ([the button](#the-button) says why it was once
+taken for `key_add`), the provisioned check (`0x48cc4`) runs, and
+`ais_appfw_task` is created.
 
 ### The button
 
-On a real device you hold the button for 5 s to enter pairing. In the emulator
-the firmware's own code times the hold and fires the long-press action, which
-turns out to drive the relay; the path from a long press to pairing has not
-been found ([Entering pairing](#entering-pairing)).
+The S61's button is P9, low when pressed
+([its wiring](../devices/sonoff-s61/research.md#the-s61s-wiring-proven-openbeken-template)).
+Sonoff's firmware polls it: its button driver (create `0x33828`) is given a
+config from `.data` (`0x4027c0` in RAM, `0x1655a0` in the app), whose pin is 9
+and active level 0, sets the pin as an input with a pull and reads it on a
+`bk_timer` timer, as the meter's routine runs (below). On bekensim, P9 held low and let go switches the relay, as on a real
+device ([the board](../tools/beken/emulator/README.md#the-devices-board-boardpy)).
+On a real device a 5 s hold enters pairing; the path from the driver's long
+press to pairing has not been found ([Entering pairing](#entering-pairing)).
 
-**The hardware.** The button is a capture interrupt on GPIO 0 to 5, in the PWM and
-timer block at `0x802B00` (three groups of `0x40`, two channels each). It is not
-in the GPIO `INTEN` mask at `0x802884`, so driving pins 10 and 11 there does
-nothing. The chain:
+**What was first taken for the button is the meter.** An earlier reading here
+took the BL0937's driver for a key driver. The function called `key_add`
+(`0x41f64`) is `bl0937b`'s open: the "pins 0 and 2" it registers are PWM
+channels 0 and 2, capturing CF1 (P6) and CF (P8); `0x404c25`, the "button's
+pin", holds SEL's (P24); the "key handler" `0x4203c` is the capture
+callback, and the "long-press action" `0x42250`, driving a pin through
+`bk_gpio_output`, switches SEL
+([how it reads the meter](../devices/sonoff-s61/research.md#how-sonoffs-firmware-reads-the-meter)).
+Read against the Orb Socket's firmware, whose button driver and meter are the
+S61's (`0x34660` and `0x43188` there), the two are told apart by what each is
+given: the button driver a pin, the meter's open the six-byte block
+([its pins](../devices/sonoff-ws01tpf-e/research.md#how-they-were-read)).
+What follows was found under that reading, and holds for the meter.
+
+**The PWM block.** CF and CF1 are capture interrupts in the PWM and timer
+block at `0x802B00` (three groups of `0x40`, two channels each): CF1 on
+channel 0 (P6), CF on channel 2 (P8). They are not in the GPIO `INTEN` mask
+at `0x802884`. The chain:
 
 ```
 pin edge
   -> PWM-capture interrupt (status in bits 30/31 of the group reg)
   -> ICU IRQ line 9
   -> ISR 0x1bfd8        reads group status, finds the channel,
-                        dispatches callback(r0=pin, r1=level) from the
-                        per-pin table at 0x4038f4
-  -> key handler 0x4203c
-  -> debounce           reads the pin via 0x3eb30, counter threshold > 2
-  -> on a held press: 0x42078 arms a 5-unit timer (0x1348fc, r1=5 = "hold 5 s")
-                      and posts a key event
+                        dispatches callback(r0=channel, r1=count) from the
+                        per-channel table at 0x4038f4
+  -> capture callback 0x4203c
 ```
 
 **Registration.** The block's init, `0x1bc18`, registers the ISR
 (`intc_register(9, 0x11, 0x1bfd8)`); it is generic and runs at every boot.
-`key_add` (`0x41f64`) wires the button up, and runs only past the integrity gate:
+The meter's open (`0x41f64`) runs only past the integrity gate:
 
-- it writes the pin to `0x404c25`, fills the key-id table `0x404bb4` with the pin
-  number and sets the driver flag `0x404c23 = 1`;
-- it registers the callback through `0x3f090` and `0x1c14c`, into the per-pin
-  table `0x4038f4`;
+- it writes SEL's pin to `0x404c25`, fills the table `0x404bb4` with the
+  channels and sets the driver flag `0x404c23 = 1`;
+- it registers the callback through `0x3f090` and `0x1c14c`, into the
+  per-channel table `0x4038f4`;
 - it enables the capture interrupt through `0x3f0d0`, `0x12c214` and `0x1c2f0`,
-  which writes the pin's field in the `0x802B00` group register;
-- it creates the key-driver timer thread through `0x3ec6c` (thread-create
+  which writes the channel's field in the `0x802B00` group register;
+- it creates a `bk_timer` timer through `0x3ec6c` (thread-create
   `0x1349f0`, entry `0x3eba0`, startup `0x217ec`, period `0x64`).
 
-**The key-driver timer thread** (entry `0x3eba0`) times the hold. It blocks on the
-RTOS wait `0x134618` (timeout −1, for ever), which goes to `0x151a8` (`svc #0`,
-waiting on its TCB's signal, `[tcb+0x54]`). On each wake it walks its list of
-software timers once, counting each down and calling those that expire (`blx` at
-`0x3ec18`), and runs the periodic key scan `0x421e0`, which reads the button's pin
-(`[0x404c25]`) and counts the hold. The armed 5-unit timer sits in that list.
+**The `bk_timer` thread** (entry `0x3eba0`) runs the drivers' timers. It blocks
+on the RTOS wait `0x134618` (timeout −1, for ever), which goes to `0x151a8`
+(`svc #0`, waiting on its TCB's signal, `[tcb+0x54]`). On each wake it walks
+its list of software timers once, counting each down and calling those that
+expire (`blx` at `0x3ec18`), among them the meter's routine `0x421e0`, which
+reads SEL back (`[0x404c25]`).
 
 The thread is woken by `rt_thread_resume` (`0x15274`, Thumb veneer `0x134818`),
 called by the giver `0x3ec30`, which the thread's startup `0x217ec` registers on
@@ -1519,7 +1536,7 @@ the `bk_timer` hardware-timer device (`0x19ed0` device-control,
 raises only Timer 3 (`timer3_5_ctl` bit 7, ICU bit 8), the RTOS tick of the
 OpenBeken and Tuya firmwares, so the giver never runs and the thread is never
 signalled (`wait`=1, `nodeproc`=0 for ever). With Timer 5's status bit raised,
-the thread wakes, the scan runs hundreds of times and the hold is timed
+the thread wakes and the meter's routine runs hundreds of times
 (`archive/s61-research/long_press.py`). The tools raise bit 9 themselves:
 raising every enabled channel in `_pacing` (as the BK7252 path does) breaks 3
 other BK7238 self-tests that drive Timers 4 and 5 at their own rates.
@@ -1584,36 +1601,14 @@ reading to reach the app. So the relay check's first off reading, 6 s after
 the switch, shows it (seen: "switches (meter confirms)", 0 W off); the check asks again while a reading
 does not show the switch (`tools/checks/meter_check.py`).
 
-**A press.** The emulator models `0x802B00` as PWM output only: it keeps the
-capture and PWM interrupt-status bits 30 and 31 in `state.pwmn_stat` (overlaid
-on reads, write-1-to-clear, driving ICU bit 9) and sets them from PWM activity,
-never from a pin's edge, so a press must set the channel's bit itself.
-`archive/s61-research/button_sim.py` does that through the
-[force-call harness](#tools-and-methods):
-
-1. run the block init `0x1bc18`;
-2. run `key_add` (`0x41f64`) with the descriptor
-   `bytes([0,0,PIN,PIN,PIN,PIN,0,0,0,0,0,0])` at the scratch address `0x403d80`;
-3. press: drive the GPIO low and set the channel's capture bit
-   (`state.pwmn_stat |= 1 << (2*GROUP + CH)`, with `GROUP, CH = PIN//2, PIN&1`).
-
-To hold the level low the pin must stay readable as an input: `0x3eb30`
-decodes the pin's mode (`0x1a198`) from `gpio_cfg` bits 2 and 3, and the
-capture config reads the non-input path, so the tool forces
-`gpio_cfg[PIN] = (… | 0x0c) & ~0x1`. One capture edge debounces only to 1, so
-the press repeats about 6 edges, as a held button does, to pass the `> 2`
-threshold. The firmware's own code does the rest:
-
-```
-ISR(0x1bfd8) -> handler(0x4203c, r0=pin) -> press_path -> 5s-longpress-timer armed @0x42078 (timer_start r1=5)
-```
-
-That script predates the integrity-gate finding and defaults to pin 3; past
-the gate the firmware registers the button on pins 0 and 2 itself, and
-`long_press.py` holds those.
-
-**The long-press action** (`0x42250`) posts through `0x3eb6c` and `0x12c180` to
-`bk_gpio_output`: it drives the relay or an LED. It is not the pairing trigger.
+**The archived drives of a "press"** (`archive/s61-research/button_sim.py`,
+`long_press.py`) set a capture channel's interrupt bit through the
+[force-call harness](#tools-and-methods), so they drove the meter's capture
+callback and its SEL switching, not the button. The emulator models
+`0x802B00` as PWM output only: it keeps the capture and PWM interrupt-status
+bits 30 and 31 in `state.pwmn_stat` (overlaid on reads, write-1-to-clear,
+driving ICU bit 9) and sets them from PWM activity, never from a pin's edge;
+bekensim's board gives the meter's channels their counts itself.
 
 ### Entering pairing
 
@@ -1653,8 +1648,8 @@ the method first, are two:
   the cloud WebSocket or BLE, so it cannot simply be called, and rebuilding
   eWeLink's encoded command would be a project of its own that nothing needs:
   [the cloud dial](#the-cloud-dial) takes one call.
-- **The button's app-layer path.** The long press posts a key event that the app's
-  key task turns into pairing entry. Where that sets the method and posts
+- **The button's app-layer path.** The button driver's long press is turned
+  into pairing entry by the app. Where that sets the method and posts
   `PAIR_EVT_START` has not been traced.
 
 **Calling the dispatcher directly** does drive the radio. Called in the appfw
@@ -1915,7 +1910,7 @@ findings, most of them on that emulator:
   registers on return. Set CPSR to `(cpsr & ~0x3f) | 0x1f | 0x20`. It reaches
   firmware code correctly, but cannot supply the RTOS or RW-task context that
   exists only inside the owning task: calls forced into the RW-task message path
-  or the key-driver timer thread park or fault.
+  or the `bk_timer` thread park or fault.
 - **Static analysis** works on the logical image, where a CPU address equals a
   file offset; `decomp.py` gives angr's pseudo-C with no Java or Ghidra.
 

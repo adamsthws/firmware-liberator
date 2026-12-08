@@ -96,8 +96,10 @@ device.
   ([the gate](../../docs/beken-research.md#the-flash-uid-integrity-gate)).
   The driver forces that identity `memcmp` to "equal", the outcome it has on
   real hardware. The firmware then starts the app framework by itself:
-  `key_add` registers the button (pins 0 and 2), the provisioned check runs
-  and `ais_appfw_task` is created.
+  the meter's open puts PWM channels 0 and 2 into capture (once taken for
+  `key_add` registering a button:
+  [the button](../../docs/beken-research.md#the-button)), the provisioned
+  check runs and `ais_appfw_task` is created.
   `beken-emu.sh python integrity_gate.py`
 
 - **`seed_join.py`** puts the emulated device on a network the way a
@@ -178,17 +180,18 @@ device.
 
 ### The pairing experiments (archived)
 
-- **`long_press.py`** drives the button long-press end to end through the
-  firmware's own key stack. It needs two interventions: the integrity bypass,
+- **`long_press.py`** was written to drive the button's long press, but
+  what it holds is the meter's: channels 0 and 2 are the BL0937's CF1 and CF
+  captures, and the "long-press action" `0x42250` switches SEL
+  ([the button](../../docs/beken-research.md#the-button)). It showed the
+  `bk_timer` thread at work. It needs two interventions: the integrity bypass,
   and raising Timer 5's interrupt status (`timer3_5_ctl` bit 9) each slow tick.
-  The key driver's periodic runs on the `bk_timer`, hardware Timer 5, and the
-  emulator raises only Timer 3, the RTOS tick, so the key-driver timer thread
-  (`0x3eba0`) otherwise never wakes. With both, the thread wakes natively, its
-  scan (`0x421e0`) runs, and a press-and-hold of pins 0/2 trips the real
-  long-press action `0x42250`, which drives the relay and LED through
-  `bk_gpio_output`. The raise stays in this tool: raising Timer 5 every tick in
-  the emulator's `_pacing` broke 3 other BK7238 self-tests, and a clean fix in
-  the fork needs each timer's period modelled.
+  The timers run on the `bk_timer`, hardware Timer 5, and the
+  emulator raised only Timer 3, the RTOS tick, so the timer thread
+  (`0x3eba0`) otherwise never woke. With both, the thread wakes natively and
+  the meter's routine (`0x421e0`) runs. The raise stays in this tool: raising
+  Timer 5 every tick in the emulator's `_pacing` broke 3 other BK7238
+  self-tests, and a clean fix in the fork needs each timer's period modelled.
   `python3 long_press.py`
 
 - **`pair_drive.py`** drives the firmware into pairing mode and watches the
@@ -219,10 +222,11 @@ device.
   (`cloud_dial.py`). Env `SEQ`/`SSID`/`PASS`/`SECS`.
   `python3 ble_provision.py`
 
-- **`button_sim.py`** is an older button simulation, from before the button
-  was seen to register by itself; it defaults to the wrong pin, 3. It force-runs the block init and `key_add`, then presses
-  by driving the GPIO low and latching the capture status in
-  `state.pwmn_stat`, which reaches the armed long-press timer.
+- **`button_sim.py`** is an older button simulation, which in fact drives
+  the meter's capture callback, not the button (P9, polled:
+  [the button](../../docs/beken-research.md#the-button)). It force-runs the
+  block init and the meter's open (taken for `key_add`), then latches a
+  channel's capture status in `state.pwmn_stat`.
   `python3 button_sim.py [pin]`
 
 - **`airkiss_capture.sh`** puts a Wi-Fi adapter that can capture in monitor
@@ -422,7 +426,7 @@ dump ([the S61's page](../../devices/sonoff-s61/README.md)).
   emulator performs the whole apply
   ([how](emulator/README.md#the-emulator-performs-the-whole-ota-apply)). A dump
   is rebuilt from a converted device ([above](#rebuilding-a-dump)).
-- **Reached, but not needed by a conversion:** the button's long press and
-  pairing mode, with the archived tools.
+- **Reached, but not needed by a conversion:** pairing mode, with the
+  archived tools.
 - **Does not work:** AirKiss, whose decoder is a stub in this build
   ([above](#airkiss-end-to-end-procedure)).

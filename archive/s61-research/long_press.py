@@ -1,6 +1,10 @@
 """Drive the S61 button long-press in the emulator, end to end, through the
 firmware's own key stack.
 
+This reading is wrong: what it holds is the BL0937 meter's capture block, not
+the button (P9, polled): tools/beken/README.md and docs/beken-research.md
+"The button".
+
 Two emulator-side interventions, both explained in docs/beken-research.md:
 
   1. Integrity-gate bypass. The app layer hangs in a flash-UID factory self-check

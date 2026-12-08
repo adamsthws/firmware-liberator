@@ -1,6 +1,10 @@
 """Simulate the S61's physical button (press & hold 5 s -> pairing) in the
 BekenEmulator fork, driving the firmware's own key-handling stack.
 
+This reading is wrong: it drives the BL0937 meter's capture callback, not the
+button (P9, polled): tools/beken/README.md and docs/beken-research.md
+"The button".
+
 Background (see docs/beken-research.md "The button press"):
 the button is a GPIO 0-5 capture interrupt on the BK7238 PWM/timer block at
 0x802B00 (ICU IRQ 9, ISR 0x1bfd8 -> key handler 0x4203c). The key/button driver
