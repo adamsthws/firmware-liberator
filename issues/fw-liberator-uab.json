@@ -13,9 +13,15 @@
     "emulator",
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "Context for whoever builds this (2026-12-08):\n- What was seen: in the ESP8266 emulator (bekensim, esp8266-emu.sh), a scrubbed ESP8266 readout copy prints 'factory?' and restarts, over and over. A copy put through the scrub with NOTHING replaced does the same, so it is the scrub's rewriting itself (likely the made-up MAC written into the chip-seal sector, or the remade seal), not a value it replaced, that the emulated chip rejects. The ESP32 scrub's docstring promises its copy still starts; parity wants the same here.\n- Code: tools/espressif/esp8266_scrub.py (the seal and the SDK's saved network/PMK fields), tools/autoflash/anonymise.py (shared search incl. base64_within), sonoff_identity's record, tools/espressif/esp8266_identity.py. Layout facts: docs/espressif-research.md, 'Keeping the identity on an ESP8266' and 'Radio calibration on an ESP8266' (0xFB000 is Sonoff's radio calibration; 0xFC000 init data; 0xFD000-0xFF000 SDK parameters; the seal sector is where Tasmota's rotating settings were also seen writing at 0xF8C00).\n- Related: fw-liberator-1y7 researches what the M5 waits for after 'factory?' (the same prompt on another Sonoff firmware) and may share the answer; fw-liberator-5z2 is the ESP8266 readout's emulator check, which this should end up exercising.\n- The S20's Sonoff app is unpublished (AUTOFLASH_ESP8266_EMU_APP): copy the maintainers' copy to the test machine for the run and delete it after (see fw-liberator-grh's comments for where it is).\n- Pipeline: plan, then a Sonnet builder, Haiku review rounds, one Haiku proof. Done when the scrubbed copy starts to Sonoff's firmware in the emulator with a test that fails if the scrub breaks it again, or the docs and the scrub's docstring say exactly why it cannot and what differs from the ESP32. Starts only after fw-liberator-c0n has landed (maintainer's one-at-a-time rule).",
+      "timestamp": "2026-12-08T17:22:48Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 scrubbed readout copy starts in the emulator",
   "type": "task",
-  "updated_at": "2026-12-07T23:24:38Z"
+  "updated_at": "2026-12-08T17:22:48Z"
 }
