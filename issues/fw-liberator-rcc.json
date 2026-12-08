@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:56Z",
+  "description": "Once libretiny-eu/lwip#8 (and libretiny#449) merge, pin a LibreTiny that has them, or set the option through custom_options.lwip, so the builder offers an S61. Done when: a Beken ESPHome device is offered for adoption. Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-rcc",
+  "labels": [
+    "beken",
+    "esphome",
+    "upstream"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "ESPHome offers a Beken device for adoption once LibreTiny's mDNS fix is in",
+  "type": "task",
+  "updated_at": "2026-12-08T00:05:56Z"
+}
