@@ -100,8 +100,11 @@ class DeviceKindTests(unittest.TestCase):
 
     def test_a_beken_device_by_its_kinds_key(self):
         self.assertIs(saved_starts.device_kind(key="sonoff-basic-1gs"), kinds.SONOFF_BASIC_1GS)
-        with self.assertRaisesRegex(SystemExit, "sonoff-made-up"):
+        with self.assertRaisesRegex(SystemExit, "AUTOFLASH_BEKEN_EMU_FLASH_DEVICE.*sonoff-made-up"):
             saved_starts.device_kind(key="sonoff-made-up")
+        # An ESP8266 device's, by the setting that gave it.
+        with self.assertRaisesRegex(SystemExit, "AUTOFLASH_ESP8266_EMU_FLASH_DEVICE.*sonoff-made-up"):
+            saved_starts.device_kind(key="sonoff-made-up", setting="AUTOFLASH_ESP8266_EMU_FLASH_DEVICE")
 
     def test_every_suite_asks_it(self):
         with mock.patch.object(saved_starts, "device_kind", return_value=kinds.SONOFF_DUALR3) as asked:

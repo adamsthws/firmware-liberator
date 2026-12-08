@@ -194,16 +194,19 @@ class EndChecksTests(unittest.TestCase):
         self.assertIsNone(fault_verdicts.checks_problem("", "tasmota"))
 
 
-FLASH = b"\xff" * fault_verdicts.WHOLE_FLASH
+FLASH = b"\xff" * fault_verdicts.WHOLE_FLASH["beken"]
 OFFERED = [Offered("user1.bin", "1.2.0", b"stock app")]
 
 
-def kept(family, flash=FLASH, files=None, updates=OFFERED, matches=True, **manifest):
-    """A readout.tar as the tool packs one (readout.package) for `family`;
-    `matches`, an Espressif read's own hash check."""
+def kept(family, flash=None, files=None, updates=OFFERED, matches=True, **manifest):
+    """A readout.tar as the tool packs one (readout.package) for `family`,
+    of its whole flash unless `flash` is given; `matches`, an ESP32's or an
+    ESP8266's read checked against the device's own hash (a Beken's, None)."""
+    flash = b"\xff" * fault_verdicts.WHOLE_FLASH[family] if flash is None else flash
     whole = {"espressif": {"flash.bin": flash, "efuse.bin": b"efuse", "info.txt": b"info", "report.json": b"{}"},
-             "beken": {"flash.bin": flash, "info.txt": b"{}"}}[family]
-    flash_entry = {"size": len(flash), "sha256": "ab"} | ({"matches_device": matches} if family == "espressif" else {})
+             "beken": {"flash.bin": flash, "info.txt": b"{}"},
+             "esp8266": {"flash.bin": flash, "info.txt": b"{}"}}[family]
+    flash_entry = {"size": len(flash), "sha256": "ab", "matches_device": matches if family != "beken" else None}
     return readout.package({"format": 1, "read": True, "flash": flash_entry, **manifest},
                            whole if files is None else files, updates)
 
@@ -415,7 +418,7 @@ class RunOutcomesTests(unittest.TestCase):
 
 class ReadoutTests(unittest.TestCase):
     def test_a_whole_readout_of_each_family_lacks_nothing(self):
-        for family in ("espressif", "beken"):
+        for family in fault_verdicts.READOUT_FILES:
             self.assertEqual(fault_verdicts.readout_problems(kept(family), family), [], family)
 
     def test_each_file_docs_readouts_lists_must_be_there(self):
@@ -428,8 +431,15 @@ class ReadoutTests(unittest.TestCase):
         part = kept("beken", flash=FLASH[:0x100000])
         self.assertEqual(fault_verdicts.readout_problems(part, "beken"),
                          ["flash.bin is 1,048,576 bytes, the manifest says 1048576: not the whole 4,194,304"])
-        self.assertEqual(fault_verdicts.readout_problems(kept("espressif", matches=None), "espressif"),
-                         ["the flash read does not match the device's own hash"])
+        for family in ("espressif", "esp8266"):
+            for matches in (None, False):
+                self.assertEqual(fault_verdicts.readout_problems(kept(family, matches=matches), family),
+                                 ["the flash read does not match the device's own hash"], (family, matches))
+        # An ESP8266's whole flash is 1 MB: a 4 MB one judged by the Beken's size passes as no ESP8266's does.
+        self.assertEqual(fault_verdicts.readout_problems(kept("esp8266"), "beken"),
+                         ["flash.bin is 1,048,576 bytes, the manifest says 1048576: not the whole 4,194,304"])
+        self.assertEqual(fault_verdicts.readout_problems(kept("esp8266", flash=FLASH), "esp8266"),
+                         ["flash.bin is 4,194,304 bytes, the manifest says 4194304: not the whole 1,048,576"])
 
     def test_read_unsent_and_with_no_contact(self):
         self.assertEqual(fault_verdicts.readout_problems(kept("beken", read=False), "beken"),

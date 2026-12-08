@@ -102,10 +102,13 @@ devices'. Nothing of Sonoff's or of the donor's is in this repository:
   SDK's parameters at the top. It ran 3.5.1 from user1, waiting to be paired.
 - **The app** in its user1 slot is Sonoff's 3.8.2 for its model
   (`PSF-B01-GL`), from FlashDumps' published update files, the rest of the
-  slot erased. `--app USER1` (`esp8266-emu.sh flash --app`) writes another
-  model's Sonoff app there instead, such as the S20's 3.8.2 an eWeLink offer
-  gives (not published, so not fetched), and the factory record names the
-  model that app names (`PSA-B01-GL`).
+  slot erased. `--device KEY` (`AUTOFLASH_ESP8266_EMU_FLASH_DEVICE` to
+  `esp8266-emu.sh flash`) writes the 3.8.2 published for that device's model
+  there instead (`RELEASES` in `flash.py`): for the S20 that is the file
+  FlashDumps publishes as the S26R1's and SV's, byte for byte the one eWeLink
+  offers an S20. `--app USER1` (`esp8266-emu.sh flash --app`) writes a file
+  of yours. Either way the factory record names the model that app names
+  (`PSA-B01-GL`).
 - **Its stores** are read and written as the firmware does
   (`tools/espressif/esp8266_stores.py`, shared with the tool side),
   under the key the app carries, found in it.
@@ -140,41 +143,52 @@ On the patches as they are now (26 November 2026):
 | ESPHome 2026.10.0 for the S20 (Arduino's core 3.1.2, NONOS SDK 2.2.2-dev), eboot at `0x0` and the published image at `0x1000`, its Wi-Fi set to the home network | joins the WPA2 home Wi-Fi (the four-way handshake through the ROM's `rijndaelKeySetupDec` and `aes_decrypt`), takes a lease, announces itself over mDNS, and its web server answers `GET /` with `200 OK` (28 November 2026) |
 | Tasmota 16.0.0 lite, written raw (eboot at `0x0`) over the S26R2 flash, its top sectors kept | `Project tasmota - Tasmota Version 16.0.0(release-lite)`, `WIF: WifiManager active for 3 minutes`, `HTP: Web server active ... 192.168.4.1`: its own access point, with no Wi-Fi set |
 | An ESP8266_RTOS_SDK v3.4 HTTP server, on bekensim's built-in network | answers `GET /hello` with `200 OK` |
-| The S20's own 3.8.2, its emulator check (`emulator_check.py sonoff-s20`, a computer on its Wi-Fi running the tool) | converted to ESPHome and back to Sonoff's, and to Tasmota and back, each at its first run, its button switching its relay on every firmware it ends on (2 December 2026) |
+| The S20's own 3.8.2, its emulator check (`emulator_check.py sonoff-s20`, a computer on its Wi-Fi running the tool) | converted to ESPHome and back to Sonoff's, and to Tasmota and back, each at its first run, its button switching its relay on every firmware it ends on (2 December 2026). The check has since read the device out first, and has not been run whole again |
 | This project's helper 5.0.0, sent the S26R2 as `esp8266-emu.sh upgrade` sends an update (`helper_check.py`) | starts from user2, joins the home Wi-Fi 3.8.2 saved; with the router off raises its own network after its window, tries the home network again only once the station has left it, a whole retry period's time later and more, and joins it with the router back, surveying its one access point once for that try (1 December 2026) |
 
 The emulated CPU runs about 11 million instructions a second on one core of
 a laptop. What 3.8.2 needs of its cloud and how it takes an update is in
 [docs/espressif-research.md](../../../../docs/espressif-research.md#the-update-path).
 
-## The S20's check (`check.py`)
+## The check (`check.py`)
 
-`tools/repo/emulator_check.py sonoff-s20` runs `check.py`, which runs the
+`tools/repo/emulator_check.py DEVICE` runs `check.py` for an ESP8266 device,
+named to it by `AUTOFLASH_ESP8266_EMU_FLASH_DEVICE`, which runs the
 Beken fault suite's check (`check_way` in
 `tools/beken/emulator/fault_suite.py`) on this emulator's device: its
 `Instance` is the Beken suite's, on `esp8266-emu.sh`, and its names, meter,
-board and button are the S20's. Each way (`CHECK_WAYS`) converts the device
-from Sonoff's firmware, then back to Sonoff's, each run judged by the names
-the device asked its router for and the networks it put out, as every suite
-judges them (`Instance.name_problems`), and by its end-of-run checks; then the device
-is started on what the run left and its button (GPIO0) pressed twice, each
-press to switch its relay: on Tasmota and ESPHome read from their pages, on
-Sonoff's firmware from the relay's pin (GPIO12) on the control port
-(`outputs`). Between Tasmota and ESPHome no move is built on the ESP8266, so
-no way takes one.
+board and button are the device's kind's. The first way reads the device
+out, from a fresh copy, with no fault (`readout_way_problems`): the run
+must end with no failure, the readout it kept be whole, as
+`fault_verdicts.readout_problems` judges an ESP8266's (1 MB, its hash the
+device's own), and recorded as the kind the device is, and the device come
+back online on Sonoff's firmware by itself: its own WebSocket at the stub
+(the stub's `role: device` line), never the app's one the run opens there to
+send the installer. Then each way (`CHECK_WAYS`)
+converts the device from Sonoff's firmware, then back to Sonoff's, each run
+judged by the names the device asked its router for and the networks it put
+out, as every suite judges them (`Instance.name_problems`), and by its
+end-of-run checks. After each run the device is switched off and on, on
+what the run left (Sonoff's firmware after a readout), and its button
+(GPIO0) pressed twice, each press to switch its relay: on Tasmota and
+ESPHome read from their pages, on Sonoff's firmware from the relay's pin
+(GPIO12) on the control port (`outputs`). Between Tasmota and ESPHome no
+move is built on the ESP8266, so no way takes one.
 
-The S20 runs its own 3.8.2, which is not published: `AUTOFLASH_ESP8266_EMU_APP`
-names its user1 file, as an eWeLink offer to an S20 gives it, and the check
-stops before it starts without one. The S26R2's 3.8.2, which the test flash
-runs, cannot stand in: it calls itself `PSF-B01-GL`, and the tool sends the
+The device runs the 3.8.2 published for its model (`flash.py --device`),
+and the S20 the user1 file `AUTOFLASH_ESP8266_EMU_APP` names, without which
+its check stops before it starts, though the same file is published and
+`flash.py --device sonoff-s20` builds the S20's test copy from it. The S26R2's 3.8.2, which the test flash
+runs, cannot stand in: it calls itself `PSF-B01-GL`, and the tool sends an
 S20's installer only to firmware that calls itself an S20 (`PSA-B01-GL`): a
-check on it stopped at B2 for that (2 December 2026). The device's account at the
-stub names its product `S20` (`AUTOFLASH_ESP8266_EMU_FLASH_DEVICE`,
-`flash.py --stub-device --device`), as an S20's in eWeLink does.
-Each emulator's test flash built on that app (`flash-N.bin`) and its
-device's state (`state-N/`) are kept in the private
-`captures/emulation/esp8266/`, as the Beken suite keeps its saved starts: they
-hold the app `AUTOFLASH_ESP8266_EMU_APP` gave.
+check on it stopped at B2 for that (2 December 2026). The device's account
+at the stub names its product as eWeLink names it
+(`flash.py --stub-device --device`), and the stub offers it that same
+release (`offer`), as eWeLink offers a device its own firmware, so its
+readout holds the offered files as a real one's does. Each emulator's test
+flash (`flash-N.bin`) and its device's state (`state-N/`) are kept in the
+private `captures/emulation/esp8266/`, as the Beken suite keeps its saved
+starts: they hold Sonoff's app.
 
 ## Handling it while it runs
 

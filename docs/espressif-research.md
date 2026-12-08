@@ -977,9 +977,11 @@ to look the device up stops the run to be tried again, never taken for a
 device not in the account.
 
 Unlike the Espressif route, going back from ESPHome counts on no identity
-it cannot read before the installer goes in: no copy of the S20's firmware
-is published, and eWeLink offers it only by the device's id, so with no
-record in the account the run stops at A5, nothing written.
+it cannot read before the installer goes in: the tool takes the S20's
+firmware only from eWeLink, which offers it only by the device's id (not
+yet from the copy FlashDumps publishes, [below](#the-update-path): bw issue
+`fw-liberator-arj`), so with no record in the account the run stops at A5,
+nothing written.
 
 **What going back with no backup writes** (`sonoff.rebuilt_from`): what a
 backup holds of what Sonoff's firmware needs, the rest erased, which R1 then
@@ -1473,8 +1475,22 @@ the SV on the S20's `PSA-B01-GL`, with product model `S26`, `S26R1` and `SV`
 where real S20s' carry `S20`: only the product model tells them apart. The app
 checks the model stored in the device against the names it holds
 (`ERROR FORMAT:fields device_model no match`), so the build to give a device
-is its own model's: the ESP8266 emulator's S26R2 runs the S26R2's, and its S20
-the S20's (`flash.py --app`), its factory record naming `PSA-B01-GL`.
+is its own model's: the ESP8266 emulator's S26R2 runs the S26R2's, and its
+S20, S26 and SV the S20's (`flash.py --device`), its factory record naming
+`PSA-B01-GL`.
+
+The S20's build is public. FlashDumps publishes it, at the commit
+`public_dump.COMMIT` pins, as `SONOFF_S26R1-SV_(FWSW-01)_ESP8266_v3.8.2_user1.bin`
+and `..._user2.bin`: compared on 8 December 2026, each is byte for byte the
+file eWeLink offered an S20 (the same SHA-256, which `PSA_USER1` and
+`PSA_USER2` in
+[`flash.py`](../tools/espressif/emulator/esp8266/flash.py) pin), and both name
+`PSA-B01-GL`, `ITA-GZ1-GL` and the build `FWSW-01`. eWeLink's offer to an
+original S26 or an SV has not been compared: the readouts sent in for them
+were already on 3.8.2 and held no offered file, so that they get the same
+file rests on their firmware model and version. No whole dump of an S20,
+an original S26, an S26R1 or an SV is public: FlashDumps' `Sonoff_S26.bin`,
+the emulator's donor, is an S26R2's (above).
 
 ### The chip seal (ESP8266)
 

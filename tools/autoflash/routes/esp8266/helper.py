@@ -155,9 +155,12 @@ AFTER_BACKUP = ("L1", "W1")
 WRITE_OVER_SONOFF = ("saved", "existing", "not wanted", "not taken")
 # Why an ESP8266 stops without its backup, attended or not: without the
 # device's own backup, the way back to Sonoff's firmware rests on eWeLink
-# offering Sonoff's firmware for it, as no copy of the S20's is published
-# (routes.esp8266.sonoff_without_backup). Where the Espressif route would go
-# on - an installer that cannot read, say - this one stops too.
+# offering Sonoff's firmware for it, the one place the tool takes it from
+# (routes.esp8266.sonoff_without_backup): it does not yet fall back to the
+# copy of the S20's 3.8.2 FlashDumps publishes (its S26R1-SV files), as the
+# other routes fall back to theirs (routes.public_copies). Where the
+# Espressif route would go on - an installer that cannot read, say - this
+# one stops too.
 NO_WAY_BACK = "without it the way back to it rests on eWeLink still offering Sonoff's firmware for this device"
 
 

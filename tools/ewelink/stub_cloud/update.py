@@ -12,6 +12,9 @@ FILE_NAME = "user1.bin"
 # An ESP8266's update is two files, each linked for one of its two app slots:
 # the device fetches the one for the slot it is not running from.
 OTHER_SLOT_NAME = "user2.bin"
+# Where an ESP8266's update is offered from a folder (firmware.read_slots),
+# the file naming the version its two files are in.
+VERSION_NAME = "version"
 
 
 @dataclass(frozen=True)

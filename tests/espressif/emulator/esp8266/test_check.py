@@ -1,6 +1,7 @@
 """check.py, the ESP8266 device's emulator check: the Beken fault suite's
 check (check_way), given the ESP8266 emulator's device."""
 
+import dataclasses
 import io
 import os
 import tempfile
@@ -17,16 +18,18 @@ from tools.repo import emulator_instances, fault_verdicts
 
 class WaysTests(unittest.TestCase):
 
-    def test_each_final_firmware_from_sonoffs_then_back(self):
-        for first, second in check.CHECK_WAYS:
-            self.assertEqual(first.split(">")[0], "sonoff")
-            self.assertEqual(second.split(">")[0], first.split(">")[1], "each starts where the one before ended")
-            self.assertEqual(second.split(">")[1], "sonoff")
-        self.assertEqual({way[0].split(">")[1] for way in check.CHECK_WAYS}, {"tasmota", "esphome"})
+    def test_read_out_first_then_each_final_firmware_from_sonoffs_then_back(self):
+        (readout, *first), second = check.CHECK_WAYS
+        self.assertEqual(readout, "sonoff>readout", "a fresh device read out, as a person's is before converting")
+        for to, back in (first, second):
+            self.assertEqual(to.split(">")[0], "sonoff")
+            self.assertEqual(back.split(">")[0], to.split(">")[1], "each starts where the one before ended")
+            self.assertEqual(back.split(">")[1], "sonoff")
+        self.assertEqual({first[0].split(">")[1], second[0].split(">")[1]}, {"tasmota", "esphome"})
 
     def test_every_route_it_takes_is_built(self):
         # Between Tasmota and ESPHome nothing is: a run of one stops at once.
-        for route in (route for way in check.CHECK_WAYS for route in way):
+        for route in (route for way in check.CHECK_WAYS for route in way if route != "sonoff>readout"):
             source, target = route.split(">")
             self.assertNotIn(esp8266.MOVE_NOT_BUILT[0], [step for step, _, _ in esp8266.steps_for(target, source)],
                              route)
@@ -78,12 +81,41 @@ class InstanceTests(unittest.TestCase):
             instance.starts.seen()
         ident.assert_called_once_with(instance.device)
 
-    def test_online_once_its_firmware_opens_its_websocket_since_it_started(self):
+    # A stub's log as a readout leaves it, its lines as stub_server logs them (identifiers made up):
+    # the device online, then the app's WebSocket the run opens to send the installer, then the
+    # device back on Sonoff's firmware.
+    DEVICE_ONLINE = (
+        b'14:27:07.977 198.18.61.52:4171 websocket open\n'
+        b'14:27:08.006 198.18.61.52:4171 ws <- {"userAgent": "device", "apikey": "<redacted>", '
+        b'"deviceid": "<redacted>", "action": "register", "version": 8, "romVersion": "3.8.2", '
+        b'"model": "PSA-B01-GL", "ts": 886, "chipid": "00ABCDEF"}\n'
+        b'14:27:08.006 198.18.61.52:4171 role: device\n')
+    APP = (
+        b'14:27:19.818 198.18.61.130:39028 websocket open\n'
+        b'14:27:19.859 198.18.61.130:39028 ws <- {"action": "userOnline", "at": "<redacted>", '
+        b'"apikey": "<redacted>", "appid": "made-up-app-id", "nonce": "madeup12", "ts": 1796135239, '
+        b'"userAgent": "app", "sequence": "1796135239859", "version": 8}\n'
+        b'14:27:19.859 198.18.61.130:39028 role: app\n'
+        b'14:27:22.939 198.18.61.52:4171 websocket closed: peer closed\n'
+        b'14:27:37.461 198.18.61.130:39028 websocket close frame\n')
+    BACK = DEVICE_ONLINE.replace(b":4171", b":29246")
+
+    def test_online_once_its_firmware_is_a_device_at_its_stub_since_it_started(self):
         instance = check.Instance(4)
-        with mock.patch.object(instance, "stub_said", return_value=b"... websocket open ..."):
+        with mock.patch.object(instance, "stub_said", return_value=self.DEVICE_ONLINE):
             self.assertTrue(instance.online())
-            instance.since = len(b"... websocket open ...")
+            instance.since = len(self.DEVICE_ONLINE)
             self.assertFalse(instance.online(), "an earlier start's line is not this one's")
+
+    def test_never_online_by_the_apps_websocket_a_run_opens(self):
+        # A readout's installer send opens the app's WebSocket at the same stub: never the device
+        # back on Sonoff's firmware (fault_suite.readout_way_problems), only the device's own is.
+        instance = check.Instance(4)
+        since = len(self.DEVICE_ONLINE)
+        with mock.patch.object(instance, "stub_said", return_value=self.DEVICE_ONLINE + self.APP):
+            self.assertFalse(instance.online(since))
+        with mock.patch.object(instance, "stub_said", return_value=self.DEVICE_ONLINE + self.APP + self.BACK):
+            self.assertTrue(instance.online(since))
 
     def test_only_from_sonoffs_firmware(self):
         with self.assertRaises(ValueError):
@@ -140,7 +172,55 @@ class RelayTests(unittest.TestCase):
         asked.assert_not_called()
 
 
+class DeviceTests(unittest.TestCase):
+    """The device the check runs: the one AUTOFLASH_ESP8266_EMU_FLASH_DEVICE
+    names, as emulator_check.py names it, the S20 where it names none."""
+
+    def device(self, key):
+        with mock.patch.dict(os.environ, {check.DEVICE_SETTING: key}):
+            return check.suite_device()
+
+    def test_the_kind_named(self):
+        for kind in (kind for kind in kinds.EVERY if kind.family == "esp8266"):
+            self.assertIs(self.device(kind.key), kind)
+        self.assertIs(self.device(""), kinds.SONOFF_S20)
+
+    def test_one_that_is_no_esp8266_device_is_refused(self):
+        with self.assertRaisesRegex(SystemExit, f"{check.DEVICE_SETTING}.*sonoff-made-up"):
+            self.device("sonoff-made-up")
+        with self.assertRaisesRegex(SystemExit, "sonoff-s60, not an ESP8266 device"):
+            self.device(kinds.SONOFF_S60.key)
+
+    def test_its_flash_is_built_on_its_own_app_and_offered_it(self):
+        other = dataclasses.replace(kinds.SONOFF_S20, key="sonoff-other")
+        for kind, app in ((kinds.SONOFF_S20, ["--app", "/apps/user1.bin"]), (other, [])):
+            with self.subTest(kind.key), tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.object(check, "STATS_DEVICE", kind), \
+                    mock.patch.dict(os.environ, {check.APP_SETTING: "/apps/user1.bin"}), \
+                    mock.patch.object(check.public_dump, "fetched", side_effect=lambda f: f.file.encode()):
+                instance = check.Instance(4)
+                instance.state = Path(tmp) / "state-4"
+                with mock.patch.object(instance, "stop"), mock.patch.object(instance, "sh") as sh:
+                    instance.reset("sonoff")
+                self.assertEqual(sh.call_args.args, ("flash", *app))
+                offered = instance.state / "stub-update"
+                release = flash.release(kind)
+                self.assertEqual([(offered / name).read_bytes() for name in ("user1.bin", "user2.bin", "version")],
+                                 [release.user1.file.encode(), release.user2.file.encode(),
+                                  f"{release.version}\n".encode()])
+                self.assertEqual(instance.env[check.DEVICE_SETTING], kind.key)
+
+
 class MainTests(unittest.TestCase):
+
+    def test_another_device_needs_no_app_given(self):
+        other = dataclasses.replace(kinds.SONOFF_S20, key="sonoff-other")
+        env = {key: value for key, value in os.environ.items() if key != check.APP_SETTING}
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(check, "STATS_DEVICE", other), \
+                mock.patch.object(emulator_instances, "running", return_value=set()), \
+                mock.patch.object(check, "check", return_value=0) as checked:
+            self.assertEqual(check.main(["--instances", "3,4"]), 0)
+        checked.assert_called_once_with([3, 4])
 
     def test_without_the_s20s_app_nothing_starts(self):
         env = {key: value for key, value in os.environ.items() if key != check.APP_SETTING}

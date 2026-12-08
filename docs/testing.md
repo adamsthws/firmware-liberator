@@ -436,19 +436,21 @@ the fault suite's `prep` keeps devices on each firmware to start from
 ### The ESP8266 emulator
 
 ```sh
-tools/espressif/emulator/esp8266/esp8266-emu.sh flash --app captures/s20-user1.bin
+AUTOFLASH_ESP8266_EMU_FLASH_DEVICE=sonoff-s20 tools/espressif/emulator/esp8266/esp8266-emu.sh flash
 AUTOFLASH_ESP8266_EMU_FLASH_DEVICE=sonoff-s20 tools/espressif/emulator/esp8266/esp8266-emu.sh --fresh device
 tools/espressif/emulator/esp8266/esp8266-emu.sh computer tools/autoflash/cli.py run --unattended --env-file captures/tool.env --firmware tasmota
 ```
 
 As the Beken emulator's: the computer is the same, its env file the copy's
 `captures/tool.env`, and `--instance N` to every command runs several side by
-side. The S20's own 3.8.2, not published, is the app the first command
-writes over the test flash's ([why](emulator.md#using-it-esp8266)). There is
-no ESP8266 fault suite yet; its check, `AUTOFLASH_ESP8266_EMU_APP=FILE
-tools/repo/emulator_check.py sonoff-s20`, runs the Beken suite's `check` on
-it (`tools/espressif/emulator/esp8266/check.py`), its logs in
-`captures/emulation/device-check/sonoff-s20/`.
+side. The device the setting names, given to both of the first two commands,
+decides the Sonoff app the first writes over the test flash's, the one
+published for its model, and the product its account at the stub names
+([why](emulator.md#using-it-esp8266)). There is no ESP8266 fault suite yet;
+its check, `tools/repo/emulator_check.py DEVICE`, runs the Beken suite's
+`check` on it (`tools/espressif/emulator/esp8266/check.py`), its logs in
+`captures/emulation/device-check/DEVICE/`; the S20's still takes its app from
+`AUTOFLASH_ESP8266_EMU_APP=FILE`, though the same file is published.
 
 ## The fault suites
 

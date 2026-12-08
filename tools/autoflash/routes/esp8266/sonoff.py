@@ -732,8 +732,10 @@ def checked_by_a5(ctx: Context, app: bytes) -> None:
 # Said where going back to Sonoff's firmware has no identity to put it
 # together with (the Espressif route's NO_IDENTITY, which counts on ESPHome
 # keeping one it cannot read): an ESP8266 must know the device's id before
-# the installer goes in, as Sonoff's firmware for it is had only from the
-# offer eWeLink makes the device by its id - no copy of it is published.
+# the installer goes in, as the tool takes Sonoff's firmware for it only
+# from the offer eWeLink makes the device by its id. It does not yet fall
+# back to the copy of the S20's 3.8.2 FlashDumps publishes, as the Espressif
+# and Beken routes fall back to theirs (routes.public_copies).
 NO_IDENTITY = ("there is no backup of this device's Sonoff firmware on this computer, and no Sonoff identity "
                "to ask eWeLink for its firmware with: none that Tasmota keeps, and no record of the device in "
                "your eWeLink account. Nothing has been written: go back to Sonoff's firmware on the computer "
@@ -743,8 +745,9 @@ NO_IDENTITY = ("there is no backup of this device's Sonoff firmware on this comp
 def official_app(ctx: Context, found: Identity) -> tuple[bytes, str]:
     """Sonoff's firmware for the device, as eWeLink offers it the device by
     its id (the Espressif route's sonoff_firmware.offered): its user1 file,
-    checked (checked_app); and where it came from. No copy of the S20's is
-    published, so there is no other place to take it from."""
+    checked (checked_app); and where it came from. The one place the tool
+    takes it from: it does not yet fall back to the copy of the S20's 3.8.2
+    FlashDumps publishes (routes.public_copies, as the other routes do)."""
     if sonoff_firmware.SIMULATE_NONE:
         raise sonoff_firmware.FirmwareError("Sonoff's firmware for this device could not be fetched (simulated)")
     try:

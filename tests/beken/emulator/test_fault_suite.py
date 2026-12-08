@@ -1369,6 +1369,79 @@ class CheckTests(unittest.TestCase):
         self.assertEqual({call.kwargs["device"] for call in recorded.call_args_list}, {"sonoff-s20"})
         self.assertIn("PASS  tasmota>sonoff, its button: each press switched its relay", out.getvalue())
 
+    def readout_way(self, kept, read_as, exit_status=0, online=True):
+        """check_way's readout of the ESP8266 emulator's S20: readout_problems
+        finding `kept`, the run recording the kind `read_as` and ending with
+        `exit_status`, the device then `online` on Sonoff's firmware or not."""
+        import io
+        import types
+        from contextlib import redirect_stdout
+        from tools.autoflash import kinds
+        device = mock.Mock(all_runs=list, last_state=lambda: {"inputs": {"device_kind": read_as}},
+                           name_problems=mock.Mock(return_value=[]), kind=kinds.SONOFF_S20,
+                           stub_said=lambda: b"before the readout", online=mock.Mock(return_value=online))
+        device.tool.return_value.returncode = exit_status
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite, "readout_problems",
+                                                                     return_value=kept) as judged, \
+                mock.patch.object(fault_suite, "ONLINE_WITHIN", 0), \
+                mock.patch.object(fault_suite, "converted") as converted, \
+                mock.patch.object(fault_suite.emulator_stats, "check_run"), redirect_stdout(io.StringIO()) as out:
+            suite = types.SimpleNamespace(
+                Instance=mock.Mock(return_value=device), OUT=Path(tmp), STATS_DEVICE=kinds.SONOFF_S20,
+                meter_demand=mock.Mock(return_value=None),
+                board_inputs=lambda kind: {"buttons": (0,), "switches": ()},
+                inputs_problem=mock.Mock(return_value=None))
+            status = fault_suite.check_way(5, ("sonoff>readout",), suite=suite)
+            self.assertEqual(device.tool.call_args_list,
+                             [mock.call("readout", Path(tmp, "check-sonoff-readout.log"), new=True)])
+        judged.assert_called_once_with(device)
+        # Online since the readout began: the stub's log as long as it was then.
+        self.assertEqual(device.online.call_args_list[0], mock.call(len(b"before the readout")))
+        converted.assert_not_called()   # a readout converts nothing: no conversion's end-of-run checks
+        device.name_problems.assert_called_once_with("readout")
+        return status, out.getvalue(), device, suite
+
+    def test_a_readout_way_keeps_a_whole_readout_of_the_device_and_leaves_it_on_sonoffs(self):
+        status, said, device, suite = self.readout_way([], "sonoff-s20")
+        self.assertEqual(status, 0, said)
+        # Started, then switched off and on, back on Sonoff's firmware.
+        self.assertEqual(device.start.call_args_list, [mock.call("sonoff")] * 2)
+        suite.inputs_problem.assert_called_once_with(device, "sonoff")
+        self.assertEqual(said, "PASS  sonoff>readout\nPASS  sonoff>readout, its button: each press switched its relay\n")
+
+    def test_a_readout_way_fails_on_a_readout_lacking_kept_none_or_read_as_another_device(self):
+        for kept, read_as, why in ((["no info.txt"], "sonoff-s20", "no info.txt"),
+                                   (None, "sonoff-s20", "no readout kept"),
+                                   ([], "sonoff-s60", "read out as sonoff-s60, not sonoff-s20"),
+                                   ([], None, "read out as no kind, not sonoff-s20")):
+            with self.subTest(why):
+                status, said, device, _ = self.readout_way(kept, read_as)
+                self.assertEqual(status, 1)
+                self.assertEqual(said, f"FAIL  sonoff>readout: {why}\n")
+                device.start.assert_called_once_with("sonoff")   # not again
+
+    def test_a_readout_way_fails_on_a_run_that_failed_or_a_device_not_back_on_sonoffs_by_itself(self):
+        # Judged before the check switches it off and on, which would bring it back whatever the run left.
+        for exit_status, online, why in ((1, True, "the readout ended with exit status 1"),
+                                         (0, False, "not back online on Sonoff's firmware after the readout")):
+            with self.subTest(why):
+                status, said, device, _ = self.readout_way([], "sonoff-s20", exit_status, online)
+                self.assertEqual(status, 1)
+                self.assertEqual(said, f"FAIL  sonoff>readout: {why}\n")
+                device.start.assert_called_once_with("sonoff")   # not again
+
+    def test_a_readout_is_judged_as_its_devices_familys(self):
+        # An ESP8266's 1 MB, through the same judge as the Beken device's 4 MB.
+        from tools.autoflash import kinds
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "run.log"
+            (Path(tmp) / fault_suite.READOUT).write_bytes(b"tar")
+            for kind in (kinds.SONOFF_S20, kinds.SONOFF_S61):
+                with mock.patch.object(fault_suite.fault_verdicts, "readout_problems", return_value=[]) as judged:
+                    instance = SimpleNamespace(kind=kind, runs=lambda: [run])
+                    self.assertEqual(fault_suite.readout_problems(instance), [])
+                judged.assert_called_once_with(b"tar", kind.family)
+
     def test_the_button_pressed_is_the_one_on_the_board_of_the_device_emulated(self):
         from tools.autoflash import kinds
         self.assertEqual(fault_suite.board_inputs(kinds.find("sonoff-s61"))["buttons"], (9,))
@@ -3064,7 +3137,8 @@ class ReadoutScenarioTests(unittest.TestCase):
         run.write_text("[10:00:00] === run started ===\n", encoding="utf-8")
         if kept is not None:
             (run.parent / fault_suite.READOUT).write_bytes(kept)
-        return SimpleNamespace(runs=lambda: [run], answering=lambda: answering, last_log=lambda: "",
+        return SimpleNamespace(kind=fault_suite.STATS_DEVICE, runs=lambda: [run], answering=lambda: answering,
+                               last_log=lambda: "",
                                last_events=list, stub_said=lambda: b"", run_texts=list,
                                tool=lambda target, log, **options: SimpleNamespace(target=target))
 
@@ -3218,7 +3292,8 @@ class ReadoutScenarioTests(unittest.TestCase):
             if stored:
                 (api / f"readouts__2026-11-17__{self.DIGEST[:24]}.tar").write_bytes(b"tar")
             runs = []
-            instance = SimpleNamespace(state=Path(tmp, "state"), runs=lambda: [run], answering=lambda: False,
+            instance = SimpleNamespace(kind=fault_suite.STATS_DEVICE, state=Path(tmp, "state"), runs=lambda: [run],
+                                       answering=lambda: False,
                                        last_log=lambda: "", last_events=list, stub_said=lambda: b"", run_texts=list,
                                        tool=lambda target, log, **options: runs.append((target, options)))
             with mock.patch.object(fault_suite, "finish"), mock.patch.object(fault_suite, "recover"), \

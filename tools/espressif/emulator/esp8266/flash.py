@@ -2,18 +2,20 @@
 """The flash an emulated ESP8266 Sonoff boots, built at run time from files
 others publish: no Sonoff firmware, and no dump, is in this repository.
 
-    python3 tools/espressif/emulator/esp8266/flash.py [--instance N] [--app USER1] [OUT]
+    python3 tools/espressif/emulator/esp8266/flash.py [--instance N] [--device KEY] [--app USER1] [OUT]
 
 OUT (default captures/emulation/esp8266/flash.bin, flash-N.bin for instance
 N) is a Sonoff S26R2's whole 1 MB flash as it would be on 3.8.2: a public dump
 of a real S26R2 (its boot.bin, its stores, its radio calibration, its SDK
 parameters), with the 3.8.2 app for its model written over its user1 slot.
 Both come from FlashDumps, pinned by hash, the same repository and commit
-public_dump.py's ESP32 dumps come from. There is no public S20 dump yet; the
-S26R2's firmware is the same build family (3.8.2, another model string:
-PSF-B01-GL, which its stores name). --app USER1 writes that file into user1
-instead, another model's Sonoff app linked for it (an S20's 3.8.2, say): the
-factory record then names the model the app names.
+public_dump.py's ESP32 dumps come from. No dump of another ESP8266 device
+this tool knows is public; its firmware is the same build family (3.8.2,
+another model string). --device KEY writes the app of the device KEY
+(tools/autoflash/kinds.py) into user1 instead, the release published for
+the model its firmware names (RELEASES): the S20's, S26's and SV's
+PSA-B01-GL. --app USER1 writes that file instead, a Sonoff app linked for
+user1. Either way the factory record then names the model the app names.
 
 The donor is a stranger's device, so what identifies it is made up before
 the flash is written, as public_dump.py's donors are, and made for emulator
@@ -34,7 +36,7 @@ paired and online would, not waiting to be paired. A copy of anything it
 replaced left anywhere in the flash stops it: rather no flash than a real
 identity.
 
-    python3 tools/espressif/emulator/esp8266/flash.py [--instance N] [--app USER1] --trust-ca CA [OUT]
+    python3 tools/espressif/emulator/esp8266/flash.py [--instance N] [--device KEY] [--app USER1] --trust-ca CA [OUT]
 
 makes it the local stub's device instead (tools/ewelink/stub_cloud): it
 trusts CA, an RSA one of make_ca.py's, in place of eWeLink's, and dials the
@@ -80,7 +82,7 @@ from tools.espressif import esp8266_boot, esp8266_image, esp8266_seal, esp8266_s
 
 FLASH_DUMPS = f"https://raw.githubusercontent.com/openshwprojects/FlashDumps/{public_dump.COMMIT}/IoT/ESP8266"
 OUT = records.CAPTURES / "emulation" / "esp8266" / "flash.bin"
-FLASH_SIZE = 0x100000
+FLASH_SIZE = esp8266_boot.layout_of(esp8266_boot.PROBE_SIZE_MAP).size   # 1 MB (fault_verdicts.WHOLE_FLASH)
 # A 1 MB flash, map 2 ("512+512"): boot.bin, then user1, at most 0x73000
 # (the stock updater's limit, docs/espressif-research.md "The update path").
 USER1, SLOT_LIMIT = esp8266_boot.USER1, 0x73000
@@ -119,11 +121,42 @@ class Published:
 DONOR = Published("Sonoff_S26.bin", "8ce784a3f2ef3cb938aa8c94e063c891b11f0d8401908c1574943b9812fe9698",
                   f"{FLASH_DUMPS}/Sonoff_S26.bin")
 # The app Sonoff publishes for the S26R2 and the Basic R2 (FWSW-0185), 3.8.2,
-# linked for user1. Sonoff's S20 build of 3.8.2 is another file, built the
-# same day for other models (PSA-B01-GL, ITA-GZ1-GL).
+# linked for user1. Sonoff's build of 3.8.2 for the S20, S26, S26R1 and SV is
+# another file, built the same day for other models (PSA-B01-GL, ITA-GZ1-GL).
 STOCK_USER1 = Published("SONOFF_Basic-R2-S26_(FWSW-0185)_ESP8266_v3.8.2_user1.bin",
                         "25fdaaf6fe8449f5fc501c0bf43901d3189ea0accd4473000e84f0380efe8126",
                         f"{public_dump.OTA_FIRMWARE}/SONOFF_Basic-R2-S26_(FWSW-0185)_ESP8266_v3.8.2_user1.bin")
+# That build, as FlashDumps publishes it under the S26R1's and SV's name: byte
+# for byte the two files eWeLink offers an S20 (docs/espressif-research.md,
+# "The update path").
+PSA_FILE = "SONOFF_S26R1-SV_(FWSW-01)_ESP8266_v3.8.2_user{}.bin"
+PSA_USER1 = Published(PSA_FILE.format(1), "2e6e185b74bb1653fff3c3d79b5125bf9198e342127115b77a8366753c562f8b",
+                      f"{public_dump.OTA_FIRMWARE}/{PSA_FILE.format(1)}")
+PSA_USER2 = Published(PSA_FILE.format(2), "7014205935ab8f4e1c75263ee0d9e384684402daa35a1a54fc65395110c00d9c",
+                      f"{public_dump.OTA_FIRMWARE}/{PSA_FILE.format(2)}")
+
+
+@dataclass(frozen=True)
+class Release:
+    """Sonoff's firmware for the devices whose firmware calls itself one
+    model: its version, and its files linked for user1 and user2, as eWeLink
+    offers them."""
+    version: str
+    user1: Published
+    user2: Published
+
+
+# Each model's release, by the model a kind's firmware names (Kind.stock_model):
+# what flash.py --device KEY writes into user1, and what the ESP8266 check
+# offers the device at its stub, as eWeLink offers it its own firmware.
+RELEASES = {"PSA-B01-GL": Release("3.8.2", PSA_USER1, PSA_USER2)}
+
+
+def release(kind: kinds.Kind) -> Release:
+    """`kind`'s release (RELEASES); refused for a kind with none published."""
+    if kind.stock_model not in RELEASES:
+        raise SystemExit(f"{kind.key}: no Sonoff firmware published for its model, {kind.stock_model or 'none'}")
+    return RELEASES[kind.stock_model]
 
 
 @dataclass(frozen=True)
@@ -387,16 +420,21 @@ def main(argv: list[str] | None = None) -> int:
                 device["productModel"] = kind.example_product_model
             print(json.dumps(device))
             return 0
-    parsed = options(args, ("--instance", "--app", "--trust-ca"))
+    parsed = options(args, ("--instance", "--device", "--app", "--trust-ca"))
     # What is left is OUT alone. An option there is a mistake, never the name
     # of the flash to write.
-    if not parsed or len(parsed[1]) > 1 or instance_of(parsed[0]) is None:
+    kind = kinds.find(parsed[0].get("--device")) if parsed else None
+    if not parsed or len(parsed[1]) > 1 or instance_of(parsed[0]) is None \
+            or ("--device" in parsed[0] and kind is None):
         print(__doc__, file=sys.stderr)
         return 2
     given, rest = parsed
     instance = instance_of(given)
     ca_pem = Path(given["--trust-ca"]).read_bytes() if "--trust-ca" in given else None
-    app = Path(given["--app"]).read_bytes() if "--app" in given else public_dump.fetched(STOCK_USER1)
+    if "--app" in given:
+        app = Path(given["--app"]).read_bytes()
+    else:
+        app = public_dump.fetched(release(kind).user1 if kind else STOCK_USER1)
     out = Path(rest[0]) if rest else instance_out(instance)
     flash = built(public_dump.fetched(DONOR), app, made_up(instance), ca_pem=ca_pem)
     out.parent.mkdir(parents=True, exist_ok=True)

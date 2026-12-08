@@ -25,6 +25,7 @@ from types import ModuleType
 
 from tools.autoflash import hostsys, kinds, output, report, report_upload
 from tools.autoflash import names as device_names
+from tools.espressif import esp8266_boot
 from tools.espressif.emulator import board as espressif_board
 from tools.ewelink.stub_cloud import handshake_log
 from tools.repo import emulator_cap, emulator_harness, emulator_stats, unattended_run
@@ -516,9 +517,16 @@ def why_no_report(screen: str) -> str:
 # What a readout keeps (docs/readouts.md, "What is in one"), by chip family:
 # each .bin in it xz-compressed, and the firmware eWeLink offers under offered/.
 READOUT_FILES = {"espressif": ("manifest.json", "flash.bin.xz", "efuse.bin.xz", "info.txt", "report.json"),
-                 "beken": ("manifest.json", "flash.bin.xz", "info.txt")}
-# The flash of every device the emulators run: 4 MB.
-WHOLE_FLASH = 0x400000
+                 "beken": ("manifest.json", "flash.bin.xz", "info.txt"),
+                 "esp8266": ("manifest.json", "flash.bin.xz", "info.txt")}
+# The flash of every device each family's emulator runs: 4 MB, an ESP8266's
+# 1 MB (size map 2, the layout its emulator's test flash has: flash.py's).
+WHOLE_FLASH = {"espressif": 0x400000, "beken": 0x400000,
+               "esp8266": esp8266_boot.layout_of(esp8266_boot.PROBE_SIZE_MAP).size}
+# The families whose readout checks the flash read against the device's own
+# hash of it (readout_device.Read.matches_device): an ESP32's bridge and an
+# ESP8266's installer give one; OpenBeken gives none.
+CHECKS_OWN_HASH = ("espressif", "esp8266")
 
 
 def readout_problems(data: bytes, family: str) -> list[str]:
@@ -548,15 +556,15 @@ def readout_problems(data: bytes, family: str) -> list[str]:
     if "contact" in manifest:
         problems.append("a contact in it, from an unattended run")
     flash = manifest.get("flash") or {}
-    if family == "espressif" and flash.get("matches_device") is not True:
+    if family in CHECKS_OWN_HASH and flash.get("matches_device") is not True:
         problems.append("the flash read does not match the device's own hash")
     try:
         size = len(lzma.decompress(files["flash.bin.xz"])) if "flash.bin.xz" in files else None
     except lzma.LZMAError:
         return problems + ["flash.bin.xz is not xz"]
-    if size is not None and (size != WHOLE_FLASH or flash.get("size") != size):
+    if size is not None and (size != WHOLE_FLASH[family] or flash.get("size") != size):
         problems.append(f"flash.bin is {size:,} bytes, the manifest says {flash.get('size')}: "
-                        f"not the whole {WHOLE_FLASH:,}")
+                        f"not the whole {WHOLE_FLASH[family]:,}")
     return problems
 
 

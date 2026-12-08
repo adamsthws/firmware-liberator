@@ -31,14 +31,15 @@ ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT))
 
 from tools.autoflash import records  # noqa: E402
+from tools.ewelink.stub_cloud import stub_server  # noqa: E402
 from tools.repo import access_point, helper_checks  # noqa: E402
 from tools.repo.helper_checks import Found, recorder, wait_logged  # noqa: E402
 
 # How long the device may take to come online at its stub, and the helper
 # to join the home network once sent (the update's fetch is about 15 s).
 ONLINE_WITHIN, JOINED_WITHIN = 600, 600
-# The stub's line as the device's WebSocket opens (stub_server.py).
-ONLINE = b"websocket open"
+# The stub's line as the device is online there (check.ONLINE's).
+ONLINE = stub_server.ROLE.format("device").encode()
 JOINED = b"joined the home network"
 # How many times the ESP8266's helper surveys the home network for a try
 # that joins: once, its one access point (access_point.AccessPoint.surveys).

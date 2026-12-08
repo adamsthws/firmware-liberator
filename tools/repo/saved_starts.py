@@ -41,15 +41,17 @@ UNKNOWN_KIND = ("{whose} names no model the tooling knows ({said}): fix it, or n
                 "No device is taken for one it may not be.")
 
 
-def device_kind(mac: str | None = None, key: str | None = None) -> kinds.Kind:
+def device_kind(mac: str | None = None, key: str | None = None,
+                setting: str = "AUTOFLASH_BEKEN_EMU_FLASH_DEVICE") -> kinds.Kind:
     """The kind of the device a suite runs, the one way every suite tells it:
     an Espressif device by its record's product model (device.json, by `mac`),
-    a Beken device, which has no record, by its kind's `key`
-    (AUTOFLASH_BEKEN_EMU_FLASH_DEVICE). Refused (UNKNOWN_KIND) where neither
+    a Beken or ESP8266 device, which has no record, by its kind's `key`, as
+    `setting` gives it (AUTOFLASH_BEKEN_EMU_FLASH_DEVICE,
+    AUTOFLASH_ESP8266_EMU_FLASH_DEVICE). Refused (UNKNOWN_KIND) where neither
     names a kind any tooling knows (kinds.EVERY)."""
     if key is not None:
         kind = kinds.find(key)
-        whose, said = "AUTOFLASH_BEKEN_EMU_FLASH_DEVICE", repr(key)
+        whose, said = setting, repr(key)
     elif mac:
         path = records.device_dir(mac) / records.DEVICE_FILE
         model = records.read_device(mac).get("product_model")

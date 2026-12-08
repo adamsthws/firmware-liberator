@@ -18,8 +18,10 @@ for every device the tool converts, so a new one has it by being added.
         cloud stub (public_dump.DUMPS, or UPDATES on another's), an S61 from
         upstream's public dump, and a Beken device with no public dump from a
         flash rebuilt from the S61's and its official update file
-        (rebuilt_flash). An ESP8266 device runs its own Sonoff app, which is not
-        published: the S20's needs AUTOFLASH_ESP8266_EMU_APP to name it
+        (rebuilt_flash). An ESP8266 device runs the Sonoff app published for
+        its model on an S26R2's public dump, read out first, then each final
+        firmware installed and taken back to Sonoff's; the S20's check takes
+        its app from AUTOFLASH_ESP8266_EMU_APP
         (tools/espressif/emulator/esp8266/check.py). On the firmware each
         way ends on, the device's button and wall switches are pressed, each
         to switch its relay (Device.inputs_problem). An ESP8266 device not
@@ -1066,11 +1068,13 @@ def check_beken(kind: kinds.Kind, numbers: list[str]) -> int:
 
 
 def check_esp8266(kind: kinds.Kind, numbers: list[str]) -> int:
-    """An ESP8266 device, on its own Sonoff app (AUTOFLASH_ESP8266_EMU_APP),
-    on the emulators `numbers` gives (--instances N,M), else on free ones the check
-    claims, as a Beken device's (tools/espressif/emulator/esp8266/check.py).
-    Its logs are kept as every device's are (LOGS)."""
-    env = {**os.environ, "AUTOFLASH_ESP8266_EMU_SUITE_DIR": str(LOGS / kind.key)}
+    """An ESP8266 device, on its own Sonoff app, on the emulators `numbers`
+    gives (--instances N,M), else on free ones the check claims, as a Beken
+    device's, named to it as the Beken suite is told its device
+    (tools/espressif/emulator/esp8266/check.py). Its logs are kept as every
+    device's are (LOGS)."""
+    env = {**os.environ, "AUTOFLASH_ESP8266_EMU_SUITE_DIR": str(LOGS / kind.key),
+           "AUTOFLASH_ESP8266_EMU_FLASH_DEVICE": kind.key}
     return subprocess.call([sys.executable, "-I", str(ROOT / "tools/espressif/emulator/esp8266/check.py"), *numbers],
                            env=env)
 

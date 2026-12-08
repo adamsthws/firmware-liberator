@@ -153,7 +153,10 @@ What it took to get there, each seen in the emulator that day:
   own app, which calls itself `PSF-B01-GL`, and its account naming its
   product S20, both ways stopped at B2: "the device's model is PSF-B01-GL,
   not the Sonoff S20's PSA-B01-GL", nothing sent. The check runs the S20's
-  own app, which is not published, so it needs a copy.
+  own app. It is published after all, as the S26R1's and SV's: FlashDumps'
+  `SONOFF_S26R1-SV_(FWSW-01)_ESP8266_v3.8.2` files are byte for byte the
+  ones eWeLink offers an S20 (found 8 December 2026,
+  [the Espressif research](../../docs/espressif-research.md#the-update-path)).
 - **The button's pin must idle high.** bekensim reads an ESP8266 pin let go,
   or never driven, as low, whatever pull-up the firmware sets: Tasmota and
   Sonoff's 3.8.2 took no press of a button let go so. Pressed from a pin

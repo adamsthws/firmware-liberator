@@ -299,13 +299,17 @@ class Esp8266CheckTests(unittest.TestCase):
     """An ESP8266 device, not ready yet, is checked when asked for by its key,
     by its emulator's own check (tools/espressif/emulator/esp8266/check.py)."""
 
-    def test_the_s20_is_checked_by_the_esp8266_check_on_the_emulators_asked_for(self):
-        with mock.patch.object(check.subprocess, "call", return_value=0) as call:
-            self.assertEqual(check.main(["sonoff-s20", "--instances", "3,4"]), 0)
-        (command,), options = call.call_args
-        self.assertEqual(command[1:], ["-I", str(ROOT / "tools/espressif/emulator/esp8266/check.py"),
-                                       "--instances", "3,4"])
-        self.assertEqual(options["env"]["AUTOFLASH_ESP8266_EMU_SUITE_DIR"], str(check.LOGS / "sonoff-s20"))
+    def test_each_is_checked_by_the_esp8266_check_on_the_emulators_asked_for_as_itself(self):
+        for kind in (kind for kind in kinds.EVERY if kind.family == "esp8266"):
+            with self.subTest(kind.key), mock.patch.object(check.subprocess, "call", return_value=0) as call:
+                self.assertIn(kind, check.CHECKED)
+                self.assertEqual(check.main([kind.key, "--instances", "3,4"]), 0)
+                (command,), options = call.call_args
+                self.assertEqual(command[1:], ["-I", str(ROOT / "tools/espressif/emulator/esp8266/check.py"),
+                                               "--instances", "3,4"])
+                self.assertEqual(options["env"]["AUTOFLASH_ESP8266_EMU_SUITE_DIR"], str(check.LOGS / kind.key))
+                # The device the check emulates, as the Beken suite is told its own.
+                self.assertEqual(options["env"]["AUTOFLASH_ESP8266_EMU_FLASH_DEVICE"], kind.key)
 
     def test_it_needs_no_espressif_package(self):
         with mock.patch("importlib.util.find_spec", return_value=None):

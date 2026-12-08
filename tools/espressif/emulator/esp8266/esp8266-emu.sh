@@ -16,10 +16,12 @@
 #                     local stub, whose CA (make_ca.py --rsa, made once into
 #                     captures/emulation/esp8266/stub-cloud/) it trusts, into
 #                     captures/emulation/esp8266/flash.bin (flash-N.bin for
-#                     --instance N; or OUT, under this checkout). --app USER1:
-#                     that Sonoff app in user1 instead, another model's (an
-#                     S20's 3.8.2, say), its factory record naming the model
-#                     it names
+#                     --instance N; or OUT, under this checkout). With
+#                     AUTOFLASH_ESP8266_EMU_FLASH_DEVICE, the Sonoff app
+#                     published for that device's model in user1 instead
+#                     (flash.py --device: the S20's, S26's and SV's 3.8.2);
+#                     --app USER1: that file, a Sonoff app linked for user1.
+#                     Its factory record names the model the app names
 #   esp8266-emu.sh device [FLASH]
 #                     a device on a home Wi-Fi of its own, the Docker network
 #                     autoflash-esp8266-emu, until stopped: its radio bridged
@@ -101,9 +103,9 @@
 # names the image (default autoflash-bekensim-emu, which the Beken emulator
 # runs too), AUTOFLASH_ESP8266_EMU_NETWORK the device's
 # network, kept by stop, AUTOFLASH_ESP8266_EMU_FLASH_DEVICE the key of the device
-# a new one is (its product, as its account at the stub names it, and whose
-# runs its emulator stats are: sonoff-s20, say, on the S20's own app, flash
-# --app), AUTOFLASH_ESP8266_EMU_COMPUTER a name for the computer's container,
+# a new one is (the Sonoff app flash writes, its product, as its account at
+# the stub names it, and whose runs its emulator stats are: sonoff-s26, say),
+# AUTOFLASH_ESP8266_EMU_COMPUTER a name for the computer's container,
 # AUTOFLASH_READOUT_URL where the computer's readouts go in place of the API
 # beside it, AUTOFLASH_PY the Python the stub's CA is made with,
 # and image.sh's own variables where to get the image;
@@ -214,8 +216,9 @@ case "$command" in
         [ $# -le 1 ] || usage
         in_checkout "${1:-$FLASH}" >/dev/null
         make_stub_ca "$STUB_CA" --rsa
-        python3 -I "$HERE/flash.py" --instance "${instance:-0}" ${app[@]+"${app[@]}"} \
-            --trust-ca "$STUB_CA/ca.crt" "${1:-$FLASH}" ;;
+        python3 -I "$HERE/flash.py" --instance "${instance:-0}" \
+            ${AUTOFLASH_ESP8266_EMU_FLASH_DEVICE:+--device "$AUTOFLASH_ESP8266_EMU_FLASH_DEVICE"} \
+            ${app[@]+"${app[@]}"} --trust-ca "$STUB_CA/ca.crt" "${1:-$FLASH}" ;;
     device)
         [ $# -le 1 ] || usage
         from=${1:-$FLASH}

@@ -420,8 +420,9 @@ def attended_run(folder: Path, *, family: str, device: str, name: str, verdict: 
 
 def check_run(folder: Path, *, family: str, device: str, route: str, passed: bool, seconds: Any,
               cloud: str) -> None:
-    """One conversion of the final-firmware check (tools/repo/emulator_check.py),
-    kept: `route` as "start>firmware", the same for every family."""
+    """One run of the final-firmware check (tools/repo/emulator_check.py), a
+    conversion or a readout, kept: `route` as "start>firmware" (a readout's
+    "sonoff>readout"), the same for every family."""
     record(folder, family=family, suite="check", device=device, scenario=f"check:{route}", route=route,
            verdict="PASS" if passed else "FAIL", seconds=seconds, cloud=cloud, workers=2)
 

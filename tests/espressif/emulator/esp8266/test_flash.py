@@ -348,6 +348,30 @@ class MainTests(unittest.TestCase):
             out = Path(directory) / "esp8266" / "flash-3.bin"
             self.assertEqual(out.read_bytes(), flash.built(donor(), s20, flash.made_up(3)))
 
+    def test_it_writes_the_app_published_for_the_device_asked_for(self):
+        # Each kind's own model's (RELEASES): the S26's and SV's the S20's 3.8.2.
+        import tempfile
+        from tools.autoflash import kinds
+        psa = APP + b"PSA-B01-GL\0\0ITA-GZ1-GL\0\0"
+        fetched = {flash.DONOR.file: donor(), flash.PSA_USER1.file: psa}
+        for key in (kind.key for kind in kinds.EVERY if kind.stock_model == "PSA-B01-GL"):
+            with self.subTest(key), tempfile.TemporaryDirectory() as directory, \
+                    mock.patch.object(flash.public_dump, "fetched", side_effect=lambda f: fetched[f.file]), \
+                    mock.patch("sys.stdout"):
+                out = Path(directory) / "flash.bin"
+                self.assertEqual(flash.main(["--device", key, str(out)]), 0)
+                self.assertEqual(out.read_bytes(), flash.built(donor(), psa))
+                self.assertEqual(flash.stub_device(out.read_bytes())["model"], "PSA-B01-GL")
+
+    def test_a_device_with_no_app_published_for_its_model_is_refused(self):
+        from tools.autoflash import kinds
+        with mock.patch.object(flash.public_dump, "fetched", return_value=donor()):
+            with self.assertRaises(SystemExit) as refused:
+                flash.main(["--device", kinds.SONOFF_S60.key, "/nonexistent/flash.bin"])
+        self.assertIn("no Sonoff firmware published for its model", str(refused.exception))
+        status, _, _ = self.main_writing_nothing(["--device", "no-such-device"])
+        self.assertEqual(status, 2)
+
     def test_with_trust_ca_it_writes_the_stubs_device(self):
         import tempfile
         fetched = {flash.DONOR.file: donor(), flash.STOCK_USER1.file: CA_APP}
@@ -386,20 +410,21 @@ class MainTests(unittest.TestCase):
         for option in ("--help", "-h"):
             status, out, _ = self.main_writing_nothing([option])
             self.assertEqual(status, 0, option)
-            self.assertIn("flash.py [--instance N] [--app USER1] --trust-ca CA [OUT]", out)
+            self.assertIn("flash.py [--instance N] [--device KEY] [--app USER1] --trust-ca CA [OUT]", out)
 
     def test_an_option_is_never_taken_for_the_flash_to_write(self):
         for args in (["--otp-mac"], ["--stub-device"], ["--otp-mac", "x"], ["--trust-ca", "ca.crt", "--help"],
                      ["--trust-ca", "ca.crt", "-o"], ["--home-wifi", "out.bin"], ["--flash"], ["-"],
                      ["--instance"], ["--instance", "x"], ["--instance", "256"], ["--instance", "1", "--instance", "2"],
                      ["--app"], ["--app", "--instance", "1"], ["--stub-device", "f.bin", "--instance"],
+                     ["--device"], ["--device", "no-such-device"],
                      ["--stub-device", "f.bin", "x"]):
             status, _, err = self.main_writing_nothing(args)
             self.assertEqual(status, 2, args)
-            self.assertIn("flash.py [--instance N] [--app USER1] --trust-ca CA [OUT]", err)
+            self.assertIn("flash.py [--instance N] [--device KEY] [--app USER1] --trust-ca CA [OUT]", err)
 
     def test_the_pinned_files_are_flashdumps_at_public_dumps_commit(self):
-        for published in (flash.DONOR, flash.STOCK_USER1):
+        for published in (flash.DONOR, flash.STOCK_USER1, flash.PSA_USER1, flash.PSA_USER2):
             self.assertIn(flash.public_dump.COMMIT, published.url)
             self.assertTrue(published.url.endswith(published.file))
             self.assertRegex(published.sha256, r"^[0-9a-f]{64}$")

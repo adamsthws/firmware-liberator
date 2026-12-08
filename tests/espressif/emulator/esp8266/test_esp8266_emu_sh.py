@@ -326,6 +326,12 @@ class Esp8266EmuTests(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(self.runs()[-1], f"python3 -I {SCRIPT.parent}/flash.py --instance 2 --app {app} "
                                           f"--trust-ca {ca}/ca.crt {ca.parent}/flash-2.bin")
+        # The device asked for: its own Sonoff app (flash.py --device).
+        self.env["AUTOFLASH_ESP8266_EMU_FLASH_DEVICE"] = "sonoff-s26"
+        done = self.emu("--instance", "2", "flash")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.runs()[-1], f"python3 -I {SCRIPT.parent}/flash.py --instance 2 --device sonoff-s26 "
+                                          f"--trust-ca {ca}/ca.crt {ca.parent}/flash-2.bin")
         done = self.emu("flash", "--app", str(self.inside / "none.bin"))
         self.assertEqual(done.returncode, 2)
         self.assertIn("--app needs a Sonoff app's file", done.stderr)

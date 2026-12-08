@@ -97,6 +97,11 @@ REQUEST_TIMEOUT = 30.0
 TIME_ZONE = "Etc/UTC"
 # What eWeLink answers a token a later sign-in has ended.
 TOKEN_ENDED = {"error": 401, "msg": "Access token authentication error"}
+# The line logged once a WebSocket's first message says whose it is: a
+# device's ("device") or the app's ("app"), as the tool's own opens one at
+# the same stub to send an update. A check waiting for a device online reads
+# the device's alone (the ESP8266 check's ONLINE), never "websocket open".
+ROLE = "role: {}"
 
 
 def wire(message: object) -> bytes:
@@ -835,7 +840,7 @@ class Handler(socketserver.BaseRequestHandler):
                 log(peer, "ws <-", json.dumps(redacted(msg)))
                 if role is None:
                     role = "device" if msg.get("userAgent") == "device" or msg.get("action") == "register" else "app"
-                    log(peer, f"role: {role}")
+                    log(peer, ROLE.format(role))
                     if role == "device":
                         # A device that misses its heartbeats is offline, as at
                         # eWeLink: one switched off sends nothing, not a close.

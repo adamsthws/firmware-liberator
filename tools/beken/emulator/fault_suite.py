@@ -377,6 +377,7 @@ DISKFULL = ("sonoff>openbeken", "B4")
 DISKFULL_LIMIT = 1_000_000   # bytes a file may grow to while it lasts, for a minute
 RUN_LIMIT = 1500       # seconds one run of the tool may take
 RECOVERY_RUNS = 4      # runs after the fault before a scenario fails
+ONLINE_WITHIN = 300    # seconds a device has to be online once started or back, on Sonoff's firmware or another
 # The steps whose image the stock bootloader installs, and the tool can send
 # spoilt (--simulate-bad-image STEP): Sonoff's firmware's, the installer's
 # writes, and OpenBeken's fetch of ESPHome.
@@ -779,7 +780,7 @@ class Instance:
         if name == "many":
             self.env["AUTOFLASH_LOCAL_READOUT_LIMIT"] = "1"
 
-    def start(self, firmware: str, wait: float = 300) -> bool:
+    def start(self, firmware: str, wait: float = ONLINE_WITHIN) -> bool:
         self.crew.register(self.device, self.computer)   # no API beside the device: tool() starts one
         started = True
         self.start_failed = None
@@ -796,7 +797,7 @@ class Instance:
         self.starts.seen()
         return started and self.ready(firmware, wait)
 
-    def ready(self, firmware: str, wait: float = 300) -> bool:
+    def ready(self, firmware: str, wait: float = ONLINE_WITHIN) -> bool:
         deadline = time.monotonic() + wait
         while time.monotonic() < deadline:
             if (self.online() if firmware == "sonoff" else self.answering()):
@@ -1219,7 +1220,7 @@ def recover(instance: Instance, target: str, notes: dict) -> None:
     instance.starts.before_run()
     if asked_to_switch(instance):
         instance.power("cycle")
-        instance.ready(target, wait=300)
+        instance.ready(target, wait=ONLINE_WITHIN)
         notes["power_cycles"] = notes.get("power_cycles", 0) + 1
 
 
@@ -2005,11 +2006,13 @@ def api_problems(instance: Instance, log: Path) -> list[str] | None:
 
 def readout_problems(instance: Instance) -> list[str] | None:
     """What the newest readout.tar this scenario's runs kept lacks
-    (fault_verdicts.readout_problems), or None when none kept one."""
+    (fault_verdicts.readout_problems), judged as its device's family's
+    (Instance.kind: a Beken one's, or another emulator's device on bekensim,
+    an ESP8266's), or None when none kept one."""
     kept = [path.parent / READOUT for path in instance.runs() if (path.parent / READOUT).is_file()]
     if not kept:
         return None
-    return fault_verdicts.readout_problems(kept[-1].read_bytes(), "beken")
+    return fault_verdicts.readout_problems(kept[-1].read_bytes(), instance.kind.family)
 
 
 def settle(instance: Instance, since: int, wait: float = 120) -> None:
@@ -2020,7 +2023,7 @@ def settle(instance: Instance, since: int, wait: float = 120) -> None:
         time.sleep(3)
 
 
-def sonoff_works(instance: Instance, wait: float = 300) -> bool:
+def sonoff_works(instance: Instance, wait: float = ONLINE_WITHIN) -> bool:
     """Whether the device, switched off and on, starts Sonoff's firmware and is
     back in eWeLink: on its Sonoff firmware, and working."""
     since = len(instance.stub_said())
@@ -2439,8 +2442,9 @@ CHECK_WAYS = (("sonoff>openbeken", "openbeken>esphome"), ("sonoff>esphome", "esp
 def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
     """One way of the check (check): on emulator `n`, the device from
     Sonoff's firmware taken along `routes` in turn, each converted with no
-    fault, judged by its names and its end-of-run checks, then started again
-    on what it ended on and its button pressed. `suite` is what the device
+    fault, judged by its names and its end-of-run checks, or read out
+    ("sonoff>readout", readout_way_problems), then started again on what it
+    ended on and its button pressed. `suite` is what the device
     is, this module by default, or another emulator's module of the same
     names, which a check of a device on bekensim runs through this one: its
     Instance (whose name_problems judges the names by its kind), OUT (where
@@ -2462,18 +2466,21 @@ def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
             target = route.split(">")[1]
             log = suite.OUT / f"check-{route.replace('>', '-')}.log"
             instance.before = {fault_verdicts.filed_as(path) for path in instance.all_runs()}
-            for attempt in range(RECOVERY_RUNS):
-                instance.tool(target, log, new=attempt == 0).wait(timeout=RUN_LIMIT)
-                if converted(log):
-                    break
-                if asked_to_switch(instance):
-                    instance.power("cycle")
-                    instance.ready(target)
-            problems = [] if converted(log) else ["not converted"]
+            if target == "readout":
+                problems = readout_way_problems(instance, log)
+            else:
+                for attempt in range(RECOVERY_RUNS):
+                    instance.tool(target, log, new=attempt == 0).wait(timeout=RUN_LIMIT)
+                    if converted(log):
+                        break
+                    if asked_to_switch(instance):
+                        instance.power("cycle")
+                        instance.ready(target)
+                problems = [] if converted(log) else ["not converted"]
             problems += instance.name_problems(target)
-            checks = fault_verdicts.checks_problem(instance.last_log(), target,
-                                                   suite.meter_demand(instance.last_state(), target),
-                                                   instance.last_outcome(started))
+            checks = None if target == "readout" else fault_verdicts.checks_problem(
+                instance.last_log(), target, suite.meter_demand(instance.last_state(), target),
+                instance.last_outcome(started))
             if checks:
                 problems.append(checks)
             print(f"{'FAIL' if problems else 'PASS'}  {route}{': ' + ', '.join(problems) if problems else ''}", flush=True)
@@ -2482,13 +2489,15 @@ def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
                                      cloud="stub")
             if problems:
                 return 1
+            # Switched off and on: on what the run left it, Sonoff's firmware after a readout.
+            ends_on = "sonoff" if target == "readout" else target
             instance.starts.starting()   # its own restart, as the scenarios' are
             instance.stop()
-            if not instance.start(target):
-                print(f"FAIL  {route}: the device did not start again on {target}", flush=True)
+            if not instance.start(ends_on):
+                print(f"FAIL  {route}: the device did not start again on {ends_on}", flush=True)
                 return 1
             if suite.board_inputs(suite.STATS_DEVICE)["buttons"]:
-                problem = suite.inputs_problem(instance, target)
+                problem = suite.inputs_problem(instance, ends_on)
                 print(f"{'FAIL' if problem else 'PASS'}  {route}, its button: "
                       f"{problem or 'each press switched its relay'}", flush=True)
                 if problem:
@@ -2496,6 +2505,33 @@ def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
         return 0
     finally:
         instance.finish()
+
+
+def readout_way_problems(instance: Instance, log: Path) -> list[str]:
+    """What is wrong with a check's readout (a way's "sonoff>readout"): one
+    run, with no fault, kept unsent (Instance.tool), must end with no
+    failure (its exit status: a readout keeps no outcome, as a conversion
+    does), keep a whole readout of the device (readout_problems), recorded
+    as the kind the device is (Instance.kind), and leave the device online
+    on Sonoff's firmware by itself (Instance.online since the run began,
+    within ONLINE_WITHIN, as a start's): the check then switches it off and on and
+    presses its button there (check_way)."""
+    since = len(instance.stub_said())
+    run = instance.tool("readout", log, new=True)
+    run.wait(timeout=RUN_LIMIT)
+    problems = [f"the readout ended with exit status {run.returncode}"] if run.returncode else []
+    kept = readout_problems(instance)
+    problems += ["no readout kept"] if kept is None else kept
+    read_as = (instance.last_state().get("inputs") or {}).get("device_kind")
+    if read_as != instance.kind.key:
+        problems.append(f"read out as {read_as or 'no kind'}, not {instance.kind.key}")
+    deadline = time.monotonic() + ONLINE_WITHIN
+    while not instance.online(since):
+        if time.monotonic() >= deadline:
+            problems.append("not back online on Sonoff's firmware after the readout")
+            break
+        time.sleep(3)
+    return problems
 
 
 def inputs_problem(instance: Instance, firmware: str, pins: dict[str, tuple[int, ...]] | None = None) -> str | None:

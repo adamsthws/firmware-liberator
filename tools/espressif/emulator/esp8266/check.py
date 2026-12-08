@@ -5,18 +5,19 @@ runs a device on bekensim through its emulator's script, given this
 emulator's device, its script esp8266-emu.sh and its computer the Beken
 emulator's.
 
-    AUTOFLASH_ESP8266_EMU_APP=USER1 tools/espressif/emulator/esp8266/check.py [--instances N,M]
+    AUTOFLASH_ESP8266_EMU_FLASH_DEVICE=KEY tools/espressif/emulator/esp8266/check.py [--instances N,M]
 
-The S20, on its own 3.8.2: USER1, that app linked for user1, as an eWeLink
-offer to an S20 gives it, which esp8266-emu.sh flash --app writes over the
-S26R2's (the test flash the emulator builds from files others publish). No S20
-dump nor its app is published, so the check needs it given, and stops
-before anything starts without it (NO_APP). The S26R2's own 3.8.2 cannot stand
-in: it calls itself PSF-B01-GL, and the tool sends the S20's installer only
-to a device whose firmware calls itself an S20 (PSA-B01-GL). Its account at
-the stub names its product S20 (AUTOFLASH_ESP8266_EMU_FLASH_DEVICE), as an
-S20's in eWeLink does. Each
-way (CHECK_WAYS) converts it from Sonoff's firmware with no fault, then back
+The device KEY (tools/autoflash/kinds.py, an ESP8266 one; the S20 when not
+given), on the Sonoff app published for its model (flash.py --device:
+the S20's, S26's and SV's 3.8.2), written over the S26R2's in the test flash
+the emulator builds from files others publish; the S20 on the user1 file
+AUTOFLASH_ESP8266_EMU_APP names (APP_SETTING), the same app as an eWeLink
+offer to an S20 gives it, without which its check stops before anything
+starts (NO_APP). Its account at the stub names its product as eWeLink names
+it (AUTOFLASH_ESP8266_EMU_FLASH_DEVICE), and the stub offers it that
+release as eWeLink offers a device its own firmware (offer). The first way
+reads the device out (fault_suite.readout_way_problems), then each
+(CHECK_WAYS) converts it from Sonoff's firmware with no fault, then back
 to Sonoff's: each run judged by the names the device asked its router for
 and the networks it put out, as every suite judges them
 (Instance.name_problems), and by its end-of-run checks, then the device started again on what the run
@@ -46,32 +47,55 @@ from tools.autoflash import kinds, records  # noqa: E402
 from tools.beken.emulator import board as state_board, fault_suite  # noqa: E402  (the device's state folder's buttons)
 from tools.espressif.emulator import board, public_dump  # noqa: E402
 from tools.espressif.emulator.esp8266 import flash  # noqa: E402
-from tools.repo import emulator_buttons, emulator_cap, emulator_stats, fault_verdicts  # noqa: E402
+from tools.ewelink.stub_cloud import stub_server, update as stub_update  # noqa: E402
+from tools.repo import emulator_buttons, emulator_cap, emulator_stats, fault_verdicts, saved_starts  # noqa: E402
 
 ESP8266_EMU = ROOT / "tools/espressif/emulator/esp8266/esp8266-emu.sh"
-# The device the check emulates (esp8266-emu.sh's AUTOFLASH_ESP8266_EMU_FLASH_DEVICE).
-STATS_DEVICE = kinds.SONOFF_S20
+# Whose key names the device the check emulates, as esp8266-emu.sh reads it;
+# the S20 where it names none.
+DEVICE_SETTING, DEVICE = "AUTOFLASH_ESP8266_EMU_FLASH_DEVICE", kinds.SONOFF_S20
+
+
+def suite_device() -> kinds.Kind:
+    """The kind of the device the check runs: the one DEVICE_SETTING names,
+    refused where it names none, or one that is not an ESP8266's
+    (saved_starts.device_kind, as the Beken suite's suite_device)."""
+    kind = saved_starts.device_kind(key=os.environ.get(DEVICE_SETTING) or DEVICE.key, setting=DEVICE_SETTING)
+    if kind.family != "esp8266":
+        raise SystemExit(f"{DEVICE_SETTING} names {kind.key}, not an ESP8266 device: its check is its own emulator's")
+    return kind
+
+
+STATS_DEVICE = suite_device()
 EMU = records.CAPTURES / "emulation/esp8266"
 OUT = Path(os.environ.get("AUTOFLASH_ESP8266_EMU_SUITE_DIR") or EMU / "suite")
-# Each final firmware installed from Sonoff's, then the device taken back.
-CHECK_WAYS = (("sonoff>tasmota", "tasmota>sonoff"), ("sonoff>esphome", "esphome>sonoff"))
+# The device read out first, as a person's is before a conversion, from a
+# fresh copy; then each final firmware installed from Sonoff's, and the
+# device taken back.
+CHECK_WAYS = (("sonoff>readout", "sonoff>tasmota", "tasmota>sonoff"), ("sonoff>esphome", "esphome>sonoff"))
 # A made-up eWeLink account, which the stub takes, and the emulated home
 # Wi-Fi's details (public_dump.HOME_WIFI), as the Beken suite's ACCOUNT.
 ACCOUNT = ("EWELINK_EMAIL=someone@example.invalid\nEWELINK_PASSWORD=made-up-password\n"
            f"AUTOFLASH_WIFI_SSID={public_dump.HOME_WIFI[0]}\nAUTOFLASH_WIFI_PASSWORD={public_dump.HOME_WIFI[1]}\n")
-# The stub's line as Sonoff's firmware opens its WebSocket: online (helper_check.ONLINE).
-ONLINE = b"websocket open"
-# The S20's own 3.8.2 the device runs, linked for user1 (esp8266-emu.sh flash --app).
+# The stub's line as Sonoff's firmware is online there: its WebSocket's first
+# message a device's. Not "websocket open", which the app's WebSocket a run
+# opens at the same stub logs too.
+ONLINE = stub_server.ROLE.format("device").encode()
+# The S20's own 3.8.2 its check runs, linked for user1 (esp8266-emu.sh flash --app).
 APP_SETTING = "AUTOFLASH_ESP8266_EMU_APP"
-NO_APP = (f"The S20's own 3.8.2 is not published: name its user1 file, as an eWeLink offer to an S20 gives it, "
-          f"with {APP_SETTING}. The S26R2's, which the emulator's test flash runs, calls itself another model, "
-          "which the tool sends no S20's installer.")
+NO_APP = (f"The S20's check runs the Sonoff app {APP_SETTING} names: name its user1 file, as an eWeLink offer to "
+          "an S20 gives it.")
+
+
+def app_given() -> bool:
+    """Whether the device's check runs the app APP_SETTING names: the S20's alone."""
+    return STATS_DEVICE is kinds.SONOFF_S20
 
 
 class Instance(fault_suite.Instance):
     """Emulator instance N of the ESP8266 emulator, as the Beken suite's
     Instance is of its own: the device, its Wi-Fi and its computer, through
-    esp8266-emu.sh --instance N, its names judged as an S20's (kind)."""
+    esp8266-emu.sh --instance N, its names judged as its kind's (kind)."""
 
     kind = STATS_DEVICE
     CONTAINER_STEM = "autoflash-esp8266-emu"   # as esp8266-emu.sh --instance N names them
@@ -88,13 +112,15 @@ class Instance(fault_suite.Instance):
 
     def reset(self, start: str) -> None:
         """The device afresh from this instance's test flash, built anew on
-        the S20's app (APP_SETTING): the only start a check has."""
+        its kind's Sonoff app (the S20's: APP_SETTING's), and offered it at
+        its stub (offer): the only start a check has."""
         if start != "sonoff":
             raise ValueError(f"the ESP8266 check starts only from Sonoff's firmware, not {start}")
         self.stop()
         shutil.rmtree(self.state, ignore_errors=True)
         self._mac = None
-        self.sh("flash", "--app", os.environ[APP_SETTING], timeout=1800, check=True)
+        self.sh("flash", *(["--app", os.environ[APP_SETTING]] if app_given() else []), timeout=1800, check=True)
+        offer(self.state, flash.release(STATS_DEVICE))
         (self.state / "work/captures").mkdir(parents=True, exist_ok=True)
         (self.state / "work/captures/tool.env").write_text(ACCOUNT, encoding="utf-8")
         self.before = set()
@@ -107,14 +133,27 @@ class Instance(fault_suite.Instance):
         """Sonoff's firmware online at its stub since it last started."""
         return ONLINE in self.stub_said()[self.since if since is None else since:]
 
-    def start(self, firmware: str, wait: float = 300) -> bool:
+    def start(self, firmware: str, wait: float = fault_suite.ONLINE_WITHIN) -> bool:
         self.since = len(self.stub_said())
         return super().start(firmware, wait)
 
 
+def offer(state: Path, release: flash.Release) -> None:
+    """`release` offered the device at its stub, as eWeLink offers a device
+    its own firmware when asked with an older version, as the tool asks:
+    into the state's stub-update/, where esp8266-emu.sh upgrade puts an
+    update (its stub reads it as it is asked), its files fetched by name and
+    hash (public_dump.fetched), the version last."""
+    update = state / "stub-update"
+    update.mkdir(parents=True, exist_ok=True)
+    (update / stub_update.FILE_NAME).write_bytes(public_dump.fetched(release.user1))
+    (update / stub_update.OTHER_SLOT_NAME).write_bytes(public_dump.fetched(release.user2))
+    (update / stub_update.VERSION_NAME).write_text(f"{release.version}\n", encoding="utf-8")
+
+
 def meter_demand(state: dict, firmware: str) -> str | None:
-    """What the end-of-run checks must find of the meter: nothing, as the
-    S20 has none (fault_verdicts.run_meter_demand)."""
+    """What the end-of-run checks must find of the meter: nothing, as no
+    ESP8266 device has one yet (fault_verdicts.run_meter_demand)."""
     return fault_verdicts.run_meter_demand(state, firmware, STATS_DEVICE)
 
 
@@ -215,7 +254,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--instances", help="the two emulators to use (default: two free ones)")
     given = parser.parse_args(argv).instances
-    if not Path(os.environ.get(APP_SETTING) or "/nonexistent").is_file():
+    if app_given() and not Path(os.environ.get(APP_SETTING) or "/nonexistent").is_file():
         print(NO_APP, file=sys.stderr)
         return 2
     numbers = given.split(",") if given else None

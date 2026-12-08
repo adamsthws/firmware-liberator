@@ -29,7 +29,7 @@ from tools.autoflash import kinds  # noqa: E402
 from tools.espressif import build_vendor_ota, flashmap  # noqa: E402
 from tools.espressif.emulator import patch_stock  # noqa: E402
 from tools.ewelink.stub_cloud.device_identity import frame_params  # noqa: E402
-from tools.ewelink.stub_cloud.update import FILE_NAME, OTHER_SLOT_NAME, Update  # noqa: E402,F401
+from tools.ewelink.stub_cloud.update import FILE_NAME, OTHER_SLOT_NAME, VERSION_NAME, Update  # noqa: E402,F401
 
 
 def version_tuple(version: str) -> tuple[int, ...]:
@@ -87,7 +87,7 @@ def read_slots(directory: Path) -> Update | None:
     user1.bin and user2.bin, and the version they are in `version`; None
     where it holds none."""
     try:
-        version = (directory / "version").read_text(encoding="utf-8").strip()
+        version = (directory / VERSION_NAME).read_text(encoding="utf-8").strip()
         return Update(version, (directory / FILE_NAME).read_bytes(), (directory / OTHER_SLOT_NAME).read_bytes())
     except OSError:
         return None
