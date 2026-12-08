@@ -9,7 +9,20 @@ tools/repo/beadwork/README.md):
                                     a message if it would not find this repository's
                                     bw and jq, pinned and installed (bw-peek runs them
                                     from the PATH Claude Code started with), or, on
-                                    Windows, that it cannot run them at all
+                                    Windows, that it cannot run them at all; and,
+                                    in the main checkout only, what the last install
+                                    of bw-peek came to, then a new install started
+                                    in the background
+    claude_hooks.py install-bw-peek the background's install: bw-peek, for this
+                                    project (local scope), where Claude Code lists
+                                    it turned on but not installed, once Claude Code
+                                    has added its marketplace from the settings
+                                    (waited for, up to two minutes); where it is
+                                    installed (by it, local scope) at another commit than
+                                    .claude/settings.json pins, uninstalled and installed
+                                    again; an install of the person's own (user or project
+                                    scope) is only told of; the outcome kept for the next
+                                    session to tell, once. Never where CI is set.
     claude_hooks.py stop            a sync started where there may be one to do
                                     (sync.sh --background); then the newest of the
                                     beadwork branch's commits no remote is known to
@@ -46,12 +59,13 @@ import platform  # noqa: E402
 import shlex  # noqa: E402
 import shutil  # noqa: E402
 import subprocess  # noqa: E402
+import time  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 CHECKOUT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(CHECKOUT))
 
-from tools.repo.main_checkout import main_checkout  # noqa: E402
+from tools.repo.main_checkout import git_dirs, main_checkout  # noqa: E402
 
 KEEP_WORKING, BROKEN = 2, 1
 # The setting that lets a plugin (bw-peek) run hooks of its own, which
@@ -67,6 +81,26 @@ SETTINGS = ("settings.json", "settings.local.json")
 # does not run by name.
 WINDOWS = ("bw and jq, which bw-peek cannot run by name on Windows (tools/repo/bin's are sh scripts, with no "
            ".exe): run Claude Code under WSL")
+# Claude Code's own program, which Claude Code gives its hooks in this variable
+# (the VS Code extension's bundled binary, where `claude` is on no PATH).
+PROGRAM = "CLAUDE_CODE_EXECPATH"
+# Turning a plugin on in .claude/settings.json does not install it (Claude Code
+# 2.1.339, from the VS Code panel); local scope never writes the tracked
+# settings.json.
+MANUAL = f"claude plugin install {BW_PEEK} --scope local"
+MARKETPLACE = BW_PEEK.partition("@")[2]
+# Seconds each Claude Code command may take (the install runs in the background),
+# how long the install waits for Claude Code to add the marketplace from the
+# settings (it does, a moment after the SessionStart hooks have run), and how
+# often it looks.
+LIST_TIMEOUT, INSTALL_TIMEOUT, MARKETPLACE_WAIT, MARKETPLACE_POLL = 15, 60, 120, 3
+# In the git common dir, as the sync's outcome is: one install at a time (a file
+# made with O_EXCL, taken for left behind once older than every step together
+# may take), and what the last came to, for the next session to say.
+INSTALL_LOCK = "bw-peek-install.lock"
+INSTALL_OUTCOME = "bw-peek-install.outcome"
+INSTALL_TOLD = "bw-peek-install.told"   # what the last outcome said: the same is not told again
+LOCK_STALE = LIST_TIMEOUT + MARKETPLACE_WAIT + LIST_TIMEOUT + INSTALL_TIMEOUT + 30
 BRANCH = "beadwork"
 # Each remote's copy of the branch, as last seen: what none holds may be
 # pushed by the next sync (sync.sh's SEEN_ON_A_REMOTE).
@@ -90,6 +124,245 @@ def bw_peek_enabled() -> bool:
         if isinstance(plugins, dict) and BW_PEEK in plugins:
             enabled = plugins[BW_PEEK]
     return enabled is True
+
+
+def run_claude(program: str, *args: str, timeout: int) -> str:
+    """What Claude Code's PROGRAM prints on stdout for ARGS, run in this checkout;
+    raises OSError or subprocess.SubprocessError (a non-zero exit, a timeout)."""
+    return subprocess.run([program, *args], cwd=CHECKOUT, stdin=subprocess.DEVNULL, capture_output=True,
+                          text=True, timeout=timeout, check=True).stdout
+
+
+def entries(program: str, *args: str, timeout: int) -> list[dict]:
+    """The JSON list that `claude plugin ARGS --json` prints; ValueError where it is not one."""
+    found = json.loads(run_claude(program, "plugin", *args, "--json", timeout=timeout))
+    if not isinstance(found, list):
+        raise ValueError("Claude Code's output is not a JSON list")
+    return [entry for entry in found if isinstance(entry, dict)]
+
+
+def reason(error: Exception) -> str:
+    """Why ERROR, in one line: what the program said on stderr, where it said any."""
+    if isinstance(error, subprocess.CalledProcessError):
+        lines = (error.stderr or "").strip().splitlines()
+        return lines[-1].strip()[:200] if lines else f"exit status {error.returncode}"
+    if isinstance(error, subprocess.TimeoutExpired):
+        return f"timed out after {error.timeout} s"
+    return str(error)
+
+
+def pinned_commit() -> str:
+    """The commit .claude/settings.json pins bw-peek's marketplace at; ValueError where it pins none."""
+    try:
+        source = json.loads((CHECKOUT / ".claude" / "settings.json").read_text(encoding="utf-8"))[
+            "extraKnownMarketplaces"][MARKETPLACE]["source"]
+        if source["source"] == "github" and source["ref"]:
+            return source["ref"]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    raise ValueError("settings.json pins no GitHub commit for it")
+
+
+def installed_plugins(program: str) -> list[dict]:
+    """Claude Code's entries for bw-peek installed for the user or for this project's path."""
+    return [plugin for plugin in entries(program, "list", timeout=LIST_TIMEOUT)
+            if plugin.get("id") == BW_PEEK and (plugin.get("scope") == "user"
+                                                or plugin.get("projectPath") == str(CHECKOUT))]
+
+
+def local_install(found: list[dict]) -> dict | None:
+    """The one of FOUND this hook installs: the local-scope one, for this project."""
+    return next((plugin for plugin in found if plugin.get("scope") == "local"), None)
+
+
+def installed_commit(entry: dict) -> str:
+    """The commit ENTRY, bw-peek's entry of `plugin list --json`, is installed from, as
+    Claude Code's installed_plugins.json (beside the plugin cache) records it;
+    ValueError where it does not."""
+    try:
+        records = json.loads((Path(entry["installPath"]).parents[3] / "installed_plugins.json").read_text(
+            encoding="utf-8"))["plugins"][BW_PEEK]
+        return next(record["gitCommitSha"] for record in records if record["installPath"] == entry["installPath"])
+    except (OSError, ValueError, KeyError, TypeError, IndexError, StopIteration) as error:
+        raise ValueError(f"no commit recorded for it ({error!r})") from error
+
+
+def reinstall(scope: str) -> str:
+    """The commands that move bw-peek's SCOPE install to the settings pin by hand.
+    --keep-data keeps bw-peek's own data folder (in Claude Code's plugin data, one
+    for the plugin whatever the scope), which an uninstall deletes without it."""
+    return (f"claude plugin uninstall {BW_PEEK} --scope {scope} --keep-data && "
+            f"claude plugin install {BW_PEEK} --scope {scope}")
+
+
+def wait_for_marketplace(program: str, pin: str) -> bool:
+    """Whether Claude Code knows bw-peek's marketplace at PIN within MARKETPLACE_WAIT:
+    it adds it from .claude/settings.json, and moves it to a new pin there, itself,
+    after the SessionStart hooks (an install before that gets the old commit)."""
+    deadline = time.monotonic() + MARKETPLACE_WAIT
+    while True:
+        if any(known.get("name") == MARKETPLACE and known.get("ref") == pin
+               for known in entries(program, "marketplace", "list", timeout=LIST_TIMEOUT)):
+            return True
+        if time.monotonic() + MARKETPLACE_POLL > deadline:
+            return False
+        time.sleep(MARKETPLACE_POLL)
+
+
+def overriding_entries(pin: str) -> list[str]:
+    """Where a marketplace entry for bw-peek in the person's own settings (this
+    project's settings.local.json, the user settings) sets it to another commit
+    than PIN: Claude Code takes it over the pin in .claude/settings.json."""
+    config = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    found = []
+    for path in (CHECKOUT / ".claude" / "settings.local.json", config / "settings.json"):
+        try:
+            entry = json.loads(path.read_text(encoding="utf-8"))["extraKnownMarketplaces"][MARKETPLACE]
+            ref = entry["source"].get("ref")
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):   # none, or not one
+            continue
+        if ref != pin:
+            found.append(f"{path} has an extraKnownMarketplaces entry \"{MARKETPLACE}\" at {ref or 'no commit'}")
+    return found
+
+
+def installed_on() -> str:
+    """What an install of bw-peek comes to for the sessions started from now on."""
+    if platform.system() == "Windows":
+        return "it is installed, but cannot run bw and jq by name on Windows (run Claude Code under WSL)"
+    return "it is on in the sessions started from now on"
+
+
+def install_bw_peek() -> str:
+    """Installs bw-peek for this project (local scope) where Claude Code lists it
+    as not installed (for the user, or for this project's path), and moves it
+    to the settings pin where this hook's own local install is from another
+    commit (an update does not move a pin of the same version: it is uninstalled
+    and installed again), each once Claude Code has its marketplace at the pin;
+    an install at user or project scope is not the hook's to change. What to say
+    of it: nothing where it is installed at the pin, that it is installed or
+    moved now, that an install of the person's own is at another commit, that the
+    marketplace is not at the pin yet (or what overrides it), or what went wrong
+    and how to do it by hand. Whatever goes wrong is said, never raised."""
+    program = os.environ.get(PROGRAM) or shutil.which("claude")
+    if program is None:
+        return f"bw-peek may not be installed, and no Claude Code program was found to check or install it: run `{MANUAL}`"
+    failed, hand = "bw-peek was not installed", MANUAL
+    step = "read the commit the settings pin"
+    try:
+        pin = pinned_commit()
+        step = "tell whether bw-peek is installed"
+        found = installed_plugins(program)
+        own = local_install(found)
+        pending = "not installed yet"
+        if found and own is None:
+            other = found[0]
+            failed, step = "bw-peek was not checked", "tell which scope bw-peek is installed for"
+            if not isinstance(other.get("scope"), str):
+                raise ValueError("Claude Code lists no scope for it")
+            hand = reinstall(other["scope"])
+            step = "tell which commit bw-peek is installed from"
+            commit = installed_commit(other)
+            if commit == pin:
+                return ""
+            return (f"bw-peek is installed for scope {other['scope']} at {commit[:9]} and this repository pins "
+                    f"{pin[:9]}: it is not this hook's to change; to move it, run `{hand}`")
+        if own:
+            failed, hand = "bw-peek was not updated", reinstall("local")
+            step = "tell which commit bw-peek is installed from"
+            if installed_commit(own) == pin:
+                return ""
+            pending = "not moved to the pin yet"
+        step = "tell whether Claude Code has bw-peek's marketplace at the pin"
+        if not wait_for_marketplace(program, pin):
+            overrides = overriding_entries(pin)
+            if overrides:
+                return (f"bw-peek is {pending}: {'; and '.join(overrides)}, which overrides the pin in "
+                        ".claude/settings.json: remove that entry")
+            return f"bw-peek is {pending}: Claude Code has not set its marketplace to the pinned commit yet; the next session tries again"
+        if own:
+            step = "uninstall bw-peek from the other commit"
+            run_claude(program, "plugin", "uninstall", BW_PEEK, "--scope", "local", "--keep-data", timeout=INSTALL_TIMEOUT)
+            failed, hand = "bw-peek is not installed now (the next session installs it again)", MANUAL
+        step = "install bw-peek"
+        run_claude(program, "plugin", "install", BW_PEEK, "--scope", "local", timeout=INSTALL_TIMEOUT)
+        if own:
+            failed, hand = "bw-peek was not moved to the pin", reinstall("local")
+            step = "check the commit bw-peek was installed from"
+            installed = local_install(installed_plugins(program))
+            if installed is None or installed_commit(installed) != pin:
+                raise ValueError("it is not installed from the pin")
+            return f"bw-peek moved to {pin[:9]}; {installed_on()}"
+    except (OSError, subprocess.SubprocessError, ValueError) as error:
+        return f"{failed}: could not {step} ({reason(error)}): run `{hand}`"
+    return f"bw-peek was installed in the background, for this project only: {installed_on()}"
+
+
+def common_dir() -> Path | None:
+    dirs = git_dirs(CHECKOUT)
+    return dirs[1] if dirs else None
+
+
+def install_in_background() -> int:
+    """The background's install, one at a time: its outcome, where there is any
+    to tell, kept for the next session. None where CI is set."""
+    if os.environ.get("CI"):   # no installs from the network in CI
+        return 0
+    common = common_dir()
+    if common is None:
+        return BROKEN
+    lock = common / INSTALL_LOCK
+    try:
+        fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        try:
+            if time.time() - lock.stat().st_mtime > LOCK_STALE:   # a run killed before it let go
+                lock.unlink()
+        except OSError:
+            pass
+        return 0
+    try:
+        said = install_bw_peek()
+        told = common / INSTALL_TOLD
+        try:
+            repeated = told.read_text(encoding="utf-8") == said + "\n"
+        except OSError:
+            repeated = False
+        if not said:
+            told.unlink(missing_ok=True)
+        elif not repeated:
+            part = common / (INSTALL_OUTCOME + ".part")   # the outcome first: no record may hide words not yet kept
+            part.write_text(said + "\n", encoding="utf-8")
+            os.replace(part, common / INSTALL_OUTCOME)
+            told.write_text(said + "\n", encoding="utf-8")
+    finally:
+        os.close(fd)
+        lock.unlink(missing_ok=True)
+    return 0
+
+
+def last_install() -> str:
+    """What the last background install came to, told once; nothing where it came to nothing to tell."""
+    common = common_dir()
+    try:
+        outcome = common / INSTALL_OUTCOME
+        said = outcome.read_text(encoding="utf-8", errors="replace").strip()
+        outcome.unlink()
+    except (OSError, TypeError):   # none, or no git dir
+        return ""
+    return said
+
+
+def start_install() -> None:
+    """The install, detached from the hook's process: out of reach of whatever ends its process group (its
+    session on POSIX, its console and group on Windows)."""
+    detach = ({"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP}
+              if platform.system() == "Windows" else {"start_new_session": True})
+    try:
+        subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "install-bw-peek"], cwd=CHECKOUT,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **detach)
+    except OSError as error:
+        print(f"claude_hooks: no install started ({error})", file=sys.stderr)
 
 
 def this_repository(bin_dir: Path) -> bool:
@@ -138,11 +411,19 @@ def session_start() -> int:
                 file.write(line)
     if os.environ.get(FUNCTION_HOOKS) == "1" and bw_peek_enabled():
         lacking = missing_tools() if platform.system() != "Windows" else [WINDOWS]
+        said = []
         if lacking:
+            said.append("bw-peek (the plugin that draws bw's tickets) runs bw, and jq for a ticket's children and "
+                        "each board's ticket ids, from the PATH Claude Code starts with, and would lack: "
+                        f"{'; '.join(lacking)} (tools/repo/beadwork/README.md#bw-peek).")
+        if main_checkout(CHECKOUT) == CHECKOUT:   # a linked worktree is another project path to Claude Code
+            if installed := last_install():
+                said.append(installed)
+            if not os.environ.get("CI"):   # no installs from the network in CI
+                start_install()
+        if said:
             # Shown to the person, never a reason to stop the session.
-            print(json.dumps({"systemMessage": "bw-peek (the plugin that draws bw's tickets) runs bw, and jq for a "
-                              "ticket's children and each board's ticket ids, from the PATH Claude Code starts "
-                              f"with, and would lack: {'; '.join(lacking)} (tools/repo/beadwork/README.md#bw-peek)."}))
+            print(json.dumps({"systemMessage": " ".join(said)}))
     return 0
 
 
@@ -214,6 +495,8 @@ def stop(hook_input: dict) -> int:
 def main(argv: list[str]) -> int:
     if argv[1:] == ["session-start"]:
         return session_start()
+    if argv[1:] == ["install-bw-peek"]:
+        return install_in_background()
     if argv[1:] == ["stop"]:
         try:
             hook_input = json.load(sys.stdin)

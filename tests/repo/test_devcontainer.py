@@ -127,6 +127,16 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(settings["python.defaultInterpreterPath"], f"{VENV_BIN}/python")
         self.assertEqual(settings["shellcheck.executablePath"], f"{VENV_BIN}/shellcheck")
 
+    def test_the_terminal_does_not_activate_the_environment_the_path_already_has(self):
+        settings = config()["customizations"]["vscode"]["settings"]
+        self.assertIs(settings["python.terminal.activateEnvironment"], False)
+        self.assertEqual(config()["remoteEnv"]["PATH"].split(":")[1], VENV_BIN)
+
+    def test_the_editor_does_not_watch_the_folders_that_are_many_or_large(self):
+        watched = config()["customizations"]["vscode"]["settings"]["files.watcherExclude"]
+        self.assertEqual(watched, {f"**/{folder}/**": True for folder in
+                                   (".claude/worktrees", "captures", ".venv", "node_modules")})
+
     def test_the_initialize_command_runs_the_script_in_tools_repo(self):
         self.assertEqual(config()["initializeCommand"], f"sh {INIT.relative_to(ROOT).as_posix()}")
 

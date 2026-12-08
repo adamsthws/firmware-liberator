@@ -706,6 +706,15 @@ ShellCheck, PowerShell and GitHub-style Markdown preview extensions in it, not
 pinned, as they update themselves; Python and ShellCheck use the pinned ones in
 `.venv/bin`. UI-only extensions, such as themes, follow from your host's VS Code.
 
+Two settings of the editor in it: the Python extension does not activate the
+virtual environment in terminals (`python.terminal.activateEnvironment`),
+because the container's `PATH` has `.venv/bin` already; and VS Code does not
+watch `.claude/worktrees`, `captures`, `.venv` and `node_modules`
+(`files.watcherExclude`), the folders of a checkout that hold many or large
+files, so it spends no file watches on them: the watches are a limit of the
+host's kernel, which the container shares, and this repository does not ask you
+to raise it.
+
 Open the main checkout, not a linked worktree: `tools/repo/devcontainer_init.sh`,
 run on your computer first, refuses a worktree. It also makes the folders the
 container mounts that your computer may not have yet. Make worktrees as

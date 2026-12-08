@@ -49,7 +49,14 @@
       ],
       "settings": {
         "python.defaultInterpreterPath": "${containerWorkspaceFolder}/.venv/bin/python",
-        "shellcheck.executablePath": "${containerWorkspaceFolder}/.venv/bin/shellcheck"
+        "shellcheck.executablePath": "${containerWorkspaceFolder}/.venv/bin/shellcheck",
+        "python.terminal.activateEnvironment": false,
+        "files.watcherExclude": {
+          "**/.claude/worktrees/**": true,
+          "**/captures/**": true,
+          "**/.venv/**": true,
+          "**/node_modules/**": true
+        }
       }
     }
   }
