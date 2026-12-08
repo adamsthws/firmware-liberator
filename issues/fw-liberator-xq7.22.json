@@ -9,9 +9,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "Settled 2026-12-08 (52aac93ef): its update file 1.1.2 (FWSW-E322GS-SWITCHES-ESP32C3X, published in FlashDumps) is an ESP32-C3 image with Matter and secure boot built in, ending in a secure boot v2 signature block: locked, as the MINIR4M. Recorded on its page; stays Not supported yet.",
+      "timestamp": "2026-12-08T21:07:35Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "[RESEARCH] MINI-2GS: what its ESP32-C3X firmware needs to run in the emulator",
   "type": "research",
-  "updated_at": "2026-12-08T20:26:07Z"
+  "updated_at": "2026-12-08T21:07:35Z"
 }
