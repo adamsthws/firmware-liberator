@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T17:02:19Z",
+  "description": "Part of the reproducible-builds epic. docs/updating-firmware.md is wrong about the ESPHome builds:\n\n- ~line 380-383: \"An ESPHome build is not byte for byte repeatable, as it holds the time it was built and where\". The \"and where\" is wrong: ESPHome sets CONFIG_APP_REPRODUCIBLE_BUILD (esphome/components/esp32/__init__.py ~2927), so ESP-IDF's app description holds no date, time or path, and two builds in different folders differ only in ESPHome's own build time (esphome/writer.py; offsets 0xB0, 0x13F93, 0x13FA8, 0xEDE0F of the S60 image: the ELF SHA, the time string and time_t, the image SHA).\n- ~line 325-328 (\"The ESPHome builds are not reproducible this way: ESPHome embeds its build time ...\"): true until the ESPHome time patch lands, then rewrite it to say they are, and how.\n- Wherever the docs say ESP-IDF stamps the compile date into an ESPHome image (grep docs/, artifacts/README.md and devices/*/esphome.md), correct it: true for a plain ESP-IDF build (the bridges set CONFIG_APP_COMPILE_TIME_DATE=n for that), not for ESPHome.\n- The bootloader's repeatability (line ~382) is confirmed: keep it.\n\nFix the wrong claims now (they are wrong today); update the \"not reproducible\" passages in the same change as the child that makes them untrue. Docs speak to the reader (CONTRIBUTING.md, Writing docs).\n\nDone when: no page claims ESP-IDF stamps a date or path into an ESPHome image, and the reproducibility passages match the code on main.",
+  "id": "fw-liberator-c4f.6",
+  "labels": [
+    "docs",
+    "esphome"
+  ],
+  "parent": "fw-liberator-c4f",
+  "priority": 2,
+  "status": "open",
+  "title": "The docs say what really varies between two ESPHome builds",
+  "type": "task",
+  "updated_at": "2026-12-08T17:02:19Z"
+}
