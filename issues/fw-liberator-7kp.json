@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-07T23:24:35Z",
-  "description": "Workers (multiprocessing spawn) outlived a killed parent and deadlocked on a futex for hours (twice on a test machine, 16 h and 12 h). Make them die with their parent (or the runner reap them), and find what they deadlock on. Done when: killing the parent leaves no worker, with a test. Moved from the queued-work notes (state as of 2026-12-06): check it is still open before starting.",
+  "description": "`tests/run.py -j N` workers can outlive their parent and lock up for hours.\n\n## Seen (2026-12-05/06, on a test machine)\nTwice, a full unit run (`.venv/bin/python tests/run.py -j 2`, started over ssh) had its parent killed or its ssh session ended. Its multiprocessing worker (`python -c from multiprocessing.spawn import spawn_main ... --multiprocessing-fork`) and the `resource_tracker` were reparented to PID 1:\n- the worker was in state S, wchan `futex_do_wait`;\n- one lived about 16 h, another about 12 h;\n- the test tree they ran in had already been deleted.\n\nThey were found only by looking with `ps`, and stopped by exact PID.\n\nSeparately, one full run on that machine once sat about 6 min with both workers idle and could not be reproduced.\n\n## To do\n1. Find what they wait on. Use `py-spy dump --pid` if available, or add `faulthandler.register(SIGUSR1)` in the worker and send it.\n2. Make workers die with the runner. Options:\n   - Linux `prctl(PR_SET_PDEATHSIG)` through ctypes in the worker initializer;\n   - a parent-watch thread that exits when `os.getppid()` changes;\n   - the runner starting its pool in a process group of its own and ending it on any exit.\n\n   Keep it working on macOS/Windows, where the tests also run (see the OS-parity rule).\n\nDone when: killing the runner with SIGKILL, and dropping the ssh session that started it, leaves no worker or resource_tracker within a few seconds, with a test. Related: fw-liberator-5ng (no leftovers in /tmp).",
   "id": "fw-liberator-7kp",
   "labels": [
     "repo"
@@ -12,5 +12,5 @@
   "status": "open",
   "title": "tests/run.py's workers die with their parent",
   "type": "bug",
-  "updated_at": "2026-12-07T23:24:35Z"
+  "updated_at": "2026-12-08T17:36:27Z"
 }
