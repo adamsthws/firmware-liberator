@@ -10,9 +10,15 @@
     "openbeken",
     "repo"
   ],
+  "comments": [
+    {
+      "text": "Children by id: .1 fresh folder + epoch; .2 ESPHome time patch in our own image; .3 S61 RBL header; .4 OpenBeken pins (after fw-liberator-wcv moves OpenBeken to 1.18.323); .5 update_firmware.py reproduce; .6 doc corrections (the wrong claims can be fixed at once); .7 upstream offers (ask the maintainer before opening). Related, not a child: fw-liberator-f16 (S60 power factor unknown at 3-10 W), found in the same #29 meter work.",
+      "timestamp": "2026-12-08T17:02:33Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Every published firmware build rebuilds from its tag to the same bytes",
   "type": "epic",
-  "updated_at": "2026-12-08T17:02:18Z"
+  "updated_at": "2026-12-08T17:02:33Z"
 }
