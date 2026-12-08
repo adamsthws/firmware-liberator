@@ -9,6 +9,12 @@
     "beken",
     "emulator"
   ],
+  "comments": [
+    {
+      "text": "Sweep 2026-12-07: the premise is stale. Patch 0039 (the CPU at twice the clock) brought the S61 handshake to about 9 s, not 18.7 s (BekenEmulator #4, docs/upstream-contributions.md). The verdict is still worth having, at lower priority.",
+      "timestamp": "2026-12-08T00:06:13Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "A slow TLS handshake on bekensim is its own fault verdict",
