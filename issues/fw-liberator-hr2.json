@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-08T00:05:57Z",
-  "description": "Three passages describe as future work things that are already done: Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "description": "Three passages describe as future work things that are already done:\n  - docs/beken-research.md:1076 offers going back to the device's own version as \"if wanted later\", but it is built;\n  - tools/espressif/emulator/esp8266/README.md:234-236 says no update file of ours is built, but the ESP8266 helper is;\n  - docs/espressif-research.md:803-806 calls Tasmota #25241 proposed, but it merged on 2026-11-11.\n\n  Done when: all three say what is true.\nMoved from the maintainers' notes (sweep of 2026-12-07).",
   "id": "fw-liberator-hr2",
   "labels": [
     "docs"
@@ -12,5 +12,5 @@
   "status": "open",
   "title": "Three doc passages no longer describe planned work that is done",
   "type": "task",
-  "updated_at": "2026-12-08T00:05:57Z"
+  "updated_at": "2026-12-08T00:18:23Z"
 }
