@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:51Z",
+  "description": "Only #3-#5 have been offered, and they told upstream that more was coming. Still to offer: the ETS scheduler and xtos dispatch, boot and interrupt work, host networking and peers, the control socket, flash persistence with journal and cut-at, the BL0937 meter, the hook engine, and the shared net log. Ask the user before each. Done when: each is offered (and recorded in docs/upstream-contributions.md) or kept fork-only with the reason. Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-o0l",
+  "labels": [
+    "beken",
+    "emulator",
+    "upstream"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "bekensim's remaining general-purpose patches are offered to BekenEmulator",
+  "type": "task",
+  "updated_at": "2026-12-08T00:05:51Z"
+}
