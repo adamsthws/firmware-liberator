@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:58Z",
+  "description": "The `memory`/`room` caps come from readout measurements only. Other ideas parked so far: turning THP off for the whole container at the next image change, and finding QEMU's heap bursts on xtensa. Done when: measured over whole conversions, with the caps confirmed or changed and the ideas adopted or dropped in docs/emulator.md. Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-qaq",
+  "labels": [
+    "emulator",
+    "espressif"
+  ],
+  "priority": 4,
+  "status": "open",
+  "title": "The Espressif emulator's memory caps are measured through whole conversions, and its memory bursts explained",
+  "type": "research",
+  "updated_at": "2026-12-08T00:05:58Z"
+}
