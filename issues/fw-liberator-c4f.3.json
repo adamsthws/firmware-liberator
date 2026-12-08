@@ -4,7 +4,9 @@
     "fw-liberator-c4f.1",
     "fw-liberator-c4f.2"
   ],
-  "blocks": [],
+  "blocks": [
+    "fw-liberator-c4f.5"
+  ],
   "created": "2026-12-08T17:02:19Z",
   "description": "Part of the reproducible-builds epic (read it first). With SOURCE_DATE_EPOCH (from the fresh-folder child, honoured by ESPHome once the ESPHome time patch lands, and by LibreTiny's banner already), the S61's ESPHome-on-LibreTiny firmware is byte-identical between builds, but its RBL package header is not: ltchiptool writes the header's timestamp as the build's wall-clock time, and its version field as LibreTiny's version, which is today's date (e.g. 26.12.03), ignoring the epoch.\n\nRewrite the header's timestamp and version from the build's epoch, exactly as the BK7238 bridge build already does: update_firmware.py ~line 1828, `dataclasses.replace(header, version=version, timestamp=RBL_TIMESTAMP).pack() + built_image[rbl.HEADER:]`, using tools/beken/rbl.py. Share that code: one helper that rewrites an RBL header's time and version (and recomputes whatever CRC covers the header, as rbl.py's pack() does), called by the bridge build, build_libretiny() (~line 1460) and the OpenBeken build (its child also needs it). The version written: decide whether it stays LibreTiny's date form derived from the epoch (YY.MM.DD of the epoch, matching what a build on that day wrote: the published S61 says 26.11.20) or something else; check what reads that field (the tool's own Beken checks, the stock bootloader) before changing its form.\n\nThen rebuild the published S61 (commit c6a773f47, adoption tag v3.1.0, in a scratch worktree) with its recorded build time and compare. Expect 2 banner strings to differ in the published file (12:45:06 and 12:24:52 against build time 12:44:56), probably objects reused from the persistent build folder: confirm or explain in docs/updating-firmware.md, not in the code.\n\nDone when: two S61 builds from fresh folders give the same .rbl sha256, the header rewrite is one shared helper, and the repo tests pass.",
   "id": "fw-liberator-c4f.3",
