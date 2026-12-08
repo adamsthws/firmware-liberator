@@ -155,18 +155,6 @@
     "family": "esp8266",
     "what": "A weatherproof (IP55) outdoor smart socket."
   },
-  "sonoff-sv": {
-    "name": "Sonoff SV",
-    "products": [
-      "SV"
-    ],
-    "firmware_models": [
-      "PSA-B01-GL"
-    ],
-    "chip": "ESP8266",
-    "family": "esp8266",
-    "what": "A switch that Tasmota's page describes as almost the same as the Basic R1, with DC power and more pins."
-  },
   "sonoff-th16r2": {
     "name": "Sonoff TH16 R2",
     "products": [

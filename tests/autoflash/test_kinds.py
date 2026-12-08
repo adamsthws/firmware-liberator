@@ -50,24 +50,25 @@ class KnownByTests(unittest.TestCase):
     def test_the_devices_on_the_s20s_firmware_are_told_apart_by_their_product_model(self):
         # The S26, S26R1 and SV's firmware calls itself an S20's too.
         own = {"S20": kinds.SONOFF_S20, "s20": kinds.SONOFF_S20, "S26": kinds.SONOFF_S26,
-               "S26R1": kinds.SONOFF_S26, "s26r1": kinds.SONOFF_S26}
+               "S26R1": kinds.SONOFF_S26, "s26r1": kinds.SONOFF_S26, "SV": kinds.SONOFF_SV, "sv": kinds.SONOFF_SV}
         for product, kind in own.items():
             with self.subTest(product):
                 self.assertIs(kinds.for_account(product, "PSA-B01-GL", among=kinds.EVERY), kind)
                 self.assertIs(kinds.for_account(product, "", among=kinds.EVERY), kind)
         # The S26R2 is another device on another firmware; none, or another, is none of them.
-        for other in ("S26R2", "S26R", "SV", "", "OTHER"):
+        for other in ("S26R2", "S26R", "SVR2", "", "OTHER"):
             with self.subTest(other):
                 self.assertIsNone(kinds.for_account(other, "PSA-B01-GL", among=kinds.EVERY))
 
     def test_the_devices_on_the_s20s_firmware_share_all_but_their_names_with_it(self):
         # Made from the S20's (dataclasses.replace): its firmware, layout and pins written once.
         named = {"key", "name", "short", "product", "example_product_model"}
-        for kind in (kinds.SONOFF_S26,):
+        # The SV is wired as Tasmota's Sonoff SV module, not its S2X.
+        for kind, own in ((kinds.SONOFF_S26, set()), (kinds.SONOFF_SV, {"tasmota_gpio"})):
             with self.subTest(kind.key):
                 differ = [field.name for field in dataclasses.fields(kind)
                           if getattr(kind, field.name) != getattr(kinds.SONOFF_S20, field.name)]
-                self.assertLessEqual(set(differ), named, differ)
+                self.assertLessEqual(set(differ), named | own, differ)
                 self.assertTrue(kind.product_model_decides, "a device with no product model is none of them")
 
     def test_the_product_model_decides_across_kinds(self):

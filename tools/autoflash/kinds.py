@@ -666,8 +666,8 @@ SONOFF_S20 = Kind(
     # whose factory record names another (docs/espressif-research.md). Other
     # Sonoffs (the original S26, S26R1 and SV, seen in readouts sent in) carry
     # the same name, and are kinds of their own made from this one
-    # (SONOFF_S26): only eWeLink's product model, S20 in real S20s' readouts,
-    # says it is an S20.
+    # (SONOFF_S26, SONOFF_SV): only eWeLink's product model, S20 in real
+    # S20s' readouts, says it is an S20.
     stock_model="PSA-B01-GL",
     # An ESP8266 update file has no wrapper: it starts with the chip's own
     # image header, and nothing in it names the firmware.
@@ -692,6 +692,12 @@ SONOFF_S20 = Kind(
 # (PSF-B01-GL): a product model is matched whole.
 SONOFF_S26 = replace(SONOFF_S20, key="sonoff-s26", name="Sonoff S26", short="S26", product=re.compile(r"S26(R1)?"),
                      example_product_model="S26")
+# The SV, a relay board for low-voltage DC (devices/sonoff-sv/): the S20's
+# firmware, model and version too, wired as Tasmota's own Sonoff SV module
+# (tasmota_template.h): button GPIO0, relay GPIO12, LED GPIO13 (inverted),
+# GPIO1, 3, 4, 5 and 14 and the ADC free.
+SONOFF_SV = replace(SONOFF_S20, key="sonoff-sv", name="Sonoff SV", short="SV", product=re.compile(r"SV"),
+                    example_product_model="SV", tasmota_gpio=(32, 1, 0, 1, 1, 1, 0, 0, 224, 320, 1, 0, 0, 1))
 
 
 def _sonoff_m5(gang: int, gpio: tuple[int, ...]) -> Kind:
@@ -731,7 +737,7 @@ SONOFF_M5_3C = _sonoff_m5(3, (33, 0, 0, 0, 32, 576, 0, 0, 0, 0, 0, 34, 0, 0, 0, 
 # Every kind, the S60 first.
 EVERY = (SONOFF_S60, SONOFF_S61, SONOFF_POW_ELITE, SONOFF_POW_ELITE_20A, SONOFF_POWCT, SONOFF_TH_ELITE,
          SONOFF_TH_ELITE_16A, SONOFF_DUALR3, SONOFF_BASIC_1GS, SONOFF_NSPANEL, SONOFF_BASICR4, SONOFF_MINIR4,
-         SONOFF_M5_1C, SONOFF_M5_2C, SONOFF_M5_3C, SONOFF_S20, SONOFF_S26)
+         SONOFF_M5_1C, SONOFF_M5_2C, SONOFF_M5_3C, SONOFF_S20, SONOFF_S26, SONOFF_SV)
 # Every kind the tool converts.
 READY = tuple(kind for kind in EVERY if kind.ready)
 # Being worked on: not converted yet. For the emulator, this variable has the

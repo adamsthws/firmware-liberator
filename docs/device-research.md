@@ -38,6 +38,8 @@ What was found out about one device is kept with its files, in its
 - [Sonoff S26](../devices/sonoff-s26/research.md): its Sonoff firmware, the
   S20's as published for the S26R1 and SV, and its readout in the ESP8266
   emulator.
+- [Sonoff SV](../devices/sonoff-sv/research.md): its Sonoff firmware and
+  flash, and its readout in the ESP8266 emulator.
 
 The emulators most of it was found with are described in
 [emulator.md](emulator.md) and

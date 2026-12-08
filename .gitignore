@@ -71,6 +71,7 @@ __pycache__/
 !artifacts/esphome-sonoff-pow-elite-20a-imprintable-2026.10.0-1.bin
 !artifacts/esphome-sonoff-th-elite-16a-imprintable-2026.10.0-1.bin
 !artifacts/esphome-sonoff-s26-imprintable-2026.10.0-1.bin
+!artifacts/esphome-sonoff-sv-imprintable-2026.10.0-1.bin
 
 # Answers for unattended runs: the eWeLink password, perhaps sudo's (see .env.example).
 .env

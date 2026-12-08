@@ -1612,7 +1612,8 @@ class ChooseTests(unittest.TestCase):
         # product on that firmware gets no whole readout and no reader.
         from tools.autoflash import kinds
         name = SimpleNamespace(name=kinds.SONOFF_S20.wrapper_model)
-        for product, kind in (("S20", kinds.SONOFF_S20), ("S26", kinds.SONOFF_S26), ("S26R1", kinds.SONOFF_S26)):
+        for product, kind in (("S20", kinds.SONOFF_S20), ("S26", kinds.SONOFF_S26), ("S26R1", kinds.SONOFF_S26),
+                              ("SV", kinds.SONOFF_SV)):
             with self.subTest(product):
                 device = record(product, kinds.SONOFF_S20.stock_model)
                 self.assertIs(readout.kind_of(device), kind)
@@ -1621,7 +1622,7 @@ class ChooseTests(unittest.TestCase):
                 # Not once its status no longer wants a readout.
                 with mock.patch.dict(kinds.STATUSES, {kind.key: kinds.Status.NOT_SUPPORTED}):
                     self.assertFalse(readout.reads_out(device))
-        for product in ("SV", "S26R2", "OTHER"):
+        for product in ("S26R2", "OTHER"):
             with self.subTest(product):
                 device = record(product, kinds.SONOFF_S20.stock_model)
                 listed = readout.kind_of(device)

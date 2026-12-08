@@ -59,11 +59,12 @@ class QueryDeviceTests(unittest.TestCase):
         self.assertNotIn("product model", str(other.exception))
 
     def test_a_device_with_the_s20s_firmware_is_taken_for_the_kind_its_product_names(self):
-        # The S20 and S26 are only among the kinds where the emulator's tooling
+        # The S20, S26 and SV are only among the kinds where the emulator's tooling
         # looks: a device with their firmware name and another product is neither.
         with mock.patch.object(kinds, "ALL", kinds.EVERY):
             self.assertIs(self.kind_of("S20", "PSA-B01-GL")[1], kinds.SONOFF_S20)
             self.assertIs(self.kind_of("S26R1", "PSA-B01-GL")[1], kinds.SONOFF_S26)
+            self.assertIs(self.kind_of("SV", "PSA-B01-GL")[1], kinds.SONOFF_SV)
             for product in ("S26R2", "OTHER"):
                 with self.subTest(product), self.assertRaises(flash_readout.Stop):
                     self.kind_of(product, "PSA-B01-GL")

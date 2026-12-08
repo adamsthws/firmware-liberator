@@ -29,6 +29,7 @@ None has been converted for real.
 | [TH Elite 16A](sonoff-th-elite-16a/README.md) | Readout wanted | Its test copy is the TH Elite 20A's, whose firmware it shares and which drives both models' relays alike. The tool turns a conversion of it down and offers a readout, which the emulator takes whole and leaves it on Sonoff's firmware ([where it stops](sonoff-th-elite-16a/README.md#where-it-stops)) | A real one read out, then converted |
 | [S20](sonoff-s20/README.md) | Readout wanted | Sonoff's 3.8.2 installs the installer, sent through eWeLink; it backs the flash up and writes Tasmota or ESPHome, and puts Sonoff's firmware back from that backup; a readout puts the installer beside Sonoff's firmware and restarts into it ([where it stops](sonoff-s20/README.md#where-it-stops)) | A real S20 read out, then converted |
 | [S26](sonoff-s26/README.md) | Readout wanted | As the S20, whose Sonoff firmware it runs: a readout puts the installer beside Sonoff's firmware and restarts into it, shown on the S20's 3.8.2 as published for the S26R1 and SV ([where it stops](sonoff-s26/README.md#where-it-stops)) | A real S26 or S26R1 read out, then converted |
+| [SV](sonoff-sv/README.md) | Readout wanted | As the S20, whose Sonoff firmware it runs: a readout puts the installer beside Sonoff's firmware and restarts into it, shown on the S20's 3.8.2 as published for the S26R1 and SV ([where it stops](sonoff-sv/README.md#where-it-stops)) | A real SV read out, then converted |
 
 ## Devices listed without a kind
 
@@ -98,7 +99,6 @@ read from a name, or "not known", and a status of **Not supported yet**.
 | [Sonoff RF Bridge 433](sonoff-rfbridge433/README.md) | RFBRIDGE433 | ESP8285 |
 | [Sonoff S26R2](sonoff-s26r2/README.md) | S26R2 | ESP8285 |
 | [Sonoff S55](sonoff-s55r1/README.md) | S55R1 | ESP8285 |
-| [Sonoff SV](sonoff-sv/README.md) | SV | ESP8266 |
 | [Sonoff TH16 R2](sonoff-th16r2/README.md) | TH16R2 | not known |
 | [Sonoff TX 1-gang](sonoff-tx1c/README.md) | TX1C | ESP8285 |
 | [Sonoff TX 2-gang](sonoff-tx2c/README.md) | TX2C | ESP8285 |

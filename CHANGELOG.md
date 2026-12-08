@@ -179,6 +179,8 @@ check.
   S20 is: they run its Sonoff firmware. Shown in the emulator on that
   firmware as published for them, not on a flash of their own
   ([its page](devices/sonoff-s26/README.md#where-it-stops)).
+- The Sonoff SV is now **Readout wanted** too, on the same firmware and
+  shown the same way ([its page](devices/sonoff-sv/README.md#where-it-stops)).
 - The Sonoff Dual R3 is now **Supported**: two real ones, with the CSE7761
   meter, were converted to ESPHome and reported, one in motor mode, which the
   tool carried across, and another to Tasmota. The go-ahead before a run's

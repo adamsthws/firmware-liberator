@@ -82,7 +82,7 @@ class FromStockTests(Esp8266TestCase):
 
     def test_b1_turns_down_a_device_no_kind_names_whose_firmware_calls_itself_an_s20s(self):
         # Readouts sent in show the original S26, S26R1 and SV with the S20's
-        # PSA-B01-GL: only a kind's product model (S20, S26) says which device
+        # PSA-B01-GL: only a kind's product model (S20, S26, SV) says which device
         # it is; another product on that firmware is none of them.
         for product in ("S26R2", "OTHER"):
             with self.subTest(product):
