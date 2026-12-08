@@ -10,9 +10,15 @@
     "repo",
     "website"
   ],
+  "comments": [
+    {
+      "text": "From the design notes (decisions-for-user-2026-11-26.md): the state of the live database for the migrations step.\n- On 2026-11-30 the maintainer said the last migration applied to the live database was 0006, before the 3.3.0 push. 0007 (home_wifi) was therefore edited in place, with 'wpa2-pmf' and 'esp8266' folded into its comment. Before applying, confirm the live database still ends at 0006.\n- The order: apply the migrations (cloudflare_settings.py apply, which the maintainer runs), deploy the API, then release.",
+      "timestamp": "2026-12-08T00:48:59Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Main is ready to push as 4.0.0: stale builds rebuilt, fixups folded, the API deployed first",
   "type": "task",
-  "updated_at": "2026-12-08T00:18:22Z"
+  "updated_at": "2026-12-08T00:48:59Z"
 }
