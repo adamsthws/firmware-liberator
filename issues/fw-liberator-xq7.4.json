@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T20:26:04Z",
+  "description": "TX1C (devices/sonoff-tx1c/), firmware model PSF-B01-GL; first-stage readouts showed version 3.8.2. Steps: a test copy for the ESP8266 emulator (its Sonoff app on a donor flash, as the S26R2's runs; the update file eWeLink offered it is held from first-stage readouts), a kind in kinds.py with status readout-wanted and product_model_decides where its firmware model is shared, a readout run in the emulator that leaves it on its Sonoff firmware, its page and README row moved off devices/listed.json. Done when: its status is readout-wanted, its readout proven in the emulator, with tests.",
+  "id": "fw-liberator-xq7.4",
+  "labels": [
+    "emulator",
+    "espressif"
+  ],
+  "parent": "fw-liberator-xq7",
+  "priority": 3,
+  "status": "open",
+  "title": "TX1C: Readout wanted, its readout proven in the emulator",
+  "type": "task",
+  "updated_at": "2026-12-08T20:26:04Z"
+}
