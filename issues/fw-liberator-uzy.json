@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:49Z",
+  "description": "lcgamboa/qemu has merged all eight of our PRs (#18-#25), but the pin is still at 64aed50, so patches 0001-0003 and 0005-0009 are still carried. Move the pin and drop those patches, following each `lcgamboa_qemu_*` check's THEN. In the same rebuild, try `-icount shift=3,sleep=off` for the classic ESP32 against its ship conditions. Patch 0004 gives way to espressif/qemu #183 if that has merged; otherwise it is kept, with the reason. Done when: the new image passes the Espressif quick fault list and `emulator_check.py`, the dropped patches' checks are gone, and the README records the -icount result. Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-uzy",
+  "labels": [
+    "emulator",
+    "espressif",
+    "upstream"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "The Espressif emulator's QEMU pin moves past lcgamboa's merged fixes and our patches drop",
+  "type": "task",
+  "updated_at": "2026-12-08T00:05:49Z"
+}
