@@ -9,9 +9,15 @@
     "emulator",
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "The S20's Sonoff app the ESP8266 emulator needs (AUTOFLASH_ESP8266_EMU_APP, unpublished) is in the maintainers' captures/ewelink-offers/S20-PSA-B01-GL-3.8.2/user1.bin. Copy it to the test machine for the run and delete the copy when done. The driver scripts that start the device and its computer are listed on fw-liberator-grh.",
+      "timestamp": "2026-12-08T11:59:31Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 readout has an emulator check",
   "type": "task",
-  "updated_at": "2026-12-07T23:59:14Z"
+  "updated_at": "2026-12-08T11:59:31Z"
 }
