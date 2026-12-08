@@ -9,9 +9,10 @@
     "emulator",
     "espressif"
   ],
+  "parent": "fw-liberator-xq7",
   "priority": 3,
   "status": "open",
   "title": "Know what the M5 waits for after `factory?`, so its route can go on",
   "type": "research",
-  "updated_at": "2026-12-08T00:05:52Z"
+  "updated_at": "2026-12-08T20:26:08Z"
 }
