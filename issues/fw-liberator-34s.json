@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fw-liberator-kgh"
+  ],
   "created": "2026-12-07T23:24:35Z",
   "description": "This is the follow-up to \"THE RULE\" from emulator-restart-verdict (landed on main fbeca3f8a), for the older code paths that branch left as they were.\n\n## THE RULE (what the fault suites now do)\nA Docker failure (no answer, a timeout, or `docker` missing) raises only:\n- (a) before an emulator starts;\n- (b) in the read that judges a scenario;\n- (c) in a scenario's own step.\n\nEach of these gives a HARNESS-ERROR row, written before any other row. Clean-up steps are best-effort and bounded: they never raise, and they say what failed.\n\nShared pieces in `tools/repo/emulator_harness.py`:\n- `docker()` and `answered()`: bounded calls; QUICK for quick ones.\n- `DockerSilent`, `docker_failure()`, `docker_missing()`.\n- `not_there()`: Docker's \"no such container/object/image\", in any case. Docker 29 says \"no such object\" in lower case.\n- `INSPECT_CONTAINER`.\n- `remove()` with a time budget, `cleaned_up()` and `stopped_if_it_can()`.\n- `Silence` for helper threads (`helping` / `ended` / `joined`, `PERSON_ENDS`).\n\n## Older paths not yet following it\n- **Espressif:** the injector and `when_marked` threads in `tools/espressif/emulator/fault_suite.py` call raw `ex()`/`sh()`. Move them onto emulator_harness, so a hung `docker exec` there is bounded and noted.\n- **Beken:** `Instance.start()` and `inject()` (and ApplyCut) handle `beken-emu.sh` failures their own way. Bring them under the rule.\n- **The DeviceMonitor:** its retry loop catches everything and retries forever. Bound it, and say what it gave up on.\n- **One Docker wrapper instead of four:** `attended_common`, `prune_captures`, `home_assistant_check` and `folders` each wrap Docker separately. Use emulator_harness's. `home_assistant_check` and `folders` already take `INSPECT_CONTAINER` and `not_there` respectively; finish the move.\n\nKeep \"one test harness, two engines\" parity. The attended runs' TERM handling is a separate issue: fw-liberator-kgh.\n\nDone when: each path above uses emulator_harness's wrappers and the rule, with unit tests for Docker silent and Docker missing on each, and the fault suites still pass on both engines. Landed on main.",
   "id": "fw-liberator-34s",
@@ -14,5 +16,5 @@
   "status": "open",
   "title": "The older emulator paths fail the same way the fault suites now do",
   "type": "task",
-  "updated_at": "2026-12-08T17:36:27Z"
+  "updated_at": "2026-12-08T17:36:28Z"
 }

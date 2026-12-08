@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fw-liberator-34s"
+  ],
   "blocks": [],
   "created": "2026-12-07T23:24:35Z",
   "description": "`remote_tree stop` on an ATTENDED run leaves its emulators running. The fault suites' batches do not have this problem.\n\n## How the fault suites do it (emulator-restart-verdict, main fbeca3f8a)\n- `tools/repo/batch_workers.py` `Workers.stop_on_signals()` installs one handler for TERM and INT. A stopper thread then:\n  - stops every container registered with `crew.register(...)`, by exact name, bounded and retried;\n  - stops every run's process group, registered through `crew.run_group(...)` (`tools/repo/process_group.py`);\n  - exits 143 or 130.\n- `cut_off()` refuses rows, and new runs, from the moment the signal comes.\n- `remote_tree stop` TERMs the command's group, then `pkill -KILL -s \u003csession\u003e`. Because the containers are run by dockerd, only the batch's own stopper can remove them.\n\n## The gap\nThe attended runs (`tools/repo/attended_suite.py`, `tools/repo/attended_common.py`, and each engine's `attended_engine.py`) do not use `Workers`. So on TERM the Python process ends and its containers stay. docs/testing.md states this gap.\n\n## To build\nHave the attended runs use the same `Workers` stop machinery: registration, `stop_on_signals`, `run_group` where they start runs. Do not write a second handler. Keep \"one test harness, two engines\" parity.\n\nDone when: `remote_tree stop` on an attended run (both engines) leaves no container, no process of the run's session, and no rows for cut-off scenarios. This needs unit tests, and an emulator proof on a test machine.",
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "Stopping an attended run on a test machine stops its emulators",
   "type": "bug",
-  "updated_at": "2026-12-08T17:36:27Z"
+  "updated_at": "2026-12-08T17:36:28Z"
 }
