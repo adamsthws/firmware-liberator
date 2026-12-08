@@ -10,9 +10,15 @@
     "espressif",
     "ewelink"
   ],
+  "comments": [
+    {
+      "text": "From the design notes (decisions-overnight-2026-11-27.md): this is probably already fixed; check before digging.\n- The same drop was later seen on the POW Elite under load (3 of 4 runs failed \"off: no reading\"): Sonoff's firmware closed its websocket about 21 s in and the stub answered 504, the same as the POWCT. Each passed when run alone.\n- The cause: the device's own eWeLink connection dropped right after it sent its readings, and read_meter threw away a reading already on the app socket when the 504 came.\n- Fixed on main in 3d5acdbff (\"Relay check: a device gone part way through is read again once back\"). It keeps that reading, or else waits for the device to come back (once_back, shared with switch_back) and asks again, accepting the reading only if the relay is still as switched. The HTTP checks got the same state check (report.read_as_switched). Proof: POW Elite under load passed 17 of 17 runs, with 4 drops recovered.\n- So the POWCT back-to-Sonoff runs should pass now. Rerun them (3 or more under load) and close this issue if they do.",
+      "timestamp": "2026-12-08T00:48:58Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "POWCT back to Sonoff keeps its eWeLink connection after the off reading",
   "type": "bug",
-  "updated_at": "2026-12-07T23:24:34Z"
+  "updated_at": "2026-12-08T00:48:58Z"
 }
