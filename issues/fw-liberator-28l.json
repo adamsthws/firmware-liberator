@@ -1,0 +1,19 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:55Z",
+  "description": "The \"A security fix, reported privately\" section stays brief until a Tasmota release after 16.0.0 carries the fix. Done when: such a release is out and the section is expanded. Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-28l",
+  "labels": [
+    "docs",
+    "security",
+    "tasmota",
+    "upstream"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "The upstream page says what Tasmota's private security fix was, once a release carries it",
+  "type": "task",
+  "updated_at": "2026-12-08T00:05:55Z"
+}
