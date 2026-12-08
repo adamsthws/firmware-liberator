@@ -1,0 +1,19 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:51Z",
+  "description": "Both BK7238 finals pick SAE on mixed networks and have never completed an SAE exchange; PMF-required is judged from the blobs and the emulator alone. With the user's OK, put each final on a real S61 against hostapd's four networks (PMF-required WPA2, WPA3-only, and two transition modes), noting the lease, reachability and the AKM used. Done when: the results are in docs/beken-research.md and `wifi_security.JOINS` for both BK7238 finals matches them. Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-sv4",
+  "labels": [
+    "beken",
+    "esphome",
+    "openbeken",
+    "security"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "A real S61 shows which Wi-Fi security kinds each Beken final joins",
+  "type": "research",
+  "updated_at": "2026-12-08T00:05:51Z"
+}
