@@ -117,8 +117,19 @@ def unpack(rbl: bytes) -> bytes:
         firmware = gzip.decompress(aes.cbc_decrypt(KEY, IV, body))
     elif fields.algo == ALGO_AES_LZMA:
         import lzma   # here: an optional part of a Python build, and only this needs it
+        stream = aes.cbc_decrypt(KEY, IV, body)
         try:
-            firmware = lzma.decompress(aes.cbc_decrypt(KEY, IV, body), format=lzma.FORMAT_ALONE)
+            try:
+                firmware = lzma.decompress(stream, format=lzma.FORMAT_ALONE)
+            except lzma.LZMAError:
+                # Sonoff's S61 1.1.0 gives its size in the stream's header and
+                # ends with an end marker as well, which liblzma before 5.4
+                # (Windows' Python builds have 5.2.5) refuses as corrupt. Read
+                # it again with the size marked unknown: the end marker ends it,
+                # and the header's size and hash are checked below.
+                if len(stream) < 13 or struct.unpack_from("<Q", stream, 5)[0] != fields.size_raw:
+                    raise
+                firmware = lzma.decompress(stream[:5] + b"\xff" * 8 + stream[13:], format=lzma.FORMAT_ALONE)
         except lzma.LZMAError as exc:
             raise RblError(f"the RBL's LZMA stream is damaged: {exc}") from None
     else:

@@ -3,6 +3,7 @@ unpacked, its header, its checks."""
 import lzma
 import struct
 import unittest
+import unittest.mock
 import zlib
 
 from tools.beken import aes, rbl
@@ -68,6 +69,30 @@ class RblTests(unittest.TestCase):
             rbl.unpack(self.lzma_rbl(firmware, lzma.compress(b"another", format=lzma.FORMAT_ALONE)))
         with self.assertRaisesRegex(rbl.RblError, "LZMA"):
             rbl.unpack(self.lzma_rbl(firmware, b"not an LZMA stream"))
+
+    def test_a_stream_with_its_size_and_an_end_marker_is_read_on_any_liblzma(self):
+        """Sonoff's S61 1.1.0: a known size in the header and an end marker too,
+        which liblzma before 5.4 refuses as corrupt (GitHub #31)."""
+        firmware = b"official firmware" * 500
+        stream = bytearray(lzma.compress(firmware, format=lzma.FORMAT_ALONE))   # size unknown, end marker
+        struct.pack_into("<Q", stream, 5, len(firmware))
+        image = self.lzma_rbl(firmware, bytes(stream))
+        self.assertEqual(rbl.unpack(image), firmware)
+
+        decompress = lzma.decompress
+
+        def old_liblzma(data, format):
+            """liblzma 5.2.5, as Windows' Python has: a known size with an end marker is corrupt."""
+            if data[5:13] != b"\xff" * 8:
+                raise lzma.LZMAError("Corrupt input data")
+            return decompress(data, format=format)
+
+        with unittest.mock.patch.object(lzma, "decompress", old_liblzma):
+            self.assertEqual(rbl.unpack(image), firmware)
+            # A header whose size is not the RBL's is refused, not read again.
+            struct.pack_into("<Q", stream, 5, len(firmware) + 1)
+            with self.assertRaisesRegex(rbl.RblError, "LZMA stream is damaged: Corrupt input data"):
+                rbl.unpack(self.lzma_rbl(firmware, bytes(stream)))
 
 
 if __name__ == "__main__":

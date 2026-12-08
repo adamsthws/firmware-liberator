@@ -23,6 +23,12 @@ check.
   ([#35](https://github.com/adamsthws/firmware-liberator/issues/35)). Where
   your computer's list of hardware addresses cannot be read at all, it now
   says that instead.
+- An S61 on Sonoff's 1.1.0 converts on Windows again, and on a computer
+  whose Python has an LZMA library older than 5.4 (Ubuntu 22.04, Debian
+  11): the run no longer stops at stage 4 saying Sonoff's update file is
+  damaged ("the RBL's LZMA stream is damaged: Corrupt input data"). The file
+  was whole; that older library could not read it
+  ([#31](https://github.com/adamsthws/firmware-liberator/issues/31)).
 - A weak Wi-Fi signal no longer stops a run: the tool now goes on at signals
   well below the -75 dBm at which it used to stop and ask, as conversions
   have finished at much weaker ones. Only at a very weak signal does it

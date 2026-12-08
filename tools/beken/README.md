@@ -286,7 +286,12 @@ the `0x1e1000` config offset) are in
   `rbl.pack()` gives the same body, byte for byte, as
   `rt_ota_packaging_tool_cli -c gzip -s aes`, and `rbl.unpack()` checks and
   unpacks one. The AES is written out in `aes.py` because the tool runs on
-  Python's standard library, which has none.
+  Python's standard library, which has none. Sonoff's own S61 1.1.0 RBL is
+  LZMA instead: an LZMA-alone stream whose header gives the size and that
+  ends with an end marker too. liblzma before 5.4 refuses that pair as
+  "Corrupt input data", and python.org's Windows Python has 5.2.5, so
+  `unpack()` reads such a stream again with its size marked unknown
+  (GitHub #31).
 - **`stock_app.py`** extracts the stock app from a dump, verified against the
   FNV-1a hash in its RBL header (`extract()`), and packs it again as the RBL
   the stock bootloader applies for a revert to stock (`stock_rbl()`).
