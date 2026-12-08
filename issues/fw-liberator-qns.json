@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T18:12:16Z",
+  "description": "`remote_tree remove` (`tools/repo/remote_tree.py`) deletes a tree on a test machine. Today it does so even if a process started from that tree is still running. Twice (2026-12-05/06), a unit-test worker from a tree already removed was found locked up on a futex for 12 h and 16 h (cause: fw-liberator-7kp). Nothing noticed until someone looked with `ps`.\n\n## To build\nBefore `remove` deletes a tree, it looks for any process still running from that tree.\n- Match on the tree's exact path: `/proc/*/cwd` and the exe/argv path under the tree. This is not a name pattern.\n- remote_tree already tracks a run by its session (`pgrep -s \u003csid\u003e`); include that too.\n- If any are found, say which (PID, age, command) and refuse, unless `--force` is given.\n- With `--force`, end them by exact PID (TERM, a bounded wait, then KILL), then remove.\n\nThis is generic for any test host. It is not tooling for one machine.\n\nKeep the rules: never pattern-kill, stop only your own processes, and keep every wait bounded.\n\nDone when: `remove` on a tree with a live process left over from it (for example an orphaned `tests/run.py` worker, or a detached run) refuses and names it; `--force` ends it and removes the tree; and there are tests for both, plus \"nothing running\" removing as today.",
+  "id": "fw-liberator-qns",
+  "labels": [
+    "repo"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "remote_tree remove refuses a tree that still has a process running, and names it",
+  "type": "feature",
+  "updated_at": "2026-12-08T18:12:16Z"
+}
