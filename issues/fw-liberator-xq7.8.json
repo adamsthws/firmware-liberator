@@ -10,9 +10,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "2026-12-08: a public S26 whole dump is already in captures/emulation/public-dumps/Sonoff_S26.bin, a test copy's starting point.",
+      "timestamp": "2026-12-08T21:07:37Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "S26 (and S26R1): Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-08T20:26:05Z"
+  "updated_at": "2026-12-08T21:07:37Z"
 }
