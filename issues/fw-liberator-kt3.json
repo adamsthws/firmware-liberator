@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T12:41:19Z",
+  "description": "On 2026-12-07 tests run under git rebase --exec wrote into the real repository: its shared .git/config (core.hooksPath=/dev/null, core.bare, user, gpgsign), junk commits, a stray .git/worktrees entry, and the main checkout's .venv/beadwork/bw. tests/no_inherited_git.py now stops that path, but nothing would notice a new one. Add a safety net to tests/run.py (and the unittest discover path if it can be reached): fingerprint the checkout's and main checkout's .git/config, .git/config.worktree, .git/worktrees/, refs and .venv/beadwork/ before the run, compare after, and fail naming what changed. Done when: a test made to write into one of those fails the suite naming the file, and a normal run passes.",
+  "id": "fw-liberator-kt3",
+  "labels": [
+    "repo"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "The test suite fails if a test wrote into the real repository or its .venv",
+  "type": "task",
+  "updated_at": "2026-12-08T12:41:19Z"
+}
