@@ -5,7 +5,7 @@
     "fw-liberator-krz"
   ],
   "created": "2026-12-08T00:05:51Z",
-  "description": "The user decided on 2026-11-30 to keep bekensim and to do the speed work before WPA3/SAE. In order: Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "description": "The user decided on 2026-11-30 to keep bekensim and to do the speed work before WPA3/SAE. In order:\n  1. a filter for the hooks' PC watch (about +20-25%);\n  2. profile the ESP8266 path, then batch its devices;\n  3. a clock scale for the chips 0039 does not cover.\n\n  Each must pass the parity gate. fw-liberator-xlv's answer is given, but its numbers are not yet in the docs: keep xlv for that, and blocks krz. Done when: each step has landed with its measured gain, or has been dropped with the reason in the docs.\nMoved from the maintainers' notes (sweep of 2026-12-07).",
   "id": "fw-liberator-gzf",
   "labels": [
     "beken",
@@ -15,5 +15,5 @@
   "status": "open",
   "title": "bekensim runs faster: a filtered PC watch, then ESP8266 profiling and device batching",
   "type": "feature",
-  "updated_at": "2026-12-08T00:06:13Z"
+  "updated_at": "2026-12-08T00:18:22Z"
 }
