@@ -19,11 +19,15 @@
     {
       "text": "2026-12-08: no longer blocked by fw-liberator-c0n. The block came from a 'one ESP8266 item at a time' order, not a dependency: c0n is the parity gate's coverage of the Espressif/Beken suites, uab is the ESP8266 scrub's copy booting. The gate dependency moved to fw-liberator-grh (the ESP8266 fault suite counted by the gate), which still waits on c0n and on this. Started on the user's say-so. Note: the S20's Sonoff app is now public (FlashDumps S26R1-SV 3.8.2, byte for byte the S20's; fw-liberator-i1t.1).",
       "timestamp": "2026-12-08T23:19:41Z"
+    },
+    {
+      "text": "2026-12-08 cause found (plan attached): the scrub breaks nothing. The scrubbed copy is sealed (0xF8000) for its made-up MAC, but esp8266-emu.sh boots it on the instance's chip (another OTP MAC), so the S20 3.8.2's chip-seal check right after 'factory?' spins at 0x402307fe (seen with --trace-pc) until the watchdog restarts it. The same copy starts byte for byte with --otp-mac set to its made-up MAC; it loops again if its seal names another flash JEDEC id than bekensim's 0x1440EF. Fix: keep the scrub as it is; make a copy an emulated device by remaking its seal for the emulated chip (flash.py --readout), one shared seal decode, a copy_starts step in the check, and docs saying why an ESP8266 copy cannot start on its own (its seal is bound to the chip), unlike the ESP32's. Also found: with_stores' leftover check refuses a copy with an empty lanPwd. Builds after s26-sv-readout lands.",
+      "timestamp": "2026-12-08T23:35:41Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 scrubbed readout copy starts in the emulator",
   "type": "task",
-  "updated_at": "2026-12-08T23:19:42Z"
+  "updated_at": "2026-12-08T23:35:41Z"
 }
