@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T23:18:06Z",
+  "description": "tools/repo/listed_devices.SIGHTINGS (landed 48b541fd1) counts a model from two readout senders, two confirmed addresses, or one readout that passed review; run reports and /wanted asks never count, because their device hash is the client's. vouched_models already records a model vouched for by several senders, networks and days (kept for good). Add it as a fourth sound route, so a model seen only in run reports is named once vouched. Done when: SIGHTINGS counts a vouched model, the nightly alert and readouts.py unlisted name it, with Python and JS tests, and website/README.md says so.",
+  "id": "fw-liberator-63v",
+  "labels": [
+    "repo",
+    "website"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "The unlisted-products alert also counts models seen only in run reports, through vouched_models",
+  "type": "feature",
+  "updated_at": "2026-12-08T23:18:06Z"
+}
