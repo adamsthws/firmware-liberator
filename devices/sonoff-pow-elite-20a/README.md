@@ -9,8 +9,16 @@
 The tool turns a conversion of it down, and offers to read it out in full
 ([`docs/readouts.md`](../../docs/readouts.md)).
 
-**In the emulator:** its test copy's readout has not been run yet, so
-nothing here shows yet that a readout leaves it on its Sonoff firmware.
+**In the emulator:** a readout of its test copy comes out whole: all seven
+stages complete, the flash read matching the device's own hash, and the
+website's own code taking it as a POWR320D on 1.2.0, under the firmware name
+`FWSW-E32POWP-POWPRO-ESP32D0WDV3`. The device is then back on Sonoff's
+firmware, starting from its `ota_0` slot and registering at the cloud stub
+again as 1.2.0, and again after a power cycle. A conversion is turned down
+with nothing written, and the stub serves no update: the run stops at the
+account's question, which lists the device as not supported. Were its status
+`testers-wanted`, the tool would convert it, so it is the status that holds
+the conversion back.
 
 It runs the same Sonoff firmware as the [POW Elite 16A](../sonoff-pow-elite/README.md),
 which the tool converts. So its test copy in the emulator is the 16A's: the

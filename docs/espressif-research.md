@@ -17,10 +17,10 @@ in [legal.md](legal.md#studying-and-emulating-the-firmware).
 |---|---|---|---|---|---|
 | S60TPG | ESP32-C3 | S60 style | `FWSW-E32S60-S60-ESP32C3FN4` | whole dump | converts both ways |
 | POW Elite (POWR316D) | ESP32 | S60 style | `FWSW-E32POWP-POWPRO-ESP32D0WDV3` | whole dump | converts both ways, and back |
-| POW Elite 20A (POWR320D) | ESP32 | not known | `FWSW-E32POWP-POWPRO-ESP32D0WDV3`, the POW Elite's | the POW Elite's update file, on its flash, on a POWR320D's board | its readout: not run yet ([where it stops](../devices/sonoff-pow-elite-20a/README.md#where-it-stops)) |
+| POW Elite 20A (POWR320D) | ESP32 | not known | `FWSW-E32POWP-POWPRO-ESP32D0WDV3`, the POW Elite's | the POW Elite's update file, on its flash, on a POWR320D's board | a conversion turned down, its readout whole and the device left on Sonoff's firmware, also after a power cycle ([where it stops](../devices/sonoff-pow-elite-20a/README.md#where-it-stops)) |
 | POWCT | ESP32 | S60 style | `FWSW-E32POWCT-POWCT-ESP32D0WDV3` | whole dump | converts both ways |
 | TH Elite (THR320D) | ESP32 | TH style | `FWSW-E32THR3-THR3-ESP32D0WDV3` | whole dump | converts both ways |
-| TH Elite 16A (THR316D) | ESP32 | not known | `FWSW-E32THR3-THR3-ESP32D0WDV3`, the TH Elite's | the TH Elite's update file (1.3.0), on its flash | comes online at the stub; its readout: not run yet ([where it stops](../devices/sonoff-th-elite-16a/README.md#where-it-stops)) |
+| TH Elite 16A (THR316D) | ESP32 | not known | `FWSW-E32THR3-THR3-ESP32D0WDV3`, the TH Elite's | the TH Elite's update file (1.3.0), on its flash | comes online at the stub; a conversion turned down, its readout whole and the device left on Sonoff's firmware, also after a power cycle ([where it stops](../devices/sonoff-th-elite-16a/README.md#where-it-stops)) |
 | Dual R3 | ESP32 | TH style | `FWSWES-E32DR3-DUALR3-ESP32D0WDV3` | update file, on the TH Elite's flash | converts both ways |
 | NSPanel | ESP32 + PSRAM | S60 style, no `reserve` | `FWPNL-E32NSP-NSPANEL-ESP32D0WDV3` | whole dump | boots; rejects a one-record file at the header ([why](../devices/sonoff-nspanel/research.md#the-nspanel-wants-three-records)) |
 | BASICR4 | ESP32-C3 | its own ([below](#flash-and-layouts)), table at 0xC000 | `FWSW-E32R4-BASICR4-ESP32C3` | update file, on the S60's flash laid out on a real one's table | converts both ways, and back ([how](#converting-a-table-at-0xc000)) |

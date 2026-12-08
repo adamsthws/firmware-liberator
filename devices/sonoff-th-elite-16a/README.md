@@ -9,8 +9,14 @@
 The tool turns a conversion of it down, and offers to read it out in full
 ([`docs/readouts.md`](../../docs/readouts.md)).
 
-**In the emulator:** its test copy's readout has not been run yet, so
-nothing here shows yet that a readout leaves it on its Sonoff firmware.
+**In the emulator:** a readout of its test copy comes out whole: all seven
+stages complete, the flash read matching the device's own hash, and the
+website's own code taking it as a THR316D on 1.3.0, under the firmware name
+`FWSW-E32THR3-THR3-ESP32D0WDV3`. The device is then back on Sonoff's
+firmware, starting from its `ota_0` slot and registering at the cloud stub
+again as 1.3.0, and again after a power cycle. A conversion is turned down
+with nothing written, and the stub serves no update: the run stops at the
+account's question, which lists the device as not supported.
 
 It runs the same Sonoff firmware as the [TH Elite 20A](../sonoff-th-elite/README.md),
 which the tool converts, and that firmware drives both models' relays alike
