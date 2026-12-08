@@ -9,9 +9,15 @@
     "beken",
     "emulator"
   ],
+  "comments": [
+    {
+      "text": "From the design notes (beken-emulator-move-design-2026-11-26.md): measured during the move: setting the BK7238's chip entry to timer \"v2\" (every timer at its own period) moved 8 of upstream's self-test cases; Timers 4-5 with periods moved the Onforu floodlight's PWM readings. Sonoff's firmware enables Timers 3 and 4 before Timer 5 (which it starts with Wi-Fi), so a change to 3 or 4 must be checked against stock's boot and meter too, not only OpenBeken and LibreTiny.",
+      "timestamp": "2026-12-08T00:48:32Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "bekensim runs Timers 3 and 4 at their own periods, and the long press is tried there",
   "type": "feature",
-  "updated_at": "2026-12-08T00:05:52Z"
+  "updated_at": "2026-12-08T00:48:32Z"
 }
