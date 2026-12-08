@@ -9,9 +9,9 @@
     "openbeken",
     "upstream"
   ],
-  "priority": 1,
+  "priority": 0,
   "status": "open",
   "title": "OpenBeken moves to 1.18.323 and its two 4 MB patches go",
   "type": "task",
-  "updated_at": "2026-12-07T23:23:29Z"
+  "updated_at": "2026-12-08T00:06:13Z"
 }
