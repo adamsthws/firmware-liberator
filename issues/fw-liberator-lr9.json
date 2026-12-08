@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:48:58Z",
+  "description": "The ESP8266 emulator runs fault-free checks (esp8266/check.py) but no attended scenario: tools/repo/attended_suite.py has engines for Espressif (QEMU) and Beken only, and no scenarios for an S20. The ESP8266 design planned attended scenarios as on Beken (the --answers runner), first s20-to-tasmota and s20-to-tasmota-own-network. Add an ESP8266 attended engine on the shared runner (the Beken one's Instance machinery, as the ESP8266 suite uses), reusing paired scenarios rather than copying them. Done when: s20-to-tasmota and s20-to-tasmota-own-network pass in the attended suite and are landed.",
+  "id": "fw-liberator-lr9",
+  "labels": [
+    "emulator",
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "The ESP8266 has attended scenarios",
+  "type": "feature",
+  "updated_at": "2026-12-08T00:48:58Z"
+}
