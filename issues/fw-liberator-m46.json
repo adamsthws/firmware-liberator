@@ -8,9 +8,15 @@
   "labels": [
     "repo"
   ],
+  "comments": [
+    {
+      "text": "Paths moved since this was filed: bw's installer and pin are now tools/repo/pinned/beadwork.py and tools/repo/pinned/beadwork.json (one folder for every pinned program, with jq beside it; shared install logic in tools/repo/pinned/release.py). The check belongs where it serves both pinned programs (bw and jq), e.g. in release.py and the wrappers in tools/repo/bin/.",
+      "timestamp": "2026-12-08T13:52:43Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "bw refuses to run when the installed binary is not the pinned release",
   "type": "task",
-  "updated_at": "2026-12-08T12:41:19Z"
+  "updated_at": "2026-12-08T13:52:43Z"
 }
