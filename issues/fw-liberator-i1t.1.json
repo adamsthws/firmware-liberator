@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T21:24:54Z",
+  "description": "FlashDumps publishes SONOFF_S26R1-SV_(FWSW-01)_ESP8266_v3.8.2_user1.bin (SHA-256 2e6e185b74bb1653fff3c3d79b5125bf9198e342127115b77a8366753c562f8b; user2 7014205935ab8f4e1c75263ee0d9e384684402daa35a1a54fc65395110c00d9c), byte for byte the S20's 3.8.2 app eWeLink offers. So the S20's test copy can be built from public files, and the private AUTOFLASH_ESP8266_EMU_APP setting (tools/espressif/emulator/esp8266/check.py) and every 'its Sonoff app is not published' sentence (devices/sonoff-s20/, docs/testing.md, issues uab/5z2/grh) can go. Done when: the S20's copy is made from the public file pinned by hash, the setting is gone, and the docs say so.",
+  "id": "fw-liberator-i1t.1",
+  "labels": [
+    "emulator",
+    "espressif"
+  ],
+  "parent": "fw-liberator-i1t",
+  "priority": 3,
+  "status": "open",
+  "title": "The S20's emulator copy uses the public S26R1/SV app, and AUTOFLASH_ESP8266_EMU_APP goes",
+  "type": "task",
+  "updated_at": "2026-12-08T21:24:54Z"
+}
