@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T20:26:07Z",
+  "description": "Its stock firmware turns the installer down after its first 24 bytes, as it wants three records (app and two screen images): devices/sonoff-nspanel/research.md. First-stage readouts: E32-MSW-NX 1.2.1 and 1.6.0. Done when: a readout route is proven in the emulator (status readout-wanted), or why none can be is recorded.",
+  "id": "fw-liberator-xq7.25",
+  "labels": [
+    "espressif"
+  ],
+  "parent": "fw-liberator-xq7",
+  "priority": 3,
+  "status": "open",
+  "title": "[RESEARCH] NSPanel: a readout that leaves it on its Sonoff firmware, without the installer it turns down",
+  "type": "research",
+  "updated_at": "2026-12-08T20:26:07Z"
+}
