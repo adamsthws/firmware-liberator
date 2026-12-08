@@ -13,6 +13,7 @@
   "sonoff-m5-2c": "not-supported",
   "sonoff-m5-3c": "not-supported",
   "sonoff-s20": "readout-wanted",
+  "sonoff-4chpror2": "not-supported",
   "sonoff-4chpror3": "not-supported",
   "sonoff-basic2": "not-supported",
   "sonoff-basicr2": "not-supported",
@@ -30,6 +31,7 @@
   "sonoff-th16r2": "not-supported",
   "sonoff-tx1c": "not-supported",
   "sonoff-tx2c": "not-supported",
+  "sonoff-mini-1gsp": "not-supported",
   "sonoff-mini-2gs": "not-supported",
   "sonoff-minir4m": "not-supported",
   "sonoff-pow-elite-20a": "not-supported",
@@ -46,7 +48,9 @@
   "sonoff-l2": "not-supported",
   "sonoff-micro": "not-supported",
   "sonoff-micro-cfh": "not-supported",
+  "sonoff-snzb-01p": "not-supported",
   "sonoff-snzb-02d": "not-supported",
   "sonoff-snzb-06p": "not-supported",
-  "sonoff-trvzb": "not-supported"
+  "sonoff-trvzb": "not-supported",
+  "sonoff-ws01tpf-e": "not-supported"
 }

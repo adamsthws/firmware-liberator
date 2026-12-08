@@ -40,9 +40,10 @@ read from a name, or "not known", and a status of **Not supported yet**.
 - **What a page holds.** What the device is, its chip (or that it is not
   known), the firmware and product models it reports, the closest route
   and the devices that report the same firmware model, and what is not known.
-  A page says only what a source or a readout shows. Every page leaves
-  its firmware's name, its flash contents and layout, and its pins and wiring
-  unknown, as no flash has been read from the device; none is guessed.
+  A page says only what a source or a readout shows. No flash has been read
+  from any of these devices, so every page leaves its flash contents and
+  layout, and its pins and wiring, unknown, and names its firmware only where
+  an update file eWeLink offered shows it; none is guessed.
 - **Where each is written down.** [`listed.json`](listed.json) holds each
   device's models, chip, route family and what it is
   ([`tools/repo/listed_devices.py`](../tools/repo/listed_devices.py) says how
@@ -76,6 +77,7 @@ read from a name, or "not known", and a status of **Not supported yet**.
 
 | Device | Models | Chip |
 |---|---|---|
+| [Sonoff 4CH Pro R2](sonoff-4chpror2/README.md) | 4CHPROR2 | ESP8285 |
 | [Sonoff 4CH Pro R3](sonoff-4chpror3/README.md) | 4CHPROR3 | ESP8285 |
 | [Sonoff BASIC2](sonoff-basic2/README.md) | BASIC2 | ESP8285 |
 | [Sonoff BASICR2](sonoff-basicr2/README.md) | BASICR2 | ESP8285 |
@@ -93,6 +95,7 @@ read from a name, or "not known", and a status of **Not supported yet**.
 | [Sonoff TH16 R2](sonoff-th16r2/README.md) | TH16R2 | not known |
 | [Sonoff TX 1-gang](sonoff-tx1c/README.md) | TX1C | ESP8285 |
 | [Sonoff TX 2-gang](sonoff-tx2c/README.md) | TX2C | ESP8285 |
+| [Sonoff MINI ONE PM](sonoff-mini-1gsp/README.md) | MINI-1GSP, MINI-1GSP-TEST | ESP32-C6 |
 | [Sonoff MINI-2GS](sonoff-mini-2gs/README.md) | MINI-2GS | ESP32-C3 |
 | [Sonoff MINI Extreme Matter](sonoff-minir4m/README.md) | MINIR4M | ESP32-C3 |
 | [Sonoff POW Elite 20A](sonoff-pow-elite-20a/README.md) | POWR320D | ESP32 |
@@ -109,9 +112,11 @@ read from a name, or "not known", and a status of **Not supported yet**.
 | [Sonoff L2](sonoff-l2/README.md) | L2 | not known |
 | [Sonoff MICRO](sonoff-micro/README.md) | MICRO | not known |
 | [Sonoff MICRO CFH](sonoff-micro-cfh/README.md) | MICRO-CFH | not known |
+| [Sonoff SNZB-01P](sonoff-snzb-01p/README.md) | SNZB-01P | EFR32MG22 |
 | [Sonoff SNZB-02D](sonoff-snzb-02d/README.md) | SNZB-02D | EFR32MG22 |
 | [Sonoff SNZB-06P](sonoff-snzb-06p/README.md) | SNZB-06P | EFR32MG22 |
 | [Sonoff TRVZB](sonoff-trvzb/README.md) | TRVZB | EFR32MG22 |
+| [Sonoff Orb Socket](sonoff-ws01tpf-e/README.md) | WS01TPF-E | BK7238 |
 
 To work on one in the emulator, set `AUTOFLASH_NOT_READY_YET=1`, and build its
 ESPHome with `tools/repo/update_firmware.py esphome --device KEY`. A device

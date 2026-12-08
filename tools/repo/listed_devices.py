@@ -25,7 +25,7 @@ NOT_KNOWN = "not known"
 # The chips a page names, as its table spells them: the one a source or its
 # firmware model names, or NOT_KNOWN. A co-processor (the ZBBridge-P's Zigbee
 # radio) is the page's text, not its chip.
-CHIPS = ("ESP8266", "ESP8285", "ESP32", "ESP32-C3", "ESP32-S3", "BK7238", "BL602", "Icomm-Semi SV6166F",
+CHIPS = ("ESP8266", "ESP8285", "ESP32", "ESP32-C3", "ESP32-C6", "ESP32-S3", "BK7238", "BL602", "Icomm-Semi SV6166F",
          "OPL1000", "Ingenic T23N", "EFR32MG22", NOT_KNOWN)
 # The route family of each chip a route of this tool installs firmware on,
 # made from the chips and routes themselves (routes.FAMILIES). The ESP8285 is

@@ -43,6 +43,14 @@ boot v2), so the device takes only images Sonoff signed. No update of a device
 this tool converts has one (the BASICR4's, MINIR4's, POW Elite's, Dual
 R3's and M5's were looked at).
 
+The [MINI ONE PM](../devices/sonoff-mini-1gsp/README.md)'s update, 1.0.7 as
+eWeLink offered it to the one readout of it, cannot be looked at so: it is a
+FOTA container named `SN-ESP32C6-MINI1GSP-01` (an ESP32-C6, by its name)
+whose payload is not a plain ESP image. The first 64 KiB of it measure a
+Shannon entropy of 8.00 bits per byte, where a plain ESP32 app measures
+about 5.5, so it is encrypted or compressed. Which, and so whether the
+device is locked, is not known.
+
 Matter is not itself the lock (the S61 carries a full Matter stack, and its
 updater checks integrity only): Espressif's secure boot on an ESP32 Matter
 build is, and any of these shows it before anything is written:
@@ -1982,3 +1990,5 @@ ESP32 says revision 0.0. A real chip's answer has not been seen.
 - What GPIO3, the BASICR4's [temperature input](#sonoffs-ais-sdk), is wired to.
 - What a real chip's installer answers to `GET /info`
   ([what a backup logs](#what-a-backup-logs)).
+- Whether the MINI ONE PM's update is encrypted or only compressed, and so
+  whether the device is [locked](#locked-devices).

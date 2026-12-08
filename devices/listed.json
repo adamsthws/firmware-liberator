@@ -1,4 +1,16 @@
 {
+  "sonoff-4chpror2": {
+    "name": "Sonoff 4CH Pro R2",
+    "products": [
+      "4CHPROR2"
+    ],
+    "firmware_models": [
+      "PSF-B04-GL"
+    ],
+    "chip": "ESP8285",
+    "family": "esp8266",
+    "what": "A 4-channel Wi-Fi switch; ESPHome's device page for the R2 gives it four relays."
+  },
   "sonoff-4chpror3": {
     "name": "Sonoff 4CH Pro R3",
     "products": [
@@ -204,6 +216,19 @@
     "family": "esp8266",
     "what": "A wall switch with, going by its name, 2 gangs; no source seen lists the model."
   },
+  "sonoff-mini-1gsp": {
+    "name": "Sonoff MINI ONE PM",
+    "products": [
+      "MINI-1GSP",
+      "MINI-1GSP-TEST"
+    ],
+    "firmware_models": [
+      "SN-ESP32C6-MINI1GSP-01"
+    ],
+    "chip": "ESP32-C6",
+    "family": "none",
+    "what": "A one-channel Wi-Fi switch with Matter and a power meter, sold as the MINI ONE PM."
+  },
   "sonoff-mini-2gs": {
     "name": "Sonoff MINI-2GS",
     "products": [
@@ -396,6 +421,18 @@
     "family": "none",
     "what": "A device whose product model resembles the MICRO's; what it is is not known."
   },
+  "sonoff-snzb-01p": {
+    "name": "Sonoff SNZB-01P",
+    "products": [
+      "SNZB-01P"
+    ],
+    "firmware_models": [
+      "SN-MG22-ZB01P-01"
+    ],
+    "chip": "EFR32MG22",
+    "family": "none",
+    "what": "A battery-powered Zigbee wireless button."
+  },
   "sonoff-snzb-02d": {
     "name": "Sonoff SNZB-02D",
     "products": [
@@ -431,5 +468,17 @@
     "chip": "EFR32MG22",
     "family": "none",
     "what": "A battery-powered Zigbee radiator valve."
+  },
+  "sonoff-ws01tpf-e": {
+    "name": "Sonoff Orb Socket",
+    "products": [
+      "WS01TPF-E"
+    ],
+    "firmware_models": [
+      "SN-BK7238-WS01-01"
+    ],
+    "chip": "BK7238",
+    "family": "beken",
+    "what": "An in-wall Type F socket with Wi-Fi, Matter and an energy meter, sold as the Orb Socket."
   }
 }

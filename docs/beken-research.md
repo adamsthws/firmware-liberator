@@ -31,7 +31,9 @@ the credential read, the cloud dial, the trust anchor), and
 the firmware itself. On every file below, each point gave one answer and the
 firmware reached ONLINE on the stub. Apart from the S61's own dump, the files
 ran on the S61's bootloader and settings, so this shows each firmware comes up,
-not how a real device's hardware behaves.
+not how a real device's hardware behaves. Each ran as a test copy that
+`rebuild_dump.py` built from the public S61 dump and the device's update file
+([the steps](adding-a-device.md#the-steps-beken)).
 
 | Device | Firmware name | Version |
 |---|---|---|
@@ -40,6 +42,7 @@ not how a real device's hardware behaves.
 | BASIC-1GSP | `FWSW-01-BASIC1GSP-BK7238` | 1.0.5 |
 | S41 | `FWSW-01-S41-BK7238` | 1.0.6 |
 | T6-3C | `FWSW-06-SWITCHES-BK7238` | 1.0.3 |
+| [Orb Socket](../devices/sonoff-ws01tpf-e/README.md) (WS01TPF-E) | `FWSW-01-WS01-BK7238` | 1.0.4 |
 
 ### Adding a device from a pin map
 
@@ -47,7 +50,7 @@ A firmware that comes up is not enough: OpenBeken and ESPHome need the
 device's pins, which are never guessed. The Basic Gen5 was added from a published map,
 [one post](https://www.elektroda.com/rtvforum/topic4167932.html) and OpenBeken's
 list; [its page](../devices/sonoff-basic-1gs/README.md) says what has been run.
-Three devices stay out for want of one:
+Four devices stay out for want of one:
 
 - **BASIC-1GSP**: no published pin map. It has a meter, and forum titles mention
   a pulse-driven latching relay, which a wrong map could harm.
@@ -55,9 +58,11 @@ Three devices stay out for want of one:
 - **T6**: one unit's pins only, and its touch panel speaks a UART protocol that
   OpenBeken has no driver for
   ([saltech1's ESPHome work](https://github.com/saltech1/esphome-sonoff-t6-uart)).
+- **Orb Socket**: no published pin map. Its strings name a BL0937 meter
+  (`bl0937b`) beside the relay.
 
-The Basic Gen5, S41 and T6 firmware lacks the `uiActive` string that the S61's and
-the BASIC-1GSP's have. A check of such a device back on Sonoff's firmware re-sends
+The Basic Gen5, S41 and T6 firmware lacks the `uiActive` string that the S61's,
+the BASIC-1GSP's and the Orb Socket's have. A check of such a device back on Sonoff's firmware re-sends
 `sledOnline` instead, which has been shown only on the stub.
 
 ### 2 MB devices: on hold
@@ -87,13 +92,13 @@ description strings ([`tools/beken/layouts.py`](../tools/beken/layouts.py)).
 | RF Firmware | `0x3e0000`, `0x1000` | `0x1e0000`, `0x1000` |
 | NET info | `0x3e1000`, `0x1000` | `0x1e1000`, `0x1000` |
 
-The 4 MB table has further entries, the same in all five files: NVS `0x3e2000`,
+The 4 MB table has further entries, the same in all six files: NVS `0x3e2000`,
 `0xb000`; KEY `0x3ed000`, `0x1000`; matter info backup `0x3ee000`, `0x8000`;
 matter info `0x3f6000`, `0x8000`; matter factory info `0x3fe000`, `0x2000`. The OTA
 entry's description is lowercase `ota`.
 
 The files' strings name their stock models: `SN-BK7238-BASICR5-01`,
-`-BASIC1GSP-01`, `-S41-01`, `-T6C3-01`. A register message takes its model
+`-BASIC1GSP-01`, `-S41-01`, `-T6C3-01`, `-WS01-01`. A register message takes its model
 from factory data, not those strings; only the S61's has been seen.
 
 The bootloader holds an RT-Thread FAL table that agrees, and the update files'
