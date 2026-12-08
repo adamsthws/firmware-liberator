@@ -8,9 +8,15 @@
   "labels": [
     "repo"
   ],
+  "comments": [
+    {
+      "text": "Also seen 2026-12-07: repo.test_remote_tree BackupTests.test_stop_ends_a_batch_and_the_runs_it_started_as_process_groups_of_their_own exited 137 instead of 143 once (killed, not terminated), then passed on rerun. Timing-sensitive signal handling.",
+      "timestamp": "2026-12-08T12:41:19Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "Unit tests seen failing once are explained or fixed",
   "type": "bug",
-  "updated_at": "2026-12-08T00:05:55Z"
+  "updated_at": "2026-12-08T12:41:19Z"
 }
