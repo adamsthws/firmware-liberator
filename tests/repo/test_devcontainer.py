@@ -9,6 +9,8 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -561,6 +563,30 @@ class InitScriptTests(unittest.TestCase):
         done = self.run_script(self.checkout)   # waits the script's own 10 seconds
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertTrue(self.host("ssh").is_symlink())
+        self.assertFalse(lock.exists())
+
+    def test_a_lock_changing_hands_is_not_taken_over_however_long_the_wait(self):
+        # Two holders of 6 s each: 12 s of waiting in all, but neither held it
+        # for the 10 s that mark a start that died.
+        self.start()
+        lock = self.checkout / ".git" / "devcontainer-host" / ".lock"
+        lock.mkdir()
+        (lock / "pid").write_text("111\n", encoding="utf-8")
+        seen = []
+
+        def hold():
+            time.sleep(6)
+            (lock / "pid").write_text("222\n", encoding="utf-8")
+            time.sleep(6)
+            seen.append((lock / "pid").read_text(encoding="utf-8") if (lock / "pid").exists() else None)
+            (lock / "pid").unlink()
+            lock.rmdir()
+
+        holder = threading.Thread(target=hold)
+        holder.start()
+        done = self.run_script(self.checkout)
+        holder.join()
+        self.assertEqual((done.returncode, seen), (0, ["222\n"]), done.stderr)
         self.assertFalse(lock.exists())
 
     def test_the_private_folders_are_for_you_alone(self):

@@ -756,8 +756,9 @@ What it mounts, and why (`.devcontainer/devcontainer.json` has the values):
   container start `devcontainer_init.sh` makes each a link to your folder where
   your computer has it, and a private empty folder, kept between starts, where
   it has not. Starts that overlap take turns, by a lock folder (`.lock` in
-  `.git/devcontainer-host`, removed when the start ends; one left by a start
-  that died is taken over after about 10 seconds), and a link already pointing
+  `.git/devcontainer-host`, removed when the start ends; one held by the same
+  start for about 10 seconds, as by a start that died, is taken over, however
+  long a start waited behind others before it), and a link already pointing
   at your folder is left alone.
   You count as a Claude Code user if your computer has `~/.claude`. If you do
   not, the container's Claude Code starts signed out and keeps its files in the private folder (the Claude Code

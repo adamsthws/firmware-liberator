@@ -35,12 +35,21 @@ fi
 host_root="$git_dir/devcontainer-host"
 mkdir -p "$host_root"
 
-# Starts take turns: mkdir is atomic. A start takes well under a second, so a
-# lock still held after about 10 seconds belongs to a start that died; it is
-# taken over, once.
+# Starts take turns: mkdir is atomic, and the start holding the lock writes its
+# PID in it. A start takes well under a second, so a lock one start has held
+# for about 10 seconds belongs to a start that died; it is taken over, once.
+# The wait is counted afresh each time the lock changes hands: starts queued
+# behind many others on a busy computer wait longer than 10 seconds in all,
+# and must not take the lock from a start still running.
 lock="$host_root/.lock"
 tries=0
+holder=
 until mkdir "$lock" 2>/dev/null; do
+    now=$(cat "$lock/pid" 2>/dev/null || true)
+    if [ "$now" != "$holder" ]; then
+        holder=$now
+        tries=0
+    fi
     tries=$((tries + 1))
     if [ "$tries" -gt 100 ]; then
         mv "$lock" "$lock.dead.$$" 2>/dev/null && rm -rf "$lock.dead.$$"
@@ -52,7 +61,9 @@ until mkdir "$lock" 2>/dev/null; do
     fi
     sleep 0.1
 done
-trap 'rmdir "$lock" 2>/dev/null || true' EXIT
+echo $$ > "$lock/pid"
+# Only a start's own lock is let go: one taken over is the new holder's.
+trap '[ "$(cat "$lock/pid" 2>/dev/null)" = $$ ] && rm -f "$lock/pid" && rmdir "$lock" 2>/dev/null || true' EXIT
 trap 'exit 1' HUP INT TERM
 
 # prepare NAME FOLDER: make $host_root/NAME what the container mounts for FOLDER.
