@@ -15,11 +15,15 @@
     {
       "text": "Sweep 2026-12-07: answered and decided, keep bekensim. Left: write the numbers into the docs. The speed build itself is fw-liberator-gzf.",
       "timestamp": "2026-12-08T00:06:13Z"
+    },
+    {
+      "text": "The answer and its numbers are in the docs: commit 643631ac1 (Docs: bekensim's measured speed, tmpfs flash, fake clocks starting at 0) adds 'How fast it runs' to tools/bekensim/README.md - the measured rate on the S61 firmware (44-47 M instructions a second, 64 M without hooks), the profile (decode and fetch about two thirds, the PC watch about a fifth, devices under 1%), why the device's instruction-counted clock rather than the engine limits the Beken path, estimated speed-ups, the ESP8266 backend's per-instruction device servicing, and why QEMU machines would be months per chip. The user's decision (2026-11-30, recorded in fw-liberator-gzf): keep bekensim and do the speed work first; that work is fw-liberator-gzf.",
+      "timestamp": "2026-12-08T00:25:29Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "Answer whether bekensim can run as fast as QEMU, or QEMU can take bekensim's machines",
   "type": "research",
-  "updated_at": "2026-12-08T00:06:13Z"
+  "updated_at": "2026-12-08T00:25:29Z"
 }
