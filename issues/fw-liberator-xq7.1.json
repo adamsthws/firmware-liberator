@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [
     "fw-liberator-xq7.2",
@@ -18,8 +18,8 @@
   ],
   "parent": "fw-liberator-xq7",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "S26R2: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-08T20:26:12Z"
+  "updated_at": "2026-12-08T22:39:22Z"
 }
