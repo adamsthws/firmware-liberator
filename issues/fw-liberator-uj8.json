@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:50Z",
+  "description": "Releases up to 3.1.0 send BASICR4/MINIR4 whole readouts whose ais SDK records are not scrubbed. ESP32 readouts sent before the made-up eFuse MAC carry the device's real MAC. Neither was decided: refusing such readouts by tool version or scrub flag, and scrubbing, deleting or keeping the stored ones. Done when: decided, and the API and the stored readouts match the decision. Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-uj8",
+  "labels": [
+    "espressif",
+    "security",
+    "website"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "Readouts that older releases send unscrubbed are refused, and those already stored are cleaned",
+  "type": "task",
+  "updated_at": "2026-12-08T00:05:50Z"
+}
