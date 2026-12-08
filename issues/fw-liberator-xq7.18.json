@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T20:26:06Z",
+  "description": "POWR320D (POW Elite 20A) (devices/sonoff-pow-elite-20a/), firmware model SN-ESP32D0-POWR3-01, the same as the POW Elite 16A (POWR316D), a kind already read out and converted in the emulator; first-stage readouts showed version 1.2.0. Sonoff's firmware drives its latching relay (GPIO2 on, GPIO4 off) when GPIO23 reads high: its board leaves GPIO23 to the pull-up, where the 316D holds it low. Steps: a test copy in public_dump.py on the shared firmware's flash (the POW Elite's or TH Elite's public dump, with eWeLink's update for it) with the emulated board as this model's (board.py), a kind with status readout-wanted and product_model_decides, a readout run in the emulator that leaves it on its Sonoff firmware, its page off devices/listed.json. Done when: its status is readout-wanted, proven in the emulator, with tests.",
+  "id": "fw-liberator-xq7.18",
+  "labels": [
+    "emulator",
+    "espressif"
+  ],
+  "parent": "fw-liberator-xq7",
+  "priority": 2,
+  "status": "open",
+  "title": "POWR320D: Readout wanted, on its sibling's firmware",
+  "type": "task",
+  "updated_at": "2026-12-08T20:26:06Z"
+}
