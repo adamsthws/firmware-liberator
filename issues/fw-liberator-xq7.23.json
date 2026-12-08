@@ -9,9 +9,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "Settled 2026-12-08 (52aac93ef): its 3.6.0 update holds two records, NCP-2652P 2.7.20 (the CC2652P radio) then SN-NG-ZBP-01 (the ESP32 app, built with the same ESP-IDF v4.1.1-351 as the POW Elite's, not signed). The updater sets its record count to 2 unconditionally (movi.n a3, 2 at 0x400d9a68, before any branch), naming the radio's record first, so the installer's single record is turned down, as the NSPanel's three-record check does. Lead: Sonoff's own radio firmware is in its file, so a two-record file could carry it unchanged as record 0; whether the radio is rewritten, and safely, needs a real gateway (no CC2652P in the emulator). FlashDumps publishes 3.5.1, usable for a public test copy. Follow-up: the child filed for a real gateway.",
+      "timestamp": "2026-12-08T21:07:36Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "[RESEARCH] ZBBridge-P: whether its ESP32 (the Wi-Fi side of the gateway) takes the Espressif route",
   "type": "research",
-  "updated_at": "2026-12-08T20:26:07Z"
+  "updated_at": "2026-12-08T21:07:36Z"
 }
