@@ -56,11 +56,15 @@
     {
       "text": "2026-12-08: review round 4 fixed (fresh Opus), all 6, none rejected: SF1 ensure retries exclusive once after waiting for the other maker; N1 MAKER_WAIT 3 h, a test holds it above ADMIT_WAIT plus each maker's run limit; N2 COPIED_ROUTES/copied_starts: every locally copied start is exempt from the account checks (update\u003etasmota still refused under NO_CLOUD, since it fetches from GitHub), docs/testing.md agrees; N3 dead recipe_problems removed, whose() named once per suite; N4 docstring; N5 Beken makers share one crew. Rebased onto main f87f199bf: 151463e1f 22f768266 7b5a8841f b1f0a1fa3 09d331584 (backup/gate-blind-spots-before-review4-fixes-2026-12-08). Unit suite 7697 OK exit 0, lint exit 0. Orchestrator reviewed this diff: sound. Next: the single proof run (Sonnet) on 09d331584.",
       "timestamp": "2026-12-08T19:45:16Z"
+    },
+    {
+      "text": "2026-12-08: PROOF of 09d331584 (Sonnet, stub cloud). PASS: (1) gate lists deterministic, touch no copy or start: S60 wide 1301/small 112, S61 wide 700/small 61, POW Elite small 108; (3) --no-prep refuses at once on all three, fetches nothing, writes no results; (4) a changed recipe remakes only that start; a changed source flash remakes only its copy (made-from); (5) a kill mid-make loses the ready start nothing, next batch recovers and runs; (6) a second batch of one device waits ~11 min for the first's making then runs without remaking; S60 and POW Elite making side by side touch only their own starts; (7) lock, recover() scope, made-from and cover checks each fail their tests when broken. (2) small gates from empty trees, each making all its own starts: S60 112 = 111 PASS + 1 EXPECTED-BRICK (D5w@inside deviceoff-1, known); S61 61/61 PASS; POW Elite: test copy and 7 starts made by the batch in ~10 min per tree, 107 rows = 105 PASS + 1 EXPECTED-BRICK + 1 NOT-REACHED. Findings: A) the gate's POW Elite list ('list gate small --kind', 108 ids) is not the device's own list (107; no R1self/S1self, since the classic copy runs Sonoff from ota_0, so the installer never copies itself): R1self is dropped by a batch, S1self is NOT-REACHED. Base f87f199bf drops the same ids on the device, but the --kind list is new here. B) a batch computes its scenario set before the missing test copy is made, so a fresh tree runs S1self and a second batch does not. C) Beken's --no-prep refusal says the dump 'is fetched first', reading as if it would be. Seen once, unexplained: installer\u003esonoff:R1sel@before:deviceoff-1 FAIL-CHECKS (meter did not confirm the switch) on the POW Elite's first run twice, PASS on rerun and on base. Not live-proved: the .sealed swap window (unit tests only); the real cloud. Results under captures/emulation/kept/*g09*. Decision: A and B are this change's (the gate list must equal what the device runs), so a fresh fix round, then re-prove the POW Elite list and its list/run agreement.",
+      "timestamp": "2026-12-08T22:38:56Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The parity gate covers its blind spots",
   "type": "task",
-  "updated_at": "2026-12-08T19:45:16Z"
+  "updated_at": "2026-12-08T22:38:56Z"
 }
