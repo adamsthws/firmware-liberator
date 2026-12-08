@@ -24,11 +24,15 @@
     {
       "text": "2026-12-08: review round 1 fixed, all 21 findings (none rejected). Branch rebased onto main dd2ff7861 and rebuilt as 5 commits: eee909e6a saved_starts (ensure, Needs, starts, replace/put_in_place under a temporary name, bounded MAKER_WAIT, CANNOT/NO_MAKER), 1d90395ec Beken batch, c427ffba4 Espressif batch (one start_of; NO_CLOUD refusal; update starts record their earlier release), e5e43a6ff remote_tree prep, eb6b771c2 fault_gate (cover seeded with the routine list's values; LIST_LIMIT 600 s; 'situation' facet removed). Unit suite 7645 tests OK exit 0; lint.py on the 17 changed files exit 0. Wide-gate extras now S60 50, S61 55. Deliberate exception to S3: 'list gate' still makes a missing classic test copy, because its list needs the kind from the copy's record. Backups to delete: backup/gate-blind-spots-before-{folding-2026-12-05,rebase-2026-12-06,review-fixes-2026-12-06,rebase-2026-12-08}. Next: review round 2.",
       "timestamp": "2026-12-08T17:55:37Z"
+    },
+    {
+      "text": "2026-12-08: review round 2 (on eb6b771c2): 2 bugs, 9 should-fix, 9 nits, all sent to the builder. Bugs: (1) standalone prep/prep-update take no per-device lock, so they can swap a start under a running batch; (2) Espressif needed_starts does not close over sources (after-D5 needs the stock start, nobackup needs the converted Tasmota start). Should-fix: stock/after-D5 starts have no recipe (staleness unseen); put_in_place not crash-safe between its two renames; Beken needs() fetches the dump before refusing; public_dump.make_missing runs before refusals (raw URLError offline, mkdir race, half-made copy counted as made); 'list gate' must NOT make a test copy, so take the kind by key (round 1's exception rejected); the exclusive lock is held across unbounded emulator admission; the installs recipe includes 'earlier', which over-invalidates; missing tests (NO_ACCOUNT, crash window, standalone lock, closure, --no-prep fetching nothing) and docs to match; fault_gate.lists accepts an empty list. Nits 12-20: wording, --first-instance in the suggested command, double prep_crew, an unbounded LOCK_SH, variant str() merging 1 and '1', run_start duplicating replace, one ensure_starts style, stale .making/.old cleanup.",
+      "timestamp": "2026-12-08T18:08:21Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The parity gate covers its blind spots",
   "type": "task",
-  "updated_at": "2026-12-08T17:55:37Z"
+  "updated_at": "2026-12-08T18:08:21Z"
 }
