@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:50Z",
+  "description": "Sonoff's stock S60 keeps a 3250 W overload threshold and a 14 A current limit; the ESPHome configs default to 3500 W with no current limit. The maintainer asked for this. Done when: each metering device's default threshold matches its stock firmware's, with a current limit where stock has one, documented on the device pages. Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-ye9",
+  "labels": [
+    "esphome",
+    "espressif"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "The ESPHome configs' overload default follows Sonoff's own: 3250 W and 14 A",
+  "type": "feature",
+  "updated_at": "2026-12-08T00:05:50Z"
+}
