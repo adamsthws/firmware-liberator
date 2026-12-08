@@ -29,7 +29,13 @@ The stock model a firmware gives itself is `E32-MSW-NX` on the NSPanel,
 `E32-2SW-P0` on the Dual R3 and `ESP32D0-MSW-T5` on the M5. The POW Elite
 shares its stock model with the POW Elite 20A (POWR320D), which is wired
 differently, and the TH Elite shares its own with the THR316D, so a device
-kind in the tool can let the eWeLink product model decide which it is.
+kind in the tool can let the eWeLink product model decide which it is. Each
+pair also shares its firmware, which tells the two apart only on the POW
+Elite: it reads GPIO23 at start-up and drives one model's relay or the
+other's ([how](../devices/sonoff-pow-elite/README.md#which-relay-sonoffs-firmware-drives)).
+The TH Elite's drives both models' relays on every switch, the THR316D's
+GPIO21 and the THR320D's latching pair, with no pin read
+([how](../devices/sonoff-th-elite/README.md#which-relay-sonoffs-firmware-drives)).
 
 ### Locked devices
 

@@ -19,7 +19,7 @@ esphome:
   name_add_mac_suffix: true
   project:
     name: liberator.sonoff-th-elite
-    version: "2026.10.0-4"
+    version: "2026.10.0-5"
   on_boot:
     # Tasmota holds its output pins through a software restart, and the install
     # ends with one: release them before anything drives them.
@@ -61,14 +61,15 @@ packages:
   wifi: !include ../shared-esphome/wifi-esp32.yaml
   relay: !include {file: ../shared-esphome/relay.yaml, vars: {relay: relay, name: "Relay", default: "false", countdown: "Countdown"}}
 
-# The main relay latches: a pulse on one pin turns it on, a pulse on the other
-# off. Both on together overheats the device within minutes: each is interlocked
+# The main relay latches: a pulse on GPIO22 turns it on, a pulse on GPIO19
+# off, as Sonoff's firmware pulses them (devices/sonoff-th-elite/README.md).
+# Both on together overheats the device within minutes: each is interlocked
 # with the other, off at start, and on for half a second at most.
 switch:
   - platform: gpio
     id: relay_on_pin
     internal: true
-    pin: GPIO19
+    pin: GPIO22
     restore_mode: ALWAYS_OFF
     interlock: [relay_off_pin]
     interlock_wait_time: 100ms
@@ -78,7 +79,7 @@ switch:
   - platform: gpio
     id: relay_off_pin
     internal: true
-    pin: GPIO22
+    pin: GPIO19
     restore_mode: ALWAYS_OFF
     interlock: [relay_on_pin]
     interlock_wait_time: 100ms

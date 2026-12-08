@@ -63,6 +63,11 @@ check.
   the report saying "off: no reading". On every firmware, a device that
   restarted part way through the check and came back with its relay in the
   other state is not read in that state; the run's log says so.
+- On the TH Elite 20A (THR320D), this project's ESPHome now switches the main
+  relay the right way round: on with a pulse on GPIO22, off on GPIO19, as
+  Sonoff's own firmware and the Tasmota template do. Before, switching it on
+  pulsed the pin that turns it off, and the other way round
+  ([why](devices/sonoff-th-elite/README.md#which-relay-sonoffs-firmware-drives)).
 - The Sonoff MINIR4 (MINI Extreme) is now **Supported**: real ones have been
   converted to ESPHome over the air and reported, and in the emulator it
   converts to Tasmota or ESPHome, from either to the other, and back to

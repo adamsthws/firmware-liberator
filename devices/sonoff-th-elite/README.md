@@ -25,7 +25,7 @@ otherwise: the tool converts a device eWeLink calls a THR320D, and no other.
 | Firmware name | `FWSW-E32THR3-THR3-ESP32D0WDV3` |
 | Flash | 4 MB |
 | Stock model | `SN-ESP32D0-THR3-01` |
-| Main relay | latching: a pulse on GPIO19 turns it on, on GPIO22 off. **Both on together overheats the device** |
+| Main relay | latching: a pulse on GPIO22 turns it on, on GPIO19 off. **Both on together overheats the device** |
 | Dry contact | GPIO4 |
 | LEDs | GPIO16, GPIO15, GPIO13, inverted |
 | Display | TM1621: CS GPIO17, data GPIO5, read GPIO23, write GPIO18 |
@@ -34,7 +34,39 @@ otherwise: the tool converts a device eWeLink calls a THR320D, and no other.
 
 Pins from [ESPHome's page](https://devices.esphome.io/devices/sonoff-thr320d/)
 and [Blakadder's template](https://templates.blakadder.com/sonoff_THR320D.html),
-which agree.
+which agree but for the main relay's two pins: ESPHome's page has GPIO19 turn
+it on, while the template, as Tasmota reads a latching pair (`Relay_b2`, the
+higher, for on), has GPIO22. Sonoff's own firmware pulses GPIO22 for on
+([below](#which-relay-sonoffs-firmware-drives)), so the template is right, and
+this project's ESPHome follows it.
+
+### Which relay Sonoff's firmware drives
+
+Sonoff's firmware is the same for the THR320D and the
+[THR316D](../sonoff-th-elite-16a/README.md), and drives both models' relays
+on every switch, with no pin read to tell them apart:
+
+- **On**: GPIO21 high, the THR316D's relay; GPIO22 high, then low again a
+  moment later, the THR320D's latching relay; GPIO4 high; GPIO16, the relay's
+  LED, low.
+- **Off**: GPIO21 low; GPIO19 high, then low again; GPIO4 low; GPIO16 high.
+
+The pulse ends on a one-shot timer, `timerFor20ASw`: of 30 FreeRTOS ticks in
+1.0.2, 75 in 1.3.0. At start-up the firmware does the same from the state it
+kept. Each board has
+only its own relay fitted, so the other's pins drive nothing. GPIO4, the dry
+contact here, follows the main relay in Sonoff's firmware; this project's
+Tasmota and ESPHome switch it on its own, as their sources do.
+
+This was read in the code of the public dump's 1.0.2 and of eWeLink's 1.3.0
+update (`public_copies.py`'s file): the relay's switch, which sets each pin
+through the same two functions (`gpio_set_level` with 1 or 0), and the
+timer's callback, which lowers GPIO22 after on and GPIO19 after off. The one
+`gpio_config` at start-up sets GPIO4, 13, 16, 19, 21, 22 and 27 as outputs.
+The switch branches on nothing but the state asked for: no input pin chooses
+a model, as GPIO23 does in the POW Elite's firmware
+([its page](../sonoff-pow-elite/README.md#which-relay-sonoffs-firmware-drives)).
+1.2.0 is not published, and was not read.
 
 ## Files
 
