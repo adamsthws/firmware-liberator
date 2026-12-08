@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:50Z",
+  "description": "MINIR4 and Dual R3 become Supported in 4.0.0, and .github/readouts.md promises an email to everyone listed. A `readouts.py announce` that sends the emails itself was suggested but not built. Done when: after the release, the listed owners of each newly supported device are emailed. Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-yhp",
+  "labels": [
+    "website"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "Owners who asked are emailed when 4.0.0 supports their device",
+  "type": "task",
+  "updated_at": "2026-12-08T00:05:50Z"
+}
