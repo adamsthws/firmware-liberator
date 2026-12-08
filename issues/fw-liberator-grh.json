@@ -19,11 +19,15 @@
     {
       "text": "From the design notes (esp8266-emulator-design-2026-11-26.md): two parts of the original ESP8266 suite design not in the issue or the repo yet.\n- The brick window as its own verdict: cuts in the one irreducible window (sector 0 erased or half written, per the cut table in docs/espressif-research.md) were meant to end with a known verdict naming that window (proposed BRICKED-EXPECTED), not a FAIL or BRICK, so the window's size is measured by the suite, not guessed. Every other write cut must end on Sonoff's firmware or on the installer and finish (the shared verdict). fault_verdicts has no such verdict today.\n- Cut kinds per write: bekensim's cut-at can stop power before an operation (sector untouched), after the erase and before the program (sector all FF), or mid-program (a page half written); the flash file is then exactly what a real cut leaves. One scenario per write in the plan (each boot-parameter sector write and the flag flip, the clear of 0x1000, app blocks, the first sector at 0x1000, sector 0's erase and each of its pages, and the same on the way back to Sonoff) is the full form; derive the addresses from routes/esp8266/images.py as the issue says. Timed percentage cuts still apply through the control port's power command, so the shared outage and router-off scenarios carry over unchanged.",
       "timestamp": "2026-12-08T00:48:58Z"
+    },
+    {
+      "text": "Where the earlier ESP8266 work lives (maintainers' private files, in the main checkout's captures/ folder):\n- The hand-written driver scripts: captures/esp8266-driver-scripts-2026-12/ (f2r-8266.sh with f2r-start.sh is the latest; x3fix-8266.sh and x3-8266.sh are earlier X3 cut runs; e8266.sh is WPA2/WPA3 own-network runs; qpc-run.sh is Tasmota's quick-power-cycle erase during an upload; upl.sh is a cut upload from inside the container). Read them for the techniques; do not commit them as they are.\n- Their results: captures/emulation/kept/, the folders whose names contain -f2r- and -x3fix- from 2026-12-02 (five runs).\n- The S20's Sonoff app for AUTOFLASH_ESP8266_EMU_APP (unpublished): captures/ewelink-offers/S20-PSA-B01-GL-3.8.2/user1.bin. Copy it to the test machine for the run, and delete the copy when done.",
+      "timestamp": "2026-12-08T11:59:31Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-08T00:48:58Z"
+  "updated_at": "2026-12-08T11:59:31Z"
 }
