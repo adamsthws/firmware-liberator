@@ -1,0 +1,22 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:59Z",
+  "description": "One row for the low-value items; split out any the maintainer takes up: Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-erf",
+  "labels": [
+    "beken",
+    "emulator",
+    "esphome",
+    "espressif",
+    "repo",
+    "upstream",
+    "website"
+  ],
+  "priority": 4,
+  "status": "open",
+  "title": "Parked ideas and small decisions awaiting the maintainer",
+  "type": "task",
+  "updated_at": "2026-12-08T00:05:59Z"
+}
