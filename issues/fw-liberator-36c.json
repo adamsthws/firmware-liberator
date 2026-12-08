@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-08T00:05:58Z",
-  "description": "Five small items: Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "description": "Five small items:\n  - fault_yield.UNTESTED should be built from fault_verdicts.TESTED_NOTHING, and the place of OLD-RUN-FAILED decided;\n  - the Beken emulator's home Wi-Fi literals in fault_suite.py:189 and obk_config.py:74-75 should come from home_wifi;\n  - an attended scenario should check the cut-off-upload hint;\n  - bekensim patches 0002 and 0007 should name the donor an S26R2 (with the next image change, like -f17);\n  - bekensim's temperature channel 9 should be tried on a BK7252N.\n\n  Split these into separate issues if preferred. Done when: each is done, with tests.\nMoved from the maintainers' notes (sweep of 2026-12-07).",
   "id": "fw-liberator-36c",
   "labels": [
     "beken",
@@ -14,5 +14,5 @@
   "status": "open",
   "title": "Small harness duplicates and test gaps are tidied",
   "type": "task",
-  "updated_at": "2026-12-08T00:05:58Z"
+  "updated_at": "2026-12-08T00:18:23Z"
 }
