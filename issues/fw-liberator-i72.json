@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-08T00:05:52Z",
-  "description": "Still open: Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "description": "Still open:\n  - whether real eWeLink accepts an identity rebuilt from the account record, and whether that rebuild matches the real one per model (including ais-SDK factory records);\n  - how an out-of-box Dual R3 is set to relay mode, and what work mode 3 is;\n  - what the BASICR4's GPIO3 input is wired to;\n  - what a real chip's installer answers to `GET /info`.\n\n  Done when: each is answered in docs/espressif-research.md.\nMoved from the maintainers' notes (sweep of 2026-12-07).",
   "id": "fw-liberator-i72",
   "labels": [
     "espressif",
@@ -13,5 +13,5 @@
   "status": "open",
   "title": "Real Espressif devices answer the identity, Dual R3 mode, BASICR4 GPIO3 and installer /info questions",
   "type": "research",
-  "updated_at": "2026-12-08T00:05:52Z"
+  "updated_at": "2026-12-08T00:18:22Z"
 }
