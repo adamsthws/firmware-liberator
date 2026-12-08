@@ -10,9 +10,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "2026-12-08: FlashDumps publishes the Mini R2's ESP8266 update, SONOFF_Mini-R2_(FWSW-01DIY85)_ESP8266_v3.8.1_user1.bin: 3.8.1 is the version three MINI readouts agree on.",
+      "timestamp": "2026-12-08T21:07:37Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "MINI: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-08T20:26:06Z"
+  "updated_at": "2026-12-08T21:07:37Z"
 }
