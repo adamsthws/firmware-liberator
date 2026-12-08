@@ -44,11 +44,15 @@
     {
       "text": "2026-12-08: review round 3 (Opus, whole branch, at 8b308849c): 1 bug, 7 should-fix, 6 nits, plus a simplicity note; verdict: one more fix round before the proof. Bug: saved_starts.recover() scans the whole saved/ folder under one device's lock, so one device's making can delete or swap another device's half-made start (e.g. the S60 and POW Elite gate devices in one tree). Should-fix: two batches of one device: the second gives up 'in use' while the first makes what it needs; update\u003etasmota's recipe ignores its base suite-tasmota; the Beken installer start records no recipe (bridge pin); Beken prep-update inside a batch has no crew and no time limit; Beken prep_update's one legacy tree is shared by every device; a real-cloud making with no .env is not refused quickly; FULL_ONLY lacks 'at'. Nits: docs repeat constants' values; exclusive's cleanup can hide the real error; --no-prep refuses only after waiting; two duplicated bits; the families take slot and lock in opposite orders; public_dump leaves .making-XXXX on a kill. Simplicity: saved_starts' two layers (ensure in folder names; ensure_starts over a 9-callable Needs) could be one; test-only parameters. Findings and repro scripts attached (gate-review3-findings.md, review3-*.py). Next: a fresh Opus fixer.",
       "timestamp": "2026-12-08T18:45:14Z"
+    },
+    {
+      "text": "2026-12-08: review round 3 fixed, all findings plus the simplicity note (none rejected). Rebased onto main 365a8def9; 5 signed commits 5f19b029f 2bfca673b 222b53641 91812b2cd e469e6f73 (backup/gate-blind-spots-before-review3-fixes-2026-12-08 = 8b308849c). Unit suite 7694 OK exit 0; lint exit 0; each new test shown failing when its fix is broken. Notable: recover() scoped to one device; a second batch waits for the first's making then looks again; a start made from another records its source flash's SHA-256 (made-from.sha256) and is remade when that changes (covers update\u003etasmota, nobackup, past-D5); Beken installer start records the bridge pin; Beken prep-update runs under the batch's crew within EARLIER_PREP_LIMIT, one legacy tree per device; the real cloud with no .env is refused at once (presence check only); FULL_ONLY includes 'at'; saved_starts is one layer: ensure(needs, todo, build, again, wait), Needs in the suites' names. Also fixed: tests that left lock files in the real captures/. Expect: starts copied from others before this change are remade once. Next: review round 4 (fresh Opus) of the round 3 changes (git diff 8b308849c..HEAD over the branch's files; main did not touch them).",
+      "timestamp": "2026-12-08T19:20:03Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The parity gate covers its blind spots",
   "type": "task",
-  "updated_at": "2026-12-08T18:45:14Z"
+  "updated_at": "2026-12-08T19:20:03Z"
 }
