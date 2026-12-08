@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-08T00:05:59Z",
-  "description": "One row for the low-value items; split out any the maintainer takes up: Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "description": "One row for the low-value items; split out any the maintainer takes up:\n  - readout review wholly in the admin view (no local token);\n  - API error counters instead of logs;\n  - a Calibration diagnostic sensor in the ESPHome configs;\n  - an ESPHome restart button for restarts;\n  - the Espressif emulator image named after its engine;\n  - the README one-liners on the project's own domain, with an OS picker;\n  - whether an NSPanel that reports no screen takes a one-record update;\n  - the S61's OpenBeken driver and LibreTiny board offered upstream;\n  - more ESP8266 dumps (Mini R2, POW R2, TH, Dual R2) tried in the emulator;\n  - why one in nine macOS runs stopped at the firewall (vague note);\n  - the real-cloud R2 \"did not switch\" and the Dual R3 thing/status read.\n\n  Done when: each is decided, then built or dropped.\nMoved from the maintainers' notes (sweep of 2026-12-07).",
   "id": "fw-liberator-erf",
   "labels": [
     "beken",
@@ -18,5 +18,5 @@
   "status": "open",
   "title": "Parked ideas and small decisions awaiting the maintainer",
   "type": "task",
-  "updated_at": "2026-12-08T00:05:59Z"
+  "updated_at": "2026-12-08T00:18:23Z"
 }
