@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:52Z",
+  "description": "Still open: Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-i72",
+  "labels": [
+    "espressif",
+    "ewelink"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "Real Espressif devices answer the identity, Dual R3 mode, BASICR4 GPIO3 and installer /info questions",
+  "type": "research",
+  "updated_at": "2026-12-08T00:05:52Z"
+}
