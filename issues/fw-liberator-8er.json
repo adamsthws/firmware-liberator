@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-08T00:05:52Z",
-  "description": "Two failures that passed on a rerun are unexplained: Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "description": "Two failures that passed on a rerun are unexplained:\n  - back on eWeLink after a cut send and a restart, the stock device sometimes ignores the next update command;\n  - twice, after a short outage in the first send to ESPHome, every later installer download stalled.\n\n  Done when: each cause is fixed, or explained in docs/testing.md.\nMoved from the maintainers' notes (sweep of 2026-12-07).",
   "id": "fw-liberator-8er",
   "labels": [
     "emulator",
@@ -13,5 +13,5 @@
   "status": "open",
   "title": "The Espressif fault suite's ignored update command and stalled installer downloads are explained",
   "type": "research",
-  "updated_at": "2026-12-08T00:05:52Z"
+  "updated_at": "2026-12-08T00:18:22Z"
 }
