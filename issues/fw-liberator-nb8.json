@@ -14,6 +14,10 @@
     {
       "text": "From the design notes (decisions-for-user-2026-11-26.md): the state of the live database for the migrations step.\n- On 2026-11-30 the maintainer said the last migration applied to the live database was 0006, before the 3.3.0 push. 0007 (home_wifi) was therefore edited in place, with 'wpa2-pmf' and 'esp8266' folded into its comment. Before applying, confirm the live database still ends at 0006.\n- The order: apply the migrations (cloudflare_settings.py apply, which the maintainer runs), deploy the API, then release.",
       "timestamp": "2026-12-08T00:48:59Z"
+    },
+    {
+      "text": "From the design notes (decisions-overnight-2026-11-27.md):\n- 0008 (esp8266_boot), 0009 (esp8266_tasmota) and 0010 (esp8266_esphome) are unreleased too, and 0008 and 0010 were edited in place on the grounds that they had never been deployed. All of 0007-0010 go before a 4.0.0 tool sends the WPA3 refusal count and the ESP8266 report fields.\n- The bekensim image (autoflash-bekensim-emu) is first published by the image workflow on the push. Check that it ran and that its tag matches image.sh tag.",
+      "timestamp": "2026-12-08T00:48:59Z"
     }
   ],
   "priority": 2,
