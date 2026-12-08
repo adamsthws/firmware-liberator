@@ -52,11 +52,15 @@
     {
       "text": "2026-12-08: review round 4 (fresh Opus, round 3's changes) at e469e6f73: 0 bugs, 1 should-fix, 5 nits; all round 3 findings confirmed fixed with no new bugs; verdict ready to prove. SF1: a batch converting its shared lock to exclusive can lose it to a standalone prep, then refuse Busy though nothing holds the lock any more (try exclusive once more). Nits: MAKER_WAIT (1 h) shorter than Beken EARLIER_PREP_LIMIT (100 min) and a stale comment; the no-.env exemption and docs/testing.md disagree (update\u003etasmota copy vs nobackup copy); recipe_problems used only by its test while Espressif start_problems repeats it, and a Beken expression written three times; a docstring names the removed ensure_starts; Beken starts makes a crew per maker. Decision: fix these in a short fresh-agent round before the single proof run, since the proof must run on the final tree; the orchestrator reviews that small diff.",
       "timestamp": "2026-12-08T19:26:24Z"
+    },
+    {
+      "text": "2026-12-08: review round 4 fixed (fresh Opus), all 6, none rejected: SF1 ensure retries exclusive once after waiting for the other maker; N1 MAKER_WAIT 3 h, a test holds it above ADMIT_WAIT plus each maker's run limit; N2 COPIED_ROUTES/copied_starts: every locally copied start is exempt from the account checks (update\u003etasmota still refused under NO_CLOUD, since it fetches from GitHub), docs/testing.md agrees; N3 dead recipe_problems removed, whose() named once per suite; N4 docstring; N5 Beken makers share one crew. Rebased onto main f87f199bf: 151463e1f 22f768266 7b5a8841f b1f0a1fa3 09d331584 (backup/gate-blind-spots-before-review4-fixes-2026-12-08). Unit suite 7697 OK exit 0, lint exit 0. Orchestrator reviewed this diff: sound. Next: the single proof run (Sonnet) on 09d331584.",
+      "timestamp": "2026-12-08T19:45:16Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The parity gate covers its blind spots",
   "type": "task",
-  "updated_at": "2026-12-08T19:26:24Z"
+  "updated_at": "2026-12-08T19:45:16Z"
 }
