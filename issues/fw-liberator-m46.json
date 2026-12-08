@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T12:41:19Z",
+  "description": "On 2026-12-07 tests leaking into the main checkout replaced .venv/beadwork/bw with a two-line stub that printed its arguments and exited 0. Every bw command, including bw create, then silently did nothing, and nothing flagged it until the issue list came back empty. tools/repo/beadwork/install.py knows the pinned release's SHA-256 (pin.json). Have the session-start hook (tools/repo/beadwork/claude_hooks.py) or the wrapper (tools/repo/bin/bw) check the installed binary against it, cached by size and modification time so it costs nothing on repeat, and refuse with one line naming install.py when it differs. Done when: a stubbed or wrong bw is refused with that line, with a test, and a correct one runs with no visible cost.",
+  "id": "fw-liberator-m46",
+  "labels": [
+    "repo"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "bw refuses to run when the installed binary is not the pinned release",
+  "type": "task",
+  "updated_at": "2026-12-08T12:41:19Z"
+}
