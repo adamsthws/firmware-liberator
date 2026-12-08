@@ -12,7 +12,15 @@ hardware but its CSE7766 meter, which Tasmota and ESPHome both read, so the rest
 of its wiring below is what its sources say, not what was seen. Sonoff's
 firmware 1.0.0 reads the meter too (230.08 V and 99.99 W with the relay on,
 through eWeLink), as the emulated board holds GPIO23 low, the pin by which that
-firmware knows a 316D ([below](#which-relay-sonoffs-firmware-drives)).
+firmware knows a 316D ([below](#which-relay-sonoffs-firmware-drives)). Its
+stock 1.2.0, eWeLink's update for it on the same flash (`public_dump.py
+sonoff-pow-elite --copy 1.2.0`), converts to Tasmota and back to Sonoff's
+firmware, and to ESPHome, every check passed.
+
+**A real one's readout** (stock 1.2.0, release 3.3.0) agreed with all of it: an
+ESP32 revision 3.0 with no PSRAM and 4 MB of flash, the S60's partition
+table and the public dump's bootloader byte for byte, and as its app eWeLink's
+1.2.0 update, byte for byte. Its GPIO23 read low, as a 316D's must.
 
 **Worth checking:** whether the relay, display, button and LEDs work, and what
 the meter reads against a load you know.
@@ -20,14 +28,15 @@ the meter reads against a load you know.
 **What real ones have reported so far** (to release 3.3.0, from the
 [reports runs send](../../docs/what-the-tool-sends.md)): two runs to Tasmota on
 POWR316D on stock 1.2.0, on the same day and the same kind of computer, none
-converted. A readout of one was sent in whole.
+converted. A readout of one was sent in whole ([above](#testing)).
 
 - One stopped for a weak signal (-73 dBm) at committing the new layout (E3),
   nothing written: with 4.0.0 a run goes on at that signal.
 - One, at -82 dBm, committed the new layout (E3) and uploaded official Tasmota
   to its safeboot (F2), then never came back after its settings were reset
   (F4), neither on your Wi-Fi nor on its own network: switch it off and on and
-  start the tool again, which carries the run on.
+  start the tool again, which carries the run on. Its 1.2.0 passes that step in
+  the emulator, so its signal is the likely cause.
 
 ## The device
 
@@ -66,7 +75,8 @@ GPIO18's LED follows the relay either way. So a 316D's board must hold GPIO23
 low, and a 320D's leaves it to the pull-up.
 
 This was seen in 1.0.0's code (the function that reads GPIO23, and the relay's
-switch, which branches on what it found) and in the emulator. With every input
+switch, which branches on what it found), in the emulator, and on a real 316D,
+whose readout read GPIO23 low. With every input
 reading high there, as at first, the firmware pulsed GPIO2 and GPIO4 and never
 raised GPIO13. The emulated load never came on, and the firmware took none of
 the meter's frames that said there was no load, voltage and all: it reported
