@@ -2,6 +2,8 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-08T21:07:36Z",
+  "close_reason": "blocked like the NSPanel (two records, radio first); reason on its page, hardware follow-up filed",
   "created": "2026-12-08T20:26:07Z",
   "description": "First-stage readouts: SN-NG-ZBP-01 1.7.0 to 3.6.0. Its Wi-Fi side is an ESP32; the Zigbee radio is not ours to touch. Done when: whether a readout through the bridge is safe on it is known, and a task filed or the reason recorded on its page.",
   "id": "fw-liberator-xq7.23",
@@ -16,7 +18,7 @@
     }
   ],
   "priority": 3,
-  "status": "open",
+  "status": "closed",
   "title": "[RESEARCH] ZBBridge-P: whether its ESP32 (the Wi-Fi side of the gateway) takes the Espressif route",
   "type": "research",
   "updated_at": "2026-12-08T21:07:36Z"
