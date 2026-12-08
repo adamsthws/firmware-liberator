@@ -10,9 +10,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-i1t",
+  "comments": [
+    {
+      "text": "2026-12-08, from the S26/SV build (branch s26-sv-readout, not yet landed): flash.py now pins the public PSA-B01-GL 3.8.2 app (PSA_USER1/PSA_USER2) and builds by kind with --device, so 'flash.py --device sonoff-s20' already builds the S20 on the published app. Once that lands, this issue is only dropping APP_SETTING, NO_APP and app_given() from tools/espressif/emulator/esp8266/check.py and the S20's need for AUTOFLASH_ESP8266_EMU_APP.",
+      "timestamp": "2026-12-08T22:09:45Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "The S20's emulator copy uses the public S26R1/SV app, and AUTOFLASH_ESP8266_EMU_APP goes",
   "type": "task",
-  "updated_at": "2026-12-08T21:24:54Z"
+  "updated_at": "2026-12-08T22:09:45Z"
 }
