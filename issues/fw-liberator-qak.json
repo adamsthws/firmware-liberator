@@ -8,9 +8,15 @@
   "labels": [
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "From the design notes (decisions-overnight-2026-11-27.md): one more thing a real S20 should confirm.\n- The ESP8266 readout scrub's offsets for the SDK's saved network and PMK fields are inferred, from pvvx's struct and the S26 dump. A fail-loud search for every encoding backs them, but no real S20 has confirmed them. Check that a real S20's scrubbed readout has no Wi-Fi name, password or PMK left.\n- Also from the readout build: the readout's rewrite of the boot parameter (back to user1 before the final restart) is unit-tested only. A real S20 readout should end on Sonoff's firmware after a power cycle.",
+      "timestamp": "2026-12-08T00:48:59Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "A real S20 proves the no-backup way back and the radio calibration finding",
   "type": "research",
-  "updated_at": "2026-12-07T23:48:43Z"
+  "updated_at": "2026-12-08T00:48:59Z"
 }
