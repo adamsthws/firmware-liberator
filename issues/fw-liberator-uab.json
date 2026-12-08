@@ -1,8 +1,6 @@
 {
   "assignee": "",
-  "blocked_by": [
-    "fw-liberator-c0n"
-  ],
+  "blocked_by": [],
   "blocks": [
     "fw-liberator-grh"
   ],
@@ -23,5 +21,5 @@
   "status": "open",
   "title": "The ESP8266 scrubbed readout copy starts in the emulator",
   "type": "task",
-  "updated_at": "2026-12-08T17:22:48Z"
+  "updated_at": "2026-12-08T23:19:41Z"
 }

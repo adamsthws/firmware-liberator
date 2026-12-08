@@ -1,9 +1,7 @@
 {
   "assignee": "Adam Matthews",
   "blocked_by": [],
-  "blocks": [
-    "fw-liberator-uab"
-  ],
+  "blocks": [],
   "created": "2026-12-07T23:24:35Z",
   "description": "The gate blind-spots build (its plan is in the maintainers' notes). Was waiting for host-emulator-cap to land. One at a time with the two ESP8266 items after it. Done when: landed on main. Moved from the queued-work notes (state as of 2026-12-06): check it is still open before starting.",
   "id": "fw-liberator-c0n",
@@ -70,5 +68,5 @@
   "status": "in_progress",
   "title": "The parity gate covers its blind spots",
   "type": "task",
-  "updated_at": "2026-12-08T22:57:23Z"
+  "updated_at": "2026-12-08T23:19:41Z"
 }
