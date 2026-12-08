@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-08T20:26:06Z",
@@ -11,8 +11,8 @@
   ],
   "parent": "fw-liberator-xq7",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "THR316D: Readout wanted, on its sibling's firmware",
   "type": "task",
-  "updated_at": "2026-12-08T20:26:06Z"
+  "updated_at": "2026-12-08T21:13:17Z"
 }
