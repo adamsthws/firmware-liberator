@@ -10,9 +10,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "Landed 2026-12-08: 2a3ae1288 (TH Elite 20A ESPHome relay the right way round: GPIO22 pulsed for on, GPIO19 for off, as Sonoff's firmware and Tasmota do; 2026.10.0-4 in v3.3.0 had it reversed, now -5), 74b20d28e (cloud stub's time-zone answer names its zone, made-up Etc/UTC; TH Elite 1.3.0 crashed without it; POW Elite 1.2.0, Dual R3 1.6.1 and S60 read it too), 51beab7a1 (POW Elite 20A kind, readout-wanted), 8e352fa1f (TH Elite 16A kind), ae71f0c05 (proof results). Proof on s60vm3/s60box: POWR320D and THR316D copies each refuse a conversion at stage 2 (no supported device in the account; nothing written, Sonoff still booting) and read out whole (Accepted POWR320D 1.2.0 / THR316D 1.3.0), back on Sonoff after a power cycle; with status testers-wanted the 20A converts (the refusal shown to fail when broken); emulator_check passes for sonoff-th-elite (with -5), sonoff-pow-elite, sonoff-dualr3, sonoff-s60, each taking the TZ id without a crash. Found: the TH firmware drives both models' relay pins on every switch (no board-ID pin). Unproven: either ESPHome on a real 320D/316D.",
+      "timestamp": "2026-12-08T23:13:15Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "POWR320D: Readout wanted, on its sibling's firmware",
   "type": "task",
-  "updated_at": "2026-12-08T21:13:17Z"
+  "updated_at": "2026-12-08T23:13:15Z"
 }
