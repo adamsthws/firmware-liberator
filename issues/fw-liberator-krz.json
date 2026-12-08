@@ -1,6 +1,7 @@
 {
   "assignee": "",
   "blocked_by": [
+    "fw-liberator-gzf",
     "fw-liberator-xlv"
   ],
   "blocks": [],
@@ -15,5 +16,5 @@
   "status": "open",
   "title": "bekensim offers WPA3/SAE, a PMF-required network and a 'leave the own network' control",
   "type": "feature",
-  "updated_at": "2026-12-07T23:24:38Z"
+  "updated_at": "2026-12-08T00:06:13Z"
 }
