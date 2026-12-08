@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:49Z",
+  "description": "No real Beken device has converted: four real runs on three S61s stopped early. With the user's OK on a real device, a real S61 should do the following: Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-1ek",
+  "labels": [
+    "beken",
+    "esphome",
+    "openbeken"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "A real S61 converts both ways and settles the Beken questions the emulator cannot",
+  "type": "research",
+  "updated_at": "2026-12-08T00:05:49Z"
+}
