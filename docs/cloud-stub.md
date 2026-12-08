@@ -257,6 +257,38 @@ factory-test command `AT+WIFI_RSSI?` cannot be reached over the network.
   `switches` list with error 400.
 - **The S61** asks its time zone after it registers, and closes the channel
   when it is not told.
+- **The TH Elite's 1.3.0** (the TH Elite 16A's test copy) asks its time
+  zone too, and reads its name, `id`, without checking it is there: told a
+  time zone without one, it read through a null pointer and restarted,
+  every ten seconds or so, seen in the emulator.
+
+#### The time zone's name
+
+The stub names its time zone `Etc/UTC` in the answer's `id`. That name is
+made up: what real eWeLink puts there has not been seen (its traffic is
+under TLS), only that firmware reads it as a string. `Etc/UTC` is a valid
+IANA time-zone name for the UTC the rest of the answer gives, and shorter
+than the 30 bytes the firmware below copies of it. Which firmware reads
+`id`, as far as each has been read:
+
+- **The TH Elite's 1.3.0** reads it without checking it is there, and
+  restarts without it (above). Its code has not been read: this comes from
+  the crash in the emulator.
+- **The POW Elite's 1.2.0** (the POW Elite's `--copy 1.2.0` and the POW
+  Elite 20A's test copies) and **the S60's public dump** (the app in its
+  `ota_1`; the one in `ota_0` never asks for a time zone) read `id`
+  first, and drop the whole answer unless it is a string; with one, they
+  copy up to 30 bytes of it, and of `utc`, into their settings. Without
+  `id` they kept no time zone; with it they keep one, a path no emulator
+  run of theirs had taken before the stub gave `id`.
+- **The Dual R3's 1.6.1** does the same: it ignores the answer unless `id`
+  is a string, and copies it as the POW Elite's does.
+- **The MINIR4's 1.2.0, the BASICR4's 1.1.0 and the M5's 1.3.0** read
+  `utc`, `offset`, `dst`, `nextDst` and `nextOffset` but not `id`.
+- **The TH Elite's 1.0.2, the POW Elite's 1.0.0, the POWCT's and the
+  NSPanel's** (their public dumps' own) never ask for a time zone: none
+  holds its keys.
+- **The S61 and the rest** (Sonoff's ESP8266 and Beken firmware): not read.
 
 ### What is changed in the device's flash
 
@@ -308,7 +340,9 @@ client cannot stop the rest.
   `register` gets its `d_seq` back with the heartbeat `config`, and the key
   of the account the device is paired to where the account record names one
   (Sonoff's ESP8266 firmware registers with its own and takes no answer with
-  that in it); `date` the date; a `query` naming `TZ` the time zone (UTC); `update` and anything else
+  that in it); `date` the date; a `query` naming `TZ` the time zone (UTC,
+  with a name in its `id`: [which firmware reads it](#the-time-zones-name));
+  `update` and anything else
   `error:0`. A device silent for longer than twice the heartbeat and 15 s is
   offline.
 - **`GET /dispatch/app`** (the tool) gives the same server for the app side.

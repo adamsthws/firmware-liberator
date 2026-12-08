@@ -89,6 +89,12 @@ SECRET_KEYS = {"apikey", "deviceid", "devicekey", "encrypt_key", "at", "rt",
                "staMac", "password", "token"}
 # A client that connects and then says nothing must not hold a thread for ever.
 REQUEST_TIMEOUT = 30.0
+# The name of the time zone a device asking for its own is told. Made up:
+# what real eWeLink gives here has not been seen, only that firmware reads it
+# as a string, and some restart or drop the answer without it. A valid IANA
+# name for the UTC the rest of the answer gives, under the 30 bytes firmware
+# copies of it (docs/cloud-stub.md#the-time-zones-name).
+TIME_ZONE = "Etc/UTC"
 # What eWeLink answers a token a later sign-in has ended.
 TOKEN_ENDED = {"error": 401, "msg": "Access token authentication error"}
 
@@ -620,8 +626,12 @@ class Stub:
         if action == "query" and isinstance(msg.get("params"), list) and "TZ" in msg["params"]:
             # The S61 asks its time zone after it registers, and closes the
             # channel when it is not told: UTC, no daylight saving to come.
+            # With the zone's name as `id`, a string, which the TH Elite's
+            # 1.3.0 reads without checking it is there, restarting without
+            # it, and others need to keep the answer at all
+            # (docs/cloud-stub.md#the-time-zones-name).
             now = dt.datetime.now(dt.timezone.utc)
-            base["params"] = {"TZ": {"utc": _timestamp(now), "dst": 0, "offset": 0,
+            base["params"] = {"TZ": {"id": TIME_ZONE, "utc": _timestamp(now), "dst": 0, "offset": 0,
                                      "nextDst": _timestamp(now + dt.timedelta(days=365)), "nextOffset": 0}}
             return base
         if action in ("update", "query", "upgrade", "sysmsg"):

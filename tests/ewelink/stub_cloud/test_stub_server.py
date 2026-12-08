@@ -530,6 +530,9 @@ class TimeZoneTests(unittest.TestCase):
         self.assertEqual((tz["dst"], tz["offset"], tz["nextOffset"]), (0, 0, 0))
         self.assertRegex(tz["utc"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$")
         self.assertGreater(tz["nextDst"], tz["utc"])
+        # Its name too: the TH Elite's 1.3.0 restarts without it.
+        self.assertEqual(tz["id"], stub_server.TIME_ZONE)
+        self.assertIsInstance(tz["id"], str)
 
     def test_another_query_is_answered_plainly(self):
         stub = stub_server.Stub("192.0.2.1", 443, 10)
