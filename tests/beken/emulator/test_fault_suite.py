@@ -1631,7 +1631,7 @@ class CheckTests(unittest.TestCase):
                 redirect_stdout(io.StringIO()) as out:
             suite = types.SimpleNamespace(
                 Instance=mock.Mock(return_value=device), OUT=Path(tmp), STATS_DEVICE=kinds.SONOFF_S20,
-                meter_demand=mock.Mock(return_value=None),
+                meter_demand=mock.Mock(return_value=None), identity_problem=mock.Mock(return_value=None),
                 board_inputs=lambda kind: {"buttons": (0,), "switches": ()},
                 inputs_problem=mock.Mock(return_value=None))
             self.assertEqual(fault_suite.check_way(5, ("sonoff>tasmota", "tasmota>sonoff"), suite=suite), 0)
@@ -1640,8 +1640,35 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(device.starts.starting.call_count, 2, "its own restart, as each route's is")
         self.assertEqual([call.args for call in device.name_problems.call_args_list], [("tasmota",), ("sonoff",)])
         self.assertEqual([call.args[1] for call in suite.inputs_problem.call_args_list], ["tasmota", "sonoff"])
+        self.assertEqual([call.args for call in suite.identity_problem.call_args_list],
+                         [({}, "tasmota"), ({}, "sonoff")])
         self.assertEqual({call.kwargs["device"] for call in recorded.call_args_list}, {"sonoff-s20"})
         self.assertIn("PASS  tasmota>sonoff, its button: each press switched its relay", out.getvalue())
+
+    def test_a_way_whose_report_says_the_identity_was_not_kept_has_failed(self):
+        import io
+        import types
+        from contextlib import redirect_stdout
+        from unittest import mock
+        from tools.autoflash import kinds
+        log = "[10:00:00] === run started ===\n[10:00:02]     Checks passed: True\n"
+        device = mock.Mock(all_runs=list, last_state=dict, name_problems=mock.Mock(return_value=[]),
+                           last_log=lambda: log)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite, "converted", return_value=True), \
+                mock.patch.object(fault_suite.emulator_stats, "check_run"), redirect_stdout(io.StringIO()) as out:
+            suite = types.SimpleNamespace(
+                Instance=mock.Mock(return_value=device), OUT=Path(tmp), STATS_DEVICE=kinds.SONOFF_S20,
+                meter_demand=mock.Mock(return_value=None),
+                identity_problem=mock.Mock(return_value="the Sonoff identity not kept (W1 said so)"),
+                board_inputs=lambda kind: {"buttons": (0,), "switches": ()},
+                inputs_problem=mock.Mock(return_value=None))
+            self.assertEqual(fault_suite.check_way(5, ("sonoff>tasmota", "tasmota>sonoff"), suite=suite), 1)
+        self.assertIn("FAIL  sonoff>tasmota: the Sonoff identity not kept (W1 said so)", out.getvalue())
+        suite.inputs_problem.assert_not_called()
+
+    def test_the_beken_route_keeps_no_identity_to_judge(self):
+        self.assertIsNone(fault_suite.identity_problem({"steps": {"W1": {"result": {"identity_kept": False}}}},
+                                                       "openbeken"))
 
     def readout_way(self, kept, read_as, exit_status=0, online=True, copy=None):
         """check_way's readout of the ESP8266 emulator's S20: readout_problems

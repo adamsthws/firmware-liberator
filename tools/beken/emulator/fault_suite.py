@@ -639,6 +639,13 @@ def meter_demand(state: dict, firmware: str) -> str | None:
     return fault_verdicts.run_meter_demand(state, firmware, STATS_DEVICE)
 
 
+def identity_problem(state: dict, firmware: str) -> str | None:
+    """What is wrong with how a run to `firmware` kept the device's Sonoff
+    identity, by its report: nothing, as the Beken route keeps none in the
+    firmware it installs (the ESP8266's check judges its own, check.py)."""
+    return None
+
+
 class Instance:
     """One emulated device, its Wi-Fi and its computer."""
 
@@ -2651,8 +2658,8 @@ def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
     is, this module by default, or another emulator's module of the same
     names, which a check of a device on bekensim runs through this one: its
     Instance (whose name_problems judges the names by its kind), OUT (where
-    its logs go), STATS_DEVICE (its kind), meter_demand, board_inputs and
-    inputs_problem (tools/espressif/emulator/esp8266/check.py, the
+    its logs go), STATS_DEVICE (its kind), meter_demand, identity_problem,
+    board_inputs and inputs_problem (tools/espressif/emulator/esp8266/check.py, the
     ESP8266's), and copy_problem, which judges the readout's kept copy
     with the device off.
     What a run is given and how it is judged stay this module's, for every
@@ -2687,6 +2694,9 @@ def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
                 instance.last_outcome(started))
             if checks:
                 problems.append(checks)
+            kept = None if target == "readout" else suite.identity_problem(instance.last_state(), target)
+            if kept:
+                problems.append(kept)
             print(f"{'FAIL' if problems else 'PASS'}  {route}{': ' + ', '.join(problems) if problems else ''}", flush=True)
             emulator_stats.check_run(suite.OUT, family=suite.STATS_DEVICE.family, device=suite.STATS_DEVICE.key,
                                      route=route, passed=not problems, seconds=round(time.time() - started),

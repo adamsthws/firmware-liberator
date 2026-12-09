@@ -69,6 +69,29 @@ class WaysTests(unittest.TestCase):
         self.assertEqual(check.relay_pin(kinds.SONOFF_DUALR2), 12)
 
 
+class IdentityTests(unittest.TestCase):
+    """A conversion to Tasmota or ESPHome keeps the device's Sonoff identity, as its report says."""
+
+    @staticmethod
+    def state(**kept):
+        return {"steps": {"B1": {"result": {"product": "S20"}}, "L1": {},
+                          **{step: {"result": {"identity_kept": value}} for step, value in kept.items()}}}
+
+    def test_kept_where_each_step_that_says_so_says_it_was(self):
+        self.assertIsNone(check.identity_problem(self.state(I1=True), "esphome"))
+        self.assertIsNone(check.identity_problem(self.state(W1=True, W2=True), "tasmota"))
+
+    def test_not_kept_or_not_said_fails(self):
+        self.assertEqual(check.identity_problem(self.state(W1=False, W2=True), "tasmota"),
+                         "the Sonoff identity not kept (W1 said so)")
+        self.assertEqual(check.identity_problem(self.state(), "esphome"),
+                         "its report says nothing of the Sonoff identity")
+        self.assertEqual(check.identity_problem({}, "tasmota"), "its report says nothing of the Sonoff identity")
+
+    def test_back_on_sonoffs_firmware_none_is_kept(self):
+        self.assertIsNone(check.identity_problem(self.state(), "sonoff"))
+
+
 class InstanceTests(unittest.TestCase):
 
     def test_named_as_esp8266_emu_sh_names_them(self):

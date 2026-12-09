@@ -67,11 +67,21 @@ case's button relay 1 too.
 
 Seen on 9 December 2026, the ESP8266 emulator's whole check
 (`tools/repo/emulator_check.py sonoff-dualr2`) passed, on two emulators,
-with exit status 0: the device read out, then taken to Tasmota and back to
-Sonoff's firmware, and to ESPHome and back, each way passing, its button
-switching relay 1 on every firmware it ends on (on Sonoff's firmware the
-header's GPIO0, [above](#which-pins-sonoffs-firmware-switches); on Tasmota
-and ESPHome the case's GPIO10). Its readout way, as it ran:
+with exit status 0: the device read out, the copy the readout kept started
+on the chip it is sealed for (`copy_problem`), then taken to Tasmota and
+back to Sonoff's firmware, and to ESPHome and back, each way passing,
+each conversion's report saying the device's Sonoff identity was kept in
+the firmware's settings (`identity_problem` in
+[`check.py`](../../tools/espressif/emulator/esp8266/check.py)). On every
+firmware it ended on its button switched relay 1: on Sonoff's firmware
+the header's GPIO0 ([above](#which-pins-sonoffs-firmware-switches)), on
+Tasmota and ESPHome the case's GPIO10. On Tasmota and ESPHome the header's
+GPIO0 and GPIO9 were then pressed twice each, each press switching relay 1
+or relay 2 once, and the relay still so `PUSH_SETTLES` after the button was let
+go; on Tasmota the run's F4 had set them to push buttons
+(`SwitchMode1 3`, `SwitchMode2 3`, each read back). Before the tool took a
+factory record with no `uiid`, its conversions had kept no identity. Its
+readout way, as it ran:
 
 - **The test copy.** The Dual R2's public flash above with the published
   3.8.2 in user1 (`esp8266-emu.sh flash` with

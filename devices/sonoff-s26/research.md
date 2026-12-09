@@ -28,7 +28,9 @@ Seen on 8 December 2026, the ESP8266 emulator's whole check
 (`tools/repo/emulator_check.py sonoff-s26`) passed, on two emulators: the
 device read out, then taken to Tasmota and back to Sonoff's firmware, and to
 ESPHome and back, each way passing, its button switching its relay on every
-firmware it ends on. Its readout way, as it ran:
+firmware it ends on. It passed again on 9 December 2026 with the check
+judging each conversion's report too: each kept the device's Sonoff
+identity in the firmware's settings. Its readout way, as it ran:
 
 - **The test copy.** The S26R2's public flash with the published 3.8.2 above
   in user1 (`esp8266-emu.sh flash` with

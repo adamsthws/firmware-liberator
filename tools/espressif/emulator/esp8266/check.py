@@ -160,6 +160,27 @@ def meter_demand(state: dict, firmware: str) -> str | None:
     return fault_verdicts.run_meter_demand(state, firmware, STATS_DEVICE)
 
 
+# The final firmwares a conversion keeps the device's Sonoff identity in the
+# settings of (esp8266_identity.py: Tasmota's Rule3, ESPHome's preferences),
+# so it can go back to Sonoff's firmware with no backup.
+KEEPS_IDENTITY = ("tasmota", "esphome")
+
+
+def identity_problem(state: dict, firmware: str) -> str | None:
+    """What is wrong with how a run to `firmware` (its state, `state`) kept
+    the device's Sonoff identity: to Tasmota or ESPHome, each step that
+    says identity_kept (helper.identity_kept, tasmota.keep_in_rule) must say
+    it was, and one must say it; None if nothing."""
+    if firmware not in KEEPS_IDENTITY:
+        return None
+    said = {step: result["identity_kept"] for step, done in (state.get("steps") or {}).items()
+            if isinstance(result := (done or {}).get("result"), dict) and "identity_kept" in result}
+    if not said:
+        return "its report says nothing of the Sonoff identity"
+    lost = sorted(step for step, kept in said.items() if not kept)
+    return f"the Sonoff identity not kept ({', '.join(lost)} said so)" if lost else None
+
+
 def board_inputs(kind: kinds.Kind) -> dict[str, tuple[int, ...]]:
     """`kind`'s buttons and wall switches, from its Tasmota template, as the
     Espressif emulator's board has them (board.inputs)."""
