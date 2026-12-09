@@ -2562,6 +2562,13 @@ fail, a scenario spoils more than a run sends (`S1:99`), and to fail then
 convert when tried again, exactly as many (`I1:9`). Only where the installer
 moves itself first (Sonoff's firmware in `ota_1`) is its copy of itself at S1
 refused whole, failing the run at once, so no scenario counts on that move.
+On an ESP8266 the option takes W1, I1 and R1, each write refused by the
+installer as an S60's is, and B2, whose two files are served spoilt while
+the update names the good files' SHA-256: Sonoff's 3.8.2 updater, as read
+from its binary, checks the slot it wrote against that digest and stays on
+Sonoff's firmware on a mismatch, and the run then sends the installer again
+from N1, as it does when a device goes back to Sonoff's firmware
+(`installer.resend_if_gone_back`).
 Each runs on an emulator of its own, `--workers` at once, the longest first,
 an S61's beside an S60's (no more than the computer has cores for, as for every suite,
 `cpu_load.EMULATOR_CORES`).

@@ -57,7 +57,9 @@ SLOT_SIZE = 0x1F0000
 # the device takes it whole but refuses it, its own check of the image failing.
 # I1 asks, for ESPHome, whose every block the helper checks against its hash as
 # it arrives; and a readout, for its reader ("readout"), which Sonoff's updater
-# checks.
+# checks. An ESP8266's steps ask too (routes/esp8266/): W1, I1 and R1 for the
+# installer's writes, and B2, whose files are served spoilt while the update
+# names the good files' SHA-256.
 SPOIL_STEP: str | None = None
 SPOIL_TIMES = 1
 
@@ -66,19 +68,30 @@ class ImageError(ValueError):
     pass
 
 
-def as_sent(ctx: Context, step: str, image: bytes) -> bytes:
-    """`image` as `step` sends it: spoilt, where a test asked for that step's
-    (SPOIL_STEP) and this run has sent it spoilt fewer than SPOIL_TIMES times."""
+def spoil_now(ctx: Context, step: str) -> bool:
+    """Whether `step` sends its image spoilt this time: where a test asked for
+    that step's (SPOIL_STEP) and this run has sent it spoilt fewer than
+    SPOIL_TIMES times. Counted as it says yes."""
     if step != SPOIL_STEP:
-        return image
+        return False
     spoilt_so_far = int(ctx.state.data.get("captures", {}).get(f"{step}.spoilt") or 0)
     if spoilt_so_far >= SPOIL_TIMES:
-        return image
+        return False
     ctx.state.capture(f"{step}.spoilt", spoilt_so_far + 1)
-    spoilt = bytearray(image)
-    spoilt[len(image) // 2] ^= 0xFF
     output.say(f"    The image is spoilt, as asked (--simulate-bad-image {step}): the device will refuse it.")
-    return bytes(spoilt)
+    return True
+
+
+def spoilt(image: bytes) -> bytes:
+    """`image` with one byte in its middle changed."""
+    changed = bytearray(image)
+    changed[len(image) // 2] ^= 0xFF
+    return bytes(changed)
+
+
+def as_sent(ctx: Context, step: str, image: bytes) -> bytes:
+    """`image` as `step` sends it: spoilt where spoil_now says so."""
+    return spoilt(image) if spoil_now(ctx, step) else image
 
 
 def check_app(image: bytes, label: str, chip: chips.Chip = chips.ESP32C3) -> None:

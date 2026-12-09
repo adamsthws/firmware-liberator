@@ -115,6 +115,19 @@ class WriteTests(TasmotaTestCase):
         record = run_record.latest(self.written(RECORD_AT, run_record.SIZE))[2]
         self.assertEqual(record.status, run_record.COMPLETE)
 
+    def test_a_block_spoilt_as_asked_is_refused_and_sent_again_whole(self):
+        # --simulate-bad-image W1: once a run, by the installer's own check.
+        self.on(HIGH, "high")
+        self.run_step("W1", tasmota.step_write, spoil="W1")
+        self.assertEqual((self.ctx.state.data["captures"]["W1.spoilt"], self.refused_as_spoilt()), (1, 1))
+        self.assertEqual(self.written(0, len(FILES["app"])), FILES["app"])
+
+    def test_no_block_is_spoilt_without_the_flag_or_for_another_steps(self):
+        self.on(HIGH, "high")
+        self.run_step("W1", tasmota.step_write, spoil="I1")
+        self.assertEqual(self.refused_as_spoilt(), 0)
+        self.assertNotIn("W1.spoilt", self.ctx.state.data.get("captures", {}))
+
     def test_an_identity_too_long_for_rule3_stops_it_nothing_written(self):
         self.on(HIGH, "high")
         writes = len(self.device.writes)

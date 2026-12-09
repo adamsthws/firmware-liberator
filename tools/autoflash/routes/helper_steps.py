@@ -43,14 +43,17 @@ INSTALLER = "installer"
 
 
 def send_installer(ctx: Context, files: dict[str, bytes], version: str, *, announced: str, sizes: str,
-                   recheck: Callable[[], object] = lambda: None) -> dict[str, Any]:
+                   recheck: Callable[[], object] = lambda: None,
+                   served: dict[str, bytes] | None = None) -> dict[str, Any]:
     """The helper sent to the device through eWeLink as Sonoff's firmware
     takes any update (ota_push.deliver), its `files` by the names the stock
     updater fetches them by - one for every slot (Beken), or one for each
     (the ESP8266) - `version` the helper's own and `announced` what the
     upgrade says it is; `sizes`, how big, for the line it goes with, and
     `recheck`, what is checked once more just before anything reaches the
-    device, refusing it (a resumed run too). The first write: once the device
+    device, refusing it (a resumed run too); `served`, testing only, the
+    bytes served in place of `files`, the update still naming `files`'
+    digests (ota_push.deliver). The first write: once the device
     has it, it restarts into the helper, and there is no going back but the
     way this tool offers. The go-ahead is asked once a run, as Espressif's C2
     asks it; a device busy with an update cut off part way is switched off
@@ -101,7 +104,7 @@ def send_installer(ctx: Context, files: dict[str, bytes], version: str, *, annou
             delivered = ota_push.deliver(
                 account=ctx.ewelink, device_id=device["deviceid"], firmware=files, version=announced,
                 listen_ip=listen_ip, listen_port=port, device_ip=device_ip, wait=DELIVERY_WAIT, check_device=check,
-                say=output.say, live=False, event=output.event)
+                say=output.say, live=False, event=output.event, served=served)
         if delivered.interrupted:
             # Ctrl-C twice, or the window closed, part way: the run stops as
             # asked (cli), the window's closing remembered - not a delivery
@@ -172,17 +175,18 @@ def wait_for_installer(ctx: Context, wait: float) -> None:
             return
 
 
-def reach(ctx: Context) -> Helper:
+def reach(ctx: Context, as_sent: Callable[[Context, str, bytes], bytes] | None = None) -> Helper:
     """The helper on the device: on the home network, its address kept as the
     device's, or on its own network once this computer has joined it, given
     the Wi-Fi there where it can be (installer.reach_bridge, as on every
     Espressif route). One too old to write stops the run: no earlier
     installer runs on these devices. So does a network the firmware the run
     goes to cannot join (wifi_security.require_joinable), before anything of
-    it is written."""
+    it is written. `as_sent`, testing only (a family's images.as_sent): each
+    write's bytes as the step under way sends them, spoilt where a test asks."""
     from tools.autoflash.routes.espressif import installer   # it builds on this module
     host = installer.reach_bridge(ctx)
-    helper = Helper(host)
+    helper = Helper(host, as_sent=functools.partial(as_sent, ctx, ctx.running_step) if as_sent else None)
     try:
         writes = helper.writes()
     except (helper_protocol.HelperError, helper_protocol.Refused) as exc:

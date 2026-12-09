@@ -13,6 +13,7 @@ from tools.autoflash import account, join, kinds, prompts
 from tools.autoflash.errors import Abort
 from tools.autoflash.routes import helper_steps
 from tools.autoflash.routes.esp8266 import images
+from tools.autoflash.routes.espressif import images as espressif_images
 from tools.ewelink.get_device_key import EwelinkError
 from tools.ewelink.query_ota import ota_identity
 
@@ -63,15 +64,20 @@ def step_push(ctx: Context) -> dict[str, Any]:
     B2 sends it (helper_steps.send_installer). The ESP8266 difference: the
     stock updater is offered a file for each app slot, each linked for its
     own, and fetches the one for the slot it is not running from - both from
-    the build, by its record (images.build)."""
+    the build, by its record (images.build). Where a test asks
+    (--simulate-bad-image B2, espressif_images.spoil_now), both are served
+    spoilt while the update names the good files' SHA-256, which Sonoff's
+    updater checks the slot it wrote against."""
     layout = images.LAYOUTS[kinds.of_run(ctx.state).layout]
     found = images.build(layout)
     files = installer_files(found)
+    served = ({name: espressif_images.spoilt(file) for name, file in files.items()}
+              if espressif_images.spoil_now(ctx, "B2") else None)
     return helper_steps.send_installer(
         ctx, files, found.version, announced=found.version,
         sizes=f"{max(map(len, files.values())):,} bytes, one for each app slot",
         # Read again just before it goes, a resumed run too: the build may have changed.
-        recheck=lambda: images.build(layout))
+        recheck=lambda: images.build(layout), served=served)
 
 
 def installer_files(found: images.Build) -> dict[str, bytes]:

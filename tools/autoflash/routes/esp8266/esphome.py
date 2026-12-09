@@ -36,7 +36,8 @@ from tools.autoflash.errors import Abort
 from tools.autoflash.routes import helper_steps
 from tools.autoflash.routes.esp8266 import helper, images
 from tools.autoflash.routes.espressif import images as espressif_images
-from tools.autoflash.routes.helper_steps import facts, found_running, reach, said_cut_off
+from tools.autoflash.routes.esp8266.helper import reach
+from tools.autoflash.routes.helper_steps import facts, found_running, said_cut_off
 from tools.espressif import esp8266_boot, esp8266_identity
 
 if TYPE_CHECKING:

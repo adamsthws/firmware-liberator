@@ -165,6 +165,38 @@ class FilePerNameTests(unittest.TestCase):
         # Of the file it fetches; none fetched, the largest it may.
         self.assertEqual((delivered.bytes_served, delivered.size), (0, 80))
 
+    def deliver_served(self, files, **served):
+        """deliver() as autoflash calls it, the command it sends and the
+        files its server serves: none fetched."""
+        cloud, servers, made = FakeCloud([]), [], ota_push.FirmwareServer
+        device = {"deviceid": "1000000000", "apikey": "a", "online": True, "params": {"fwVersion": "3.8.2"},
+                  "extra": {"model": "M"}}
+
+        def server(*args, **kwargs):
+            servers.append(made(*args, **kwargs))
+            return servers[-1]
+
+        with mock.patch.object(ota_push, "get_devices", return_value=[device]), \
+                mock.patch.object(ota_push, "select_device", return_value=device), \
+                mock.patch.object(ota_push, "app_socket", return_value=cloud), \
+                mock.patch.object(ota_push, "wait_for_turn", return_value=False), \
+                mock.patch.object(ota_push, "FirmwareServer", side_effect=server):
+            ota_push.deliver(
+                account=ota_push.Account(lambda: ("eu", {"at": "t"})), device_id="1000000000", firmware=files,
+                version="9", listen_ip="127.0.0.1", listen_port=0, device_ip="127.0.0.1", wait=0.3,
+                say=lambda _line: None, live=False, **served)
+        return [entry["digest"] for entry in cloud.sent[0]["params"]["binList"]], servers[0].files
+
+    def test_served_other_bytes_the_command_still_names_the_files_digests(self):
+        # autoflash's --simulate-bad-image B2 on an ESP8266: the device is
+        # told to expect the good files, and fetches others.
+        files = {"user1.bin": b"1" * 64, "user2.bin": b"2" * 80}
+        spoilt = {"user1.bin": b"1" * 63 + b"x", "user2.bin": b"2" * 79 + b"x"}
+        good = [hashlib.sha256(files[name]).hexdigest() for name in ("user1.bin", "user2.bin")]
+        self.assertEqual(self.deliver_served(files, served=spoilt), (good, spoilt))
+        # Not given, what is served is what the digests are of.
+        self.assertEqual(self.deliver_served(files), (good, files))
+
     def test_a_delivery_says_how_big_the_file_it_fetched_is(self):
         server = self.serve({"user1.bin": b"1" * 64, "user2.bin": b"2" * 80})
         self.fetch(server, "user1.bin")

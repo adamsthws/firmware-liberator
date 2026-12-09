@@ -356,7 +356,8 @@ def deliver(*, account: Account, device_id: str,
             check_device: Callable[[dict[str, Any], str], None] | None = None,
             say: Callable[[str], None] = print, live: bool | None = None,
             event: Callable[..., None] | None = None,
-            abandoned: Callable[[], bool] = lambda: False) -> Delivery:
+            abandoned: Callable[[], bool] = lambda: False,
+            served: Mapping[str, bytes] | None = None) -> Delivery:
     """Send `firmware` to the device `device_id` through eWeLink, as `version` of
     its model: one file under each of `names`, or a file per name, each with
     its own SHA-256 (files_of), of which the device fetches one.  `check_device(device, model)` may refuse the device (EwelinkError)
@@ -366,6 +367,10 @@ def deliver(*, account: Account, device_id: str,
     sends the command again ("resent", attempt=N) - autoflash's output.event.
     `abandoned()`: true once there is no one left to serve for - the tool that
     started serve_tasmota_ota.py gone (hostsys.parent_gone); serving stops.
+    `served`, testing only (autoflash's --simulate-bad-image): the bytes
+    served under each name in place of `firmware`'s, the command still
+    naming `firmware`'s digests, so the device fetches other bytes than it
+    is told to expect.
     Failures before the command goes out leave `sent` False: the device was
     never asked for anything.  Ctrl-C after every byte was served is a
     delivery completed; before, one interrupted."""
@@ -407,7 +412,8 @@ def deliver(*, account: Account, device_id: str,
 
         files = files_of(firmware, names)
         digests = {name: hashlib.sha256(file).hexdigest() for name, file in files.items()}
-        server = FirmwareServer((listen_ip, listen_port), files, device_ip, say, live=live)
+        server = FirmwareServer((listen_ip, listen_port), files if served is None else files_of(served, names),
+                                device_ip, say, live=live)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         base_url = f"http://{listen_ip}:{listen_port}"

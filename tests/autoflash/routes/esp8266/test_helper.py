@@ -19,7 +19,7 @@ from tests.espressif.test_esp8266_identity import FACTORY
 from tests.espressif.test_esp8266_stores import KEY, SETTINGS, app
 from tools.autoflash import errors, helper_protocol, hostsys, output, plans, prompts, records, run_record
 from tools.autoflash.routes import helper_steps
-from tools.autoflash.routes.espressif import installer
+from tools.autoflash.routes.espressif import images as espressif_images, installer
 from tools.autoflash.routes.esp8266 import helper, images
 from tools.autoflash.state import DONE
 from tools.espressif import esp8266_boot, esp8266_stores
@@ -169,6 +169,62 @@ class Esp8266HelperTestCase(Esp8266TestCase):
         server, self.host = serve(device)
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
+
+    def run_step(self, step, run, spoil=None):
+        """`run`, the step `step`, with --simulate-bad-image `spoil` or none."""
+        self.ctx.running_step = step
+        self.before = (self.device.requests.count(("POST", "/write")), len(self.device.writes))
+        with mock.patch.object(espressif_images, "SPOIL_STEP", spoil):
+            return run(self.ctx)
+
+    def refused_as_spoilt(self):
+        """How many writes the stand-in refused in the last run_step, their
+        bytes not those their SHA-256 named: posted, not written."""
+        posted, written = self.before
+        return self.device.requests.count(("POST", "/write")) - posted - (len(self.device.writes) - written)
+
+
+class ReachTests(Esp8266HelperTestCase):
+    """The installer reached with its writes spoilt where a test asks for the
+    step under way's (--simulate-bad-image): the ESP8266's alone."""
+
+    def test_its_writes_are_spoilt_once_where_the_step_under_way_is_asked(self):
+        self.ctx.running_step = "W1"
+        data = bytes(range(256)) * 4
+        with mock.patch.object(espressif_images, "SPOIL_STEP", "W1"):
+            reached = helper.reach(self.ctx)
+            spoilt, again = reached.as_sent(data), reached.as_sent(data)
+        self.assertEqual([at for at in range(len(data)) if spoilt[at] != data[at]], [len(data) // 2])
+        self.assertEqual(again, data)
+        self.assertEqual(self.ctx.state.data["captures"]["W1.spoilt"], 1)
+
+    def test_its_writes_go_whole_without_the_flag_or_for_another_steps(self):
+        self.ctx.running_step = "W1"
+        data = bytes(range(256))
+        for spoil in (None, "I1"):
+            with self.subTest(spoil=spoil), mock.patch.object(espressif_images, "SPOIL_STEP", spoil):
+                self.assertEqual(helper.reach(self.ctx).as_sent(data), data)
+        self.assertNotIn("W1.spoilt", self.ctx.state.data.get("captures", {}))
+
+    def test_only_the_steps_it_claims_have_their_writes_spoilt(self):
+        # --simulate-bad-image names W1, I1 and R1 on an ESP8266: any other
+        # step's writes - L1's moves of the installer itself, N1's record -
+        # go as they are, asked or not.
+        from tools.autoflash.routes import esp8266 as routes
+        self.assertEqual(helper.SPOILT_WRITES, ("W1", "I1", "R1"))
+        steps = {name for firmware in routes.FIRMWARES for source in routes.SOURCES if source != firmware
+                 for name, _, _ in routes.steps_for(firmware, source)}
+        self.assertLessEqual(set(helper.SPOILT_WRITES), steps)
+        for step in sorted(steps - set(helper.SPOILT_WRITES)):
+            self.ctx.running_step = step
+            with self.subTest(step=step), mock.patch.object(espressif_images, "SPOIL_STEP", step):
+                self.assertIsNone(helper.reach(self.ctx).as_sent)
+
+    def test_the_shared_reach_spoils_nothing(self):
+        # A Beken device's steps spoil their images themselves (as_written).
+        self.ctx.running_step = "W1"
+        with mock.patch.object(espressif_images, "SPOIL_STEP", "W1"):
+            self.assertIsNone(helper_steps.reach(self.ctx).as_sent)
 
 
 class InstallerCheckTests(Esp8266HelperTestCase):
@@ -358,6 +414,12 @@ class LinkTests(Esp8266HelperTestCase):
         writes = len(self.device.writes)
         self.assertEqual(helper.step_link(self.ctx)["plan"], "high")
         self.assertEqual(len(self.device.writes), writes)
+
+    def test_its_moves_are_never_sent_spoilt(self):
+        # --simulate-bad-image L1 is no step's image the helper refuses.
+        self.assertEqual(self.run_step("L1", helper.step_link, spoil="L1")["plan"], "high")
+        self.assertEqual(self.refused_as_spoilt(), 0)
+        self.assertNotIn("L1.spoilt", self.ctx.state.data.get("captures", {}))
 
     def test_from_user1_it_goes_straight_to_the_high_link(self):
         self.device.running = 0x1000

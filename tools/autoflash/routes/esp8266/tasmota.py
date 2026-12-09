@@ -49,7 +49,8 @@ from tools.autoflash.helper_protocol import Helper
 from tools.autoflash.routes import helper_steps, resend
 from tools.autoflash.routes.esp8266 import helper, identity, images
 from tools.autoflash.routes.espressif import helper as espressif_helper, tasmota as espressif_tasmota
-from tools.autoflash.routes.helper_steps import facts, found_running, reach, said_cut_off
+from tools.autoflash.routes.esp8266.helper import reach
+from tools.autoflash.routes.helper_steps import facts, found_running, said_cut_off
 from tools.autoflash.runs import ROOT
 from tools.espressif import chips, esp8266_boot, esp8266_identity, esp8266_seal, esp8266_tasmota, tasmota_release
 from tools.espressif.sonoff_identity import Identity, IdentityError

@@ -118,6 +118,13 @@ class WriteTests(EsphomeTestCase):
         self.assertEqual(failures.class_of(stopped.exception), "preparation")
         self.assertEqual(len(self.device.writes), writes)
 
+    def test_a_block_spoilt_as_asked_is_refused_and_sent_again_whole(self):
+        # --simulate-bad-image I1: once a run, by the installer's own check.
+        self.on(HIGH, "high")
+        self.run_step("I1", esphome.step_write, spoil="I1")
+        self.assertEqual((self.ctx.state.data["captures"]["I1.spoilt"], self.refused_as_spoilt()), (1, 1))
+        self.assertTrue(imprint.derived_from(self.written(0, len(IMAGE)), IMAGE))
+
     def test_done_again_once_esphome_answers_it_writes_nothing(self):
         self.on(HIGH, "high")
         writes = len(self.device.writes)

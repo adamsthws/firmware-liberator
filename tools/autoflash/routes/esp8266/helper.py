@@ -31,8 +31,8 @@ from tools.autoflash.helper_protocol import Helper
 from tools.autoflash.routes import helper_steps
 from tools.autoflash.routes.esp8266 import identity, images
 from tools.autoflash.routes.esp8266.identity import STOCK_SLOT
-from tools.autoflash.routes.espressif import identity as espressif_identity
-from tools.autoflash.routes.helper_steps import facts, found_running, reach, said_cut_off
+from tools.autoflash.routes.espressif import identity as espressif_identity, images as espressif_images
+from tools.autoflash.routes.helper_steps import facts, found_running, said_cut_off
 from tools.autoflash.state import ATTEMPTED, DONE
 from tools.espressif import dump_stock_flash, esp8266_boot, esp8266_stores, sonoff_identity
 from tools.espressif.sonoff_identity import Identity, IdentityError
@@ -113,6 +113,21 @@ def checked(ctx: Context, helper: Helper) -> dict[str, str]:
                     "boot.bin, which every step after this needs. Nothing has been written: switch the device off "
                     "and on to go back to its Sonoff firmware")
     return info
+
+
+# The steps whose writes through the installer a test may have sent spoilt
+# (--simulate-bad-image STEP): those writing the firmware a run goes to, or
+# Sonoff's back. Not L1's moves of the installer itself, nor N1's record.
+SPOILT_WRITES = ("W1", "I1", "R1")
+
+
+def reach(ctx: Context) -> Helper:
+    """The installer reached as every family's is (helper_steps.reach), its
+    writes sent spoilt where a test asks for the step's, of SPOILT_WRITES
+    (espressif_images.as_sent): the installer refuses such a block by its
+    SHA-256, and it is sent again. At any other step they go as they are."""
+    spoils = ctx.running_step in SPOILT_WRITES
+    return helper_steps.reach(ctx, as_sent=espressif_images.as_sent if spoils else None)
 
 
 @said_cut_off

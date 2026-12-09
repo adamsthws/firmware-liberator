@@ -175,6 +175,12 @@ class FromUser2Tests(SonoffBackTestCase):
         writes = [at for at, _, _ in self.device.writes if not RECORD_AT <= at < images.TAIL_END]
         self.assertEqual(writes[-1], 0, "boot.bin last of all")
 
+    def test_a_block_spoilt_as_asked_is_refused_and_sent_again_whole(self):
+        # --simulate-bad-image R1: once a run, by the installer's own check.
+        self.run_step("R1", sonoff.step_sonoff_back, spoil="R1")
+        self.assertEqual((self.ctx.state.data["captures"]["R1.spoilt"], self.refused_as_spoilt()), (1, 1))
+        self.assert_as_the_backup_but((0x1000, E9_END), TAIL)
+
     def test_no_password_is_left_once_boot_bin_is_back(self):
         # The Wi-Fi sector past eboot's copy of the installer is written back
         # with the rest of the backup, before boot.bin, which starts Sonoff's.

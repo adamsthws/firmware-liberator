@@ -11,6 +11,7 @@ from tests.autoflash.routes.esp8266.test_images import write_build
 from tools.autoflash import errors, kinds, records
 from tools.autoflash.routes import helper_steps
 from tools.autoflash.routes.esp8266 import images, stock
+from tools.autoflash.routes.espressif import images as espressif_images, installer
 from tools.ewelink import ota_push
 
 S20 = kinds.SONOFF_S20
@@ -202,6 +203,62 @@ class FromStockTests(Esp8266TestCase):
         self.assertEqual((result["firmware"], result["version"], result["bytes"]),
                          ("installer", "5.0.0", len(self.files[images.USER2])))
         self.assertEqual(built.call_count, 2, "read, then read again just before it goes")
+
+    def pushed(self, ctx, spoil=None, times=1):
+        """What each B2 sends through eWeLink (ota_push.deliver's arguments),
+        B2 run once, then again as a device gone back to Sonoff's firmware
+        sends it again (installer.send_again), --simulate-bad-image `spoil`
+        given or not."""
+        from tools.autoflash import routes
+        from tools.autoflash.routes import esp8266
+        self.addCleanup(routes.apply_target, "tasmota", "sonoff")
+        routes.apply_target("tasmota", "sonoff", esp8266)
+        ctx.account_device = mock.Mock(device_id="1001234abc")
+        ctx.account_devices = lambda: [self.DEVICE]
+        sent = []
+
+        def deliver(**kwargs):
+            sent.append(kwargs)
+            return ota_push.Delivery(sent=True, complete=True, bytes_served=len(kwargs["firmware"]["user2.bin"]))
+
+        with mock.patch.object(helper_steps.firewall, "choose_port", return_value=8088), \
+                mock.patch.object(helper_steps.firewall, "ensure_firewall"), \
+                mock.patch.object(helper_steps.output, "say"), \
+                mock.patch.object(ota_push, "deliver", side_effect=deliver), \
+                mock.patch.object(espressif_images, "SPOIL_STEP", spoil), \
+                mock.patch.object(espressif_images, "SPOIL_TIMES", times):
+            stock.step_push(ctx)
+            self.assertEqual(installer.sent_by("sonoff"), "B2")
+            installer.send_again(ctx, "sonoff")
+        return sent
+
+    def test_b2_asked_to_spoil_serves_other_bytes_than_the_digest_named_once_a_run(self):
+        # --simulate-bad-image B2: the command names the good files (their
+        # SHA-256, which Sonoff's updater checks the slot it wrote against),
+        # while both files served have a byte changed; sent again, whole.
+        ctx = self.context(stock_version="3.8.2")
+        good = {"user1.bin": self.files[images.USER1], "user2.bin": self.files[images.USER2]}
+        first, again = self.pushed(ctx, spoil="B2")
+        self.assertEqual(first["firmware"], good)
+        for name, file in good.items():
+            served = first["served"][name]
+            self.assertEqual(len(served), len(file))
+            self.assertEqual([at for at in range(len(file)) if served[at] != file[at]], [len(file) // 2], name)
+        self.assertEqual(ctx.state.data["captures"]["B2.spoilt"], 1)
+        self.assertEqual((again["firmware"], again["served"]), (good, None))
+        self.assertEqual(ctx.state.data["captures"]["B2.spoilt"], 1, "counted once")
+
+    def test_b2_spoils_as_many_times_as_asked(self):
+        ctx = self.context(stock_version="3.8.2")
+        self.assertEqual([bool(push["served"]) for push in self.pushed(ctx, spoil="B2", times=2)], [True, True])
+        self.assertEqual(ctx.state.data["captures"]["B2.spoilt"], 2)
+
+    def test_b2_serves_the_files_whole_without_the_flag_or_for_another_steps(self):
+        for spoil in (None, "W1"):
+            with self.subTest(spoil=spoil):
+                ctx = self.context(stock_version="3.8.2")
+                self.assertEqual([push["served"] for push in self.pushed(ctx, spoil=spoil)], [None, None])
+                self.assertNotIn("B2.spoilt", ctx.state.data.get("captures", {}))
 
     def test_b2_cut_off_says_how_much_of_the_file_it_fetched_came(self):
         # Each slot's link may differ in size: the file fetched is the one said.
