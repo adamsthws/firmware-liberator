@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-09T18:32:54Z",
+  "description": "The emulator check presses only a kind's first button and reads only relay 1: tools/repo/emulator_check.py (steps built from pins['buttons'][:1] in Device.inputs_problem) on ESPHome and Tasmota, and relay_problem in tools/espressif/emulator/esp8266/check.py on Sonoff's firmware. So on every kind with more than one button and relay (the TX 2-gang, the Dual R2, the M5 2C/3C, and any multi-gang kind to come) the later buttons and relays, which the ESPHome configs and Tasmota templates wire by hand, are never exercised; the TX 2-gang's research.md says so. Fix: after the Button1 steps, press each later button (twice) and check that its own relay, and no other, switched, on every firmware the check ends on; check each multi-gang kind's button order matches its relay order. Done when: the check presses every button a kind's pins name, a test shows a kind whose second button drives the wrong relay fails, and emulator_check.py passes on each multi-gang kind.",
+  "id": "fw-liberator-bip",
+  "labels": [
+    "emulator"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "Emulator check: press each button and check its own relay, not only Button1 and relay 1",
+  "type": "task",
+  "updated_at": "2026-12-09T18:32:54Z"
+}
