@@ -85,10 +85,11 @@ class KnownByTests(unittest.TestCase):
             with self.subTest(product):
                 self.assertIs(kinds.for_account(product, "PSF-B04-GL", among=kinds.EVERY), kinds.SONOFF_DUALR2)
                 self.assertIs(kinds.for_account(product, "", among=kinds.EVERY), kinds.SONOFF_DUALR2)
-        for other in ("4CHPROR2", "4CHPROR3", "IFAN02", "DUALR2X", "", "OTHER"):
+        for other in ("4CHPROR2", "IFAN02", "DUALR2X", "", "OTHER"):
             with self.subTest(other):
                 self.assertIsNone(kinds.for_account(other, "PSF-B04-GL", among=kinds.EVERY))
         self.assertIs(kinds.for_account("TX2C", "PSF-B04-GL", among=kinds.EVERY), kinds.SONOFF_TX2C)
+        self.assertIs(kinds.for_account("4CHPROR3", "PSF-B04-GL", among=kinds.EVERY), kinds.SONOFF_4CHPROR3)
         self.assertNotIn(kinds.SONOFF_DUALR2, kinds.READY)
 
     def test_the_tx2c_is_its_kind_by_its_product_model_alone(self):
@@ -109,6 +110,25 @@ class KnownByTests(unittest.TestCase):
         # as Blakadder's templates give them, and the TX Ultimate two-gang.
         for other in ("TX3C", "TX2CX", "T1 2C", "T0EU2C", "T1EU2C", "T2EU2C", "T3EU2C", "T2UK2C", "T2T3US",
                       "T0US", "T5-2C-86", "T5-2C-120"):
+            with self.subTest(other):
+                self.assertIsNone(kinds.for_account(other, "PSF-B04-GL", among=kinds.EVERY))
+
+    def test_the_4chpror3_is_its_kind_by_its_product_model_alone(self):
+        # Its firmware calls itself PSF-B04-GL, the Dual R2's: only its product
+        # model says it is the 4CH Pro R3.
+        kind = kinds.SONOFF_4CHPROR3
+        for product in ("4CHPROR3", "4chpror3"):
+            for stock in ("PSF-B04-GL", ""):
+                with self.subTest(product=product, stock=stock):
+                    self.assertIs(kinds.for_account(product, stock, among=kinds.EVERY), kind)
+        self.assertTrue(kind.product_model_decides)
+        self.assertNotIn(kind, kinds.READY)
+        self.assertIsNone(kinds.for_account("4CHPROR3", "PSF-B04-GL"))
+        # The R2 (devices/listed.json), the earlier 4CH Pro as SonoffLAN's list
+        # and the Homey eWeLink app name it ("4CH Pro"), the 4CH R3 without a
+        # radio and the 4CH as Blakadder's templates name them, the model the
+        # R3's FCC filing gives (4CHPRO-R3), and the R3's name run on.
+        for other in ("4CHPROR2", "4CH Pro", "4CHPRO", "4CHR3", "4CH", "4CHPRO-R3", "4CHPROR3X"):
             with self.subTest(other):
                 self.assertIsNone(kinds.for_account(other, "PSF-B04-GL", among=kinds.EVERY))
 
@@ -167,6 +187,10 @@ class KnownByTests(unittest.TestCase):
             # Blakadder's TX two-gang templates: its touch panels buttons, its
             # ESPHome saving two relays' entities.
             (kinds.SONOFF_TX2C, kinds.SONOFF_S20, {"tasmota_gpio", "stock_model", "esphome_saved_entities"}),
+            # The 4CH Pro R3, on that firmware too, wired as Blakadder's
+            # 4CHPROR3 template: four buttons, four relays, its ESPHome saving
+            # four relays' entities.
+            (kinds.SONOFF_4CHPROR3, kinds.SONOFF_S20, {"tasmota_gpio", "stock_model", "esphome_saved_entities"}),
         )
         for kind, base, own in made_from:
             with self.subTest(kind.key):
@@ -186,6 +210,12 @@ class KnownByTests(unittest.TestCase):
         # 16.0.0's TEMPLATES.md carries them: Tasmota's Sonoff T1 2CH module's pins.
         self.assertEqual(json.loads(kinds.SONOFF_TX2C.tasmota_template())["GPIO"],
                          [32, 1, 1, 1, 0, 225, 33, 0, 224, 320, 0, 0, 0, 0])
+
+    def test_the_4chpror3s_template_is_the_one_tasmota_publishes_for_it(self):
+        # Blakadder's Sonoff 4CHPROR3 template, as Tasmota 16.0.0's
+        # TEMPLATES.md carries it: Tasmota's Sonoff 4CH Pro module's pins.
+        self.assertEqual(json.loads(kinds.SONOFF_4CHPROR3.tasmota_template())["GPIO"],
+                         [32, 1, 1, 1, 226, 225, 33, 34, 224, 320, 35, 227, 0, 0])
 
     def test_the_product_model_decides_across_kinds(self):
         # Another kind's firmware name does not beat the product model's kind.

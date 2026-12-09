@@ -1617,7 +1617,8 @@ class ChooseTests(unittest.TestCase):
                               ("SV", kinds.SONOFF_SV), ("S26R2", kinds.SONOFF_S26R2),
                               ("BASICR2", kinds.SONOFF_BASICR2), ("TX1C", kinds.SONOFF_TX1C),
                               ("BASIC2", kinds.SONOFF_BASIC2), ("PS-16", kinds.SONOFF_PS16),
-                              ("S55R1", kinds.SONOFF_S55R1), ("TX2C", kinds.SONOFF_TX2C)):
+                              ("S55R1", kinds.SONOFF_S55R1), ("TX2C", kinds.SONOFF_TX2C),
+                              ("4CHPROR3", kinds.SONOFF_4CHPROR3)):
             with self.subTest(product):
                 device = record(product, kind.stock_model)
                 self.assertIs(readout.kind_of(device), kind)
@@ -1643,7 +1644,7 @@ class ChooseTests(unittest.TestCase):
     def test_of_the_devices_on_the_dual_r2s_firmware_only_the_dual_r2_is_read_out_whole_as_its_kind(self):
         # Its PSF-B04-GL is the 4CH Pro R2's and R3's, TX2C's and iFan02's
         # too: only the product model DUALR2 makes a device the Dual R2's kind,
-        # and TX2C the TX two-gang's.
+        # TX2C the TX two-gang's and 4CHPROR3 the 4CH Pro R3's.
         from tools.autoflash import kinds
         kind, name = kinds.SONOFF_DUALR2, SimpleNamespace(name=kinds.SONOFF_DUALR2.wrapper_model)
         device = record("DUALR2", kind.stock_model)
@@ -1652,12 +1653,13 @@ class ChooseTests(unittest.TestCase):
         self.assertTrue(readout.whole_readout(kind, name))
         with mock.patch.dict(kinds.STATUSES, {kind.key: kinds.Status.NOT_SUPPORTED}):
             self.assertFalse(readout.reads_out(device))
-        for product in ("4CHPROR3", "OTHER"):
+        for product in ("4CHPROR2", "OTHER"):
             with self.subTest(product):
                 other = record(product, kind.stock_model)
                 self.assertIsNone(readout.kind_of(other))
                 self.assertFalse(readout.reads_out(other))
         self.assertIs(readout.kind_of(record("TX2C", kind.stock_model)), kinds.SONOFF_TX2C)
+        self.assertIs(readout.kind_of(record("4CHPROR3", kind.stock_model)), kinds.SONOFF_4CHPROR3)
 
     def test_every_one_is_every_device_in_the_account(self):
         from tools.autoflash import kinds

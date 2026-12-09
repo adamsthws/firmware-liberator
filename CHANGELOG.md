@@ -249,6 +249,14 @@ check.
   switch's; no 3.8.0, the version it reports, was run. Its pins are
   Blakadder's templates for the TX two-gang; that the `TX2C` is that switch
   is read from its name ([its page](devices/sonoff-tx2c/README.md#where-it-stops)).
+- The Sonoff 4CH Pro R3 (eWeLink's `4CHPROR3`), a four-channel switch with
+  a 433 MHz receiver, is now **Readout wanted**, read out as the Dual R2 is,
+  on its Sonoff firmware (`PSF-B04-GL`). Shown in the emulator with that
+  firmware's 3.8.2, on an S26R2's published flash, and with the 3.4.1 of
+  that build published as the 4CH Pro's; which version a `4CHPROR3` runs is
+  not known. Its pins are Blakadder's template for the `4CHPROR3`, which no
+  source shows on a real one's board
+  ([its page](devices/sonoff-4chpror3/README.md#where-it-stops)).
 - The Sonoff Dual R3 is now **Supported**: two real ones, with the CSE7761
   meter, were converted to ESPHome and reported, one in motor mode, which the
   tool carried across, and another to Tasmota. The go-ahead before a run's

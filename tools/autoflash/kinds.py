@@ -879,6 +879,25 @@ SONOFF_TX2C = replace(SONOFF_S20, key="sonoff-tx2c", name="Sonoff TX 2-gang", sh
                       product=re.compile(r"TX2C"), stock_model="PSF-B04-GL", example_product_model="TX2C",
                       tasmota_gpio=(32, 1, 1, 1, 0, 225, 33, 0, 224, 320, 0, 0, 0, 0),
                       esphome_saved_entities=4)
+# The 4CH Pro R3, four relays on an ESP8285 (devices/sonoff-4chpror3/):
+# eWeLink's product model 4CHPROR3, its firmware calling itself PSF-B04-GL,
+# the Dual R2's (FWSWES-0485), told apart by its product model alone. Its
+# pins are Blakadder's Sonoff 4CHPROR3 template's, in Tasmota's TEMPLATES.md
+# too, as Tasmota's own Sonoff 4CH Pro module has them: buttons GPIO0, 9, 10
+# and 14, relays GPIO12, 5, 4 and 15, LED GPIO13 (inverted), GPIO1-3 free.
+# Those are the buttons and relays that firmware's four-channel build switches.
+# That template is on Tasmota's Sonoff 4CH Pro module, which switches a relay
+# as its button is pressed, and again as it is let go after a second or more.
+# This one is on its Sonoff Basic module, as every kind's is, which switches
+# it once the button is let go and the window for a second press has closed,
+# and runs Reset 1 on a button held long enough (support_button_v4.ino,
+# 16.0.0). No source shows a real 4CHPROR3's board: that it is the 4CH Pro
+# R3 they describe is read from its name.
+SONOFF_4CHPROR3 = replace(SONOFF_S20, key="sonoff-4chpror3", name="Sonoff 4CH Pro R3", short="4CHPROR3",
+                          product=re.compile(r"4CHPROR3"), stock_model="PSF-B04-GL",
+                          example_product_model="4CHPROR3",
+                          tasmota_gpio=(32, 1, 1, 1, 226, 225, 33, 34, 224, 320, 35, 227, 0, 0),
+                          esphome_saved_entities=8)
 
 
 def _sonoff_m5(gang: int, gpio: tuple[int, ...]) -> Kind:
@@ -926,7 +945,8 @@ EVERY = (SONOFF_S60, SONOFF_S61, SONOFF_POW_ELITE, SONOFF_POW_ELITE_20A, SONOFF_
          SONOFF_BASIC2,
          SONOFF_PS16,
          SONOFF_S55R1,
-         SONOFF_TX2C)
+         SONOFF_TX2C,
+         SONOFF_4CHPROR3)
 # Every kind the tool converts.
 READY = tuple(kind for kind in EVERY if kind.ready)
 # Being worked on: not converted yet. For the emulator, this variable has the

@@ -1528,9 +1528,10 @@ is a Basic R2's whole flash on 3.7.6 of `FWSW-0185`
 
 Another build of 3.8.2, `FWSWES-0485`, serves a group of devices whose
 firmware calls itself `PSF-B04-GL`: the Dual R2 (product model `DUALR2`),
-the 4CH Pro R2 and R3, the TX 2-gang (`TX2C`,
-[its research](../devices/sonoff-tx2c/research.md)) and, going by its
-firmware model, the iFan02.
+the 4CH Pro R2 (`4CHPROR2`) and R3 (`4CHPROR3`,
+[its research](../devices/sonoff-4chpror3/research.md)), the TX 2-gang
+(`TX2C`, [its research](../devices/sonoff-tx2c/research.md)) and, going by
+its firmware model, the iFan02.
 FlashDumps publishes it, at the commit `public_dump.COMMIT` pins, as
 `SONOFF_Dual-R2-TwoGang_(FWSWES-0485)_ESP8266_v3.8.2_user1.bin` and
 `..._user2.bin` (456,884 bytes each, `B04_USER1` and `B04_USER2` in

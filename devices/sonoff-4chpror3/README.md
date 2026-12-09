@@ -6,22 +6,155 @@
 
 ## Where it stops
 
-Not worked on yet ([what that means for a listed device](../README.md#devices-listed-without-a-kind)).
+The device eWeLink calls `4CHPROR3` runs Sonoff's firmware `PSF-B04-GL`,
+the name the [Dual R2's](../sonoff-dualr2/README.md) build of that firmware
+calls itself, whose 3.8.2 eWeLink offers the devices on `PSF-B04-GL`. Which
+version a `4CHPROR3` runs is not known: no first stage from one has been
+sent in. The tool takes it the S20's way, as it takes the Dual R2: its
+routes to Tasmota and to ESPHome, and back to Sonoff's firmware, are the
+[S20's](../sonoff-s20/README.md#where-it-stops), with this device's own
+template and ESPHome. No real one has been converted or read out.
+
+**Its pins are Blakadder's template for the `4CHPROR3`.** That template is
+named for Sonoff's `4CHPROR3`, the name eWeLink gives the product too, and
+NotEnoughTech's look at the 4CH Pro R3 gives the same relays and buttons;
+no source shows the board of a device eWeLink calls `4CHPROR3`, and the FCC
+lists a second grant for it, of December 2021, whose internal photos were
+not read ([more](#the-device)). A second chip on the board reads its
+433 MHz radio, and no source says how it reaches the ESP8285. A readout
+leaves the device on Sonoff's firmware, so the pins matter only once it is
+converted; a real one's readout, or a photo of its board, is what would
+settle them.
+
+**A readout is safe, and wanted** ([`docs/readouts.md`](../../docs/readouts.md)):
+the tool's installer goes into the device's spare app slot through Sonoff's
+own updater, as Sonoff's updates do, reads the whole flash, checks the
+device will start its Sonoff firmware next (choosing it again where it
+would not), and restarts it into it, settings and pairing kept. The copy
+sent in has the Wi-Fi, the eWeLink identity and the MACs taken out, as the
+S20's has.
+
+That was shown in the emulator ([how](research.md#in-the-emulator)), on a
+test copy that is not a 4CHPROR3's own flash: the Dual R2's build of 3.8.2,
+on an S26R2's flash that FlashDumps publishes (its boot.bin, its stores,
+its radio calibration), with its account at the stub naming its product
+`4CHPROR3`. So what it shows is that the tool takes a device eWeLink calls
+a 4CHPROR3 as this one, and reads it out and leaves it on Sonoff's firmware
+as it does the S20, from 3.8.2; and again with the 3.4.1 of that build that
+FlashDumps publishes as the 4CH Pro's, in its place. No 4CHPROR3's whole
+flash is published: a real one's readout is the first on its boot.bin, its
+flash chip and the app it runs. The emulator does not show the device's
+hardware: its buttons, its relays, its LED or its second chip.
 
 ## The device
 
-A Wi-Fi switch; SonoffLAN lists the 4CH Pro as a 4-channel device, and the R3 is taken to be one by its name.
+Sonoff's four-channel Wi-Fi switch, with a 433 MHz receiver for Sonoff's
+remotes, on an ESP8285, an ESP8266 with its 1 MB flash inside the chip, its
+Sonoff firmware started by Sonoff's boot.bin rather than a partition table,
+as the S20's ([how its update works](../../docs/espressif-research.md#the-update-path)).
+Tasmota's page for the 4CH Pro, of no stated revision, says its relays
+are isolated from mains and can each switch a circuit of its own, mains or
+low voltage.
+NotEnoughTech's look at the R3s
+([Sonoff 4CH & 4CHPRO joins R3 revision](https://notenoughtech.com/home-automation/sonoff-4ch-4chpro-joins-r3-revision/),
+July 2020) says the ESP8285 is now on the main board, not a module, and
+that inching and interlocking, which the 4CH Pro R2 set with switches on
+its board, are set in the eWeLink app.
 
 | | |
 |---|---|
-| Chip | ESP8285 |
-| Stock model | `PSF-B04-GL` |
+| Chip | ESP8285, as NotEnoughTech's look at the 4CH Pro R3 names it; a second chip reads the radio, as Blakadder's template page says |
+| Firmware name | none: an ESP8266 update file has no wrapper |
+| Flash | 1 MB, inside the chip |
+| Stock model | `PSF-B04-GL`, the [Dual R2's](../sonoff-dualr2/README.md), which other devices' firmware reports too (each device's page in [the list of devices](../README.md) gives its stock model): only eWeLink's product model, `4CHPROR3`, says a device is a 4CH Pro R3 |
 | Product models | `4CHPROR3` |
+| Relays | GPIO12 (relay 1), GPIO5 (relay 2), GPIO4 (relay 3) and GPIO15 (relay 4) |
+| Status LED | GPIO13, inverted |
+| Buttons | GPIO0, GPIO9, GPIO10 and GPIO14, buttons 1 to 4 |
 
-The datasheet of the PSF-B04 module names an ESP8285, and the pages for the [iFan02](../sonoff-ifan02/README.md) and [Dual R2](../sonoff-dualr2/README.md), which report the same firmware model, show the same chip.
+Pins from Blakadder's
+[Sonoff 4CHPROR3 template](https://github.com/blakadder/templates/blob/30d9c9b16014817641f83a0cf8f2f266a0dbaef2/_templates/sonoff_4CHPROR3)
+(Sonoff's model number M0802010004, on Tasmota's Sonoff 4CH Pro module):
+buttons 1 to 4 GPIO0, GPIO9, GPIO10 and GPIO14, relays 1 to 4 GPIO12,
+GPIO5, GPIO4 and GPIO15, LED GPIO13 inverted, GPIO1 to GPIO3 free, which
+the Tasmota template in [`kinds.py`](../../tools/autoflash/kinds.py)
+follows. Tasmota's own list of templates carries it
+([`TEMPLATES.md` in Tasmota 16.0.0](https://github.com/arendst/Tasmota/blob/v16.0.0/TEMPLATES.md)),
+with the same pins as its templates for the 4CH Pro R2 and the 4CH R2 and
+R3, and Tasmota's own Sonoff 4CH Pro module (`tasmota_template.h` in
+[Tasmota 16.0.0](https://github.com/arendst/Tasmota/blob/v16.0.0/tasmota/include/tasmota_template.h))
+has the same. NotEnoughTech's look at the R3s gives the same relays and
+buttons for the 4CH R3 and the 4CH Pro R3, and
+[ESPHome's page for the 4CH Pro R2](https://github.com/esphome/esphome-devices/blob/a0dbbccd6f601c92c17ccdc2af97a0bb829eec94/src/docs/devices/Sonoff-4CH-Pro-R2/index.md)
+the same for the R2. In a Tasmota issue
+([#11247](https://github.com/arendst/Tasmota/issues/11247), 2021) a board
+marked `SONOFF_4CH_PRO_R3 V1.0 2020-04-13` runs Tasmota on its Sonoff 4CH
+Pro module.
 
-## For a readout
+The pins are in keeping with the firmware it reports. The Dual R2's build
+is one four-channel build for every device on `PSF-B04-GL`, which switches
+GPIO12, 5, 4 and 15 from GPIO0, 9, 10 and 14, read from the firmware and
+seen in the emulator ([the Dual R2's build](../../docs/espressif-research.md#the-dual-r2s-build)):
+on this board those are its four buttons, each switching its own relay.
 
-- **Closest route**: The ESP8266 route, as the [Sonoff S20](../sonoff-s20/README.md) uses it.
-- **Same firmware model as**: [Sonoff 4CH Pro R2](../sonoff-4chpror2/README.md), [Sonoff Dual R2](../sonoff-dualr2/README.md), [Sonoff iFan02](../sonoff-ifan02/README.md), [Sonoff TX 2-gang](../sonoff-tx2c/README.md).
-- **Sources**: [the PSF-B04 module's datasheet](https://datasheet.lcsc.com/datasheet/pdf/ddfa71c6102e4203aca01271cf56d87d.pdf?productCode=C168937) (LCSC's PDF is titled PSF-X04, covers the PSF-A04 and PSF-B04 and names the main chip as ESP8285; that it is the datasheet of the -GL part, C168937, rests on LCSC's file name); [Tasmota's page for the iFan02](https://tasmota.github.io/docs/devices/Sonoff-iFan02); [Tasmota's page for the Dual R2](https://tasmota.github.io/docs/devices/Sonoff-Dual-R2); [SonoffLAN's device list](https://raw.githubusercontent.com/AlexxIT/SonoffLAN/master/DEVICES.md)
+The 433 MHz receiver is not the ESP8285's: Blakadder's template page says
+the 4CHPROR3 takes Sonoff's remotes independently of Tasmota, a second chip
+managing them. Tasmota's page for the 4CH Pro
+([`Sonoff-4CH-Pro.md`](https://github.com/tasmota/docs/blob/b52f59cd682eaab455c15b36df860493dd6d4b85/docs/devices/Sonoff-4CH-Pro.md))
+names, on a 4CH Pro whose revision it does not give, that chip an
+STM32F030C6 and the receiver a SYN470R, and says the first 4CH Pro's
+button 1 is not wired to GPIO0 directly; on the R3, it says, holding
+button 1 as the power comes on starts the ESP8285 in its flashing mode.
+How the second chip reaches the ESP8285 no source says, and the 3.8.2
+eWeLink offers it holds no other chip's strings. Tasmota's Sonoff 4CH Pro module,
+which Blakadder's template is on, switches a relay as its button is
+pressed, and again as it is let go after a second or more. The template the
+tool gives Tasmota is on its Sonoff Basic module, as every kind's is, which
+switches a relay once its button is let go and the window for a second
+press has closed, and puts all of Tasmota's settings back to their defaults
+(`Reset 1`) when a button is held long enough
+([research](research.md#its-second-chip)); this project's ESPHome switches
+it as its button is pressed, as ESPHome's page for the R2 does. Which a
+real R3's buttons and radio want, and whether its second chip ever holds a
+button down that long, no source says.
+
+None of these shows the board of a device eWeLink calls `4CHPROR3`: that
+it is the 4CH Pro R3 they describe rests on the name Sonoff sells it
+under, which Blakadder's template takes. The FCC's records for
+`2APN54CHPROR3` hold a grant of January 2020 and another of December 2021,
+each with internal photos, which were not read
+([research](research.md#what-it-is)). If a `4CHPROR3` is another board,
+Tasmota or ESPHome would start on it with a relay or button on the wrong
+pin; its Sonoff firmware, and a readout, are not affected. ESPHome's page
+for the R2 also says its status LED may switch relay 4 on as the device
+starts; whether it does so on the R3 is not known.
+
+## Files
+
+- **Tasmota**: the official release, given the template in
+  [`tools/autoflash/kinds.py`](../../tools/autoflash/kinds.py): Blakadder's
+  pins, written as on the [S20](../sonoff-s20/README.md#files). Each button
+  switches its own relay.
+- **ESPHome**: [`esphome.yaml`](esphome.yaml), the
+  [TX 2-gang's](../sonoff-tx2c/README.md#files) config under this device's
+  name with four buttons and four relays, built on Arduino's core into one
+  image, eboot then the app, which the installer writes raw as on the S20.
+  Its flash mode is DOUT, as Sonoff's own boot.bin on a `PSF-B04-GL`
+  device's dump is set. What it reports, and where it sits in the flash,
+  in [`esphome.md`](esphome.md).
+- **Flash layout**: Sonoff's 1 MB one under boot.bin, two app slots of
+  512 KB, as the S20's; the tool reads where each part is from the device
+  (`LAYOUTS` in
+  [`tools/autoflash/routes/esp8266/images.py`](../../tools/autoflash/routes/esp8266/images.py)).
+- **Calibration**: none, as it has no meter.
+- **Back to Sonoff** (`--firmware sonoff` on a device the tool converted):
+  the installer writes back the backup the tool took first, the device's
+  whole flash; with no backup, Sonoff's firmware as eWeLink offers it, with
+  the identity the device keeps, as on the S20
+  ([`routes/esp8266/sonoff.py`](../../tools/autoflash/routes/esp8266/sonoff.py)).
+- **How it is converted**: through this tool's installer, on the ESP8266's
+  own route
+  ([`tools/autoflash/routes/esp8266/`](../../tools/autoflash/routes/esp8266/__init__.py)).
+  [`docs/adding-a-device.md`](../../docs/adding-a-device.md) says how a device
+  is added.
+- **Research**: what was found out about it, in [`research.md`](research.md).

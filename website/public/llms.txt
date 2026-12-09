@@ -34,8 +34,8 @@ You start it by pasting one line into a terminal; the front page has the line fo
 - [Sonoff PS-16](https://firmwareliberator.com/devices/sonoff-ps-16): Readout wanted. A socket switched on and off: model PS-16, its Sonoff firmware PSF-B01-GL, the S26R2's; no source names its pins.
 - [Sonoff S55](https://firmwareliberator.com/devices/sonoff-s55r1): Readout wanted. A weatherproof (IP55) outdoor socket: model S55R1, its Sonoff firmware PSF-B01-GL, the S26R2's; its pins are Blakadder's for the S55, tied to S55R1 by its name.
 - [Sonoff TX 2-gang](https://firmwareliberator.com/devices/sonoff-tx2c): Readout wanted. A two-gang touch wall switch: model TX2C, its Sonoff firmware PSF-B04-GL, the Dual R2's; its pins are Blakadder's for the TX two-gang, tied to TX2C by its name.
+- [Sonoff 4CH Pro R3](https://firmwareliberator.com/devices/sonoff-4chpror3): Readout wanted. A four-channel Wi-Fi switch with a 433 MHz receiver: model 4CHPROR3, its Sonoff firmware PSF-B04-GL, the Dual R2's; its pins are Blakadder's template for the 4CHPROR3.
 - [Sonoff 4CH Pro R2](https://firmwareliberator.com/devices/sonoff-4chpror2): Not supported yet. A 4-channel Wi-Fi switch; ESPHome's device page for the R2 gives it four relays.
-- [Sonoff 4CH Pro R3](https://firmwareliberator.com/devices/sonoff-4chpror3): Not supported yet. A Wi-Fi switch; SonoffLAN lists the 4CH Pro as a 4-channel device, and the R3 is taken to be one by its name.
 - [Sonoff G1](https://firmwareliberator.com/devices/sonoff-g1): Not supported yet. A power switch that Itead says reaches eWeLink over a GSM/GPRS network, with no Wi-Fi needed.
 - [Sonoff iFan02](https://firmwareliberator.com/devices/sonoff-ifan02): Not supported yet. A fan and light controller.
 - [Sonoff MINI](https://firmwareliberator.com/devices/sonoff-mini): Not supported yet. A small in-wall Wi-Fi switch.

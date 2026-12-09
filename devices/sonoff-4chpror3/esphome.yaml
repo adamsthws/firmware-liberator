@@ -1,0 +1,132 @@
+# ESPHome for the Sonoff 4CH Pro R3 (4CHPROR3; an ESP8285, 1 MB inside the chip), on Arduino.
+#
+# The conversion tool installs this pre-built (artifacts/README.md says how it
+# is built), with no Wi-Fi and no passwords in it: it writes the device's own
+# Wi-Fi into the two placeholders in devices/shared-esphome/wifi-esp32.yaml
+# (tools/autoflash/imprint.py). The installer writes the image raw from its
+# high link, as it writes Tasmota: Arduino's eboot in the first sector, then the
+# app from 0x1000. What every device has is in devices/shared-esphome/, which
+# Home Assistant fetches with this config when it adopts the device
+# (dashboard_import) and builds it there.
+#
+# Its pins are Blakadder's Sonoff 4CHPROR3 template's, as Tasmota's Sonoff 4CH
+# Pro module has them (devices/sonoff-4chpror3/README.md): buttons 1 to 4 on
+# GPIO0, GPIO9, GPIO10 and GPIO14 switch relays 1 to 4 on GPIO12, GPIO5, GPIO4
+# and GPIO15, each as it is pressed.
+
+esphome:
+  # Named as every firmware the conversion installs is, whatever the device.
+  name: esphome
+  friendly_name: esphome
+  comment: Sonoff-4CHPROR3
+  name_add_mac_suffix: true
+  project:
+    name: liberator.sonoff-4chpror3
+    version: "2026.10.0-1"
+
+# Adopting the device in Home Assistant's ESPHome builder takes this config as
+# a package. update_firmware.py writes the release.
+dashboard_import:
+  package_import_url: github://adamsthws/firmware-liberator/devices/sonoff-4chpror3/esphome.yaml@v4.0.0
+  import_full_config: false
+
+# 1 MB, no filesystem: ESPHome's preferences take the sector at 0xFB000, in
+# front of the SDK's radio calibration and parameters (devices/sonoff-4chpror3/esphome.md).
+esp8266:
+  # The S20's board, which builds for DOUT, as Sonoff's own boot.bin on a
+  # PSF-B04-GL device's dump is set, which on the ESP8285 leaves GPIO9 and
+  # GPIO10 free for buttons 2 and 3.
+  board: esp01_1m
+  # What relay.yaml saves - the relays' state and their power-on choice - written
+  # to flash, as on every other device. On an ESP8266 ESPHome keeps it in RTC
+  # memory otherwise, which a power cut loses.
+  restore_from_flash: true
+
+# Its serial port is not opened on a device whose case is not, and its log is
+# of no use there.
+logger:
+  baud_rate: 0
+
+status_led:
+  pin:
+    number: GPIO13
+    inverted: true
+
+# What every device has (devices/shared-esphome/README.md), then this one's own.
+# wifi-esp32.yaml for an ESP8266 too: the tool writes its placeholders whatever
+# the Espressif chip, and this one's Sonoff store is not one ESPHome can read.
+packages:
+  base: !include ../shared-esphome/base.yaml
+  wifi: !include ../shared-esphome/wifi-esp32.yaml
+  relay: !include {file: ../shared-esphome/relay.yaml, vars: {relay: relay, name: "Relay", default: "false", countdown: "Countdown"}}
+  relay_2: !include {file: ../shared-esphome/relay.yaml, vars: {relay: relay_2, name: "Relay 2", default: "false", countdown: "Countdown 2"}}
+  relay_3: !include {file: ../shared-esphome/relay.yaml, vars: {relay: relay_3, name: "Relay 3", default: "false", countdown: "Countdown 3"}}
+  relay_4: !include {file: ../shared-esphome/relay.yaml, vars: {relay: relay_4, name: "Relay 4", default: "false", countdown: "Countdown 4"}}
+
+switch:
+  - id: relay
+    platform: gpio
+    name: "Relay"
+    pin: GPIO12
+  - id: relay_2
+    platform: gpio
+    name: "Relay 2"
+    pin: GPIO5
+  - id: relay_3
+    platform: gpio
+    name: "Relay 3"
+    pin: GPIO4
+  - id: relay_4
+    platform: gpio
+    name: "Relay 4"
+    pin: GPIO15
+
+binary_sensor:
+  - platform: gpio
+    id: button_1
+    internal: true
+    pin:
+      number: GPIO0
+      mode: INPUT_PULLUP
+      inverted: true
+    filters:
+      - delayed_on: 10ms
+      - delayed_off: 10ms
+    on_press:
+      - switch.toggle: relay
+  - platform: gpio
+    id: button_2
+    internal: true
+    pin:
+      number: GPIO9
+      mode: INPUT_PULLUP
+      inverted: true
+    filters:
+      - delayed_on: 10ms
+      - delayed_off: 10ms
+    on_press:
+      - switch.toggle: relay_2
+  - platform: gpio
+    id: button_3
+    internal: true
+    pin:
+      number: GPIO10
+      mode: INPUT_PULLUP
+      inverted: true
+    filters:
+      - delayed_on: 10ms
+      - delayed_off: 10ms
+    on_press:
+      - switch.toggle: relay_3
+  - platform: gpio
+    id: button_4
+    internal: true
+    pin:
+      number: GPIO14
+      mode: INPUT_PULLUP
+      inverted: true
+    filters:
+      - delayed_on: 10ms
+      - delayed_off: 10ms
+    on_press:
+      - switch.toggle: relay_4
