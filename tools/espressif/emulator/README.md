@@ -374,9 +374,10 @@ its own with its own MAC (02:53:36:30:00:02).
   `gpio_in1` (the pins above 31) are set all high the same way, and
   `strap_mode` is `0x12`, the strapping pins' value for booting from flash. A
   pin a board holds low is in `board.py`'s `HELD_LOW`, which sets `gpio_in`
-  again after these: the POW Elite's GPIO23, by which Sonoff's firmware tells
-  a POWR316D from a POWR320D. The POW Elite 20A's board leaves it high, as a
-  POWR320D's does. These set the levels a device starts with;
+  again after these: the POW Elite's GPIO21 and GPIO23, by which Sonoff's
+  firmware tells a POWR316D from a POWR320D. The POW Elite 20A's board holds
+  GPIO21 low and leaves GPIO23 high, as a POWR320D's does. These set the
+  levels a device starts with;
   [the board](#the-devices-board-boardpy) presses its buttons while it runs
   (`patches/0007`).
 - **`-no-reboot`.** The fork keeps its peripherals running across a software

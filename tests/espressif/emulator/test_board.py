@@ -379,19 +379,31 @@ class BoardTests(unittest.TestCase):
         start = heard.index(b"\x55\x5a")
         self.assertAlmostEqual(esphome_reads(heard[start:start + 24])["power"], 100, delta=0.1)
 
-    def test_a_pow_elite_holds_gpio23_low(self):
-        # Sonoff's firmware reads it to tell a POWR316D from a POWR320D: high,
-        # as every input idled, it drove the 320D's latching relay in the
+    def test_a_pow_elite_holds_gpio21_and_gpio23_low(self):
+        # Sonoff's firmware 1.2.0 reads both to know its board: with every
+        # input high it took the third board, drove a latching pair in the
         # emulator, never GPIO13, and read no load.
         with tempfile.TemporaryDirectory() as tmp:
             args = board.Board("esp32", board.find_kind("sonoff-pow-elite"), Path(tmp), None).qemu_args()
-        self.assertIn("driver=esp32.gpio,property=gpio_in,value=0xff7fffff", args)
+        self.assertIn("driver=esp32.gpio,property=gpio_in,value=0xff5fffff", args)
         self.assertIn("driver=esp32.gpio,property=gpio_in1,value=0xff", args)
 
+    def test_a_pow_elite_20a_holds_gpio21_low_and_leaves_gpio23_high(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args = board.Board("esp32", board.find_kind("sonoff-pow-elite-20a"), Path(tmp), None).qemu_args()
+        self.assertIn("driver=esp32.gpio,property=gpio_in,value=0xffdfffff", args)
+
+    def test_every_board_of_the_pow_elites_firmware_holds_gpio21_low(self):
+        # GPIO21 high is a third board, which no kind is: a sibling added
+        # without its board here would run as that.
+        shared = [kind.key for kind in kinds.EVERY if kind.stock_model == kinds.SONOFF_POW_ELITE.stock_model]
+        self.assertGreaterEqual(len(shared), 2)
+        for key in shared:
+            with self.subTest(kind=key):
+                self.assertIn(21, board.HELD_LOW.get(key, ()))
+
     def test_other_boards_leave_the_inputs_as_device_supervisor_sets_them(self):
-        # The POW Elite 20A's among them: its GPIO23 high, as a POWR320D's.
-        for chip, kind in (("esp32c3", "sonoff-s60"), ("esp32", "sonoff-th-elite"), ("esp32", "sonoff-th-elite-16a"),
-                           ("esp32", "sonoff-pow-elite-20a")):
+        for chip, kind in (("esp32c3", "sonoff-s60"), ("esp32", "sonoff-th-elite"), ("esp32", "sonoff-th-elite-16a")):
             with tempfile.TemporaryDirectory() as tmp:
                 args = board.Board(chip, board.find_kind(kind), Path(tmp), None).qemu_args()
             self.assertFalse([arg for arg in args if "gpio_in" in arg], kind)
@@ -423,7 +435,7 @@ class ButtonTests(unittest.TestCase):
         args = self.board("esp32c3", S60, "9\n").qemu_args()
         self.assertIn("driver=esp32c3.gpio,property=gpio_in,value=0x3ffdff", args)
         args = self.board("esp32", POW_ELITE, "32\n").qemu_args()
-        self.assertIn("driver=esp32.gpio,property=gpio_in,value=0xff7fffff", args)
+        self.assertIn("driver=esp32.gpio,property=gpio_in,value=0xff5fffff", args)
         self.assertIn("driver=esp32.gpio,property=gpio_in1,value=0xfe", args)
 
     def test_each_change_sets_the_pin_through_the_monitor_as_it_runs(self):

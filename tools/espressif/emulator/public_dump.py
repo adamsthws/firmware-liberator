@@ -196,8 +196,8 @@ class Update:
 # dump's own flash, its 1.0.0 settings kept, as Sonoff's own update leaves
 # them. A real POWR316D's readout ran the same app, byte for byte. It is the
 # POW Elite's copy "1.2.0" (COPIES), and the POW Elite 20A's own, as the two
-# share the firmware: on the 20A's board GPIO23 is left high
-# (board.HELD_LOW), and Sonoff's firmware drives the latching relay
+# share the firmware: on the 20A's board GPIO21 is held low and GPIO23 left
+# high (board.HELD_LOW), and Sonoff's firmware drives the latching relay
 # (devices/sonoff-pow-elite/README.md). What it does not show is a real
 # POWR320D's partition table, bootloader or factory data: none has been read.
 POW_ELITE_1_2_0 = Update("SONOFF_POWR316D_(FWSW-E32POWP-POWPRO-ESP32D0WDV3)_ESP32_v1.2.0_user1.bin",

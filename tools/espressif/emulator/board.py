@@ -97,13 +97,13 @@ TEMPLATE_GPIOS = {"esp32c3": tuple(range(22)), "esp32": (0, 1, 2, 3, 4, 5, 9, 10
 # cable carries, whether or not the relay is on.
 CLAMPS = {"sonoff-powct"}
 # Input pins a kind's board holds low, where device-supervisor's every input idling
-# high would read otherwise. Sonoff's POW Elite firmware reads GPIO23, its pull-up
-# on, to tell a POWR316D (low) from a POWR320D (high), whose latching relay it
-# would drive instead (devices/sonoff-pow-elite/README.md). The POW Elite 20A's
-# board is not listed, so its GPIO23 reads high, as a POWR320D's does. Its meter
-# then sees a load whether or not the relay is on: its template has no Relay1,
-# and nothing here follows a latching pair.
-HELD_LOW = {"sonoff-pow-elite": (23,)}
+# high would read otherwise. Sonoff's POW Elite firmware 1.2.0 reads GPIO21 and
+# GPIO23, their pull-ups on, to know its board (devices/sonoff-pow-elite/README.md):
+# both low a POWR316D, GPIO21 low and GPIO23 high a POWR320D, whose latching relay
+# it drives instead, and GPIO21 high a third board no listed device is, latching
+# too. The 20A's meter sees a load whether or not its relay is on: its template
+# has no Relay1, and nothing here follows a latching pair.
+HELD_LOW = {"sonoff-pow-elite": (21, 23), "sonoff-pow-elite-20a": (21,)}
 
 
 @dataclass(frozen=True)

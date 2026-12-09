@@ -65,7 +65,7 @@ through the same two functions (`gpio_set_level` with 1 or 0), and the
 timer's callback, which lowers GPIO22 after on and GPIO19 after off. The one
 `gpio_config` at start-up sets GPIO4, 13, 16, 19, 21, 22 and 27 as outputs.
 The switch branches on nothing but the state asked for: no input pin chooses
-a model, as GPIO23 does in the POW Elite's firmware
+a model, as GPIO21 and GPIO23 do in the POW Elite's firmware
 ([its page](../sonoff-pow-elite/README.md#which-relay-sonoffs-firmware-drives)).
 1.2.0 is not published, and was not read.
 

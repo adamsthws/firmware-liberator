@@ -12,15 +12,18 @@ hardware but its CSE7766 meter, which Tasmota and ESPHome both read, so the rest
 of its wiring below is what its sources say, not what was seen. Sonoff's
 firmware 1.0.0 reads the meter too (230.08 V and 99.99 W with the relay on,
 through eWeLink), as the emulated board holds GPIO23 low, the pin by which that
-firmware knows a 316D ([below](#which-relay-sonoffs-firmware-drives)). Its
+firmware knows a 316D ([below](#which-relay-sonoffs-firmware-drives)): seen
+with GPIO21 left high, and again with it held low too, as the board holds it
+now. Its
 stock 1.2.0, eWeLink's update for it on the same flash (`public_dump.py
 sonoff-pow-elite --copy 1.2.0`), converts to Tasmota and back to Sonoff's
-firmware, and to ESPHome, every check passed.
+firmware, and to ESPHome, every check passed; back on Sonoff's firmware it
+reads the meter as 1.0.0 does, now that the board holds GPIO21 low too.
 
 **A real one's readout** (stock 1.2.0, release 3.3.0) agreed with all of it: an
 ESP32 revision 3.0 with no PSRAM and 4 MB of flash, the S60's partition
 table and the public dump's bootloader byte for byte, and as its app eWeLink's
-1.2.0 update, byte for byte. Its GPIO23 read low, as a 316D's must.
+1.2.0 update, byte for byte. Its GPIO21 and GPIO23 read low, as a 316D's must.
 
 **Worth checking:** whether the relay, display, button and LEDs work, and what
 the meter reads against a load you know.
@@ -64,25 +67,42 @@ which agree.
 
 ### Which relay Sonoff's firmware drives
 
-Sonoff's firmware is the same for both models. It tells them apart by GPIO23,
-not by its settings or factory data, which say POWR316D on either. At start-up
-it reads GPIO23 as an input with its pull-up on:
+Sonoff's firmware is the same for both models. It tells them apart by the
+board, not by its settings or factory data, which say POWR316D on either. At
+start-up 1.2.0 reads GPIO21 and GPIO23, each an input with its pull-up on,
+once, and keeps what it found as one of three boards:
 
-- **Low**: it drives the 316D's relay, GPIO13, high for on.
-- **High**: it drives the 320D's latching relay, with a 35 ms pulse on GPIO2 for
-  on or on GPIO4 for off, then both low.
+| GPIO21 | GPIO23 | Board | Relay | Current and power limits |
+|---|---|---|---|---|
+| Low | Low | POWR316D | GPIO13, high for on | 17 A, 4000 W |
+| Low | High | POWR320D | latching: a pulse on GPIO2 for on, on GPIO4 for off, then both low | 21 A, 5000 W |
+| High | either | none listed | latching, the same pair | 26 A, 6250 W |
 
-GPIO18's LED follows the relay either way. So a 316D's board must hold GPIO23
-low, and a 320D's leaves it to the pull-up.
+GPIO18's LED follows the relay either way. Nothing else decides it: what
+was found is read by the relay's switch and the two tables of limits alone.
+So a 316D's board must hold both pins low, and a 320D's GPIO21 low and GPIO23
+to its pull-up. The third board, whose limits suggest a device of about
+25 A, matches none listed here.
 
-This was seen in 1.0.0's code (the function that reads GPIO23, and the relay's
-switch, which branches on what it found), in the emulator, and on a real 316D,
-whose readout read GPIO23 low. With every input
-reading high there, as at first, the firmware pulsed GPIO2 and GPIO4 and never
-raised GPIO13. The emulated load never came on, and the firmware took none of
-the meter's frames that said there was no load, voltage and all: it reported
-0 V and 0 W. The emulated board now holds GPIO23 low (`HELD_LOW` in
-`tools/espressif/emulator/board.py`).
+1.2.0's table above was read in its code: where it starts, the relay's
+switch, and the two tables of limits. 1.0.0's code was read before it, for
+GPIO23: the function that reads it, and the relay's switch, which branches
+on what it found. A real 316D's readout read GPIO21 and GPIO23 low, as a
+316D's must.
+
+In the emulator, which idles every input high, 1.0.0 pulsed GPIO2 and GPIO4
+and never raised GPIO13 until the board held GPIO23 low; GPIO21, left high,
+made no difference to it. The emulated load
+never came on, and the firmware took none of the meter's frames that said
+there was no load, voltage and all: it reported 0 V and 0 W. 1.2.0 with only
+GPIO23 held low took the third board: switched on through the cloud stub, it
+pulsed GPIO2, never raised GPIO13, and reported 230.08 V and 0 W. The relay
+check of a run back to Sonoff's firmware still passed it, as the voltage fell
+to 0 V with the relay off. The emulated board now holds both low (`HELD_LOW`
+in `tools/espressif/emulator/board.py`), and 1.2.0 raises GPIO13 for on and
+lowers it for off, and reports 230.08 V and 99.99 W with the relay on, as
+the board's outputs, read through QEMU's monitor, and the readings through
+eWeLink showed.
 
 ## Files
 
