@@ -413,6 +413,7 @@ class MainTests(unittest.TestCase):
         self.assertIs(flash.release(kinds.SONOFF_S26R2), flash.RELEASES["PSF-B01-GL"])
         self.assertIs(flash.release(kinds.SONOFF_BASICR2), flash.RELEASES["PSF-B01-GL"])
         self.assertIs(flash.release(kinds.SONOFF_TX1C), flash.RELEASES["PSF-B01-GL"])
+        self.assertIs(flash.release(kinds.SONOFF_BASIC2), flash.RELEASES["PSF-B01-GL"])
 
     def test_a_device_with_a_public_flash_of_its_own_is_built_on_it(self):
         # The Dual R2's own dump (DONORS), its own model's 3.8.2 over its user1.

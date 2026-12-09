@@ -35,6 +35,7 @@ None has been converted for real.
 | [Dual R2](sonoff-dualr2/README.md) | Readout wanted | As the S20, on its own build of Sonoff's 3.8.2: a readout puts the installer beside Sonoff's firmware and restarts into it, shown on a real Dual R2's published flash with the 3.8.2 eWeLink offers it ([where it stops](sonoff-dualr2/README.md#where-it-stops)) | A real Dual R2 read out, then converted |
 | [BASICR2](sonoff-basicr2/README.md) | Readout wanted | As the S20, on the S26R2's build of Sonoff's 3.8.2: a readout puts the installer beside Sonoff's firmware and restarts into it, shown on a real BASICR2's published flash with that 3.8.2 ([where it stops](sonoff-basicr2/README.md#where-it-stops)) | A real BASICR2 read out, then converted |
 | [TX 1-gang](sonoff-tx1c/README.md) | Readout wanted | As the S20, on the S26R2's build of Sonoff's 3.8.2: a readout puts the installer beside Sonoff's firmware and restarts into it, shown on the S26R2's published flash with the 3.8.2 eWeLink offers a TX1C ([where it stops](sonoff-tx1c/README.md#where-it-stops)) | A real TX1C read out, then converted |
+| [BASIC2](sonoff-basic2/README.md) | Readout wanted | As the S20, on the S26R2's build of Sonoff's 3.8.2: a readout puts the installer beside Sonoff's firmware and restarts into it, shown on the S26R2's published flash with the 3.8.2 eWeLink offers a BASIC2; its pins are inferred, as no source names its board ([where it stops](sonoff-basic2/README.md#where-it-stops)) | A real BASIC2 read out, then converted |
 
 ## Devices listed without a kind
 
@@ -93,7 +94,6 @@ read from a name, or "not known", and a status of **Not supported yet**.
 |---|---|---|
 | [Sonoff 4CH Pro R2](sonoff-4chpror2/README.md) | 4CHPROR2 | ESP8285 |
 | [Sonoff 4CH Pro R3](sonoff-4chpror3/README.md) | 4CHPROR3 | ESP8285 |
-| [Sonoff BASIC2](sonoff-basic2/README.md) | BASIC2 | ESP8285 |
 | [Sonoff G1](sonoff-g1/README.md) | G1 | not known |
 | [Sonoff iFan02](sonoff-ifan02/README.md) | IFAN02 | ESP8285 |
 | [Sonoff MINI](sonoff-mini/README.md) | MINI | not known |

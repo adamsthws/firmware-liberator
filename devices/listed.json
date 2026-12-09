@@ -23,18 +23,6 @@
     "family": "esp8266",
     "what": "A Wi-Fi switch; SonoffLAN lists the 4CH Pro as a 4-channel device, and the R3 is taken to be one by its name."
   },
-  "sonoff-basic2": {
-    "name": "Sonoff BASIC2",
-    "products": [
-      "BASIC2"
-    ],
-    "firmware_models": [
-      "PSF-B01-GL"
-    ],
-    "chip": "ESP8285",
-    "family": "esp8266",
-    "what": "A one-channel device that SonoffLAN's device list names Basic2, apart from the BASICR2; how the two differ is not known."
-  },
   "sonoff-g1": {
     "name": "Sonoff G1",
     "products": [

@@ -221,6 +221,13 @@ check.
   (`PSF-B01-GL`). Shown in the emulator with the 3.8.2 eWeLink offers it, on
   an S26R2's published flash
   ([its page](devices/sonoff-tx1c/README.md#where-it-stops)).
+- The Sonoff BASIC2 (eWeLink's `BASIC2`) is now **Readout wanted**, read out
+  as the S20 is, eWeLink offering it the S26R2's Sonoff firmware
+  (`PSF-B01-GL`). Shown in the emulator with the 3.8.2 eWeLink offers it, on
+  an S26R2's published flash. No source names its board: its pins are
+  inferred from the Sonoff firmware it is offered, and matter only once it
+  is converted
+  ([its page](devices/sonoff-basic2/README.md#where-it-stops)).
 - The Sonoff Dual R3 is now **Supported**: two real ones, with the CSE7761
   meter, were converted to ESPHome and reported, one in motor mode, which the
   tool carried across, and another to Tasmota. The go-ahead before a run's
