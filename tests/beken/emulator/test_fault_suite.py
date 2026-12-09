@@ -4176,6 +4176,7 @@ class OtherSuiteTests(unittest.TestCase):
             cannot_make=lambda start, maker: None, dump_absent=lambda: None,
             keep_for_saving=fault_suite.keep_for_saving, suite_roots=lambda: [Path(tmp, "suite")],
             migrate=lambda: ["moved nothing"], start_held=lambda instance, sc: None,
+            bricked=mock.Mock(return_value=False),
             latest=lambda firmware: "2026.1.0", release_of=lambda instance, firmware: "2025.12.0",
             meter_demand=mock.Mock(return_value=None), prep=mock.Mock())
         return suite
@@ -4281,6 +4282,41 @@ class OtherSuiteTests(unittest.TestCase):
                          {"PASS": "NOT-FIRED", "EXPECTED-BRICK": "NOT-FIRED", "NO-TRAFFIC": "NOT-FIRED",
                           "FAIL": "FAIL", "BRICK": "BRICK"})
         self.assertEqual(not_held["EXPECTED-BRICK"]["notes"]["start_not_held"], "the route went another way")
+
+    def test_a_device_any_fault_bricked_whose_container_went_is_a_brick_never_lost_from_outside(self):
+        # A timed deviceoff, no write cut, that left a flash bekensim's loader refuses: the supervisor
+        # stops, its container with it. The look before the person's next run (recover) took that for
+        # an emulator lost from outside: EMULATOR-RESTARTED, then EMULATOR-LOST-AGAIN - done.
+        looks = []
+        starts = emulator_harness.EmulatorStarts(
+            lambda: looks.append(1) or ("container-1" if len(looks) == 1 else emulator_harness.GONE), lambda: "")
+        ran = []
+        with tempfile.TemporaryDirectory() as tmp:
+            suite, instance = self.judging(tmp, starts)
+            suite.bricked.return_value = True
+
+            def body(instance, sc, target, log, notes):   # the first run bricked it; the person tries again
+                ran.append(1)
+                fault_suite.recover(instance, target, notes)
+                ran.append(2)
+                return {"verdict": "FAIL", "runs": 2}
+            outcome = self.run_judged(instance, suite.scenarios()[0], body)
+        self.assertEqual(ran, [1], "no run more is made at it")
+        self.assertEqual(outcome["verdict"], "BRICK")
+        self.assertTrue(outcome["notes"]["bricked"])
+        self.assertEqual(suite.bricked.call_count, 1)
+
+    def test_a_device_any_fault_bricked_with_its_container_there_is_a_brick_once_its_runs_are_done(self):
+        # eboot looping, the container standing: the runs' FAIL was the brick's, never accepted.
+        with tempfile.TemporaryDirectory() as tmp:
+            suite, instance = self.judging(tmp)
+            suite.bricked.return_value = True
+            bricked = self.run_judged(instance, suite.scenarios()[0], lambda *_: {"verdict": "FAIL", "runs": 4})
+            suite.bricked.reset_mock()
+            passed = self.run_judged(instance, suite.scenarios()[0], lambda *_: {"verdict": "PASS", "runs": 1})
+        self.assertEqual(bricked["verdict"], "BRICK")
+        self.assertEqual(passed["verdict"], "PASS")
+        suite.bricked.assert_not_called()   # a converted device is not asked
 
     def test_its_command_line_is_its_own(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -4426,6 +4462,8 @@ class WriteCutTests(unittest.TestCase):
         class Device(fault_suite.Instance):
             def __init__(self):
                 self.state = Path(tmp, "state")
+                self.starts = mock.Mock(device_ended=False)
+                self.starts.ended_by_device.side_effect = lambda: setattr(self.starts, "device_ended", True)
                 self.state.mkdir()
                 (self.state / "serial.log").write_text("booted\n", encoding="utf-8")
                 (self.state / "flash.journal").write_text("#41 erase 0x3fc000 4096 power cut after it\n",
@@ -4457,12 +4495,14 @@ class WriteCutTests(unittest.TestCase):
         Device.suite = suite
         return Device(), calls
 
-    def cut(self, events, line=LINE, converted=(True,), window=None, bricked=False, cut=CUT, sc=SC):
+    def cut(self, events, line=LINE, converted=(True,), window=None, bricked=False, cut=CUT, sc=SC, starts=None):
         """write_cut_scenario with a made-up suite naming `cut` (its part in
         `window`, its device `bricked` or not), the device's events `events`
         and serial line `line`; each run converting the device or not in turn
-        (`converted`, the last for every run after). Its outcome, notes, what
-        the device was asked, and whether its journal was kept."""
+        (`converted`, the last for every run after). With `starts`, the
+        device's EmulatorStarts is that, and recover the real one. Its
+        outcome, notes, what the device was asked, and whether its journal
+        was kept."""
         import types
         suite = types.ModuleType("made_up_cuts")
         suite.__dict__.update(cut_of=lambda instance, sc: cut, window_of=lambda sc: window,
@@ -4476,13 +4516,18 @@ class WriteCutTests(unittest.TestCase):
             return results[min(len(ran), len(results)) - 1]
         with tempfile.TemporaryDirectory() as tmp:
             instance, calls = self.device(tmp, suite, events, line)
+            if starts is not None:
+                instance.starts = starts
+            self.ended = getattr(instance.starts, "ended_by_device", None)
             log = Path(tmp, "scenario/tool.log")
             log.parent.mkdir()
+            recovering = (contextlib.nullcontext() if starts is not None else mock.patch.object(fault_suite, "recover"))
             with mock.patch.object(fault_suite, "run_to_step",
                                    return_value=(SimpleNamespace(poll=lambda: None), time.time())), \
                     mock.patch.object(fault_suite, "finish", side_effect=lambda run, instance, *_: ran.append(run)), \
-                    mock.patch.object(fault_suite, "recover"), \
+                    recovering, \
                     mock.patch.object(fault_suite, "converted", side_effect=is_converted), \
+                    mock.patch.object(fault_suite, "end_if_bricked") as self.ended_early, \
                     mock.patch("builtins.print"):
                 outcome = fault_suite.write_cut_scenario(instance, sc, "tasmota", log, notes := {})
             kept = (log.parent / "flash.journal").is_file()
@@ -4516,12 +4561,88 @@ class WriteCutTests(unittest.TestCase):
         self.assertNotIn(("run",), calls)
         self.assertTrue(notes["bricked"])
         self.assertEqual(bricked.call_count, 1)
+        # Its container gone with it, as an ESP8266's when its loader refuses the flash, is its own end.
+        self.assertEqual(self.ended.call_count, 1)
 
-    def test_another_part_bricked_is_a_brick_after_every_run_a_person_tries(self):
-        outcome, _, calls, _, _ = self.cut(self.phases("user1_start-parameter_flag"), converted=(False,),
-                                           bricked=True)
-        self.assertEqual(outcome, {"verdict": "BRICK", "runs": fault_suite.RECOVERY_RUNS + 1})
-        self.assertEqual(calls.count(("run",)), fault_suite.RECOVERY_RUNS)
+    def test_a_run_whose_cut_came_is_ended_once_the_device_is_bricked_in_a_window_or_not(self):
+        # Seen: W1's sector 0 cut erased, the run left to wait out RUN_LIMIT for a device that never came.
+        for window in ("sector0", None):
+            self.cut(self.phases("user1_start-parameter_flag"), converted=(False,), window=window, bricked=True)
+            self.assertEqual(self.ended_early.call_count, 1)
+        polls = iter([None, None, None, 0])
+        run, notes = SimpleNamespace(poll=lambda: next(polls)), {}
+        watch = SimpleNamespace(fired=None, settled=threading.Event())
+        bricked = mock.Mock(return_value=True)
+        device = SimpleNamespace(computer="computer-1")
+        with mock.patch.object(fault_suite, "BRICK_LOOK", 0), \
+                mock.patch.object(fault_suite.emulator_harness, "answered") as answered:
+            fault_suite.end_if_bricked(device, run, watch, bricked, notes, time.time())   # no cut yet: run left to end
+            answered.assert_not_called()
+            bricked.assert_not_called()
+            watch.fired = {"kind": "erase"}
+            polls = iter([None, None, 0])
+            # A revive's device, kept off until its watch has settled, is not taken for bricked meanwhile.
+            fault_suite.end_if_bricked(device, run, watch, bricked, notes, time.time())
+            bricked.assert_not_called()
+            watch.settled.set()
+            fault_suite.end_if_bricked(device, SimpleNamespace(poll=lambda: None), watch, bricked, notes, time.time())
+        answered.assert_called_once_with("kill", "computer-1")
+        self.assertTrue(notes["run_ended_bricked"])
+
+    def test_a_run_that_never_ends_is_looked_at_for_a_brick_no_longer_than_run_limit(self):
+        suite = SimpleNamespace(RUN_LIMIT=60)
+        device = type("Device", (), {"suite": suite, "computer": "computer-1"})()
+        watch = SimpleNamespace(fired={"kind": "erase"}, settled=threading.Event())
+        watch.settled.set()
+        clock = [1000.0]
+
+        def sleep(seconds):
+            clock[0] += seconds
+        looks = []
+        with mock.patch.object(fault_suite.time, "time", side_effect=lambda: clock[0]), \
+                mock.patch.object(fault_suite.time, "sleep", side_effect=sleep), \
+                mock.patch.object(fault_suite.emulator_harness, "answered") as answered:
+            fault_suite.end_if_bricked(device, SimpleNamespace(poll=lambda: None), watch,
+                                       lambda within=None: looks.append(within) or False, {}, 1000.0)
+        self.assertGreaterEqual(clock[0], 1060.0)
+        self.assertLess(clock[0], 1060.0 + fault_suite.BRICK_LOOK + 1)
+        answered.assert_not_called()   # finish() ends it
+        # Each look for a brick (an ESP8266's may wait BRICK_WAIT) is given no more than the time left.
+        self.assertTrue(looks)
+        self.assertTrue(all(within is not None and 0 < within <= 60 for within in looks), looks)
+        self.assertLessEqual(looks[-1], fault_suite.BRICK_LOOK)
+
+    def test_another_part_bricked_is_a_brick_and_run_no_more(self):
+        outcome, notes, calls, _, _ = self.cut(self.phases("user1_start-parameter_flag"), converted=(False,),
+                                               bricked=True)
+        self.assertEqual(outcome, {"verdict": "BRICK", "runs": 1})
+        self.assertNotIn(("run",), calls)
+        self.assertTrue(notes["bricked"])
+
+    def gone_after_the_cut(self):
+        """A real EmulatorStarts whose container is there as the scenario
+        begins and gone after: the device's supervisor stopped with it."""
+        looks = []
+        starts = emulator_harness.EmulatorStarts(
+            lambda: looks.append(1) or ("container-1" if len(looks) == 1 else emulator_harness.GONE), lambda: "")
+        starts.seen()   # as run_scenario looks once the device is started
+        return starts
+
+    def test_a_device_bricked_by_a_cut_whose_container_went_is_judged_never_lost_from_outside(self):
+        # A cut outside a window, or one that landed elsewhere, that left a flash bekensim's loader
+        # refuses: its container goes with it. Judged EMULATOR-RESTARTED, then EMULATOR-LOST-AGAIN - done -
+        # as the real recover's look before a run took it for an emulator lost from outside.
+        for phases, verdict in ((("user1_start-parameter_flag",), "BRICK"),
+                               (("user1_start-parameter_flag", "user1_start-restart"), "MISTIMED")):
+            with self.subTest(verdict), tempfile.TemporaryDirectory() as tmp:
+                starts = self.gone_after_the_cut()
+                outcome, _, calls, _, _ = self.cut(self.phases(*phases), converted=(False,), bricked=True,
+                                                   starts=starts)
+                self.assertEqual(outcome["verdict"], verdict)
+                self.assertNotIn(("run",), calls)
+                judged, _ = fault_verdicts.judged_after_restarts(starts, self.SC["id"], outcome["verdict"], {},
+                                                                 Path(tmp, "results.jsonl"))
+                self.assertEqual(judged, verdict)
 
     def test_a_window_part_converted_passes_noted_as_recovered(self):
         outcome, notes, _, _, bricked = self.cut(self.phases("user1_start-parameter_flag"), converted=(False, True),

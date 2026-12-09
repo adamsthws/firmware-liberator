@@ -2065,11 +2065,19 @@ run's last `phase` then is the part's own (for a write with no event of its
 own, its step begun and not done), and is MISTIMED otherwise, a cut that
 fires late included; one that never came is NOT-FIRED. The device starts
 again by itself 5 s after the cut (`[device] halted`), so the run must
-convert it within the runs a person tries, as after any `deviceoff`, unless
-the part is in a brick window (`window_of`): there a device that cannot start
-(`bricked`) is EXPECTED-BRICK and has no runs after, one that converted
-passes with a note that the window recovered, and a device that cannot start
-after a cut anywhere else is BRICK. A cut kept off (`deviceoff-600`) is a
+convert it within the runs a person tries, as after any `deviceoff`. A
+device that cannot start after the cut (`bricked`) has no runs after,
+wherever the cut was - its run ended as soon as that is seen, and its
+container, where the device's supervisor stops with it (an ESP8266 whose
+loader refuses its flash), taken for the device's own end, not an outside
+restart (`EmulatorStarts.ended_by_device`) - and is EXPECTED-BRICK where its
+part is in a brick window (`window_of`), BRICK anywhere else, and MISTIMED
+where the cut landed elsewhere. One in a brick window that converted passes
+with a note that the window recovered. Any other scenario's device that
+cannot start (`bricked_now`, asked before each run and once its runs are
+done) is BRICK, whatever its fault, as the Espressif suite judges it, and
+has no runs after; its container gone with it is its own end as well. Each run's waits, for the cut and
+for the device bricked, end at its RUN_LIMIT, the run then ended. A cut kept off (`deviceoff-600`) is a
 revive: the device switched off as the cut comes, inside the supervisor's
 5 s, and on again when the run asks, or unasked after 600 s or at the run's
 end, judged by the rule the Espressif suite's revive uses. Each such

@@ -997,8 +997,9 @@ class Instance:
                  *(["--firmware", target] if firmware else [])] + (["--new"] if new else [])) + list(more)
         # Not once the batch is told to stop (BatchStopping), before a log is opened for it.
         self.crew.register(self.computer, *([f"{self.device}-api"] if api and target == "readout" else []))
-        # Nor at a device lost from outside: the scenario ends here, its tries left untried.
-        self.starts.before_run()
+        # Nor at a device lost from outside, or one that cannot start: the scenario ends here, its tries
+        # left untried.
+        look_before_run(self)
         out = open(log, "a", encoding="utf-8")
         # Where the run starts in the scenario's log, as the Espressif suite marks it.
         out.write(f"{fault_verdicts.RUN_MARK}{' '.join(args)}\n")
@@ -1384,12 +1385,45 @@ def inject(instance: Instance, fault: str, arg, notes: dict, target: str = "",
         must(notes, "kill", "--signal", "INT", instance.computer)
 
 
+class DeviceBricked(Exception):
+    """The device cannot start (bricked_now): nothing a person does recovers
+    it, so no run is made at it again, and the scenario is BRICK
+    (run_scenario), whatever its fault."""
+
+
+def bricked_now(instance: Instance, within: float | None = None) -> bool:
+    """Whether the device cannot start, as its suite judges it (bricked),
+    asked until it is found so, then no more: its container gone from then
+    on is its own end, not an outside one (ended_by_device), so neither the
+    look before a run nor the one at the scenario's end takes it for an
+    emulator lost from outside. Any scenario's, not only a write cut's: the
+    Espressif suite judges BRICK whatever the fault. Looked for `within`
+    seconds at most, where given (end_if_bricked)."""
+    if instance.starts.device_ended:
+        return True
+    if suite_of(instance).bricked(instance, within):
+        instance.starts.ended_by_device()
+        return True
+    return False
+
+
+def look_before_run(instance: Instance) -> None:
+    """The look at the device before a run of the tool, the first and every
+    one again: DeviceBricked where it cannot start (bricked_now), before
+    EmulatorStarts.before_run, which a brick's container gone would
+    otherwise make EmulatorLost."""
+    if bricked_now(instance):
+        raise DeviceBricked("the device cannot start: no run is made at it")
+    instance.starts.before_run()
+
+
 def recover(instance: Instance, target: str, notes: dict) -> None:
     """What a person does before running the tool again: switch the device off
     and on, where the last run said to, as the Espressif suite's recover. A
-    look at the device first, as before a run (EmulatorStarts.before_run): one
-    lost from outside ends the scenario here, no switch or wait spent on it."""
-    instance.starts.before_run()
+    look at the device first, as before a run (look_before_run): one lost
+    from outside, or one that cannot start, ends the scenario here, no switch
+    or wait spent on it."""
+    look_before_run(instance)
     if asked_to_switch(instance):
         instance.power("cycle")
         instance.ready(target, wait=ONLINE_WITHIN)
@@ -1768,7 +1802,17 @@ def run_scenario(instance: Instance, sc: dict) -> dict:
         # Ended before a run, its device lost from outside: nothing more is asked of the device, and the
         # scenario ends as any does, judged at its end and its logs kept, as the Espressif suite's.
         outcome = dict(verdict=fault_verdicts.lost_verdict(lost, notes))
+    except DeviceBricked:
+        # Found unable to start before a run (look_before_run): no run more is made at it.
+        notes["bricked"] = True
+        outcome = dict(verdict=fault_verdicts.brick_verdict(False))
     else:
+        # A device its fault left unable to start, whatever the fault, as the Espressif suite judges
+        # it: never done. A write cut judges its own (write_cut_verdict: EXPECTED-BRICK in a window).
+        if (not sc.get("part") and outcome["verdict"] not in ("PASS", "BRICK", "EXPECTED-BRICK")
+                and bricked_now(instance)):
+            notes["bricked"] = True
+            outcome = dict(outcome, verdict=fault_verdicts.brick_verdict(False))
         outcome = judged(instance, sc, outcome, target, log, notes, began)
         # A start that was not what its route means tested something else: a
         # done verdict (a pass, or a brick in its window) proves nothing of it,
@@ -2256,7 +2300,7 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
         # computer), gone with the run, and any firewall rule with it.
         notes["elsewhere"] = fault_verdicts.go_elsewhere(instance.records(), log.parent / "first-computer", close=None)
         elsewhere_from = log.stat().st_size
-        instance.starts.before_run()   # no wait for the installer of a device lost from outside
+        look_before_run(instance)   # no wait for the installer of a device lost from outside, or bricked
         # Carried on from another computer, later: once the installer is up,
         # as its serial output says (INSTALLER_UP). Cut off in N1, the device
         # may not have started it yet, and a run then finds Sonoff's firmware,
@@ -2377,7 +2421,7 @@ def write_cut_verdict(fired: bool, mistimed: str | None, done: bool, window: str
         return "PASS"
     if bricked():
         notes["bricked"] = True
-        return "EXPECTED-BRICK" if window else "BRICK"
+        return fault_verdicts.brick_verdict(bool(window))
     return (revive and fault_verdicts.revive_problem(notes, done, runs)) or "FAIL"
 
 
@@ -2497,14 +2541,39 @@ def keep_cut_off(instance: Instance, sc: dict, cut: dict, run: subprocess.Popen,
         time.sleep(STEP_POLL)
 
 
+# How often a run whose cut came is looked at for the device bricked: nothing
+# the run waits for then comes, so it is ended, not let run out its RUN_LIMIT
+# (seen: 25 minutes, after W1's sector 0 cut erased).
+BRICK_LOOK = 5.0
+
+
+def end_if_bricked(instance: Instance, run: subprocess.Popen, watch: CutWatch, bricked: Callable[..., bool],
+                   notes: dict, started: float) -> None:
+    """Until the run ends, or has taken as long as it may from `started` (its
+    suite's RUN_LIMIT, when finish() ends it): once the cut has come and the
+    device cannot start (`bricked`), the run is ended, its computer killed,
+    as a person would give up on a device that shows nothing. Not before
+    the watch has done all it will (`settled`): a revive's device, kept
+    off, starts nothing until it is switched on again. Each look for a brick
+    takes no longer than the time left."""
+    deadline = started + suite_of(instance).RUN_LIMIT
+    while run.poll() is None and time.time() < deadline:
+        if watch.fired and watch.settled.is_set() and bricked(deadline - time.time()):
+            emulator_harness.answered("kill", instance.computer)
+            notes["run_ended_bricked"] = True
+            return
+        time.sleep(BRICK_LOOK)
+
+
 def write_cut_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: dict) -> dict:
     """A power cut at a flash write: the run to `target` taken to the step,
     the cut armed at its mark (arm_cut) as its suite says (cut_of), and
     kept off the steps after (keep_cut_off); where it landed judged as it
     comes (CutWatch, cut_landing). Then, as after any deviceoff, the tool run
     again as a person would until the device is converted or RECOVERY_RUNS
-    more have failed - none after the first where its part is in a brick
-    window and the device cannot start (suite.bricked): nothing recovers it.
+    more have failed - none after the first where the cut came and the
+    device cannot start (bricked_now), in a brick window or not: nothing
+    recovers it, and its container may have gone with it (ended_by_device).
     A revive (deviceoff-UNSEEN_OFF) keeps the device off until its run asks.
     The device's flash journal is kept beside its log. write_cut_verdict
     judges it."""
@@ -2522,23 +2591,22 @@ def write_cut_scenario(instance: Instance, sc: dict, target: str, log: Path, not
     revive = sc["arg"] == fault_verdicts.UNSEEN_OFF
     watch = CutWatch(instance, notes, log, revive)
     watch.start()
-    runs, window, brick = 1, suite.window_of(sc), []
+    runs, window = 1, suite.window_of(sc)
 
-    def bricked() -> bool:   # once it cannot start, nothing makes it: asked again only until then
-        if not brick and suite.bricked(instance):
-            brick.append(True)
-        return bool(brick)
+    def bricked(within: float | None = None) -> bool:   # its container gone with it is no outside restart
+        return bricked_now(instance, within)
     try:
         armed = arm_cut(instance, cut, *suite.scenario_point(sc), run, started, notes)
         if armed == "armed":
             keep_cut_off(instance, sc, cut, run, watch, notes, started)
+            end_if_bricked(instance, run, watch, bricked, notes, started)
         finish(run, instance, started)
         watch.run_ended.set()
         if armed == "missed":
             return dict(verdict="NOT-REACHED", runs=runs)
         if watch.fired:
             watch.settled.wait(fault_verdicts.UNSEEN_OFF + 120)   # a revive's device switched on first
-        while not converted(log) and runs <= RECOVERY_RUNS and not (watch.fired and window and bricked()):
+        while not converted(log) and runs <= RECOVERY_RUNS and not (watch.fired and bricked()):
             recover(instance, target, notes)
             watch.run_ended.clear()
             finish(instance.tool(target, log), instance)
@@ -2624,9 +2692,10 @@ def window_of(sc: dict) -> str | None:
     return None
 
 
-def bricked(instance: Instance) -> bool:
-    """Whether the device cannot start, as its serial output shows after a
-    write cut: False here, a Beken suite having no write cuts."""
+def bricked(instance: Instance, within: float | None = None) -> bool:
+    """Whether the device cannot start, as its serial output shows after its
+    fault (bricked_now), looked for `within` seconds at most: False here, as
+    the Beken suite has always had it."""
     return False
 
 

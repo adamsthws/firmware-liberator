@@ -1547,6 +1547,11 @@ class DoneTests(unittest.TestCase):
         # A cut that landed inside the bootloader's write: right, and done.
         self.assertTrue(fault_verdicts.done({"id": "x", "verdict": "EXPECTED-BRICK", fault_verdicts.POINTS: True}))
 
+    def test_a_brick_is_done_only_inside_a_window(self):
+        self.assertIn(fault_verdicts.brick_verdict(True), fault_verdicts.DONE)
+        self.assertIn(fault_verdicts.brick_verdict(False), fault_verdicts.NEVER_ACCEPTED)
+        self.assertNotIn(fault_verdicts.brick_verdict(False), fault_verdicts.DONE)
+
 
 class FaultsJudgedAlikeTests(unittest.TestCase):
     """What both suites share of a fault: not_fired, handling_problem, the

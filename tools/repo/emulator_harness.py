@@ -448,6 +448,7 @@ class EmulatorStarts:
         self.start_unseen = False   # a start the suite made was never seen, at the look at its end
         self.run_never_started = False   # the tool refused before its own stop: the container stands as it was
         self.stop_unconfirmed = False   # a stop of the suite's own that Docker did not confirm (not_started)
+        self.device_ended = False   # the device's own supervisor ended its container: a brick (ended_by_device)
         self.end_unseen = False   # the look at the end, which judges the scenario, got no answer
         self.log_unread = False
         self.watch_failed: Exception | None = None   # the poll thread died: restarts in its run unwatched
@@ -479,6 +480,8 @@ class EmulatorStarts:
                     self.start_unseen = True   # the suite's own start failed: none came up
                 elif self.stop_unconfirmed:
                     pass   # the suite's own stop may have taken it: not an outside restart (restarted_verdict)
+                elif self.device_ended:
+                    pass   # the device's own end, its flash bricked (ended_by_device)
                 elif not (polling and self._expected):
                     self.outside = True
             else:
@@ -566,6 +569,15 @@ class EmulatorStarts:
         with self._lock:
             self._expected = False
             self.stop_unconfirmed = True
+
+    def ended_by_device(self) -> None:
+        """The suite has found the device cannot start - a power cut in a
+        brick window, its flash's loader refused (the ESP8266's bekensim
+        then stops, and the supervisor with it, its container gone): a
+        container gone from now on is the device's own end, not an outside
+        one. A container started again from outside is still that."""
+        with self._lock:
+            self.device_ended = True
 
     def stopped_by_suite(self, stop: Callable[[], object]) -> None:
         """The suite's own stop of the emulator, `stop()`, made so that a stop

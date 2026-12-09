@@ -186,6 +186,20 @@ class EmulatorStartsTests(NoSleep):
         starts.seen()
         self.assertTrue(looked(starts))
 
+    def test_a_container_the_device_ended_itself_once_bricked_is_not_gone_from_outside(self):
+        # Seen: an ESP8266 whose sector 0 was cut erased - bekensim refused its flash, and the
+        # supervisor stopped with it - judged EMULATOR-RESTARTED before the device's end was said.
+        starts = containers("a", GONE)
+        starts.seen()
+        self.assertTrue(looked(starts))
+        starts = containers("a", GONE, "b")
+        starts.seen()
+        starts.ended_by_device()
+        starts.seen()
+        self.assertFalse(starts.outside)
+        starts.seen()
+        self.assertTrue(starts.outside, "one started again from outside is that still")
+
     def test_a_start_that_failed_with_no_container_at_all_is_unseen_not_outside(self):
         # The first start of a scenario, a tool or a script that never brought the emulator up.
         starts = containers(GONE)

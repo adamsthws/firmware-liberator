@@ -4166,8 +4166,7 @@ class Scenario:
         verdict = special or ("PASS" if converted else
                               # Cut inside the bootloader's or the table's write, as
                               # its flash shows: no order of writes makes that safe.
-                              "EXPECTED-BRICK" if landed == "inside" and bricked else
-                              "BRICK" if bricked else
+                              fault_verdicts.brick_verdict(landed == "inside") if bricked else
                               # Asked for the device's own network to be joined: right only
                               # where the device really is on it - each is looked at.
                               "NEEDS-JOIN" if self.notes.get("needs_join") else "FAIL")
