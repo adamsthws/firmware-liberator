@@ -118,6 +118,24 @@ class BuiltTests(unittest.TestCase):
         out = flash.built(bytes(other), APP)
         self.assertNotIn(DONOR_LAN.replace("1234", "4321").encode(), out)
 
+    def test_a_donor_never_paired_has_no_lan_key_and_is_taken(self):
+        # An empty value is in every flash: it is nothing of the donor's to look for, nor to replace.
+        other = bytearray(donor())
+        for at in stores.SETTINGS:
+            other[at:at + stores.SECTOR] = stores.written({**SETTINGS, "lanPwd": ""}, KEY)
+        for at in stores.FACTORY:
+            other[at:at + stores.SECTOR] = stores.written({**FACTORY, "spare": ""}, KEY)
+        out = flash.built(bytes(other), APP)
+        self.assertEqual(stores.read(out[stores.SETTINGS[0]:stores.SETTINGS[0] + stores.SECTOR], KEY)["lanPwd"],
+                         flash.made_up().apikey)
+        self.assertEqual(stores.read(out[stores.FACTORY[0]:stores.FACTORY[0] + stores.SECTOR], KEY)["spare"], "")
+        # Nor is an empty device id: its settings' text is left as it is.
+        for at in stores.FACTORY:
+            other[at:at + stores.SECTOR] = stores.written({**FACTORY, "deviceid": ""}, KEY)
+        out = flash.built(bytes(other), APP)
+        settings = stores.read(out[stores.SETTINGS[0]:stores.SETTINGS[0] + stores.SECTOR], KEY)
+        self.assertEqual(settings["sapSsid"], SETTINGS["sapSsid"])
+
     def test_the_stubs_record_of_it_is_read_from_its_stores(self):
         made_up = flash.made_up()
         self.assertEqual(flash.stub_device(flash.built(donor(), APP)),

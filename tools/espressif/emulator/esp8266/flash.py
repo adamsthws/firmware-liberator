@@ -327,14 +327,17 @@ def with_stores(flash: bytes, app: bytes, identity: Identity,
     mac = identity.mac.upper() if factory["sta_mac"].isupper() else identity.mac
     ap_mac = f"{int(mac[:2], 16) | 2:02{'X' if mac.isupper() else 'x'}}{mac[2:]}"
     deviceid = factory["deviceid"]
-    replaced = {deviceid: identity.deviceid, factory["factory_apikey"]: identity.apikey,
-                factory["sta_mac"]: mac, factory["sap_mac"]: ap_mac, settings["lanPwd"]: identity.apikey}
+    # What is empty is nobody's, and is in every flash: a device never paired has no LAN key.
+    replaced = {old: new for old, new in ((deviceid, identity.deviceid), (factory["factory_apikey"], identity.apikey),
+                                          (factory["sta_mac"], mac), (factory["sap_mac"], ap_mac),
+                                          (settings["lanPwd"], identity.apikey)) if old}
     factory = {k: replaced.get(v, v) if isinstance(v, str) else v for k, v in factory.items()}
     models = app_models(app)
     if models and factory["device_model"] not in models:
         factory["device_model"] = models[0]
-    # Its own network's name is made from its device id (ITEAD-<deviceid>).
-    settings = {k: v.replace(deviceid, identity.deviceid) if isinstance(v, str) else v for k, v in settings.items()}
+    # Its own network's name is made from its device id (ITEAD-<deviceid>), where it has one.
+    settings = {k: v.replace(deviceid, identity.deviceid) if isinstance(v, str) and deviceid else v
+                for k, v in settings.items()}
     if settings.get("userApikey"):
         replaced[settings["userApikey"]] = account_key(identity)
     settings.update(staSsid=public_dump.HOME_WIFI[0], staPwd=public_dump.HOME_WIFI[1], lanPwd=identity.apikey,
