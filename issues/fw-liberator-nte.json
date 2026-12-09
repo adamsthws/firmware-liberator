@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-09T18:25:45Z",
+  "description": "A standing log of tests and emulator scenarios that failed once and passed on a rerun with no change, so how often each flakes can be seen over time.\n\nHow to log one: add a comment to this issue, one occurrence per comment, in this form:\nFLAKE \u003cdate YYYY-MM-DD\u003e | \u003ctest id or scenario name\u003e | \u003cmachine\u003e | \u003ccommit\u003e | \u003cwhat failed, one line\u003e\nCount a test's occurrences with: bw show \u003cthis id\u003e | grep -c '| \u003ctest id\u003e |'\n\nWhat to do with them:\n- Seen twice or more: open an issue of its own to find the cause (ask the maintainer first), and link it here.\n- Seen only once, and not again for some months: disregard it.\n\nDone when: never closed while it serves as the log; closed only if a better place for the log replaces it.",
+  "id": "fw-liberator-nte",
+  "labels": [
+    "emulator",
+    "repo"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
+  "type": "task",
+  "updated_at": "2026-12-09T18:25:45Z"
+}
