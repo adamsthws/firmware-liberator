@@ -64,11 +64,15 @@
     {
       "text": "2026-12-08: proof findings fixed (fresh Opus), none rejected. Rebased onto main 48b541fd1; tip 8bb2e2d4d (23ce728ce c83681948 16ff4ed2c dc08af392 8bb2e2d4d; backup/gate-blind-spots-before-proof-fixes-2026-12-08 = 09d331584). A and B: helper_moves() now reads one fact of the device's start, sonoff_slot(): the public_dump recipe's (Dump.runs_in, 1 only for the S60's copy; updates 0) for a public test copy made or not and for list --kind, else the Sonoff backup's boot selection; built() refuses a copy that disagrees with its recipe, and helper_started refuses a saved start that contradicts the list. POW Elite small gate is now 107 (no R1self/S1self); S60 112/1301 and S61 61/700 unchanged. A test holds each Espressif gate device's --kind list equal to its test copy's own list before and after the copy and its past-D5 starts exist. C: Beken refusal reworded. Unit suite 7721 OK exit 0; lint exit 0. Orchestrator reviewed the diff: sound. Next: re-prove the POW Elite small gate on fresh trees (list/run agreement, a second batch on the same tree runs the same set) and the S60's self-copy scenarios.",
       "timestamp": "2026-12-08T22:57:23Z"
+    },
+    {
+      "text": "2026-12-09: re-proof of 8bb2e2d4d PASSED (Sonnet, stub cloud): POW Elite small gate from fresh trees, 107 listed = 107 rows (106 PASS + 1 EXPECTED-BRICK sonoff\u003eesphome:D5w@inside:deviceoff-1, known), none dropped or NOT-REACHED; a second batch on the same tree lists the identical 107 and has nothing left to run; S60 list 112 unchanged and both self-copy scenarios (R1self, S1self) fired and PASSed; the helper_started slot guard fails its test when broken. Rebased onto main 5d5b7c289 (clean; backup/gate-blind-spots-before-rebase-2026-12-09); unit suite 7751 OK exit 0. LANDED on main: 14c15e56d 5420b5333 1d86cce30 b57f4d58c b9b812696. Not proved live: the real cloud; the sealed swap window (unit tests only). Backup branches left for the maintainer: backup/gate-blind-spots-before-*.",
+      "timestamp": "2026-12-09T00:44:46Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The parity gate covers its blind spots",
   "type": "task",
-  "updated_at": "2026-12-08T23:19:41Z"
+  "updated_at": "2026-12-09T00:44:46Z"
 }
