@@ -226,6 +226,12 @@ flash (`flash-N.bin`) and its device's state (`state-N/`) are kept in the
 private `captures/emulation/esp8266/`, as the Beken suite keeps its saved
 starts: they hold Sonoff's app.
 
+`AUTOFLASH_ESP8266_EMU_STOCK_APP=USER1` has any device's check run an
+earlier Sonoff app in place of its model's release, such as the one a
+public dump's own user1 holds, to show the tool on a version real devices
+are seen on (`STOCK_APP_SETTING` in `check.py`); the stub still offers the
+device that release, as eWeLink offers a device on an earlier version.
+
 ## Handling it while it runs
 
 - **`--flash-persist`** keeps what the firmware writes in the flash file

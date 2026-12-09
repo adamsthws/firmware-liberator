@@ -346,6 +346,22 @@ class DeviceTests(unittest.TestCase):
                                   f"{release.version}\n".encode()])
                 self.assertEqual(instance.env[check.DEVICE_SETTING], kind.key)
 
+    def test_an_earlier_app_named_is_run_in_place_of_the_release_still_offered(self):
+        # Any device's, the S20's too: the stub still offers its model's release.
+        for kind in (kinds.SONOFF_S26R2, kinds.SONOFF_S20):
+            with self.subTest(kind.key), tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.object(check, "STATS_DEVICE", kind), \
+                    mock.patch.dict(os.environ, {check.APP_SETTING: "/apps/user1.bin",
+                                                 check.STOCK_APP_SETTING: "/apps/earlier.bin"}), \
+                    mock.patch.object(check.public_dump, "fetched", side_effect=lambda f: f.file.encode()):
+                instance = check.Instance(4)
+                instance.state = Path(tmp) / "state-4"
+                with mock.patch.object(instance, "stop"), mock.patch.object(instance, "sh") as sh:
+                    instance.reset("sonoff")
+                self.assertEqual(sh.call_args.args, ("flash", "--app", "/apps/earlier.bin"))
+                self.assertEqual((instance.state / "stub-update" / "user1.bin").read_bytes(),
+                                 flash.release(kind).user1.file.encode())
+
 
 class MainTests(unittest.TestCase):
 
@@ -365,6 +381,14 @@ class MainTests(unittest.TestCase):
             self.assertEqual(check.main([]), 2)
         checked.assert_not_called()
         self.assertIn(check.APP_SETTING, said.getvalue())
+
+    def test_an_earlier_app_named_that_is_not_there_stops_it(self):
+        env = {check.STOCK_APP_SETTING: "/nonexistent/earlier.bin"}
+        with mock.patch.dict(os.environ, env), mock.patch.object(check, "STATS_DEVICE", kinds.SONOFF_S26R2), \
+                mock.patch.object(check, "check") as checked, redirect_stderr(io.StringIO()) as said:
+            self.assertEqual(check.main([]), 2)
+        checked.assert_not_called()
+        self.assertIn(check.STOCK_APP_SETTING, said.getvalue())
 
     def test_its_ways_run_through_the_beken_check_on_the_emulators_asked_for(self):
         with tempfile.NamedTemporaryFile() as app, mock.patch.dict(os.environ, {check.APP_SETTING: app.name}), \
