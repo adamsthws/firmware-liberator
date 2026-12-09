@@ -11,9 +11,15 @@
     "emulator",
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "2026-12-09 (maintainer's decision): two more ESP8266 situations fold in here, both NOT_YET in suite_coverage after fw-liberator-grh: (a) stale run records: the way back keeps an ESP8266's run record (sonoff.restore_ranges), so a later run's installer finds it, as on a Beken device; (b) ESPHome's fallback network at I2: s20-to-esphome-own-network showed ESPHome raising its own network on the emulated ESP8266, so the fault scenario can be built. Done-when extends to these two cells.",
+      "timestamp": "2026-12-09T16:44:12Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "The shared fault families run on the ESP8266",
   "type": "task",
-  "updated_at": "2026-12-09T10:23:11Z"
+  "updated_at": "2026-12-09T16:44:12Z"
 }
