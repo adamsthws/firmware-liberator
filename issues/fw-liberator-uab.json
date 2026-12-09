@@ -23,11 +23,15 @@
     {
       "text": "2026-12-08 cause found (plan attached): the scrub breaks nothing. The scrubbed copy is sealed (0xF8000) for its made-up MAC, but esp8266-emu.sh boots it on the instance's chip (another OTP MAC), so the S20 3.8.2's chip-seal check right after 'factory?' spins at 0x402307fe (seen with --trace-pc) until the watchdog restarts it. The same copy starts byte for byte with --otp-mac set to its made-up MAC; it loops again if its seal names another flash JEDEC id than bekensim's 0x1440EF. Fix: keep the scrub as it is; make a copy an emulated device by remaking its seal for the emulated chip (flash.py --readout), one shared seal decode, a copy_starts step in the check, and docs saying why an ESP8266 copy cannot start on its own (its seal is bound to the chip), unlike the ESP32's. Also found: with_stores' leftover check refuses a copy with an empty lanPwd. Builds after s26-sv-readout lands.",
       "timestamp": "2026-12-08T23:35:41Z"
+    },
+    {
+      "text": "Built on esp8266-scrub-boots (69752777f, 4a273580e): with_stores takes a donor with an empty LAN key; esp8266_seal.flash_id shared by the scrub and flash.py; flash.py --readout/--sealed-for; the ESP8266 check boots each way's kept readout copy on the emulated chip it is sealed for (check.copy_problem via fault_suite.check_way). Shown on the laptop: a scrubbed S20 test-flash copy starts (mode: sta) and the copy on the wrong chip is judged restarting. Full suite 7623 OK. Next: review, then the whole ESP8266 check as proof. The 5z2/grh ports gain this copy step.",
+      "timestamp": "2026-12-09T00:54:03Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 scrubbed readout copy starts in the emulator",
   "type": "task",
-  "updated_at": "2026-12-08T23:35:41Z"
+  "updated_at": "2026-12-09T00:54:03Z"
 }
