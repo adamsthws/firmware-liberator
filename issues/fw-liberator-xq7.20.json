@@ -14,11 +14,15 @@
     {
       "text": "Decisions on the plan's questions: (1) commit A (GPIO21 held low on the POW Elite and 20A copies so 1.2.0 sees the right board) stays on this branch as its own commit first: a bug found on the way. (2) Name kept as listed, 'Sonoff POWR316'. (3) The firmware name assumed to be the POW Elite's is acceptable at Readout wanted: it fails safe, a real one under another name stops at the first stage and its name is logged; the page says it is assumed. (4) The third board type (GPIO21 high, 26 A / 6250 W) goes into research docs now; a research issue only with the user's approval. fw-liberator-o1i's rule to become GPIO21 and GPIO23 both low: noted there.",
       "timestamp": "2026-12-09T00:41:46Z"
+    },
+    {
+      "text": "Built on powr316-readout (1f23da7cf GPIO21 held low on the POW Elite/20A boards; ced5c05a4 the kind; c41c9610a proof docs). Emulator: control on main showed the POW Elite 1.2.0 copy as a latching board (GPIO4/GPIO2 pulses, 0 W on); with GPIO21 low it drives GPIO13 and reads ~100 W; emulator_check sonoff-pow-elite passes; the POWR316 copy registers as SN-ESP32D0-POWR3-01 1.2.0, refusal exits 130 with no upgrade sent, two whole readouts (second after a power cycle) match the device's flash and it is back on Sonoff's. Suite 7758 OK. Findings: (1) the back-on-Sonoff relay check passes when the voltage falls on off, even with 0 W while on, so the earlier POW Elite 1.2.0 round trip passed on the wrong board: a check that power rises where the meter is load-side may be wanted. (2) A readout with no firmware named in eWeLink's offer falls back to the kind's own firmware name, safe only because Sonoff's updater refuses a file named for another firmware; the POWR316 and 20A rely on it.",
+      "timestamp": "2026-12-09T01:17:35Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "POWR316: Readout wanted, on its sibling's firmware",
   "type": "task",
-  "updated_at": "2026-12-09T00:41:46Z"
+  "updated_at": "2026-12-09T01:17:35Z"
 }
