@@ -10,9 +10,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "Decisions on the plan's questions: (1) commit A (GPIO21 held low on the POW Elite and 20A copies so 1.2.0 sees the right board) stays on this branch as its own commit first: a bug found on the way. (2) Name kept as listed, 'Sonoff POWR316'. (3) The firmware name assumed to be the POW Elite's is acceptable at Readout wanted: it fails safe, a real one under another name stops at the first stage and its name is logged; the page says it is assumed. (4) The third board type (GPIO21 high, 26 A / 6250 W) goes into research docs now; a research issue only with the user's approval. fw-liberator-o1i's rule to become GPIO21 and GPIO23 both low: noted there.",
+      "timestamp": "2026-12-09T00:41:46Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "POWR316: Readout wanted, on its sibling's firmware",
   "type": "task",
-  "updated_at": "2026-12-09T00:34:16Z"
+  "updated_at": "2026-12-09T00:41:46Z"
 }
