@@ -109,11 +109,15 @@
     {
       "text": "2026-12-09 maintainer's decision: build the ESP8266's 'installer' route inside grh (parity with Espressif and Beken), in its own commit, so a run left on the installer can start again and every cancel-new scenario can pass. Plan round for it next, then build, review, then the proof.",
       "timestamp": "2026-12-09T22:43:23Z"
+    },
+    {
+      "text": "2026-12-09: installer-route plan attached (grh-installer-plan.md). Reuses existing steps (to Tasmota A5 N1 B4 L1 W1 W2 F4; to ESPHome A5 N1 B4 L1 I1 I2; to Sonoff B4 A5 R1 R2). Found: B4 could file a half-written flash as the Sonoff backup on a fresh run (guard planned); source.installer_routes hands an ESP8266 installer to the Espressif helper, whose record_of needs /efuse (found bug, own commit); N1's refusal under eboot misstates what to do. W2/F4 cancel-new need an 'untemplated' source too.",
+      "timestamp": "2026-12-09T22:56:29Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-09T22:43:23Z"
+  "updated_at": "2026-12-09T22:56:29Z"
 }
