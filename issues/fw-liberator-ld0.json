@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-09T13:27:23Z",
+  "description": "From GitHub issue #36 (BASICR4, 3.3.0): at stage 8 the prompt asked to join tasmota-abcdef, tasmota-ABCDEF-NNNN or ESP_ABCDEF, but the device was up as autoflash-recovery-CDEF. With no working Wi-Fi details a Tasmota the run set up raises its setup network under its host name (WiFi.softAP(TasmotaGlobal.hostname), xdrv_01_9_webserver.ino:749 at Tasmota v16.0.0), and the tool names it autoflash-recovery-CDEF.\n\nIn 4.0.0 no interim Tasmota is installed, but the Tasmota route writes Safeboot with the tool's settings: if those Wi-Fi details fail (a mistyped password), its setup network has that name too. names.setup_network_hint and setup_networks (tools/autoflash/names.py) still offer only tasmota-…/ESP_… names; they are used by join.locate_device (join.py:169, 263) and routes/espressif/tasmota.py (:409, :839). setup_networks' docstring says a device named autoflash-recovery- has the details and only retries them, which #36 shows is not so; it leaves the name out because the installer's network of that name was once taken for Tasmota's (fault suite).\n\nDone when: every prompt asking to join a setup network names autoflash-recovery-CDEF where the device can raise it; the search looks for it; where that name could be the installer's or the firmware's, the tool confirms which it reached (e.g. Tasmota answering Status 5 at 192.168.4.1) before taking it as Tasmota's; the docstring is right; tests fail on today's code; docs say what a person sees.",
+  "id": "fw-liberator-ld0",
+  "labels": [
+    "espressif"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "Setup-network prompts and searches name autoflash-recovery-XXXX, the network a device without Wi-Fi details raises",
+  "type": "bug",
+  "updated_at": "2026-12-09T13:27:23Z"
+}
