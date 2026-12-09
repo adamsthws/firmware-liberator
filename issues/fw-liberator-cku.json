@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-09T11:34:04Z",
+  "description": "bw 0.13.3 makes every commit as \"beadwork \u003cbeadwork@localhost\u003e\", unsigned (internal/treefs/treefs.go: Commit and MergeCommit). tools/repo/beadwork/sync.sh works around it: as_yours remakes the commits a push would send as user.name/user.email, signed where commit.gpgSign is on (5e8b5955e's parent, ddab59b29).\n\nBuild and open a pull request on jallum/beadwork adding an opt-in setting (default unchanged), e.g. git config beadwork.commitAs git: author and committer from git config's user.name and user.email, and signed as git commit would sign (commit.gpgSign, gpg.format, user.signingKey), SSH included. go-git signs only with OpenPGP, so SSH signing likely means handing the commit to git (git commit-tree, or ssh-keygen -Y sign); check what the maintainer prefers first. Both commit paths need it: Commit and the replay in MergeCommit. Opt-in because signing can prompt for a passphrase, which would hang an agent's bw call, and existing users' history should not change author unasked.\n\nRecord the pull request in docs/upstream-contributions.md, and add a check in tools/repo/upstream_integration/ that fires once a release holds it.\n\nDone when: the pull request is open and recorded; and once a release with it is pinned, we set the option, as_yours goes from sync.sh with its tests and README paragraph, and this closes.",
+  "id": "fw-liberator-cku",
+  "labels": [
+    "repo",
+    "upstream"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "bw can commit as the git config user, signed, so our sync stops remaking its commits",
+  "type": "feature",
+  "updated_at": "2026-12-09T11:34:04Z"
+}
