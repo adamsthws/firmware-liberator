@@ -4,6 +4,7 @@
   "blocks": [
     "fw-liberator-grh"
   ],
+  "closed_at": "2026-12-09T09:40:08Z",
   "created": "2026-12-07T23:24:35Z",
   "description": "Parity with the ESP32 scrub: make the scrubbed ESP8266 readout copy boot in the emulator, or state why it cannot. Done when: landed on main, or the reason recorded in the docs. Moved from the queued-work notes (state as of 2026-12-06): check it is still open before starting.",
   "id": "fw-liberator-uab",
@@ -38,7 +39,7 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "The ESP8266 scrubbed readout copy starts in the emulator",
   "type": "task",
   "updated_at": "2026-12-09T09:40:08Z"
