@@ -14,11 +14,15 @@
     {
       "text": "Built as 45bb93880 (4chpror3-readout): SONOFF_4CHPROR3 on PSF-B04-GL, pins SOURCED (Blakadder sonoff_4CHPROR3 30d9c9b1, Tasmota 16.0.0 TEMPLATES.md 'Sonoff 4CHPROR3', NotEnoughTech R3 article July 2020; ESPHome only has an R2 page, same pins): buttons GPIO0/9/10/14, relays GPIO12/5/4/15, LED GPIO13 inverted. ESP drives the relays; an STM32 reads the 433 MHz radio (how it reaches the ESP: no source). Checks: 3.8.2 on the S26R2 donor and the 4CH Pro's public 3.4.1 (names no model; needed flash.with_stores model= so the test copy's factory record names PSF-B04-GL): ten of ten each. Concern for review: ESPHOME_SAVED_ENTITIES raised 4 -\u003e 8 shrinks the identity room from 272 to 240 bytes for EVERY ESP8266 kind, and a scrub test's record was trimmed to fit; per-kind room preferred.",
       "timestamp": "2026-12-09T18:42:39Z"
+    },
+    {
+      "text": "Reworked after review and landed on main as 3aee9b20e (emulator test copy names the device's model where its app names none), 808be34d7 (each ESP8266 kind's identity room from its own ESPHome's saved entities: Kind.esphome_saved_entities, 2 by default, 4 Dual R2/TX2C; single-relay kinds' room 288, two-relay 272; a test holds each count to its config) and 0c072afb4 (the 4CH Pro R3, 8 entities, room 240; scrub test restored). Tasmota: on BASE 1, a button held 40 s with SetOption1 off runs Reset 1 (support_button_v4.ino, 16.0.0); the 4CH Pro module's branch never does: if the STM32 held a button pin low, Tasmota could reset and lose Rule3 and Wi-Fi. Recorded as an open question; settings unchanged. Not seen: the 8-entity ESPHome keeping the record (no harness path converts to ESPHome and returns with no backup). Suite OK at commits 2 and 3.",
+      "timestamp": "2026-12-09T19:13:05Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "4CHPROR3: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-09T18:42:39Z"
+  "updated_at": "2026-12-09T19:13:05Z"
 }
