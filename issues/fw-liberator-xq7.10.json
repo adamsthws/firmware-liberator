@@ -10,9 +10,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "Decisions on the plan's questions: (1) test copy is the Dual R2's own public flash with its own 3.8.2, via a DONORS map by kind; the S26R2's flash only as fallback if 3.8.2 will not start on it. (2) Header pins GPIO0/GPIO9 left free in both ESPHome and Tasmota, alike (the case button GPIO10 toggles relay 1, as Tasmota's own module): the two firmwares behave the same, and nothing floats onto a relay; each page says how to assign them. (3) Held offers to real DUALR2s (and 4CH Pro, TX2C, iFan02) compared with the 3.8.2 files by hash only, recording only same/differs. (4) Siblings with no dump of their own run on the Dual R2's flash (same stock model).",
+      "timestamp": "2026-12-09T00:40:58Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "DUALR2: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-09T00:34:16Z"
+  "updated_at": "2026-12-09T00:40:58Z"
 }
