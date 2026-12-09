@@ -179,7 +179,8 @@
     "sonoff-sv": "Sonoff SV",
     "sonoff-s26r2": "Sonoff S26R2",
     "sonoff-dualr2": "Sonoff Dual R2",
-    "sonoff-basicr2": "Sonoff BASICR2"
+    "sonoff-basicr2": "Sonoff BASICR2",
+    "sonoff-tx1c": "Sonoff TX 1-gang"
   },
   "convertedKinds": [
     "sonoff-s60",
@@ -217,7 +218,8 @@
       "SV",
       "S26R2",
       "DUALR2",
-      "BASICR2"
+      "BASICR2",
+      "TX1C"
     ],
     "names": [
       "4CHPROR2",
@@ -231,7 +233,6 @@
       "RFBRIDGE433",
       "S55R1",
       "TH16R2",
-      "TX1C",
       "TX2C",
       "MINI-1GSP",
       "MINI-1GSP-TEST",
@@ -390,6 +391,7 @@
           "sonoff-s26r2",
           "sonoff-dualr2",
           "sonoff-basicr2",
+          "sonoff-tx1c",
           null
         ]
       },
@@ -842,6 +844,7 @@
         "sonoff-s26r2",
         "sonoff-dualr2",
         "sonoff-basicr2",
+        "sonoff-tx1c",
         null
       ]
     },

@@ -52,6 +52,9 @@ What was found out about one device is kept with its files, in its
 - [Sonoff BASICR2](../devices/sonoff-basicr2/research.md): its Sonoff
   firmware, the S26R2's, a real one's published flash, and its check in the
   ESP8266 emulator.
+- [Sonoff TX 1-gang](../devices/sonoff-tx1c/research.md): its Sonoff
+  firmware, the S26R2's, the HiLink firmware published under its name, and
+  its check in the ESP8266 emulator.
 
 The emulators most of it was found with are described in
 [emulator.md](emulator.md) and

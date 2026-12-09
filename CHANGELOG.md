@@ -216,6 +216,11 @@ check.
   the S26R2's Sonoff firmware (`PSF-B01-GL`). Shown in the emulator on a
   real BASICR2's published flash with that firmware's 3.8.2
   ([its page](devices/sonoff-basicr2/README.md#where-it-stops)).
+- The Sonoff TX 1-gang touch wall switch (eWeLink's `TX1C`) is now
+  **Readout wanted**, read out as the S20 is, on the S26R2's Sonoff firmware
+  (`PSF-B01-GL`). Shown in the emulator with the 3.8.2 eWeLink offers it, on
+  an S26R2's published flash
+  ([its page](devices/sonoff-tx1c/README.md#where-it-stops)).
 - The Sonoff Dual R3 is now **Supported**: two real ones, with the CSE7761
   meter, were converted to ESPHome and reported, one in motor mode, which the
   tool carried across, and another to Tasmota. The go-ahead before a run's

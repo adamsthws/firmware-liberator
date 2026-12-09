@@ -29,6 +29,7 @@ You start it by pasting one line into a terminal; the front page has the line fo
 - [Sonoff S26R2](https://firmwareliberator.com/devices/sonoff-s26r2): Readout wanted. A smart plug on an ESP8285: model S26R2, its Sonoff firmware PSF-B01-GL.
 - [Sonoff Dual R2](https://firmwareliberator.com/devices/sonoff-dualr2): Readout wanted. A Wi-Fi switch with two relays on an ESP8285: model DUALR2, its Sonoff firmware PSF-B04-GL.
 - [Sonoff BASICR2](https://firmwareliberator.com/devices/sonoff-basicr2): Readout wanted. An inline Wi-Fi switch with one relay on an ESP8285: model BASICR2, its Sonoff firmware PSF-B01-GL, the S26R2's.
+- [Sonoff TX 1-gang](https://firmwareliberator.com/devices/sonoff-tx1c): Readout wanted. A one-gang touch wall switch on an ESP8285: model TX1C, its Sonoff firmware PSF-B01-GL, the S26R2's.
 - [Sonoff 4CH Pro R2](https://firmwareliberator.com/devices/sonoff-4chpror2): Not supported yet. A 4-channel Wi-Fi switch; ESPHome's device page for the R2 gives it four relays.
 - [Sonoff 4CH Pro R3](https://firmwareliberator.com/devices/sonoff-4chpror3): Not supported yet. A Wi-Fi switch; SonoffLAN lists the 4CH Pro as a 4-channel device, and the R3 is taken to be one by its name.
 - [Sonoff BASIC2](https://firmwareliberator.com/devices/sonoff-basic2): Not supported yet. A one-channel device that SonoffLAN's device list names Basic2, apart from the BASICR2; how the two differ is not known.
@@ -40,7 +41,6 @@ You start it by pasting one line into a terminal; the front page has the line fo
 - [Sonoff RF Bridge 433](https://firmwareliberator.com/devices/sonoff-rfbridge433): Not supported yet. A bridge between Wi-Fi and 433 MHz radio remotes and sensors.
 - [Sonoff S55](https://firmwareliberator.com/devices/sonoff-s55r1): Not supported yet. A weatherproof (IP55) outdoor smart socket.
 - [Sonoff TH16 R2](https://firmwareliberator.com/devices/sonoff-th16r2): Not supported yet. A Wi-Fi switch of the TH16 range, which takes a temperature or humidity sensor.
-- [Sonoff TX 1-gang](https://firmwareliberator.com/devices/sonoff-tx1c): Not supported yet. A wall switch with, going by its name, 1 gang; no source seen lists the model.
 - [Sonoff TX 2-gang](https://firmwareliberator.com/devices/sonoff-tx2c): Not supported yet. A wall switch with, going by its name, 2 gangs; no source seen lists the model.
 - [Sonoff MINI ONE PM](https://firmwareliberator.com/devices/sonoff-mini-1gsp): Not supported yet. A one-channel Wi-Fi switch with Matter and a power meter, sold as the MINI ONE PM.
 - [Sonoff MINI-2GS](https://firmwareliberator.com/devices/sonoff-mini-2gs): Not supported yet. A 2-channel Wi-Fi switch with Matter, sold as the MINI DUO.

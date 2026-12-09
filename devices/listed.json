@@ -131,18 +131,6 @@
     "family": "esp8266",
     "what": "A Wi-Fi switch of the TH16 range, which takes a temperature or humidity sensor."
   },
-  "sonoff-tx1c": {
-    "name": "Sonoff TX 1-gang",
-    "products": [
-      "TX1C"
-    ],
-    "firmware_models": [
-      "PSF-B01-GL"
-    ],
-    "chip": "ESP8285",
-    "family": "esp8266",
-    "what": "A wall switch with, going by its name, 1 gang; no source seen lists the model."
-  },
   "sonoff-tx2c": {
     "name": "Sonoff TX 2-gang",
     "products": [

@@ -34,6 +34,7 @@ None has been converted for real.
 | [S26R2](sonoff-s26r2/README.md) | Readout wanted | As the S20, on its own build of Sonoff's 3.8.2: a readout puts the installer beside Sonoff's firmware and restarts into it, shown on an S26R2's own public flash and its own 3.8.2 ([where it stops](sonoff-s26r2/README.md#where-it-stops)) | A real S26R2 read out, then converted |
 | [Dual R2](sonoff-dualr2/README.md) | Readout wanted | As the S20, on its own build of Sonoff's 3.8.2: a readout puts the installer beside Sonoff's firmware and restarts into it, shown on a real Dual R2's published flash with the 3.8.2 eWeLink offers it ([where it stops](sonoff-dualr2/README.md#where-it-stops)) | A real Dual R2 read out, then converted |
 | [BASICR2](sonoff-basicr2/README.md) | Readout wanted | As the S20, on the S26R2's build of Sonoff's 3.8.2: a readout puts the installer beside Sonoff's firmware and restarts into it, shown on a real BASICR2's published flash with that 3.8.2 ([where it stops](sonoff-basicr2/README.md#where-it-stops)) | A real BASICR2 read out, then converted |
+| [TX 1-gang](sonoff-tx1c/README.md) | Readout wanted | As the S20, on the S26R2's build of Sonoff's 3.8.2: a readout puts the installer beside Sonoff's firmware and restarts into it, shown on the S26R2's published flash with the 3.8.2 eWeLink offers a TX1C ([where it stops](sonoff-tx1c/README.md#where-it-stops)) | A real TX1C read out, then converted |
 
 ## Devices listed without a kind
 
@@ -101,7 +102,6 @@ read from a name, or "not known", and a status of **Not supported yet**.
 | [Sonoff RF Bridge 433](sonoff-rfbridge433/README.md) | RFBRIDGE433 | ESP8285 |
 | [Sonoff S55](sonoff-s55r1/README.md) | S55R1 | ESP8285 |
 | [Sonoff TH16 R2](sonoff-th16r2/README.md) | TH16R2 | not known |
-| [Sonoff TX 1-gang](sonoff-tx1c/README.md) | TX1C | ESP8285 |
 | [Sonoff TX 2-gang](sonoff-tx2c/README.md) | TX2C | ESP8285 |
 | [Sonoff MINI ONE PM](sonoff-mini-1gsp/README.md) | MINI-1GSP, MINI-1GSP-TEST | ESP32-C6 |
 | [Sonoff MINI-2GS](sonoff-mini-2gs/README.md) | MINI-2GS | ESP32-C3 |

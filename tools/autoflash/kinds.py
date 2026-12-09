@@ -803,6 +803,15 @@ SONOFF_S26R2 = replace(SONOFF_S20, key="sonoff-s26r2", name="Sonoff S26R2", shor
 # relay and LED.
 SONOFF_BASICR2 = replace(SONOFF_S20, key="sonoff-basicr2", name="Sonoff BASICR2", short="BASICR2",
                          product=re.compile(r"BASICR2"), stock_model="PSF-B01-GL", example_product_model="BASICR2")
+# The TX series one-gang touch wall switch, eWeLink's product model TX1C, an
+# ESP8285 (devices/sonoff-tx1c/): the S26R2's firmware, FWSW-0185 calling
+# itself PSF-B01-GL, told apart by its product model alone. Its pins are the
+# S20's: Blakadder's templates for every TX one-gang (T0 to T4), on Tasmota's
+# own Sonoff T1 1CH module, touch panel GPIO0, relay GPIO12, LED GPIO13
+# (inverted), GPIO1-3 free, as ESPHome's pages for the earlier T1 touch
+# switches, its R1 and R2, give the one-gang.
+SONOFF_TX1C = replace(SONOFF_S20, key="sonoff-tx1c", name="Sonoff TX 1-gang", short="TX1C",
+                      product=re.compile(r"TX1C"), stock_model="PSF-B01-GL", example_product_model="TX1C")
 # The Dual R2, an ESP8285 with two relays (devices/sonoff-dualr2/): another
 # build of Sonoff's 3.8.2 (FWSWES-0485), whose firmware calls itself
 # PSF-B04-GL, as the 4CH Pro R2 and R3's, TX2C's and iFan02's do: only
@@ -860,7 +869,8 @@ EVERY = (SONOFF_S60, SONOFF_S61, SONOFF_POW_ELITE, SONOFF_POW_ELITE_20A, SONOFF_
          SONOFF_BASICR4, SONOFF_MINIR4, SONOFF_M5_1C, SONOFF_M5_2C, SONOFF_M5_3C, SONOFF_S20, SONOFF_S26, SONOFF_SV,
          SONOFF_S26R2,
          SONOFF_DUALR2,
-         SONOFF_BASICR2)
+         SONOFF_BASICR2,
+         SONOFF_TX1C)
 # Every kind the tool converts.
 READY = tuple(kind for kind in EVERY if kind.ready)
 # Being worked on: not converted yet. For the emulator, this variable has the

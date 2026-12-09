@@ -80,7 +80,8 @@ class KindTests(unittest.TestCase):
         from tools.autoflash import kinds
         from tools.ewelink.stub_cloud import firmware
         own = (("S20", kinds.SONOFF_S20), ("S26", kinds.SONOFF_S26), ("SV", kinds.SONOFF_SV),
-               ("S26R2", kinds.SONOFF_S26R2), ("DUALR2", kinds.SONOFF_DUALR2), ("BASICR2", kinds.SONOFF_BASICR2))
+               ("S26R2", kinds.SONOFF_S26R2), ("DUALR2", kinds.SONOFF_DUALR2), ("BASICR2", kinds.SONOFF_BASICR2),
+               ("TX1C", kinds.SONOFF_TX1C))
         for product, kind in own:
             with self.subTest(product):
                 self.assertIs(firmware.kind_of(kind.stock_model, product), kind)

@@ -473,6 +473,21 @@
         "size": 453344,
         "sha256": "ff397f938aa23cc98ab8cc67b95e84e557a2f9d170f49c766d3a2a4e3e6abe79"
       }
+    },
+    "sonoff-tx1c": {
+      "esphome": {
+        "file": "artifacts/esphome-sonoff-tx1c-imprintable-2026.10.0-1.bin",
+        "config": "devices/sonoff-tx1c/esphome.yaml",
+        "version": "2026.10.0-1",
+        "esphome": "2026.10.0",
+        "arduino": "3.1.2-esphome.3",
+        "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
+        "inputs_sha256": "f4d037fce7786183d9b638550da31c8e88adc2bc65eefd737c62d5b832f7650b",
+        "built": "2026-12-09 11:58:26 +0000",
+        "earlier_builds": [],
+        "size": 453312,
+        "sha256": "df98f13bbb9257f8de2984589a3f5f7cf728f06de45efe44ce930e9be9261855"
+      }
     }
   },
   "beken": {
