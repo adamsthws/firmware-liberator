@@ -11,7 +11,7 @@ from unittest import mock
 from tools.beken.emulator import attended_engine as engine
 from tools.beken.emulator import fault_suite as beken_suite
 from tools.autoflash import kinds
-from tools.repo import attended_common, attended_suite, emulator_harness, saved_starts
+from tools.repo import attended_bekensim, attended_common, attended_suite, emulator_harness, saved_starts
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -40,9 +40,9 @@ class RunTests(unittest.TestCase):
 
     def test_the_device_is_left_running_only_for_an_again(self):
         stopped = []
-        with mock.patch.object(engine.subprocess, "call"), \
-                mock.patch.object(engine, "computer", return_value=(0, Path("r"))), \
-                mock.patch.object(engine, "stop", stopped.append), \
+        with mock.patch.object(attended_bekensim.subprocess, "call"), \
+                mock.patch.object(engine.ENGINE, "computer", return_value=(0, Path("r"))), \
+                mock.patch.object(engine.ENGINE, "stop", stopped.append), \
                 tempfile.TemporaryDirectory() as folder:
             engine.run(61, {"answers": [], "again": {"answers": []}}, Path(folder), None, {})
             self.assertEqual(stopped, [])
@@ -53,8 +53,8 @@ class RunTests(unittest.TestCase):
         stopped = []
         scenario = {"answers": [], "api_enough": 1, "again": {"answers": [], "api_enough": 2}}
         with mock.patch.object(attended_common, "docker", side_effect=emulator_harness.DockerSilent("no answer")), \
-                mock.patch.object(engine, "computer") as computer, \
-                mock.patch.object(engine, "stop", stopped.append), \
+                mock.patch.object(engine.ENGINE, "computer") as computer, \
+                mock.patch.object(engine.ENGINE, "stop", stopped.append), \
                 tempfile.TemporaryDirectory() as folder:
             with self.assertRaises(emulator_harness.DockerSilent):
                 engine.run_again(61, scenario, Path(folder), None, {})

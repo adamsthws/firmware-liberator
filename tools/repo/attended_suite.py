@@ -9,7 +9,8 @@ One harness, an engine for each chip family's emulator (Engine, ENGINES):
 the scenarios' format, their answers, the judging and the batch are this
 suite's, the same for both; how an emulator starts a device and runs the tool
 on it is its engine's (tools/espressif/emulator/attended_engine.py,
-tools/beken/emulator/attended_engine.py). What both use to run one is
+tools/beken/emulator/attended_engine.py: a device on bekensim's, made of
+tools/repo/attended_bekensim.py). What both use to run one is
 tools/repo/attended_common.py's.
 
 A scenario is a JSON file in its engine's folder,

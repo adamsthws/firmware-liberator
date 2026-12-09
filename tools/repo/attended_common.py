@@ -1,6 +1,6 @@
 """What the attended suite's harness (tools/repo/attended_suite.py) and each
-family's engine (tools/espressif/emulator/attended_engine.py,
-tools/beken/emulator/attended_engine.py) both use to run a scenario: where
+family's engine (tools/espressif/emulator/attended_engine.py, and a device
+on bekensim's, tools/repo/attended_bekensim.py) both use to run a scenario: where
 the batches go, a run's terminal size, time and answers, its `again`, its
 harness.log, and the emulator's containers. It imports neither, so the
 harness can import the engines and the engines this alone.

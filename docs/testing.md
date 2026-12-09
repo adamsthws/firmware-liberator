@@ -2781,10 +2781,18 @@ the device and runs the tool on it is that family's engine,
 `tools/beken/emulator/attended_engine.py`, beside its scenarios: the few
 things `attended_suite.Engine` asks of one (its device and product, where its
 state is, a run and a run again, stopping it), and what only its emulator
-does (its `prep` actions, an S61's device left running for `again`). What both
-use to run a scenario - its answers file, its time and terminal, its
+does (its `prep` actions, an S61's device left running for `again`). A
+device on bekensim runs through one engine for all of them,
+`tools/repo/attended_bekensim.py`, made of the family's fault suite (its
+`Instance`: the emulator's script, its containers and its state folder; its
+device; its saved starts): the device started afresh or from a saved one,
+waited for and made ready, the tool run on the computer on its Wi-Fi, the
+`again` on the device as the first run left it, the emulator stopped after.
+The S61's engine is that one with what is its own: its fresh start, its
+wait and its `prep` actions. What every engine
+uses to run a scenario - its answers file, its time and terminal, its
 `again`, its log, stopping a container - is `tools/repo/attended_common.py`,
-which imports neither. A family added is
+which imports none of them. A family added is
 `tools/<family>/emulator/attended_engine.py` and its `attended/` folder,
 registered under the family's name in `ENGINES` in `attended_suite.py`, in
 `suite_coverage.FAMILIES` (its cells) and in `routes.FAMILIES` (its stages),

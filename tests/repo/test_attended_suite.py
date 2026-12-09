@@ -859,22 +859,27 @@ class ScenarioTests(unittest.TestCase):
         # each engine's runs are given their environment by the harness
         # (run_environment, in run_one), never make their own, and take their
         # answers, and the command that starts the tool its options, from
-        # attended_common.
+        # attended_common. A device on bekensim's runs are its shared
+        # engine's (attended_bekensim.Bekensim), the S61's among them.
         import inspect
+        import textwrap
+        from tools.repo import attended_bekensim
         self.assertEqual(inspect.getsource(attended_suite.run_one).count("run_environment("), 2)
-        for family, starts in (("espressif", "wrapper"), ("beken", "computer")):
+
+        def calls(function):
+            tree = ast.parse(textwrap.dedent(inspect.getsource(function)))
+            return {call.func.attr if isinstance(call.func, ast.Attribute) else call.func.id
+                    for call in ast.walk(tree) if isinstance(call, ast.Call)
+                    and isinstance(call.func, (ast.Name, ast.Attribute))}
+        for family, starts in (("espressif", espressif_engine.wrapper), ("beken", beken_engine.ENGINE.computer)):
             module = attended_suite.engine(family)
-            source = Path(module.__file__).read_text(encoding="utf-8")
-            self.assertNotIn("os.environ", source, family)
-            tree = ast.parse(source)
-            calls = {node.name: {call.func.attr if isinstance(call.func, ast.Attribute) else call.func.id
-                                 for call in ast.walk(node) if isinstance(call, ast.Call)
-                                 and isinstance(call.func, (ast.Name, ast.Attribute))}
-                     for node in tree.body if isinstance(node, ast.FunctionDef)}
             with self.subTest(family=family):
-                self.assertIn("api_options", calls[starts])
-                for runner in ("run", "run_again"):
-                    self.assertLessEqual({"run_answers", starts}, calls[runner], runner)
+                for path in {module.__file__, inspect.getsourcefile(module.run)}:
+                    self.assertNotIn("os.environ", Path(path).read_text(encoding="utf-8"), path)
+                self.assertIn("api_options", calls(starts))
+                for runner in (module.run, module.run_again):
+                    self.assertLessEqual({"run_answers", starts.__name__}, calls(runner), runner.__name__)
+        self.assertIs(beken_engine.run.__func__, attended_bekensim.Bekensim.run)
 
     def test_every_engine_offers_what_the_harness_asks_of_one_as_it_asks_it(self):
         import inspect
