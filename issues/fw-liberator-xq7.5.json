@@ -16,11 +16,15 @@
     {
       "text": "Stopped before building: the route cannot take it. Itead's archived product page (web.archive.org 20190823200628, itead.cc/smart-home/sonoff-g1.html) says it talks to the cloud over GPRS, 'no WiFi needed', LAN Control: NO; CNX names an ST86 GSM module. Every route needs the device on the LAN (send_installer serves from the computer's listen_ip). A first stage asks nothing of the device (readout.py _run, .github/readouts.md), so the G1's first stages (PSF-B01-GL 2.6.0, offered the public FWSW-0185 3.8.2) show nothing about Wi-Fi. No source names its chip, board or pins (Blakadder, Tasmota, ESPHome, SonoffLAN, Homey, FCC 2APN5: none). Page correction under way on g1-readout; the issue will be closed as not reachable once it lands.",
       "timestamp": "2026-12-09T14:08:25Z"
+    },
+    {
+      "text": "Page correction landed on main 6c9d64488 (G1 stays listed, Not supported yet). Closed as not reachable: no route of the tool can take a device that reaches eWeLink over GPRS with no LAN control.",
+      "timestamp": "2026-12-09T14:15:11Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "G1: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-09T14:08:25Z"
+  "updated_at": "2026-12-09T14:15:11Z"
 }
