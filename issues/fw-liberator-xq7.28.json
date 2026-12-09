@@ -16,11 +16,15 @@
     {
       "text": "Review round 1 fixed (fixer): no doc claims a conversion until the proof; fault suite follows STATS_DEVICE; a new Beken device's first OpenBeken build takes the shared pinned commit (update_firmware.openbeken_shared_commit); kind matches WS01TPF-E only (product_model_decides), Type E WS01TPE-E listed as not supported; S61/Orb table and config held in step by KeptInStepTests rather than shared files (the OpenBeken build compiles every .c flat, ESPHome configs are read as text). Rebased onto main 5d5b7c289. Round-2 review and emulator proof running.",
       "timestamp": "2026-12-09T00:40:27Z"
+    },
+    {
+      "text": "Round 2 review: one bug, fixed (8d17524d9): the Beken cloud stub found kinds with for_account, which turns down a kind its product model decides, so it presented the Orb Socket as an S61 with no offer; now cloud_stub.kind_of by firmware model, with tests. Proof on 8d17524d9: the tool converted Sonoff\u003eOpenBeken and Sonoff\u003eESPHome (exit 0) but the check failed both on the DHCP name: Sonoff's 1.0.4 on the Orb Socket asks as sonoffws01-\u003cMAC hex\u003e, not wlan0 as the S61's, which names.py alone knows for Beken. Fixer making the Sonoff name per kind.",
+      "timestamp": "2026-12-09T00:53:10Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "WS01TPF-E: Readout wanted, on the Beken route",
   "type": "task",
-  "updated_at": "2026-12-09T00:40:27Z"
+  "updated_at": "2026-12-09T00:53:10Z"
 }
