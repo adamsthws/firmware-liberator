@@ -221,14 +221,61 @@ refused() {
     echo "and make them again without it (tools/repo/beadwork/README.md#when-the-leak-scan-refuses-a-sync)."
 }
 
-# Scans what pushing sha to a remote whose branch is at BASE (empty: it has
-# none) sends, then pushes sha only while the remote's is still BASE: a
+# bw 0.13.3 makes each commit as "beadwork <beadwork@localhost>", unsigned
+# (internal/treefs/treefs.go). Makes those of BASE..sha (the whole branch
+# where BASE is empty), what a push would send, again as yours: by git
+# config's user.name and user.email, signed where commit.gpgSign says so, with
+# the trees, messages and dates they had; and those after them again, their
+# authors kept, committed and signed by you. Moves the branch to the new tip,
+# and sha with it, only while the branch is still at sha: a commit bw makes
+# meanwhile bw retries on the new tip, and this sync is tried again. Left as
+# bw made them where no user.name or user.email is set, or a merge is among
+# them (bw makes none).
+BW_EMAIL=beadwork@localhost
+as_yours() {
+    name=$(git config --get user.name) && email=$(git config --get user.email) || return 0
+    range=$sha
+    [ -z "$1" ] || range=$1..$sha
+    [ -n "$(git log -n 1 --format=%H --author="<$BW_EMAIL>" "$range")" ] || return 0
+    [ -z "$(git rev-list -n 1 --merges "$range")" ] || return 0
+    sign=""
+    [ "$(git config --type=bool --get commit.gpgSign)" != true ] || sign=-S
+    new="" started=""
+    for commit in $(git rev-list --reverse "$range"); do
+        an=$(git log -1 --format=%an "$commit") ae=$(git log -1 --format=%ae "$commit")
+        if [ "$ae" = "$BW_EMAIL" ]; then
+            an=$name ae=$email
+        elif [ -z "$started" ]; then
+            continue
+        fi
+        if [ -z "$started" ]; then
+            parent=$(git log -1 --format=%P "$commit")
+            started=yes
+        else
+            parent=$new
+        fi
+        # shellcheck disable=SC2086 # $sign: one word or none
+        new=$(git cat-file commit "$commit" | sed '1,/^$/d' |
+            GIT_AUTHOR_NAME=$an GIT_AUTHOR_EMAIL=$ae \
+            GIT_AUTHOR_DATE=$(git log -1 --date=raw --format=%ad "$commit") \
+            GIT_COMMITTER_NAME=$name GIT_COMMITTER_EMAIL=$email \
+            GIT_COMMITTER_DATE=$(git log -1 --date=raw --format=%cd "$commit") \
+            git commit-tree $sign ${parent:+-p "$parent"} -F - "$commit^{tree}") || return 1
+    done
+    git update-ref -m "bw sync: as yours" "refs/heads/$BRANCH" "$new" "$sha" || return 1
+    sha=$new
+}
+
+# Makes bw's commits that pushing sha to a remote whose branch is at BASE
+# (empty: it has none) sends yours (as_yours), scans what it sends, then
+# pushes sha only while the remote's is still BASE: a
 # compare-and-swap, no force, BASE being sha's own. A commit bw makes
 # meanwhile waits for the next sync. The pre-push hook, where it is
 # installed, scans it again. Sets scanned once the scan passes. The scan is
 # told the checkout as well as its git dir: where that is kept elsewhere
 # (git init --separate-git-dir), git cannot find the checkout from it.
 send() {
+    as_yours "$1" || return 1
     range=$sha
     [ -z "$1" ] || range=$1..$sha
     if ! said=$(GIT_DIR=$gitdir GIT_WORK_TREE=$top "$python" -I "$here/../leak_scan.py" range "$range" 2>&1) || {

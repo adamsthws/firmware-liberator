@@ -242,6 +242,15 @@ how) and, where the two differ:
   changes on the remote's, with a `git` on its PATH that refuses to push
   (`no-push/git`), then scans and pushes the result itself.
 
+bw makes every commit as `beadwork <beadwork@localhost>`, unsigned. So before
+it scans, the sync makes the commits it is about to push again as yours: by
+your `user.name` and `user.email`, and signed where `commit.gpgSign` is on,
+with your signing key, as `git commit` would; their changes, messages and
+dates stay as they were. It moves your branch to them only while bw has not
+written since; where bw has, bw makes its write again on top of them, and the
+sync is tried again. Commits already pushed are never made again. Where
+`user.name` or `user.email` is not set, they are pushed as bw made them.
+
 One sync runs at a time. One still running keeps its turn, however long, as
 each network step it takes gives up rather than waits: a stalled connection is
 dropped (the script's `LOW_SPEED_SECONDS` and `CONNECT_SECONDS`), and one in

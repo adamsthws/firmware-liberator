@@ -229,13 +229,16 @@ class SyncTests(unittest.TestCase):
         # What is pushed is the commit scanned, and what is recorded.
         self.box.sync(self.a)
         self.box.create(self.a, "two")
-        scanned = self.box.tip(self.a)
-        env = self.box.git_doing(f'[ "$1" != push ] || "{BW}" create meanwhile >/dev/null')
+        # The branch as the push starts: bw's commit made yours (as_yours).
+        at_push = self.box.top / "at-push"
+        env = self.box.git_doing(f'[ "$1" != push ] || {{ git rev-parse refs/heads/{BRANCH} > "{at_push}"; '
+                                 f'"{BW}" create meanwhile >/dev/null; }}')
         done = self.box.sync(self.a, env=env)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        scanned = at_push.read_text(encoding="utf-8").strip()
         self.assertEqual(self.box.remote_tip(), scanned)
         self.assertEqual(self.box.outcome(self.a).splitlines()[0], f"ok {scanned}")
-        self.assertNotEqual(self.box.tip(self.a), scanned)
+        self.assertEqual(self.box.tip(self.a, f"{BRANCH}~1"), scanned)
         self.assertEqual(self.box.sync(self.a).returncode, 0)
         self.assertEqual(self.box.remote_tip(), self.box.tip(self.a))
 
@@ -245,6 +248,58 @@ class SyncTests(unittest.TestCase):
         done = self.box.sync(self.a)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertEqual(self.box.remote_tip(), self.box.tip(self.a))
+
+    def people(self, where, ref=BRANCH):
+        """Each commit's author and committer, newest first."""
+        return self.box.git(where, "log", "--format=%an <%ae> | %cn <%ce>", ref).splitlines()
+
+    def test_bws_commits_are_pushed_as_yours_with_what_they_held(self):
+        self.box.create(self.a, "one")
+        made = self.box.git(self.a, "log", "--format=%T %at %ct %B", BRANCH)
+        self.assertIn("beadwork <beadwork@localhost>", self.people(self.a)[0])
+        done = self.box.sync(self.a)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(set(self.people(self.box.remote)), {"a <a@example.com> | a <a@example.com>"})
+        self.assertEqual(self.box.git(self.box.remote, "log", "--format=%T %at %ct %B", BRANCH), made)
+        self.assertEqual(self.box.tip(self.a), self.box.remote_tip())
+
+    def test_only_what_is_not_pushed_yet_is_made_again(self):
+        self.box.sync(self.a)
+        pushed = self.box.remote_tip()
+        b = self.box.checkout("b")
+        self.box.create(b, "from b")
+        self.assertEqual(self.box.sync(b).returncode, 0)
+        self.box.git(self.box.remote, "merge-base", "--is-ancestor", pushed, BRANCH)
+        self.assertEqual(self.people(self.box.remote)[0], "b <b@example.com> | b <b@example.com>")
+        self.assertEqual(set(self.people(self.box.remote, pushed)), {"a <a@example.com> | a <a@example.com>"})
+
+    def test_bws_commits_merged_with_the_remotes_are_pushed_as_yours(self):
+        theirs = self.diverge("from a")
+        self.assertEqual(self.box.sync(self.a).returncode, 0)
+        self.assertNotIn("beadwork@localhost", "\n".join(self.people(self.box.remote)))
+        self.box.git(self.box.remote, "merge-base", "--is-ancestor", theirs, BRANCH)
+
+    def test_bws_commits_are_signed_where_commit_gpgsign_says_so(self):
+        if not shutil.which("ssh-keygen"):
+            self.skipTest("needs ssh-keygen")
+        key = self.box.top / "key"
+        self.box.run(self.box.top, "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "a", "-f", key)
+        signers = self.box.top / "allowed_signers"
+        signers.write_text(f"a@example.com {(self.box.top / 'key.pub').read_text(encoding='utf-8')}",
+                           encoding="utf-8")
+        for setting, value in (("gpg.format", "ssh"), ("user.signingkey", key), ("commit.gpgsign", "true"),
+                               ("gpg.ssh.allowedSignersFile", signers)):
+            self.box.git(self.a, "config", setting, str(value))
+        self.box.create(self.a, "one")
+        self.assertEqual(self.box.sync(self.a).returncode, 0)
+        self.assertEqual(set(self.box.git(self.a, "log", "--format=%G?", BRANCH).split()), {"G"})
+
+    def test_without_a_user_email_bws_commits_are_pushed_as_bw_made_them(self):
+        self.box.git(self.a, "config", "--unset", "user.email")
+        self.box.create(self.a, "one")
+        made = self.box.tip(self.a)
+        self.assertEqual(self.box.sync(self.a).returncode, 0)
+        self.assertEqual(self.box.remote_tip(), made)
 
     def diverge(self, title_in_a, conflict=True):
         """B's change on the remote, A's not: to the same issue, a conflict bw
