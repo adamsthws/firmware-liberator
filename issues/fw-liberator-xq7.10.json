@@ -34,11 +34,15 @@
     {
       "text": "User's decision: option (a). Tasmota template: GPIO0 Switch1, GPIO9 Switch2, GPIO10 Button1; the tool sets SwitchMode1 3 and SwitchMode2 3 after installing (as motor.py sets SwitchMode for the Dual R3), so Tasmota behaves as ESPHome and Sonoff's firmware.",
       "timestamp": "2026-12-09T09:34:56Z"
+    },
+    {
+      "text": "Review of the Tasmota switches fixed (re-run no longer resets a person's SwitchMode: F4 alone sets it; push check waits PUSH_SETTLES and fails a relay that switched back on release). Rebased; emulator_check sonoff-dualr2 all five ways pass on the rebased tip incl. the kept readout copy and the header presses on Tasmota and ESPHome; suite OK. Landed: main 08ab25e60.",
+      "timestamp": "2026-12-09T10:38:08Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "DUALR2: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-09T09:34:56Z"
+  "updated_at": "2026-12-09T10:38:08Z"
 }
