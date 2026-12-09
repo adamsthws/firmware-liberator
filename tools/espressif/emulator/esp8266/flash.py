@@ -16,7 +16,8 @@ the device KEY (tools/autoflash/kinds.py) into user1, the release published
 for the model its firmware names (RELEASES), on the device's own public
 flash where there is one (DONORS); with no --device it is
 the S26R2's own. --app USER1 writes that file instead, a Sonoff app linked for
-user1. Either way the factory record then names the model the app names.
+user1. Either way the factory record then names the model the app names,
+or, where it names none, the model the device KEY's firmware calls itself.
 
 The donor is a stranger's device, so what identifies it is made up before
 the flash is written, as public_dump.py's donors are, and made for emulator
@@ -418,12 +419,14 @@ def nobodys(value: str) -> bool:
 
 
 def with_stores(flash: bytes, app: bytes, identity: Identity,
-                dispatch: tuple[str, int] = rewrite_nvs.DISPATCH) -> bytes:
+                dispatch: tuple[str, int] = rewrite_nvs.DISPATCH, model: str | None = None) -> bytes:
     """The donor's stores with its identity made up, the home Wi-Fi and the
     `dispatch` address in its settings: both copies of each, as the firmware
     writes them. Its factory record names a model the app names, the first,
-    where it names others. Refused where a copy of a value it replaced is
-    left anywhere in the flash, but one that is nobody's (nobodys)."""
+    where it names others; where it names none, as an earlier app, which
+    reports the model the record names, `model`, else the donor's: the Dual
+    R2's public flash, on that build's 3.4.1, names its own. Refused where a copy of a value it replaced is left
+    anywhere in the flash, but one that is nobody's (nobodys)."""
     key = stores.find_key(app, stores.current(flash, stores.SETTINGS))
     settings = stores.read(stores.current(flash, stores.SETTINGS), key)
     factory = stores.read(stores.current(flash, stores.FACTORY), key)
@@ -439,6 +442,8 @@ def with_stores(flash: bytes, app: bytes, identity: Identity,
     models = app_models(app)
     if models and factory["device_model"] not in models:
         factory["device_model"] = models[0]
+    elif not models and model:
+        factory["device_model"] = model
     # Its own network's name is made from its device id (ITEAD-<deviceid>), where it has one.
     settings = {k: v.replace(deviceid, identity.deviceid) if isinstance(v, str) and deviceid else v
                 for k, v in settings.items()}
@@ -459,10 +464,12 @@ def with_stores(flash: bytes, app: bytes, identity: Identity,
     return bytes(out)
 
 
-def built(donor: bytes, user1: bytes, identity: Identity | None = None, ca_pem: bytes | None = None) -> bytes:
+def built(donor: bytes, user1: bytes, identity: Identity | None = None, ca_pem: bytes | None = None,
+          model: str | None = None) -> bytes:
     """The donor's flash with `user1` in its user1 slot, the rest of the slot
     erased, its identity made up and its home Wi-Fi the emulator's; with
-    `ca_pem`, the stub's device, trusting that CA. The rest of the flash is
+    `ca_pem`, the stub's device, trusting that CA; its factory record naming
+    `model` where `user1` names none (with_stores). The rest of the flash is
     the donor's: what its user2 slot holds, and which slot its boot
     parameter starts."""
     identity = identity or made_up()
@@ -479,7 +486,7 @@ def built(donor: bytes, user1: bytes, identity: Identity | None = None, ca_pem: 
     if ca_pem is not None:
         flash[CA_SECTOR:CA_SECTOR + stores.SECTOR] = ca_sector(user1)
     return with_stores(anonymised(bytes(flash), bytes.fromhex(identity.mac.replace(":", ""))), user1, identity,
-                       dispatch)
+                       dispatch, model)
 
 
 def readout_app(copy: bytes) -> bytes:
@@ -584,7 +591,8 @@ def main(argv: list[str] | None = None) -> int:
     else:
         app = Path(given["--app"]).read_bytes() if "--app" in given else \
             public_dump.fetched(release(kind).user1 if kind else PSF_USER1)
-        flash = built(public_dump.fetched(donor(kind)), app, made_up(instance), ca_pem=ca_pem)
+        flash = built(public_dump.fetched(donor(kind)), app, made_up(instance), ca_pem=ca_pem,
+                      model=kind.stock_model if kind else None)
     out = Path(rest[0]) if rest else instance_out(instance)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(flash)

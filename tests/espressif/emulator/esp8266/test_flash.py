@@ -207,6 +207,19 @@ class BuiltTests(unittest.TestCase):
                     self.assertEqual(stores.read(out[at:at + stores.SECTOR], KEY)["device_model"], model)
         self.assertEqual(flash.app_models(s20), ["PSA-B01-GL", "ITA-GZ1-GL"])
 
+    def test_an_app_naming_no_model_is_given_the_devices(self):
+        # An earlier app, as the Dual R2's build's 3.4.1, names no model: it
+        # reports what the factory record names.
+        for given, model in (("PSF-B04-GL", "PSF-B04-GL"), (None, "PSF-B01-GL")):
+            out = flash.built(donor(), APP, model=given)
+            with self.subTest(given=given):
+                for at in stores.FACTORY:
+                    self.assertEqual(stores.read(out[at:at + stores.SECTOR], KEY)["device_model"], model)
+        # An app that names its model keeps it, whatever the device's.
+        out = flash.built(donor(), APP + b"\0PSF-B01-GL\0\0", model="PSF-B04-GL")
+        self.assertEqual(stores.read(out[stores.FACTORY[0]:stores.FACTORY[0] + stores.SECTOR], KEY)["device_model"],
+                         "PSF-B01-GL")
+
     def test_the_live_copy_is_read(self):
         both = bytearray(donor(live=1))
         first = esp8266_boot.layout(both).params[0] + esp8266_boot.PARAMS_STATION_MAC
@@ -373,6 +386,22 @@ class MainTests(unittest.TestCase):
             self.assertEqual(flash.main(["--instance", "3", "--app", str(app)]), 0)
             out = Path(directory) / "esp8266" / "flash-3.bin"
             self.assertEqual(out.read_bytes(), flash.built(donor(), s20, flash.made_up(3)))
+
+    def test_an_app_given_that_names_no_model_reports_the_devices_asked_for(self):
+        # An earlier app run in place of the release (check.STOCK_APP_SETTING),
+        # as the Dual R2's build's 3.4.1, which names no model of its own: the
+        # TX 2-gang's, on the S26R2's flash, whose record names another.
+        import tempfile
+        from tools.autoflash import kinds
+        fetched = {flash.DONOR.file: donor()}
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(flash.public_dump, "fetched", side_effect=lambda f: fetched[f.file]), \
+                mock.patch("sys.stdout"):
+            app, out = Path(directory) / "user1.bin", Path(directory) / "flash.bin"
+            app.write_bytes(APP)
+            self.assertEqual(flash.main(["--device", kinds.SONOFF_TX2C.key, "--app", str(app), str(out)]), 0)
+            self.assertNotEqual(FACTORY["device_model"], kinds.SONOFF_TX2C.stock_model)
+            self.assertEqual(flash.stub_device(out.read_bytes())["model"], kinds.SONOFF_TX2C.stock_model)
 
     def test_it_writes_the_app_published_for_the_device_asked_for(self):
         # Each kind's own model's (RELEASES): the S26's and SV's the S20's 3.8.2,

@@ -243,7 +243,11 @@ starts: they hold Sonoff's app.
 earlier Sonoff app in place of its model's release, such as the one a
 public dump's own user1 holds, to show the tool on a version real devices
 are seen on (`STOCK_APP_SETTING` in `check.py`); the stub still offers the
-device that release, as eWeLink offers a device on an earlier version.
+device that release, as eWeLink offers a device on an earlier version. An
+app that names no model of its own, as the 3.4.1 FlashDumps publishes as
+the 4CH Pro's, reports the one its factory record names, so the test copy's
+record names the device's model, not the donor's (`with_stores` in
+`flash.py`).
 
 ## Handling it while it runs
 
