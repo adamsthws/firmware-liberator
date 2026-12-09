@@ -97,11 +97,15 @@
     {
       "text": "2026-12-09: fix round 2 done, tip 3026c2ca9 (14 signed, on main 7fd825f53). S1: fault_verdicts.brick_verdict shared by Espressif, write_cut_verdict and the runner; bricked_now/look_before_run judge a brick in every scenario (ESP8266 bricked judged from serial since its last power loss). S2: any DONE verdict on a start that did not hold is NOT-FIRED. S3: the ESP8266 engine's failed fresh start ends 125. Nits: KEEP_OFF comment and test corrected (no free sector exists), runner.prep back to the Beken suite's own, settle remembered across looks. New tests fail on 7dc70661b. Unit 8018 OK at tip. Flakes seen under load in untouched tests (temp-dir teardown ENOTEMPTY in test_esp8266_emu_sh/test_emulator_room; exit 137 vs 143 in test_remote_tree). Review round 3 next.",
       "timestamp": "2026-12-09T18:12:27Z"
+    },
+    {
+      "text": "2026-12-09: review round 3 (Opus) on 3026c2ca9: 1 bug (cancel-switch at W2/F4 on the ESP8266 asks for a Tasmota-\u003eESPHome move it has none of, so 3 scenarios always FAIL), 2 should-fix (attended engine still runs the tool when a saved start's device or up() fails; keep-off cut arming's docker exec has no deadline), 4 nits. Beken/Espressif verdicts confirmed unchanged; revive never judged bricked; NOT-FIRED demotion correct. Findings attached (grh-review-3.md). Fix round 3 next.",
+      "timestamp": "2026-12-09T18:24:03Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-09T18:12:27Z"
+  "updated_at": "2026-12-09T18:24:03Z"
 }
