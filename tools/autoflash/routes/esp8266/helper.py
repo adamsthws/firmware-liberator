@@ -534,6 +534,27 @@ def started_at(ctx: Context, links: set[int]) -> tuple[Helper, int]:
     return helper, at
 
 
+def link_plan(name: str, link: images.Link, end: int, wifi: tuple[int, bytes], table_sha256: str,
+              layout: esp8266_boot.Layout) -> plans.Plan:
+    """The plan that writes the installer's `link`, called `name` (user1,
+    user2 or high), ending before `end`, with the Wi-Fi sector it joins with
+    (`wifi`: where, and its bytes, helper_protocol.wifi_sector's), on a
+    device laid out as `layout` whose table is `table_sha256`
+    (plans.esp8266_link). PlanError where it cannot be written."""
+    return plans.esp8266_link(name, f"the installer's {name} link", link.data, link.at, end, table_sha256,
+                              installable=images.installable, wifi=wifi, flash_size=layout.size)
+
+
+def link_start_plan(name: str, now: bytes, param: bytes, table_sha256: str,
+                    layout: esp8266_boot.Layout) -> plans.Plan:
+    """The plan that makes `param`, a boot parameter naming the installer's
+    link called `name`, live, from `now`, the SDK's parameters as read once
+    that link is written: their two copies and the flag sector
+    (plans.esp8266_selecting). PlanError where it cannot be made."""
+    return plans.esp8266_selecting(f"{name}_start", f"the boot parameter naming the installer's {name} link",
+                                   layout.params[0], now, param, table_sha256, flash_size=layout.size)
+
+
 def move(ctx: Context, helper: Helper, info: dict[str, str], name: str, link: images.Link, end: int,
          naming: Callable[[bytes], bytes], wifi: tuple[str, str],
          then: Callable[[Helper], plans.Plan] | None = None) -> None:
@@ -547,22 +568,18 @@ def move(ctx: Context, helper: Helper, info: dict[str, str], name: str, link: im
     live. Its Wi-Fi sector is kept, as the restart is not away from the
     helper. `then`, where given, makes a last plan to run before the
     restart, from the helper as the parameter left it: boot.bin back in
-    sector 0, on the way back under eboot (routes/esp8266/sonoff.py)."""
+    sector 0, on the way back under eboot (routes/esp8266/sonoff.py). The
+    plans are link_plan's and link_start_plan's."""
     layout = layout_of(ctx)
-    title = f"the installer's {name} link"
     try:
-        plan = plans.esp8266_link(name, title, link.data, link.at, end, facts(info)[2],
-                                  installable=images.installable,
-                                  wifi=(wifi_sector_at(info), helper_protocol.wifi_sector(*wifi)),
-                                  flash_size=layout.size)
+        plan = link_plan(name, link, end, (wifi_sector_at(info), helper_protocol.wifi_sector(*wifi)),
+                         facts(info)[2], layout)
     except plans.PlanError as exc:
         raise Abort(f"the installer's {name} link cannot be used: {exc}") from exc
     helper_steps.run_plan(ctx, helper, plan)
     now = helper.read_checked(layout.params[0], 3 * SECTOR)
     try:
-        selecting = plans.esp8266_selecting(f"{name}_start", f"the boot parameter naming {title}",
-                                            layout.params[0], now, naming(live_copy(now)), facts(info)[2],
-                                            flash_size=layout.size)
+        selecting = link_start_plan(name, now, naming(live_copy(now)), facts(info)[2], layout)
     except (plans.PlanError, ValueError) as exc:
         raise Abort(f"the installer's {name} link cannot be used: {exc}") from exc
     helper_steps.run_plan(ctx, helper, selecting)

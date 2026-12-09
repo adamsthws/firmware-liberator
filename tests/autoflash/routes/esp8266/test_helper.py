@@ -6,13 +6,14 @@ SDK's parameters written a whole sector at a time and never the live copy,
 the run's record and Wi-Fi sector in the tail, and /restart?into= only into
 a link the boot parameter starts, where boot.bin then starts what it reads.
 A made-up device and made-up images throughout: no firmware is here."""
+import contextlib
 import hashlib
 import json
 import re
 import unittest
 from unittest import mock
 
-from tests.autoflash.routes.esp8266.test_images import LINKS
+from tests.autoflash.routes.esp8266.test_images import LINKS, link_image
 from tests.autoflash.routes.esp8266.test_stock import MAC, Esp8266TestCase
 from tests.autoflash.test_helper_protocol import StandIn, serve
 from tests.espressif.test_esp8266_identity import FACTORY
@@ -227,6 +228,42 @@ class ReachTests(Esp8266HelperTestCase):
             self.assertIsNone(helper_steps.reach(self.ctx).as_sent)
 
 
+class PlansMade(contextlib.ExitStack):
+    """While in use, each plan `makers` (each a module and the name of a plan
+    maker in it) make, and each plan the helper carries out
+    (helper_steps.run_plan), in order."""
+
+    def __init__(self, *makers: tuple[object, str]) -> None:
+        super().__init__()
+        self.makers, self.made, self.ran = makers, [], []
+
+    def __enter__(self) -> "PlansMade":
+        super().__enter__()
+        run = helper_steps.run_plan
+
+        def running(ctx, helper_now, plan):
+            self.ran.append(plan)
+            return run(ctx, helper_now, plan)
+        self.enter_context(mock.patch.object(helper_steps, "run_plan", side_effect=running))
+        for module, name in self.makers:
+            self.enter_context(mock.patch.object(module, name, side_effect=self.keeping(getattr(module, name))))
+        return self
+
+    def keeping(self, maker):
+        """`maker`, each plan it makes kept in `made`."""
+        def making(*args, **kwargs):
+            self.made.append(maker(*args, **kwargs))
+            return self.made[-1]
+        return making
+
+    def ran_as_made(self) -> list[str] | None:
+        """The names of the plans carried out, where each is the very plan a
+        maker made, in the same order; None where one is not."""
+        if len(self.ran) != len(self.made) or any(ran is not made for ran, made in zip(self.ran, self.made)):
+            return None
+        return [plan.name for plan in self.ran]
+
+
 class InstallerCheckTests(Esp8266HelperTestCase):
     def test_n1_finds_it_on_its_link_and_writes_the_runs_record(self):
         result = helper.step_installer_check(self.ctx)
@@ -421,6 +458,11 @@ class LinkTests(Esp8266HelperTestCase):
         self.assertEqual(self.refused_as_spoilt(), 0)
         self.assertNotIn("L1.spoilt", self.ctx.state.data.get("captures", {}))
 
+    def test_l1_carries_out_the_plans_its_makers_make(self):
+        with PlansMade((helper, "link_plan"), (helper, "link_start_plan")) as made:
+            helper.step_link(self.ctx)
+        self.assertEqual(made.ran_as_made(), ["user1", "user1_start", "high", "high_start"])
+
     def test_from_user1_it_goes_straight_to_the_high_link(self):
         self.device.running = 0x1000
         self.assertEqual(helper.step_link(self.ctx)["plan"], "high")
@@ -457,6 +499,27 @@ class LinkTests(Esp8266HelperTestCase):
         self.assertEqual(helper.not_probed(boot_bin(), bytes([4, 0x86]) + bytes(6)), "parameter")
         self.assertEqual(helper.not_probed(boot_bin(size_map=4), param), "layout")
         self.assertEqual(set(helper.REASONS), {"probed", "fell-back", "unlisted", "parameter", "layout"})
+
+
+class PlanMakerTests(unittest.TestCase):
+    """The plans a move of the installer makes, each by a function of its own
+    from plain data, as the move made them before."""
+    TABLE = "ab" * 32
+
+    def test_a_link_plan_writes_the_link_and_its_wifi_sector(self):
+        link = images.Link("user1.bin", 0x1000, link_image(1))
+        wifi = (RECORD_AT + run_record.SIZE, helper_protocol.wifi_sector("home-wifi", "made-up-password"))
+        self.assertEqual(helper.link_plan("user1", link, 0x51000, wifi, self.TABLE, LAYOUT),
+                         plans.esp8266_link("user1", "the installer's user1 link", link.data, 0x1000, 0x51000,
+                                            self.TABLE, installable=images.installable, wifi=wifi,
+                                            flash_size=LAYOUT.size))
+
+    def test_a_link_start_plan_makes_the_parameter_naming_the_link_live(self):
+        now = bytes(Esp8266StandIn().flash[LAYOUT.params[0]:LAYOUT.params[0] + 3 * SECTOR])
+        param = esp8266_boot.normal(helper.live_copy(now), user2=False)
+        self.assertEqual(helper.link_start_plan("user1", now, param, self.TABLE, LAYOUT),
+                         plans.esp8266_selecting("user1_start", "the boot parameter naming the installer's user1 link",
+                                                 LAYOUT.params[0], now, param, self.TABLE, flash_size=LAYOUT.size))
 
 
 class WifiTests(unittest.TestCase):

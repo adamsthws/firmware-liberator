@@ -88,6 +88,24 @@ def route_for(plan: str | None, full: int, high: int) -> tuple[str, str]:
     return "direct", "fits"
 
 
+# What W1 writes on each route: the full build directly, else lite (its
+# file's key in tasmota_release.ESP8266_FILES), and what it is called.
+WRITTEN = {"direct": ("app", "official Tasmota"), "via-lite": ("lite", "official Tasmota lite")}
+
+
+def tasmota_plan(route: str, image: bytes, settings: bytes, link: int, table_sha256: str,
+                 layout: esp8266_boot.Layout, clear: tuple[int, ...] = ()) -> plans.Plan:
+    """The plan W1 writes Tasmota by on `route` (one of ROUTES): `image`, the
+    file WRITTEN names for it, below the installer's `link`, with the
+    settings record it starts on at Tasmota's settings place, the sectors
+    `clear` names cleared first, on a device laid out as `layout` whose
+    table is `table_sha256` (plans.esp8266_eboot_image). PlanError where it
+    cannot be written."""
+    return plans.esp8266_eboot_image("tasmota", WRITTEN[route][1], image, settings,
+                                     tasmota_release.ESP8266_SETTINGS_AT, link, table_sha256,
+                                     flash_size=layout.size, clear=clear)
+
+
 def official(name: str) -> bytes:
     """One of official Tasmota's ESP8266 files of the release pinned
     (tasmota_release.ESP8266_FILES' keys), fetched and checked
@@ -156,7 +174,8 @@ def step_write(ctx: Context) -> dict[str, Any]:
         installer = helper.into_user2(ctx, installer, info, found, "Tasmota lite")
         info = installer.info()
         running = helper_protocol.slot_address(info)
-    image, title = (full, "official Tasmota") if route == "direct" else (official("lite"), "official Tasmota lite")
+    file, title = WRITTEN[route]
+    image = full if route == "direct" else official(file)
     output.say(f"    {title[0].upper()}{title[1:]}, as {'it fits' if route == 'direct' else 'the route goes'}: "
                f"{REASONS[reason]}.")
     found, kept = helper.identity_kept(ctx, installer)
@@ -165,11 +184,9 @@ def step_write(ctx: Context) -> dict[str, Any]:
         output.say(f"    Clearing an earlier Tasmota's settings at {', '.join(f'0x{at:x}' for at in stale)}, which "
                    "Tasmota would start on instead.")
     try:
-        plan = plans.esp8266_eboot_image("tasmota", title, image,
-                                         settings_record(ctx, installer, info, lite=route != "direct",
-                                                         identity=found),
-                                         tasmota_release.ESP8266_SETTINGS_AT, running, facts(info)[2],
-                                         flash_size=helper.layout_of(ctx).size, clear=stale)
+        plan = tasmota_plan(route, image, settings_record(ctx, installer, info, lite=route != "direct",
+                                                          identity=found),
+                            running, facts(info)[2], helper.layout_of(ctx), clear=stale)
     except (plans.PlanError, IdentityError) as exc:   # IdentityError: the identity too long for Rule3
         raise Abort(f"{title} cannot be written: {exc}. Nothing of it has been written") from exc
     done = helper_steps.install(ctx, installer, plan, "tasmota", "Tasmota")

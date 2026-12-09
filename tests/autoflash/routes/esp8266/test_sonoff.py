@@ -9,7 +9,8 @@ import re
 import unittest
 from unittest import mock
 
-from tests.autoflash.routes.esp8266.test_helper import LAYOUT, RECORD_AT, Esp8266HelperTestCase, boot_bin
+from tests.autoflash.routes.esp8266.test_helper import (LAYOUT, RECORD_AT, Esp8266HelperTestCase, Esp8266StandIn,
+                                                         PlansMade, boot_bin)
 from tests.autoflash.routes.esp8266.test_stock import MAC
 from tests.espressif.test_esp8266_identity import FACTORY, S20_SAVED_ENTITIES, sonoff_app
 from tests.espressif.test_esp8266_stores import KEY, app
@@ -144,6 +145,12 @@ class FromUser1Tests(SonoffBackTestCase):
         self.assertLess(writes.index(0), writes.index(0x2000))
         self.assertEqual(self.ctx.state.data["captures"]["R1.identity"], "backup")
 
+    def test_r1_carries_out_the_plans_its_makers_make(self):
+        with PlansMade((helper, "link_plan"), (helper, "link_start_plan"), (sonoff, "boot_bin_plan"),
+                       (sonoff, "restore_plan"), (sonoff, "sonoff_start_plan")) as made:
+            sonoff.step_sonoff_back(self.ctx)
+        self.assertEqual(made.ran_as_made(), ["user2", "user2_start", "boot_bin", "sonoff", "sonoff_start"])
+
     def test_no_password_is_left_once_sonoffs_firmware_would_start(self):
         # Its app's first sector written back, a restart of the installer's
         # selects it (layout_startup): the tail's Wi-Fi sector, which the
@@ -180,6 +187,11 @@ class FromUser2Tests(SonoffBackTestCase):
         self.run_step("R1", sonoff.step_sonoff_back, spoil="R1")
         self.assertEqual((self.ctx.state.data["captures"]["R1.spoilt"], self.refused_as_spoilt()), (1, 1))
         self.assert_as_the_backup_but((0x1000, E9_END), TAIL)
+
+    def test_r1_carries_out_the_plans_its_makers_make(self):
+        with PlansMade((sonoff, "restore_plan"), (sonoff, "sonoff_start_plan"), (sonoff, "boot_bin_plan")) as made:
+            sonoff.step_sonoff_back(self.ctx)
+        self.assertEqual(made.ran_as_made(), ["sonoff", "sonoff_start", "boot_bin"])
 
     def test_no_password_is_left_once_boot_bin_is_back(self):
         # The Wi-Fi sector past eboot's copy of the installer is written back
@@ -1021,6 +1033,35 @@ class RangesTests(unittest.TestCase):
         with self.assertRaises(plans.PlanError):
             plans.esp8266_boot_bin("boot_bin", "x", b"\xff" * SECTOR, "t" * 64, flash_size=0x100000)
 
+
+
+class PlanMakerTests(unittest.TestCase):
+    """The plans R1 makes, each by a function of its own from the backup and
+    the parameters as read, as R1 made them before."""
+    TABLE = "t" * 64
+
+    def test_the_backup_is_written_back_but_for_the_installers_image_and_tail(self):
+        flash, keep = bytes(Esp8266StandIn().flash), (0x81000, 0x84000)
+        self.assertEqual(sonoff.restore_plan(flash, keep, 0x1000, self.TABLE, LAYOUT),
+                         plans.esp8266_restore("sonoff", "Sonoff's firmware", flash,
+                                               sonoff.restore_ranges(keep, LAYOUT.params[0]), 0x1000, self.TABLE,
+                                               flash_size=LAYOUT.size))
+
+    def test_the_backups_boot_parameter_is_made_live_again(self):
+        flash = bytes(Esp8266StandIn().flash)
+        live = esp8266_boot.live_params(flash)
+        self.assertEqual(sonoff.backup_param(flash), flash[live:live + SECTOR])
+        now = flash[LAYOUT.params[0]:LAYOUT.params[0] + 3 * SECTOR]
+        param = sonoff.backup_param(flash)
+        self.assertEqual(sonoff.sonoff_start_plan(now, param, self.TABLE, LAYOUT),
+                         plans.esp8266_selecting("sonoff_start", "the boot parameter", LAYOUT.params[0], now, param,
+                                                 self.TABLE, flash_size=LAYOUT.size))
+
+    def test_boot_bin_is_the_backups_sector_0(self):
+        flash = bytes(Esp8266StandIn().flash)
+        self.assertEqual(sonoff.boot_bin_plan(flash, self.TABLE, LAYOUT),
+                         plans.esp8266_boot_bin("boot_bin", "Sonoff's boot.bin", flash[:SECTOR], self.TABLE,
+                                                flash_size=LAYOUT.size))
 
 
 class InstallerRoomTests(unittest.TestCase):

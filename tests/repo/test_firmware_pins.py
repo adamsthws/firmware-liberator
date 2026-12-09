@@ -259,6 +259,30 @@ class Esp8266InstallerRoomTests(unittest.TestCase):
             f"that nearly fills it is noticed; see {sonoff.ROOM_DOCS}")
 
 
+class Esp8266StagedUploadTests(unittest.TestCase):
+    """Where each upload a firmware stages on its way, for the pinned images,
+    lies: a power cut at an address inside it lands while it is staged. The
+    addresses are those cuts in the emulator proved to land there (L2's
+    from Tasmota, W2's from lite, X3's from ESPHome): a bump that moves a
+    span off one fails here, before a fault suite cuts at the wrong place."""
+
+    FILES = ESPRESSIF[chips.ESP8266.key]["tasmota"]["files"]
+    PROVEN = {"L2": 0xE0000, "W2": 0xF0000, "X3": 0xF0000}
+
+    def spans(self) -> dict[str, tuple[int, int]]:
+        from tools.autoflash.routes.esp8266 import esphome, images, sonoff
+        from tools.espressif import esp8266_tasmota
+        installer = sonoff.pinned_installer_upload_size()
+        return {"L2": esp8266_tasmota.upload_span(self.FILES["app"]["size"], installer),
+                "W2": esp8266_tasmota.upload_span(self.FILES["lite"]["size"], self.FILES["update"]["size"]),
+                "X3": esphome.update_span(images.LAYOUTS["esp8266-1m"].size, installer)}
+
+    def test_each_proven_cut_lies_inside_its_staged_upload(self):
+        for step, (start, end) in self.spans().items():
+            with self.subTest(step=step):
+                self.assertTrue(start <= self.PROVEN[step] < end, f"{step} stages 0x{start:x} to 0x{end:x}")
+
+
 # ESPHome reads a current transformer as one from 2026.11.0 (esphome#7836,
 # current_input: current_transformer: gain 1 and the x5 scale Tasmota's POWCT
 # model uses). Before it, cse7761 reads the POWCT's clamp as a shunt - 3.2

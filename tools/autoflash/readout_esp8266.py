@@ -180,7 +180,7 @@ def sonoff_next(ctx: Context, host: str, flash: bytes) -> None:
             return
         output.say(f"    It would start the installer again: Sonoff's firmware in {name} is chosen for its next start.")
         live = helper.live_copy(installer_now.read_checked(layout.params[0], 3 * esp8266_boot.SECTOR))
-        plan = sonoff.selecting_plan(ctx, installer_now, info, "sonoff_start",
+        plan = sonoff.selecting_plan(ctx, installer_now, info,
                                      esp8266_boot.normal(live, user2=stock_at == layout.user2))
     except (ValueError, plans.PlanError, helper_protocol.HelperError) as exc:
         raise Abort(NOT_SONOFF_NEXT.format(why=str(exc))) from exc

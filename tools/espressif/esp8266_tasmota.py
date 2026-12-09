@@ -69,8 +69,18 @@ UPLOAD_GAP = 0x1000
 UPLOAD_ROUND = 0x1000
 
 
+def upload_span(app_size: int, upload_size: int) -> tuple[int, int]:
+    """Where an upload of `upload_size` bytes to the web page of a Tasmota
+    whose image (eboot's sector, then the app) is `app_size` bytes is
+    staged, (start, end): from UPLOAD_GAP past the app's end, rounded up to
+    UPLOAD_ROUND, over the sectors it takes. Tasmota refuses it where `end`
+    is past UPLOAD_END (upload_room)."""
+    start = -(-app_size // UPLOAD_ROUND) * UPLOAD_ROUND + UPLOAD_GAP
+    return start, start + -(-upload_size // UPLOAD_ROUND) * UPLOAD_ROUND
+
+
 def upload_room(app_size: int) -> int:
     """The most bytes an upload to the web page of a Tasmota whose image
-    (eboot's sector, then the app) is `app_size` bytes may be: negative
-    where the app leaves none."""
-    return UPLOAD_END - -(-app_size // UPLOAD_ROUND) * UPLOAD_ROUND - UPLOAD_GAP
+    (eboot's sector, then the app) is `app_size` bytes may be, staged where
+    upload_span says: negative where the app leaves none."""
+    return UPLOAD_END - upload_span(app_size, 0)[0]

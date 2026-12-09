@@ -78,15 +78,23 @@ def image_of(ctx: Context) -> bytes:
         raise Abort(f"the ESPHome image cannot be used: {exc}. Nothing has been written") from exc
 
 
+def update_span(flash_size: int, upload_size: int) -> tuple[int, int]:
+    """Where ESPHome on an ESP8266 of `flash_size` bytes of flash stages an
+    update of `upload_size` bytes, (start, end): the sectors in front of
+    UPDATE_END that hold it. Abort where no place is known for it."""
+    if flash_size not in UPDATE_END:
+        raise Abort(f"ESPHome's own update has no known place on a {flash_size // 1024} KB ESP8266. Nothing has "
+                    "been written", failure="preparation")
+    end = UPDATE_END[flash_size]
+    return end - len(plans.padded(b"\0" * upload_size)), end
+
+
 def update_room(size: int, image: bytes) -> int:
     """How many bytes ESPHome's own update, the size of `image`, would leave
-    spare between it and the app it runs on an ESP8266 of `size` bytes of
-    flash, both written whole sectors (UPDATE_END): negative where it would
+    spare between it (update_span) and the app it runs on an ESP8266 of
+    `size` bytes of flash, written whole sectors: negative where it would
     not fit. Abort where no place is known for it."""
-    if size not in UPDATE_END:
-        raise Abort(f"ESPHome's own update has no known place on a {size // 1024} KB ESP8266. Nothing has been "
-                    "written", failure="preparation")
-    return UPDATE_END[size] - 2 * len(plans.padded(image))
+    return update_span(size, len(image))[0] - len(plans.padded(image))
 
 
 def lowest_link(found: images.Build) -> tuple[int, str]:
@@ -132,6 +140,18 @@ def step_files(ctx: Context) -> dict[str, Any]:
     return {"size": len(image), "room": room}
 
 
+def esphome_plan(image: bytes, wifi: tuple[str, str], settings: bytes | None, link: int, table_sha256: str,
+                 layout: esp8266_boot.Layout) -> plans.Plan:
+    """The plan I1 writes ESPHome by: `image` with the network `wifi` (its
+    name and password) written into it (imprint.py), below the installer's
+    `link`, with `settings`, where given, at the sector that keeps the
+    device's Sonoff identity, on a device laid out as `layout` whose table
+    is `table_sha256` (plans.esp8266_eboot_image). ImprintError or PlanError
+    where it cannot be written."""
+    return plans.esp8266_eboot_image("esphome", "ESPHome", imprint.imprint(image, *wifi), settings,
+                                     esp8266_identity.SETTINGS_AT, link, table_sha256, flash_size=layout.size)
+
+
 @said_cut_off
 def step_write(ctx: Context) -> dict[str, Any]:
     """I1 - ESPHome written by the installer from the link L1 left it at, its
@@ -173,11 +193,10 @@ def step_write(ctx: Context) -> dict[str, Any]:
         raise Abort(f"the ESPHome image ends past {where}. Nothing of it has been written", failure="preparation")
     found, kept = helper.identity_kept(ctx, installer)
     try:
-        written = imprint.imprint(image, *helper.joined_wifi(ctx, installer, info))
+        wifi = helper.joined_wifi(ctx, installer, info)
         settings = None if found is None else esp8266_identity.esphome_settings(
             found, kinds.of_run(ctx.state).esphome_saved_entities)
-        plan = plans.esp8266_eboot_image("esphome", "ESPHome", written, settings, esp8266_identity.SETTINGS_AT,
-                                         running, facts(info)[2], flash_size=helper.layout_of(ctx).size)
+        plan = esphome_plan(image, wifi, settings, running, facts(info)[2], helper.layout_of(ctx))
     except (imprint.ImprintError, plans.PlanError, esp8266_identity.IdentityError) as exc:
         raise Abort(f"ESPHome cannot be written: {exc}. Nothing of it has been written",
                     failure="preparation") from exc

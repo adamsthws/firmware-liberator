@@ -10,11 +10,11 @@ import re
 import unittest
 from unittest import mock
 
-from tests.autoflash.routes.esp8266.test_helper import RECORD_AT
+from tests.autoflash.routes.esp8266.test_helper import LAYOUT, RECORD_AT, PlansMade
 from tests.autoflash.routes.esp8266.test_images import LINKS
 from tests.autoflash.routes.esp8266.test_tasmota import TasmotaTestCase
 from tests.autoflash.test_imprint import placeholder_payload
-from tests.espressif.test_esp8266_identity import IDENTITY
+from tests.espressif.test_esp8266_identity import IDENTITY, S20_SAVED_ENTITIES
 from tests.espressif.test_esp8266_image import elf2bin
 from tools.autoflash import errors, failures, imprint, kinds, plans, run_record
 from tools.autoflash.routes.esp8266 import esphome, helper
@@ -153,6 +153,18 @@ class WriteTests(EsphomeTestCase):
         self.assertTrue(imprint.derived_from(self.written(0, len(IMAGE)), IMAGE))
         self.assertEqual(result["route"], "user2")
 
+    def test_i1_carries_out_the_plan_esphome_plan_makes(self):
+        self.on(HIGH, "high")
+        with PlansMade((esphome, "esphome_plan")) as made:
+            esphome.step_write(self.ctx)
+        self.assertEqual(made.ran_as_made(), ["esphome"])
+
+    def test_from_user1_i1_carries_out_the_plans_its_makers_make(self):
+        self.on(0x1000, "option-a", "fell-back")
+        with PlansMade((helper, "link_plan"), (helper, "link_start_plan"), (esphome, "esphome_plan")) as made:
+            esphome.step_write(self.ctx)
+        self.assertEqual(made.ran_as_made(), ["user2", "user2_start", "esphome"])
+
     def test_from_user1_nothing_moves_or_is_written_without_the_backup(self):
         self.on(0x1000, "option-a", "fell-back")
         self.ctx.state.set_input("backup_outcome", "failed")
@@ -176,6 +188,35 @@ class WriteTests(EsphomeTestCase):
         with self.assertRaisesRegex(errors.Abort, re.escape(helper.NO_WAY_BACK)):
             esphome.step_write(self.ctx)
         self.assertEqual(len(self.device.writes), writes)
+
+
+class PlanMakerTests(unittest.TestCase):
+    def test_esphome_plan_writes_the_image_its_wifi_in_it_as_i1_did(self):
+        wifi = ("home-wifi", "made-up-password")
+        for settings in (None, esp8266_identity.esphome_settings(IDENTITY, S20_SAVED_ENTITIES)):
+            with self.subTest(settings=settings is not None):
+                self.assertEqual(esphome.esphome_plan(IMAGE, wifi, settings, HIGH, "t" * 64, LAYOUT),
+                                 plans.esp8266_eboot_image("esphome", "ESPHome", imprint.imprint(IMAGE, *wifi),
+                                                           settings, esp8266_identity.SETTINGS_AT, HIGH, "t" * 64,
+                                                           flash_size=LAYOUT.size))
+
+
+class UpdateSpanTests(unittest.TestCase):
+    def test_an_update_is_staged_in_whole_sectors_ending_at_update_end(self):
+        end = esphome.UPDATE_END[0x100000]
+        self.assertEqual(esphome.update_span(0x100000, SECTOR), (end - SECTOR, end))
+        self.assertEqual(esphome.update_span(0x100000, SECTOR + 1), (end - 2 * SECTOR, end))
+        with self.assertRaisesRegex(errors.Abort, "no known place on a 2048 KB ESP8266"):
+            esphome.update_span(0x200000, SECTOR)
+
+    def test_the_room_is_what_an_update_the_images_size_leaves_in_front_of_its_span(self):
+        end = esphome.UPDATE_END[0x100000]
+        for size in (len(IMAGE), end // 2 - 1, end // 2 + 1):
+            image = bytes(size)
+            with self.subTest(size=size):
+                start, _ = esphome.update_span(0x100000, size)
+                self.assertEqual(esphome.update_room(0x100000, image), start - len(plans.padded(image)))
+                self.assertEqual(esphome.update_room(0x100000, image), end - 2 * len(plans.padded(image)))
 
 
 if __name__ == "__main__":

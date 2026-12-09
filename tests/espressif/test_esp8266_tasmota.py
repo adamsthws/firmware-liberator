@@ -31,5 +31,21 @@ class UploadRoomTests(unittest.TestCase):
         self.assertEqual(tasmota.upload_room(0xA3001), 356_352 - 0x1000)
 
 
+class UploadSpanTests(unittest.TestCase):
+    def test_an_upload_is_staged_from_a_sector_past_the_apps_end_in_whole_sectors(self):
+        # The pinned 16.0.0 tasmota.bin, ending at 0xA3000 rounded, and the
+        # pinned installer's 307,200-byte upload (docs/espressif-research.md).
+        self.assertEqual(tasmota.upload_span(667_056, 307_200), (0xA4000, 0xEF000))
+        self.assertEqual(tasmota.upload_span(0xA3000, 1), (0xA4000, 0xA4000 + tasmota.UPLOAD_ROUND))
+        self.assertEqual(tasmota.upload_span(0xA3001, 0), (0xA5000, 0xA5000))
+
+    def test_the_room_is_what_reaches_upload_end_from_the_spans_start(self):
+        for app_size in (373_376, 667_056, 0xA3000, 0xA3001):
+            with self.subTest(app_size=app_size):
+                room = tasmota.upload_room(app_size)
+                self.assertEqual(tasmota.upload_span(app_size, room), (tasmota.UPLOAD_END - room, tasmota.UPLOAD_END))
+                self.assertGreater(tasmota.upload_span(app_size, room + 1)[1], tasmota.UPLOAD_END)
+
+
 if __name__ == "__main__":
     unittest.main()

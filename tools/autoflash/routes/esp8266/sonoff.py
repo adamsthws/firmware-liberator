@@ -557,13 +557,46 @@ def restore_ranges(keep: tuple[int, int], end: int) -> list[tuple[int, int]]:
     return found
 
 
-def selecting_plan(ctx: Context, installer: Helper, info: dict[str, str], name: str, param: bytes) -> plans.Plan:
+def restore_plan(flash: bytes, keep: tuple[int, int], stock: int, table_sha256: str,
+                 layout: esp8266_boot.Layout) -> plans.Plan:
+    """The plan R1 writes the backup `flash` back by, all but `keep` (the
+    installer's own image, where it runs) and its tail (restore_ranges),
+    Sonoff's app in the slot at `stock` complete last, on a device laid out
+    as `layout` whose table is `table_sha256` (plans.esp8266_restore).
+    PlanError where it cannot be written."""
+    return plans.esp8266_restore("sonoff", "Sonoff's firmware", flash, restore_ranges(keep, layout.params[0]),
+                                 stock, table_sha256, flash_size=layout.size)
+
+
+def backup_param(flash: bytes) -> bytes:
+    """The live boot parameter of the backup `flash`, the sector R1 makes
+    live again (sonoff_start_plan)."""
+    live = esp8266_boot.live_params(flash)
+    return flash[live:live + SECTOR]
+
+
+def sonoff_start_plan(now: bytes, param: bytes, table_sha256: str, layout: esp8266_boot.Layout) -> plans.Plan:
+    """The plan that makes `param` the live boot parameter, from `now`, the
+    SDK's parameters as read: their two copies and the flag sector
+    (plans.esp8266_selecting). PlanError where it cannot be made."""
+    return plans.esp8266_selecting("sonoff_start", "the boot parameter", layout.params[0], now, param,
+                                   table_sha256, flash_size=layout.size)
+
+
+def boot_bin_plan(flash: bytes, table_sha256: str, layout: esp8266_boot.Layout) -> plans.Plan:
+    """The plan that writes the backup `flash`'s sector 0, Sonoff's boot.bin,
+    back over eboot, last of all (plans.esp8266_boot_bin). PlanError where
+    it is not a loader's sector."""
+    return plans.esp8266_boot_bin("boot_bin", "Sonoff's boot.bin", flash[:SECTOR], table_sha256,
+                                  flash_size=layout.size)
+
+
+def selecting_plan(ctx: Context, installer: Helper, info: dict[str, str], param: bytes) -> plans.Plan:
     """The plan that makes `param` the live boot parameter, from the
-    parameters as they are now (plans.esp8266_selecting)."""
+    parameters as they are now (sonoff_start_plan)."""
     layout = helper.layout_of(ctx)
     now = installer.read_checked(layout.params[0], 3 * SECTOR)
-    return plans.esp8266_selecting(name, "the boot parameter", layout.params[0], now, param, facts(info)[2],
-                                   flash_size=layout.size)
+    return sonoff_start_plan(now, param, facts(info)[2], layout)
 
 
 def sonoff_or_installer(ctx: Context) -> Helper | None:
@@ -604,16 +637,14 @@ def step_sonoff_back(ctx: Context) -> dict[str, Any]:
         raise Abort(f"{why}. Nothing has been written: the device stays on the installer", failure="backup")
     running = helper_protocol.slot_address(info)
     under_eboot = info.get("bootloader") == EBOOT
-    live = esp8266_boot.live_params(flash)
-    param = flash[live:live + SECTOR]
+    param = backup_param(flash)
     done: list[dict[str, Any]] = []
     if under_eboot and stock == esp8266_boot.USER1:
         found = images.build(layout)
         output.say("    Moving the installer to user2 first: Sonoff's firmware goes back into user1, where it runs.")
         helper.move(ctx, installer, info, "user2", found.links[images.USER2], layout.user2 + images.LINK_MOST,
                     lambda now: esp8266_boot.normal(now, user2=True), helper.joined_wifi(ctx, installer, info),
-                    then=lambda moved: plans.esp8266_boot_bin("boot_bin", "Sonoff's boot.bin", flash[:SECTOR],
-                                                              facts(moved.info())[2], flash_size=layout.size))
+                    then=lambda moved: boot_bin_plan(flash, facts(moved.info())[2], layout))
         installer, running = helper.started_at(ctx, {layout.user2})
         info = installer.info()
         under_eboot = False
@@ -621,19 +652,16 @@ def step_sonoff_back(ctx: Context) -> dict[str, Any]:
         raise Abort(f"the installer runs from {helper.link_name(info)} on {info.get('bootloader', 'no loader')}, "
                     "where it cannot write Sonoff's firmware back. Nothing more has been written")
     try:
-        body = plans.esp8266_restore("sonoff", "Sonoff's firmware", flash,
-                                     restore_ranges(helper_protocol.own_image(info), layout.params[0]), stock, facts(info)[2],
-                                     flash_size=layout.size)
+        body = restore_plan(flash, helper_protocol.own_image(info), stock, facts(info)[2], layout)
     except plans.PlanError as exc:
         raise Abort(f"the backup cannot be written back: {exc}") from exc
     done.append(helper_steps.run_plan(ctx, installer, body))
     info = installer.info()
-    last = selecting_plan(ctx, installer, info, "sonoff_start", param)
+    last = selecting_plan(ctx, installer, info, param)
     if under_eboot:
         done.append(helper_steps.run_plan(ctx, installer, last))
         info = installer.info()
-        last = plans.esp8266_boot_bin("boot_bin", "Sonoff's boot.bin", flash[:SECTOR], facts(info)[2],
-                                      flash_size=layout.size)
+        last = boot_bin_plan(flash, facts(info)[2], layout)
     done.append(helper_steps.install(ctx, installer, last, "sonoff", "its Sonoff firmware"))
     return {"plans": done, "stock_in": f"0x{stock:x}", "from": source}
 

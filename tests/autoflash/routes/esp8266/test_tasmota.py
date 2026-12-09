@@ -9,7 +9,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from tests.autoflash.routes.esp8266.test_helper import RECORD_AT, Esp8266HelperTestCase
+from tests.autoflash.routes.esp8266.test_helper import LAYOUT, RECORD_AT, Esp8266HelperTestCase, PlansMade
 from tests.autoflash.routes.esp8266.test_images import LINKS
 from tests.espressif.test_esp8266_identity import IDENTITY
 from tests.espressif.test_esp8266_image import eboot_image
@@ -173,6 +173,18 @@ class WriteTests(TasmotaTestCase):
         self.assertEqual(result["route"], "via-lite")
         self.assertEqual(self.written(0, len(FILES["lite"])), FILES["lite"])
 
+    def test_w1_carries_out_the_plan_tasmota_plan_makes(self):
+        self.on(HIGH, "high")
+        with PlansMade((tasmota, "tasmota_plan")) as made:
+            tasmota.step_write(self.ctx)
+        self.assertEqual(made.ran_as_made(), ["tasmota"])
+
+    def test_from_user1_w1_carries_out_the_plans_its_makers_make(self):
+        self.on(0x1000, "option-a", "fell-back")
+        with PlansMade((helper, "link_plan"), (helper, "link_start_plan"), (tasmota, "tasmota_plan")) as made:
+            tasmota.step_write(self.ctx)
+        self.assertEqual(made.ran_as_made(), ["user2", "user2_start", "tasmota"])
+
     def test_a_full_build_past_the_high_link_goes_by_way_of_lite_and_says_so(self):
         self.on(HIGH, "high")
         big = eboot_image(HIGH + SECTOR, 3)
@@ -259,6 +271,19 @@ class Inputs(dict):
 
     def set_input(self, key, value):
         self[key] = value
+
+
+class PlanMakerTests(unittest.TestCase):
+    def test_tasmota_plan_writes_each_routes_file_as_w1_did(self):
+        settings, clear = b"S" * SECTOR, (0xF9000,)
+        for route, title in (("direct", "official Tasmota"), ("via-lite", "official Tasmota lite")):
+            image = FILES[tasmota.WRITTEN[route][0]]
+            with self.subTest(route=route):
+                self.assertEqual(tasmota.tasmota_plan(route, image, settings, HIGH, "t" * 64, LAYOUT, clear=clear),
+                                 plans.esp8266_eboot_image("tasmota", title, image, settings,
+                                                           tasmota_release.ESP8266_SETTINGS_AT, HIGH, "t" * 64,
+                                                           flash_size=LAYOUT.size, clear=clear))
+        self.assertEqual(set(tasmota.WRITTEN), set(tasmota.ROUTES))
 
 
 class ConfigureTests(unittest.TestCase):
