@@ -22,11 +22,15 @@
     {
       "text": "Review fixed (97b70124f, 733e05893 on main de230c683): page and message say the first stage stops a readout only where eWeLink's offer names another firmware, otherwise Sonoff's updater refusing a file named for another firmware keeps it safe; proof commit folded into the kind's; POW Elite 1.0.0 public dump on the corrected board read 230.08 V / 99.99 W on, 0 V / 0 W off; ESPHome rebuilt byte-identical. Suite 7779 OK. Ready to land (held: user asked for a pause until 03:41).",
       "timestamp": "2026-12-09T01:29:55Z"
+    },
+    {
+      "text": "Landed: main 311fe1de0 (suite 7791 OK on the rebased tip).",
+      "timestamp": "2026-12-09T09:45:31Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "POWR316: Readout wanted, on its sibling's firmware",
   "type": "task",
-  "updated_at": "2026-12-09T01:29:55Z"
+  "updated_at": "2026-12-09T09:45:31Z"
 }
