@@ -33,11 +33,15 @@
     {
       "text": "FLAKE 2026-12-09 | tests: test_remote_tree BackupTests.test_stop_ends_a_batch... | s60vm (4 cores) | esp8266-fault-suite (fw-liberator-grh) | killed process exited 137 where the test wants 143; passed on another machine",
       "timestamp": "2026-12-09T18:25:46Z"
+    },
+    {
+      "text": "FLAKE 2026-12-09 | tests: test_emulator_cap AdmitTests.test_threads_at_once_never_take_more_than_the_limit | laptop (full suite, detached worktree) | 7fd825f53 (fw-liberator-xq7.11) | 'espressif emulator instance 84 already has a slot'; passed on a full rerun. Seen twice or more: its own issue is fw-liberator-zpz.",
+      "timestamp": "2026-12-09T18:32:03Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-09T18:25:46Z"
+  "updated_at": "2026-12-09T18:32:03Z"
 }
