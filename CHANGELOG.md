@@ -175,6 +175,13 @@ check.
   firmware and eWeLink tell. Its Tasmota template and ESPHome, its relay on
   GPIO21, are kept for when it converts
   ([its page](devices/sonoff-th-elite-16a/README.md)).
+- The Sonoff POWR316 (POW Origin) is now **Readout wanted**: the tool turns
+  a conversion of it down and reads it out in full, as it does the POW Elite
+  16A, whose stock model it has and whose firmware it is taken to run.
+  Before, it was listed and read only as far as Sonoff's firmware and
+  eWeLink tell. Its Tasmota template and ESPHome, the 16A's without the
+  display, are kept for when it converts
+  ([its page](devices/sonoff-powr316/README.md)).
 - The Sonoff S26 and S26R1 are now **Readout wanted**, read out as the
   S20 is: they run its Sonoff firmware. Shown in the emulator on that
   firmware as published for them, not on a flash of their own

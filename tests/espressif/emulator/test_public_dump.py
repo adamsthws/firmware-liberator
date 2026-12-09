@@ -393,7 +393,7 @@ class Make(unittest.TestCase):
 class SiblingCopies(unittest.TestCase):
     """A kind whose firmware is its sibling's has a copy of its own made from
     the sibling's, under a MAC of its own."""
-    SIBLINGS = {"sonoff-pow-elite-20a": public_dump.POW_ELITE_1_2_0}
+    SIBLINGS = {"sonoff-pow-elite-20a": public_dump.POW_ELITE_1_2_0, "sonoff-powr316": public_dump.POW_ELITE_1_2_0}
 
     def test_each_is_its_siblings_recipe_but_for_its_number(self):
         for key, theirs in self.SIBLINGS.items():

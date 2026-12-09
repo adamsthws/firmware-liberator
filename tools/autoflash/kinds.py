@@ -424,7 +424,8 @@ SONOFF_POW_ELITE = Kind(
     short="POWR316D",
     # The 16 A alone: the POWR320D (SONOFF_POW_ELITE_20A) has the same stock
     # firmware's name, and a latching relay on other pins, which this wiring
-    # would not drive.
+    # would not drive; the POWR316 (SONOFF_POWR316) the same model, which the
+    # firmware cannot tell from this one.
     product=re.compile(r"POWR316D"),
     stock_model="SN-ESP32D0-POWR3-01",
     wrapper_model="FWSW-E32POWP-POWPRO-ESP32D0WDV3",
@@ -469,6 +470,35 @@ SONOFF_POW_ELITE_20A = Kind(
     sensors=(),
     product_model_decides=True,
     example_product_model="POWR320D",
+)
+
+SONOFF_POWR316 = Kind(
+    key="sonoff-powr316",
+    family="espressif",
+    chip="esp32",
+    ecosystem="ewelink",
+    name="Sonoff POWR316",
+    maker="Sonoff",
+    short="POWR316",
+    # The POWR316 alone: its stock model is the POW Elite's (SONOFF_POW_ELITE),
+    # and its firmware is taken to be too. That firmware cannot tell it from a
+    # POWR316D, the same board without the display, so eWeLink's product model
+    # alone does (devices/sonoff-powr316/README.md).
+    product=re.compile(r"POWR316"),
+    stock_model="SN-ESP32D0-POWR3-01",
+    wrapper_model="FWSW-E32POWP-POWPRO-ESP32D0WDV3",
+    # Blakadder's template: the POWR316D's without its TM1621 display. Button
+    # GPIO0, Wi-Fi LED GPIO5, relay GPIO13, CSE7766 GPIO16, status LED GPIO18.
+    tasmota_gpio=(32, 0, 0, 0, 0, 576, 0, 0, 0, 224, 0, 0, 3104, 0, 320, 0, 0, 0, 0, 0, 0,
+                  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+    esphome_legacy_setup_prefix="",
+    esphome_legacy_prefix="",
+    layout="sonoff-dual-ota",
+    has_meter=True,
+    has_relay=True,
+    sensors=(),
+    product_model_decides=True,
+    example_product_model="POWR316",
 )
 
 SONOFF_POWCT = Kind(
@@ -774,9 +804,9 @@ SONOFF_M5_3C = _sonoff_m5(3, (33, 0, 0, 0, 32, 576, 0, 0, 0, 0, 0, 34, 0, 0, 0, 
                               0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
 
 # Every kind, the S60 first.
-EVERY = (SONOFF_S60, SONOFF_S61, SONOFF_POW_ELITE, SONOFF_POW_ELITE_20A, SONOFF_POWCT, SONOFF_TH_ELITE,
-         SONOFF_TH_ELITE_16A, SONOFF_DUALR3, SONOFF_BASIC_1GS, SONOFF_WS01, SONOFF_NSPANEL, SONOFF_BASICR4,
-         SONOFF_MINIR4, SONOFF_M5_1C, SONOFF_M5_2C, SONOFF_M5_3C, SONOFF_S20, SONOFF_S26, SONOFF_SV)
+EVERY = (SONOFF_S60, SONOFF_S61, SONOFF_POW_ELITE, SONOFF_POW_ELITE_20A, SONOFF_POWR316, SONOFF_POWCT,
+         SONOFF_TH_ELITE, SONOFF_TH_ELITE_16A, SONOFF_DUALR3, SONOFF_BASIC_1GS, SONOFF_WS01, SONOFF_NSPANEL,
+         SONOFF_BASICR4, SONOFF_MINIR4, SONOFF_M5_1C, SONOFF_M5_2C, SONOFF_M5_3C, SONOFF_S20, SONOFF_S26, SONOFF_SV)
 # Every kind the tool converts.
 READY = tuple(kind for kind in EVERY if kind.ready)
 # Being worked on: not converted yet. For the emulator, this variable has the

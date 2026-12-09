@@ -61,6 +61,9 @@ class WiringTests(unittest.TestCase):
         self.assertEqual(wiring, board.Wiring("cse7766", 16, None, (board.Channel(None),)))
         self.assertEqual(wiring.channels[0].load(0), board.LOAD)
 
+    def test_the_powr316s_meter_and_relay_are_the_pow_elite_16as(self):
+        self.assertEqual(board.Wiring.of(kinds.SONOFF_POWR316), board.Wiring.of(POW_ELITE))
+
     def test_no_meter_where_the_kind_has_none(self):
         for kind in kinds.EVERY:
             with self.subTest(kind=kind.key):
@@ -387,6 +390,12 @@ class BoardTests(unittest.TestCase):
             args = board.Board("esp32", board.find_kind("sonoff-pow-elite"), Path(tmp), None).qemu_args()
         self.assertIn("driver=esp32.gpio,property=gpio_in,value=0xff5fffff", args)
         self.assertIn("driver=esp32.gpio,property=gpio_in1,value=0xff", args)
+
+    def test_a_powr316_holds_both_low_as_a_pow_elite_16a(self):
+        # GPIO21 and GPIO23 low, as on a POW Elite 16A.
+        with tempfile.TemporaryDirectory() as tmp:
+            args = board.Board("esp32", board.find_kind("sonoff-powr316"), Path(tmp), None).qemu_args()
+        self.assertIn("driver=esp32.gpio,property=gpio_in,value=0xff5fffff", args)
 
     def test_a_pow_elite_20a_holds_gpio21_low_and_leaves_gpio23_high(self):
         with tempfile.TemporaryDirectory() as tmp:

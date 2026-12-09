@@ -228,18 +228,6 @@
     "family": "espressif",
     "what": "The Matter version of the MINI Extreme."
   },
-  "sonoff-powr316": {
-    "name": "Sonoff POWR316",
-    "products": [
-      "POWR316"
-    ],
-    "firmware_models": [
-      "SN-ESP32D0-POWR3-01"
-    ],
-    "chip": "ESP32",
-    "family": "espressif",
-    "what": "A 16 A switch with a power meter."
-  },
   "sonoff-zbbridge-p": {
     "name": "Sonoff ZBBridge-P",
     "products": [

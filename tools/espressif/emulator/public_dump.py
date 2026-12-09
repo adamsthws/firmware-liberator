@@ -195,11 +195,13 @@ class Update:
 # A POW Elite on Sonoff's 1.2.0: eWeLink's update for it run on the public
 # dump's own flash, its 1.0.0 settings kept, as Sonoff's own update leaves
 # them. A real POWR316D's readout ran the same app, byte for byte. It is the
-# POW Elite's copy "1.2.0" (COPIES), and the POW Elite 20A's own, as the two
-# share the firmware: on the 20A's board GPIO21 is held low and GPIO23 left
-# high (board.HELD_LOW), and Sonoff's firmware drives the latching relay
-# (devices/sonoff-pow-elite/README.md). What it does not show is a real
-# POWR320D's partition table, bootloader or factory data: none has been read.
+# POW Elite's copy "1.2.0" (COPIES), and the POW Elite 20A's and POWR316's own,
+# as the three share the firmware (the POWR316 by its stock model): on the
+# 20A's board GPIO21 is held low and GPIO23 left high (board.HELD_LOW), and
+# Sonoff's firmware drives the latching relay; the POWR316's holds both low,
+# as the 16A's (devices/sonoff-pow-elite/README.md). What it does not show is
+# a real POWR320D's or POWR316's partition table, bootloader or factory data:
+# none has been read.
 POW_ELITE_1_2_0 = Update("SONOFF_POWR316D_(FWSW-E32POWP-POWPRO-ESP32D0WDV3)_ESP32_v1.2.0_user1.bin",
                          "90a4d06b8bc59e1127bdeaefaf089323aecc426fc8f8406d9cb307abf1240946", 14,
                          "sonoff-pow-elite", "SN-ESP32D0-POWR3-01", 190)
@@ -230,6 +232,7 @@ UPDATES = {
                                     "sonoff-pow-elite", "ESP32D0-MSW-T5", 159 + gang)
        for gang in (1, 2, 3)},
     "sonoff-pow-elite-20a": dataclasses.replace(POW_ELITE_1_2_0, number=15),
+    "sonoff-powr316": dataclasses.replace(POW_ELITE_1_2_0, number=17),
     # The TH Elite 16A's: eWeLink's 1.3.0 for both TH Elites on the THR320D's
     # public dump (1.0.2), its settings kept. Its firmware drives both models'
     # relays alike, with no pin read to tell them apart, so its board is the

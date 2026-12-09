@@ -472,8 +472,8 @@ tools/espressif/emulator/unattended-test.sh --stub-cloud --fresh --device=12:34:
 firmware runs from `ota_0`, where the first copy's runs from `ota_1`
 ([testing.md](testing.md#what-it-covers-espressif)); the
 Dual R3's motor copies are among them too ([below](#a-motor)). A kind
-whose firmware is its sibling's, such as the POW Elite 20A or the TH Elite
-16A, has a test copy of
+whose firmware is its sibling's, such as the POW Elite 20A, the POWR316 or
+the TH Elite 16A, has a test copy of
 its own made from the sibling's flash and update file: the same firmware, run
 on its own board and found as its own kind by the copy's product model.
 

@@ -24,8 +24,9 @@ COPIES: dict[str, tuple[str, str]] = {
     "sonoff-s61": ("SONOFF_S61s_(FWSW-01-S61-BK7238)_BK7238_v1.1.0_user1.bin",
                    "fd5d81c79fea1501d347f38c0ea1856d12688b4b750d86e7ad6c0a2ecf16740e"),
     # The POW Elite's 16 A and 20 A share one firmware, which reads GPIO21 and
-    # GPIO23 to tell which it runs on (devices/sonoff-pow-elite/README.md).
-    **dict.fromkeys(("sonoff-pow-elite", "sonoff-pow-elite-20a"), (
+    # GPIO23 to tell which it runs on (devices/sonoff-pow-elite/README.md); the
+    # POWR316 is taken to run it too, on the 16 A's board.
+    **dict.fromkeys(("sonoff-pow-elite", "sonoff-pow-elite-20a", "sonoff-powr316"), (
         "SONOFF_POWR316D_(FWSW-E32POWP-POWPRO-ESP32D0WDV3)_ESP32_v1.2.0_user1.bin",
         "90a4d06b8bc59e1127bdeaefaf089323aecc426fc8f8406d9cb307abf1240946")),
     "sonoff-powct": ("SONOFF_POWCT_(FWSW-E32POWCT-POWCT-ESP32D0WDV3)_ESP32_v1.3.1_user1.bin",

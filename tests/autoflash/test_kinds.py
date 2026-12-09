@@ -394,7 +394,8 @@ class SiblingTests(unittest.TestCase):
     """Two devices on one Sonoff firmware, wired differently: eWeLink's product
     model alone tells them apart, and each is wired as its own."""
     # Each pair: the kind the tool converts, then the one it reads out only.
-    PAIRS = ((kinds.SONOFF_POW_ELITE, kinds.SONOFF_POW_ELITE_20A), (kinds.SONOFF_TH_ELITE, kinds.SONOFF_TH_ELITE_16A))
+    PAIRS = ((kinds.SONOFF_POW_ELITE, kinds.SONOFF_POW_ELITE_20A), (kinds.SONOFF_POW_ELITE, kinds.SONOFF_POWR316),
+             (kinds.SONOFF_TH_ELITE, kinds.SONOFF_TH_ELITE_16A))
 
     def test_each_is_found_by_its_own_product_model_never_its_siblings(self):
         for converted, sibling in self.PAIRS:
@@ -434,6 +435,23 @@ class SiblingTests(unittest.TestCase):
         # The rest of the wiring is the 16A's.
         self.assertEqual({pin: use for pin, use in pins.items() if pin not in (2, 4, 13)},
                          {pin: use for pin, use in sixteen.items() if pin not in (2, 4, 13)})
+
+    def test_the_powr316_is_the_16a_without_its_display(self):
+        from tools.espressif.emulator.board import TEMPLATE_GPIOS
+        relay1, display = 224, {9280, 9184, 9248, 9216}   # TM1621's CS, data, read and write
+        pins = dict(zip(TEMPLATE_GPIOS["esp32"], kinds.SONOFF_POWR316.tasmota_gpio))
+        sixteen = dict(zip(TEMPLATE_GPIOS["esp32"], kinds.SONOFF_POW_ELITE.tasmota_gpio))
+        self.assertEqual(pins[13], relay1)
+        self.assertEqual({pin for pin, use in sixteen.items() if use in display}, {14, 25, 26, 27})
+        self.assertEqual(pins, {pin: 0 if use in display else use for pin, use in sixteen.items()})
+
+    def test_the_powr316s_esphome_has_its_pins_and_no_display(self):
+        config = (ROOT / kinds.SONOFF_POWR316.folder / "esphome.yaml").read_text(encoding="utf-8")
+        self.assertRegex(config, r"(?m)^  - id: relay\n    platform: gpio\n    name: \"Relay\"\n    pin: GPIO13\n")
+        self.assertRegex(config, r"(?m)^uart:\n  rx_pin: GPIO16\n")
+        code = "\n".join(line.split("#", 1)[0] for line in config.splitlines())
+        self.assertNotIn("tm1621", code)
+        self.assertNotRegex(code, r"GPIO_?(NUM_)?(14|25|26|27)\b")
 
     def test_the_pow_elite_20as_esphome_pulses_the_pair_as_its_template_has_it(self):
         config = (ROOT / kinds.SONOFF_POW_ELITE_20A.folder / "esphome.yaml").read_text(encoding="utf-8")
@@ -533,6 +551,9 @@ class MeterTests(unittest.TestCase):
                                      9184, 9248, 9216, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
             kinds.SONOFF_POW_ELITE_20A: [32, 0, 9313, 0, 9312, 576, 0, 0, 0, 0, 9280, 0, 3104, 0, 320, 0, 0, 0, 0, 0,
                                          0, 9184, 9248, 9216, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            # Blakadder's POWR316: the POWR316D's, its display's pins none.
+            kinds.SONOFF_POWR316: [32, 0, 0, 0, 0, 576, 0, 0, 0, 224, 0, 0, 3104, 0, 320, 0, 0, 0, 0, 0, 0,
+                                   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
             kinds.SONOFF_POWCT: [32, 0, 0, 0, 0, 9280, 0, 0, 0, 288, 0, 576, 0, 9184, 9216, 0, 0, 224, 0, 9248, 0,
                                  7329, 7296, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
             kinds.SONOFF_DUALR3: [32, 0, 0, 0, 0, 0, 0, 0, 0, 576, 225, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7296, 7328, 224,

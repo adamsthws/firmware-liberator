@@ -927,7 +927,7 @@ class RunTests(unittest.TestCase):
     def test_a_kind_sharing_its_siblings_firmware_is_read_in_full_as_its_own(self):
         # Readout wanted as it is: its sibling's firmware name, found by its own product model.
         from tools.autoflash import kinds
-        for kind in (kinds.SONOFF_POW_ELITE_20A, kinds.SONOFF_TH_ELITE_16A):
+        for kind in (kinds.SONOFF_POW_ELITE_20A, kinds.SONOFF_POWR316, kinds.SONOFF_TH_ELITE_16A):
             with self.subTest(kind=kind.key):
                 sent, _ = self.read(kind.only_product, kind.stock_model, kind.wrapper_model, "ESP32D0WD")
                 self.assertIsNotNone(sent)

@@ -18,6 +18,7 @@ in [legal.md](legal.md#studying-and-emulating-the-firmware).
 | S60TPG | ESP32-C3 | S60 style | `FWSW-E32S60-S60-ESP32C3FN4` | whole dump | converts both ways |
 | POW Elite (POWR316D) | ESP32 | S60 style | `FWSW-E32POWP-POWPRO-ESP32D0WDV3` | whole dump | converts both ways, and back |
 | POW Elite 20A (POWR320D) | ESP32 | not known | `FWSW-E32POWP-POWPRO-ESP32D0WDV3`, the POW Elite's | the POW Elite's update file, on its flash, on a POWR320D's board | a conversion turned down, its readout whole and the device left on Sonoff's firmware, also after a power cycle ([where it stops](../devices/sonoff-pow-elite-20a/README.md#where-it-stops)) |
+| POWR316 (POW Origin) | ESP32 | not known | `FWSW-E32POWP-POWPRO-ESP32D0WDV3`, the POW Elite's, assumed | the POW Elite's update file, on its flash, on a POWR316D's board | a conversion turned down, its readout whole and the device left on Sonoff's firmware, also after a power cycle ([where it stops](../devices/sonoff-powr316/README.md#where-it-stops)) |
 | POWCT | ESP32 | S60 style | `FWSW-E32POWCT-POWCT-ESP32D0WDV3` | whole dump | converts both ways |
 | TH Elite (THR320D) | ESP32 | TH style | `FWSW-E32THR3-THR3-ESP32D0WDV3` | whole dump | converts both ways |
 | TH Elite 16A (THR316D) | ESP32 | not known | `FWSW-E32THR3-THR3-ESP32D0WDV3`, the TH Elite's | the TH Elite's update file (1.3.0), on its flash | comes online at the stub; a conversion turned down, its readout whole and the device left on Sonoff's firmware, also after a power cycle ([where it stops](../devices/sonoff-th-elite-16a/README.md#where-it-stops)) |
@@ -30,13 +31,18 @@ in [legal.md](legal.md#studying-and-emulating-the-firmware).
 The stock model a firmware gives itself is `E32-MSW-NX` on the NSPanel,
 `E32-2SW-P0` on the Dual R3 and `ESP32D0-MSW-T5` on the M5. The POW Elite
 shares its stock model with the POW Elite 20A (POWR320D), which is wired
-differently, and the TH Elite shares its own with the THR316D, so a device
-kind in the tool can let the eWeLink product model decide which it is. Each
-pair also shares its firmware, which tells the two apart only on the POW
-Elite: 1.2.0 reads GPIO21 and GPIO23 at start-up and drives one model's relay
-or the other's, with its limits; GPIO21 high is a third board, latching, with
-limits of 26 A and 6250 W, which no device listed here is
+differently, and with the POWR316, the POW Elite without its display, and
+the TH Elite shares its own with the THR316D, so a device kind in the tool
+can let the eWeLink product model decide which it is. Each also shares its
+firmware (the POWR316 is taken to: its firmware's name has not been seen),
+which tells them apart only on the POW Elite: 1.2.0 reads GPIO21 and GPIO23
+at start-up and drives one model's relay or the other's, with its limits;
+GPIO21 high is a third board, latching, with limits of 26 A and 6250 W,
+which no device listed here is
 ([how](../devices/sonoff-pow-elite/README.md#which-relay-sonoffs-firmware-drives)).
+That firmware knows no board without the display, so it cannot tell a
+POWR316 from a POWR316D: on it a POWR316 has the POWR316D's board, both pins
+low.
 The TH Elite's drives both models' relays on every switch, the THR316D's
 GPIO21 and the THR320D's latching pair, with no pin read
 ([how](../devices/sonoff-th-elite/README.md#which-relay-sonoffs-firmware-drives)).

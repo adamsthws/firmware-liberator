@@ -413,6 +413,21 @@
         "size": 453312,
         "sha256": "e1ebf9bab27d0baf330409d8bb09a998a03ccf2b5913f5c6056707f91790a572"
       }
+    },
+    "sonoff-powr316": {
+      "esphome": {
+        "file": "artifacts/esphome-sonoff-powr316-imprintable-2026.10.0-1.bin",
+        "config": "devices/sonoff-powr316/esphome.yaml",
+        "version": "2026.10.0-1",
+        "esphome": "2026.10.0",
+        "esp_idf": "5.5.6",
+        "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
+        "inputs_sha256": "34c5d2673cd81c56049bc4a72809dc79a0489459d519a8e5bf4670f91196fa05",
+        "built": "2026-12-09 00:52:31 +0000",
+        "earlier_builds": [],
+        "size": 903840,
+        "sha256": "4ae3b78e5669422a5cc3931ac42b2dcef9b91cbd4a4dfd137935559116b82a2e"
+      }
     }
   },
   "beken": {

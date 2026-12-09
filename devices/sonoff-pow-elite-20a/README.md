@@ -34,9 +34,10 @@ high.
 ## The device
 
 Sonoff's DIN-rail power meter and switch with a small display, the
-**POWR320D**, rated 20 A. Its stock model, below, is also the 16 A POWR316D's,
-whose relay is a plain one on GPIO13: the tool takes a device for this one
-only where eWeLink calls it a POWR320D.
+**POWR320D**, rated 20 A. Its stock model, below, is also the 16 A POWR316D's
+and the [POWR316's](../sonoff-powr316/README.md), whose relay is a plain one
+on GPIO13: the tool takes a device for this one only where eWeLink calls it
+a POWR320D.
 
 | | |
 |---|---|

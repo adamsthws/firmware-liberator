@@ -101,9 +101,10 @@ CLAMPS = {"sonoff-powct"}
 # GPIO23, their pull-ups on, to know its board (devices/sonoff-pow-elite/README.md):
 # both low a POWR316D, GPIO21 low and GPIO23 high a POWR320D, whose latching relay
 # it drives instead, and GPIO21 high a third board no listed device is, latching
-# too. The 20A's meter sees a load whether or not its relay is on: its template
-# has no Relay1, and nothing here follows a latching pair.
-HELD_LOW = {"sonoff-pow-elite": (21, 23), "sonoff-pow-elite-20a": (21,)}
+# too. The POWR316, taken to run the same firmware, can only be the POWR316D's
+# board. The 20A's meter sees a load whether or not its relay is on: its
+# template has no Relay1, and nothing here follows a latching pair.
+HELD_LOW = {"sonoff-pow-elite": (21, 23), "sonoff-pow-elite-20a": (21,), "sonoff-powr316": (21, 23)}
 
 
 @dataclass(frozen=True)
