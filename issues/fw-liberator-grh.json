@@ -117,11 +117,15 @@
     {
       "text": "2026-12-09 maintainer's decisions on the installer-route plan: (1) going back to Sonoff from an installer that has already written over Sonoff's firmware (stopped in or after L1, W1 or I1) is built in grh, for every layout, with its write cuts; (2) the ESP8266 'untemplated' route is built in grh (to Tasmota A5 W2 F4; to Sonoff as from Tasmota; F4 looks for the kept Sonoff identity in this computer's last run); (3) the installer_routes /efuse bug is fixed in grh in its own commit (found bug). Plan being extended.",
       "timestamp": "2026-12-09T23:09:23Z"
+    },
+    {
+      "text": "2026-12-09: installer-route plan revised (re-attached): R1 reads the layout each time and moves the installer off Sonoff's slot first (six layouts, no new plan maker, no sector 0 write under boot.bin); untemplated route; B4 guard only on runs begun on the installer; R1 window closed (own bug-fix commit); backup_whole wrong for the ESP8266 (reads Beken's regions), runner asks the suite; R1 layout-test bug (installer at the high link could restore into user2). Eight new saved starts, seven new write sequences. Lists: full 777, quick 617, gate ~682, gate small ~86, write cuts 191 (~+11 emulator-hours full).",
+      "timestamp": "2026-12-09T23:24:19Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-09T23:09:23Z"
+  "updated_at": "2026-12-09T23:24:19Z"
 }
