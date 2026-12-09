@@ -11,11 +11,11 @@ The device KEY (tools/autoflash/kinds.py, an ESP8266 one; the S20 when not
 given), on the Sonoff app published for its model (flash.py --device,
 RELEASES), written into the S26R2's flash the emulator builds from files
 others publish, or into the one flash.DONORS names for it, its own or a near
-device's; the S20 on the user1 file AUTOFLASH_ESP8266_EMU_APP names
-(APP_SETTING), the same app as an eWeLink offer to an S20 gives it, without
-which its check stops before anything starts (NO_APP); any device on
-an earlier Sonoff app AUTOFLASH_ESP8266_EMU_STOCK_APP names (STOCK_APP_SETTING). Its account at the stub names its product as eWeLink names
-it (AUTOFLASH_ESP8266_EMU_FLASH_DEVICE), and the stub offers it that
+device's: the S20's the S26R1/SV files FlashDumps publishes, byte for byte
+the app an eWeLink offer to an S20 gives it; any device on an earlier Sonoff
+app AUTOFLASH_ESP8266_EMU_STOCK_APP names (STOCK_APP_SETTING). Its account at
+the stub names its product as eWeLink names it
+(AUTOFLASH_ESP8266_EMU_FLASH_DEVICE), and the stub offers it that
 release as eWeLink offers a device its own firmware (offer). The first way
 reads the device out (fault_suite.readout_way_problems) and starts
 the copy it kept as it is (copy_problem), then each
@@ -90,30 +90,12 @@ ACCOUNT = ("EWELINK_EMAIL=someone@example.invalid\nEWELINK_PASSWORD=made-up-pass
 # message a device's. Not "websocket open", which the app's WebSocket a run
 # opens at the same stub logs too.
 ONLINE = stub_server.ROLE.format("device").encode()
-# The S20's own 3.8.2 its check runs, linked for user1 (esp8266-emu.sh flash --app).
-APP_SETTING = "AUTOFLASH_ESP8266_EMU_APP"
-NO_APP = (f"The S20's check runs the Sonoff app {APP_SETTING} names: name its user1 file, as an eWeLink offer to "
-          "an S20 gives it.")
-
-
 # An earlier Sonoff app, linked for user1, any device's check runs in place
 # of the release published for its model (esp8266-emu.sh flash --app), to
 # show the tool on a version real devices are seen on: such as the one a
 # public dump's own user1 holds. The stub still offers it that release, as
 # eWeLink offers a device on an earlier version.
 STOCK_APP_SETTING = "AUTOFLASH_ESP8266_EMU_STOCK_APP"
-
-
-def app_given() -> bool:
-    """Whether the device's check runs the app APP_SETTING names: the S20's alone."""
-    return STATS_DEVICE is kinds.SONOFF_S20
-
-
-def app_file() -> str | None:
-    """The user1 file the device's flash is built on in place of its model's
-    release: STOCK_APP_SETTING's where it names one, else the S20's
-    APP_SETTING's; None for the release."""
-    return os.environ.get(STOCK_APP_SETTING) or (os.environ.get(APP_SETTING) if app_given() else None)
 
 
 class Instance(fault_suite.Instance):
@@ -136,14 +118,14 @@ class Instance(fault_suite.Instance):
 
     def reset(self, start: str) -> None:
         """The device afresh from this instance's test flash, built anew on
-        its kind's Sonoff app (the S20's: APP_SETTING's), and offered it at
-        its stub (offer): the only start a check has."""
+        its kind's Sonoff app (flash.release) or STOCK_APP_SETTING's, and
+        offered that release at its stub (offer): the only start a check has."""
         if start != "sonoff":
             raise ValueError(f"the ESP8266 check starts only from Sonoff's firmware, not {start}")
         self.stop()
         shutil.rmtree(self.state, ignore_errors=True)
         self._mac = None
-        app = app_file()
+        app = os.environ.get(STOCK_APP_SETTING)
         self.sh("flash", *(["--app", app] if app else []), timeout=1800, check=True)
         offer(self.state, flash.release(STATS_DEVICE))
         (self.state / "work/captures").mkdir(parents=True, exist_ok=True)
@@ -476,9 +458,6 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--instances", help="the two emulators to use (default: two free ones)")
     given = parser.parse_args(argv).instances
-    if app_given() and not Path(os.environ.get(APP_SETTING) or "/nonexistent").is_file():
-        print(NO_APP, file=sys.stderr)
-        return 2
     if os.environ.get(STOCK_APP_SETTING) and not Path(os.environ[STOCK_APP_SETTING]).is_file():
         print(f"{STOCK_APP_SETTING}: no such file, {os.environ[STOCK_APP_SETTING]}", file=sys.stderr)
         return 2

@@ -140,8 +140,9 @@ and sending to the API's own code beside it
 
 `tools/repo/emulator_check.py sonoff-s20`
 ([check.py](../../tools/espressif/emulator/esp8266/check.py)) passed on
-2 December 2026, on the S20's own 3.8.2 from an eWeLink offer
-(`AUTOFLASH_ESP8266_EMU_APP`), its two ways side by side on two emulators,
+2 December 2026, on the S20's own 3.8.2 from an eWeLink offer (the same
+file FlashDumps publishes as the S26R1/SV build, which the check now builds
+on), its two ways side by side on two emulators,
 in about 14 minutes: from Sonoff's firmware to ESPHome and back, and to
 Tasmota and back, each run converting at its first try, its names and
 end-of-run checks right, and the device's button switching its relay on

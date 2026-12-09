@@ -1207,11 +1207,12 @@ it (`RELEASES` in `flash.py`), on the published flash `DONORS` names for it,
 its own or a near device's, in place of the S26R2's, and the stub's account
 names its product as eWeLink names it, as the tool sends a device's installer
 only to firmware that calls itself that device. `--app USER1` writes another file instead.
-The emulator check does both, the S20's still taking its app from
-`AUTOFLASH_ESP8266_EMU_APP` ([for now](#known-gaps-esp8266)):
+The emulator check does both, every device's from published files, the
+S20's too (FlashDumps' S26R1/SV build, byte for byte the app eWeLink offers
+an S20):
 
 ```sh
-AUTOFLASH_ESP8266_EMU_APP=captures/s20-user1.bin .venv/bin/python -I tools/repo/emulator_check.py sonoff-s20
+.venv/bin/python -I tools/repo/emulator_check.py sonoff-s20
 ```
 
 It reads the device out, starts the copy that readout kept as it is, and
@@ -1241,10 +1242,6 @@ kind.
 
 ### Known gaps (ESP8266)
 
-- **The S20's check still needs a copy of its app named**
-  (`AUTOFLASH_ESP8266_EMU_APP`), though the same file is published and
-  `flash --device sonoff-s20` builds the S20's test copy from it: until its
-  check does too, CI cannot run it.
 - **A Linux computer only,** as the Beken emulator's.
 - **Few devices on a flash of their own.** The S26R2's public dump, or the
   one `DONORS` in `tools/espressif/emulator/esp8266/flash.py` names: the

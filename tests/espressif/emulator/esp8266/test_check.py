@@ -484,16 +484,15 @@ class DeviceTests(unittest.TestCase):
 
     def test_its_flash_is_built_on_its_own_app_and_offered_it(self):
         other = dataclasses.replace(kinds.SONOFF_S20, key="sonoff-other")
-        for kind, app in ((kinds.SONOFF_S20, ["--app", "/apps/user1.bin"]), (other, []), (kinds.SONOFF_DUALR2, [])):
+        for kind in (kinds.SONOFF_S20, other, kinds.SONOFF_DUALR2):
             with self.subTest(kind.key), tempfile.TemporaryDirectory() as tmp, \
                     mock.patch.object(check, "STATS_DEVICE", kind), \
-                    mock.patch.dict(os.environ, {check.APP_SETTING: "/apps/user1.bin"}), \
                     mock.patch.object(check.public_dump, "fetched", side_effect=lambda f: f.file.encode()):
                 instance = check.Instance(4)
                 instance.state = Path(tmp) / "state-4"
                 with mock.patch.object(instance, "stop"), mock.patch.object(instance, "sh") as sh:
                     instance.reset("sonoff")
-                self.assertEqual(sh.call_args.args, ("flash", *app))
+                self.assertEqual(sh.call_args.args, ("flash",))   # its kind's published app, flash.py --device
                 offered = instance.state / "stub-update"
                 release = flash.release(kind)
                 self.assertEqual([(offered / name).read_bytes() for name in ("user1.bin", "user2.bin", "version")],
@@ -506,8 +505,7 @@ class DeviceTests(unittest.TestCase):
         for kind in (kinds.SONOFF_S26R2, kinds.SONOFF_S20):
             with self.subTest(kind.key), tempfile.TemporaryDirectory() as tmp, \
                     mock.patch.object(check, "STATS_DEVICE", kind), \
-                    mock.patch.dict(os.environ, {check.APP_SETTING: "/apps/user1.bin",
-                                                 check.STOCK_APP_SETTING: "/apps/earlier.bin"}), \
+                    mock.patch.dict(os.environ, {check.STOCK_APP_SETTING: "/apps/earlier.bin"}), \
                     mock.patch.object(check.public_dump, "fetched", side_effect=lambda f: f.file.encode()):
                 instance = check.Instance(4)
                 instance.state = Path(tmp) / "state-4"
@@ -520,22 +518,14 @@ class DeviceTests(unittest.TestCase):
 
 class MainTests(unittest.TestCase):
 
-    def test_another_device_needs_no_app_given(self):
+    def test_every_device_the_s20_too_needs_no_app_given(self):
         other = dataclasses.replace(kinds.SONOFF_S20, key="sonoff-other")
-        env = {key: value for key, value in os.environ.items() if key != check.APP_SETTING}
-        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(check, "STATS_DEVICE", other), \
-                mock.patch.object(emulator_instances, "running", return_value=set()), \
-                mock.patch.object(check, "check", return_value=0) as checked:
-            self.assertEqual(check.main(["--instances", "3,4"]), 0)
-        checked.assert_called_once_with([3, 4])
-
-    def test_without_the_s20s_app_nothing_starts(self):
-        env = {key: value for key, value in os.environ.items() if key != check.APP_SETTING}
-        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(check, "check") as checked, \
-                redirect_stderr(io.StringIO()) as said:
-            self.assertEqual(check.main([]), 2)
-        checked.assert_not_called()
-        self.assertIn(check.APP_SETTING, said.getvalue())
+        for kind in (kinds.SONOFF_S20, other):
+            with self.subTest(kind.key), mock.patch.object(check, "STATS_DEVICE", kind), \
+                    mock.patch.object(emulator_instances, "running", return_value=set()), \
+                    mock.patch.object(check, "check", return_value=0) as checked:
+                self.assertEqual(check.main(["--instances", "3,4"]), 0)
+            checked.assert_called_once_with([3, 4])
 
     def test_an_earlier_app_named_that_is_not_there_stops_it(self):
         env = {check.STOCK_APP_SETTING: "/nonexistent/earlier.bin"}
@@ -546,8 +536,7 @@ class MainTests(unittest.TestCase):
         self.assertIn(check.STOCK_APP_SETTING, said.getvalue())
 
     def test_its_ways_run_through_the_beken_check_on_the_emulators_asked_for(self):
-        with tempfile.NamedTemporaryFile() as app, mock.patch.dict(os.environ, {check.APP_SETTING: app.name}), \
-                mock.patch.object(emulator_instances, "running", return_value=set()), \
+        with mock.patch.object(emulator_instances, "running", return_value=set()), \
                 mock.patch.object(check.fault_suite, "check_way", return_value=0) as way, \
                 mock.patch.object(check.emulator_stats, "began"), mock.patch.object(check.emulator_stats, "send"), \
                 redirect_stdout(io.StringIO()):

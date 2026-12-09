@@ -268,10 +268,9 @@ step shows the firmware sends the frame, not that a radio chip would take it.
 Between Tasmota and ESPHome no
 move is built on the ESP8266, so no way takes one.
 
-The device runs the 3.8.2 published for its model (`flash.py --device`),
-and the S20 the user1 file `AUTOFLASH_ESP8266_EMU_APP` names, without which
-its check stops before it starts, though the same file is published and
-`flash.py --device sonoff-s20` builds the S20's test copy from it. The S26R2's 3.8.2, which the test flash
+The device runs the release published for its model (`flash.py --device`):
+the S20 FlashDumps' S26R1/SV files, byte for byte the app an eWeLink offer
+to an S20 gives it. The S26R2's 3.8.2, which the test flash
 runs with no device named, cannot stand in for the S20's: it calls itself
 `PSF-B01-GL`, and the tool sends an S20's installer only to firmware that
 calls itself an S20 (`PSA-B01-GL`): a check on it stopped at B2 for that

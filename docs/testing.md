@@ -449,8 +449,8 @@ published for its model, and the product its account at the stub names
 ([why](emulator.md#using-it-esp8266)). There is no ESP8266 fault suite yet;
 its check, `tools/repo/emulator_check.py DEVICE`, runs the Beken suite's
 `check` on it (`tools/espressif/emulator/esp8266/check.py`), its logs in
-`captures/emulation/device-check/DEVICE/`; the S20's still takes its app from
-`AUTOFLASH_ESP8266_EMU_APP=FILE`, though the same file is published.
+`captures/emulation/device-check/DEVICE/`, every device's app, the S20's
+too, from published files.
 
 ## The fault suites
 

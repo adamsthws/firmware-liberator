@@ -23,8 +23,7 @@ for every device the tool converts, so a new one has it by being added.
         leaves it out. An ESP8266 device runs the Sonoff app published for
         its model on an S26R2's public dump, or the one flash.DONORS names
         for it, its own or a near device's, read out first, then each final
-        firmware installed and taken back to Sonoff's; the S20's check takes
-        its app from AUTOFLASH_ESP8266_EMU_APP
+        firmware installed and taken back to Sonoff's
         (tools/espressif/emulator/esp8266/check.py). On the firmware each
         way ends on, the device's button and wall switches are pressed, each
         to switch its relay (Device.inputs_problem), a fan set to each
