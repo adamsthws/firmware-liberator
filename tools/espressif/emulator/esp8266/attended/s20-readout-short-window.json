@@ -1,0 +1,24 @@
+{
+ "about": "A readout of an S20 on Sonoff's firmware in a window 24 rows tall: asked to be made taller, as a conversion is, gone on with a key, and read out all the same, its stages and report drawn as they should be",
+ "covers": [
+  "from-sonoff",
+  "accepted",
+  "short-window"
+ ],
+ "start": "fresh",
+ "command": "readout",
+ "minutes": 60,
+ "size": "100x24",
+ "answers": [
+  {
+   "when": "Or press any key to go on as it is",
+   "type": "x"
+  }
+ ],
+ "expect": {
+  "exit": 0,
+  "shows": [
+   "^ *Readout complete!$"
+  ]
+ }
+}

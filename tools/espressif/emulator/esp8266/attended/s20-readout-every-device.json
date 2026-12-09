@@ -1,0 +1,23 @@
+{
+ "about": "A readout of every device in an account holding an S20 on Sonoff's firmware and two made-up devices the stub lists beside it (stub_cloud.accounts' mixed): each read out in turn under a line of its own, the others' first stages alone, all in one report",
+ "covers": [
+  "from-sonoff",
+  "accepted",
+  "every-device"
+ ],
+ "start": "fresh",
+ "command": "readout",
+ "account": "mixed",
+ "args": [
+  "--all"
+ ],
+ "minutes": 80,
+ "answers": [],
+ "expect": {
+  "exit": 0,
+  "shows": [
+   "^ *Readout complete!$",
+   "Devices: +3$"
+  ]
+ }
+}

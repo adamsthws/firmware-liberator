@@ -51,6 +51,9 @@
 #                     flash is kept there as it writes it, so it carries on as
 #                     it was left (--fresh for a new one). Its serial output is
 #                     in serial.log there, each flash write in flash.journal.
+#                     Its stub lists the account's other devices beside it
+#                     where AUTOFLASH_EMU_STUB_OTHERS names a JSON list of them,
+#                     as emu.sh and beken-emu.sh take it
 #                     It runs as the Beken emulator's device does, under the
 #                     same supervisor (device.py): its power switch, router,
 #                     buttons and the station on its own network follow its
@@ -308,6 +311,8 @@ case "$command" in
         # the Beken emulator's: its device's kind, on its stub.
         printf '{"family": "esp8266", "device": "%s", "cloud": "stub"}\n' "${AUTOFLASH_ESP8266_EMU_FLASH_DEVICE:-}" \
             > "$STATE/emulator-stats.json"
+        # The account's other devices, for its stub to list beside it (emulator-room.sh).
+        stub_others "$STATE"
         # Unlike the Beken device's, the station on the device's own network
         # joins whatever the device raises until a computer is started here,
         # which starts on the home network (emulated_computer): helper_check.py

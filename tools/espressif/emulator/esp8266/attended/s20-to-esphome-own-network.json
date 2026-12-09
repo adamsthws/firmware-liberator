@@ -1,0 +1,79 @@
+{
+ "about": "An S20 from Sonoff's firmware to ESPHome, the home Wi-Fi's password changed as ESPHome is started, before it joins, so it cannot join with the details it found: it raises its own network, the computer joins it as the run asks, the new details are typed and sent through it, and ESPHome joins the home Wi-Fi with them: each of those answers is needed, as the step's notes are gone from the final screen",
+ "covers": [
+  "from-sonoff",
+  "home-wifi-changed",
+  "own-network"
+ ],
+ "start": "fresh",
+ "minutes": 60,
+ "answers": [
+  {
+   "when": "Press any key",
+   "type": "x",
+   "shows": [
+    "^ *-- You'll need:$",
+    "^ *- Keep the device powered and this computer on \\(don't interrupt it\\)\\.$"
+   ]
+  },
+  {
+   "when": "Press any key",
+   "type": "x",
+   "times": 2,
+   "optional": true
+  },
+  {
+   "when": "Which firmware should the device have",
+   "type": "2\r",
+   "never": [
+    "^ *-- You'll need:$"
+   ]
+  },
+  {
+   "when": "Stage +\\d+ - Checking ESPHome",
+   "router": "on changed-wifi-pass",
+   "anywhere": true
+  },
+  {
+   "when": "Join the device's setup network",
+   "wifi": "join",
+   "anywhere": true,
+   "times": 2
+  },
+  {
+   "when": "Back to your usual Wi-Fi",
+   "wifi": "home",
+   "anywhere": true,
+   "times": 2
+  },
+  {
+   "when": "Wi-Fi network name",
+   "type": "home-wifi\r"
+  },
+  {
+   "when": "Wi-Fi password",
+   "type": "changed-wifi-pass\r"
+  },
+  {
+   "when": "Same password again",
+   "type": "changed-wifi-pass\r"
+  },
+  {
+   "when": "What now",
+   "type": "q\r",
+   "optional": true
+  },
+  {
+   "when": "eWeLink account email or phone number",
+   "type": "someone@example.invalid\r"
+  },
+  {
+   "when": "eWeLink password for",
+   "type": "made-up-password\r"
+  }
+ ],
+ "expect": {
+  "exit": 0,
+  "result": "Converted"
+ }
+}

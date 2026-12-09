@@ -1,0 +1,38 @@
+{
+ "about": "An S20 from Sonoff's firmware to Tasmota, the device switched off as Tasmota is started and on again half a minute later: it carries on to the end",
+ "covers": [
+  "from-sonoff",
+  "device-switched-off"
+ ],
+ "start": "fresh",
+ "minutes": 60,
+ "answers": [
+  {
+   "when": "Which firmware should the device have",
+   "type": "1\r"
+  },
+  {
+   "when": "Stage +{stage:W2} - Starting Tasmota +- Underway",
+   "power": "off",
+   "anywhere": true
+  },
+  {
+   "when": "Stage +{stage:W2} - Starting Tasmota +- Underway",
+   "power": "on",
+   "anywhere": true,
+   "after": 30
+  },
+  {
+   "when": "eWeLink account email or phone number",
+   "type": "someone@example.invalid\r"
+  },
+  {
+   "when": "eWeLink password for",
+   "type": "made-up-password\r"
+  }
+ ],
+ "expect": {
+  "exit": 0,
+  "result": "Converted"
+ }
+}

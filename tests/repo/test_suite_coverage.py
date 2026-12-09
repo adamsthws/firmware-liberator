@@ -48,15 +48,16 @@ class CoverageTests(unittest.TestCase):
                         self.assertTrue(why)
 
     def test_a_situation_is_for_the_cells_its_narrowings_all_name(self):
-        self.assertEqual(len(suite_coverage.cells_for()), 4)
-        self.assertEqual(suite_coverage.cells_for(("readout",)), {("readout", "espressif"), ("readout", "beken")})
+        self.assertEqual(len(suite_coverage.cells_for()), 6)
+        self.assertEqual(suite_coverage.cells_for(("readout",)),
+                         {("readout", "espressif"), ("readout", "beken"), ("readout", "esp8266")})
         self.assertEqual(suite_coverage.cells_for(("conversion", "beken")), {("conversion", "beken")})
         suite = suite_coverage.Suite("made up", dict, {"update": (("conversion",), "why")},
-                               {"fallback": {("readout", "beken"): "why"}})
+                               {"fallback": {("readout", "beken"): "why", ("conversion", "esp8266"): "why"}})
         self.assertEqual(suite_coverage.gaps(suite, {"update": {("conversion", "espressif")},
                                                "fallback": {("readout", "espressif"), ("conversion", "beken"),
-                                                            ("conversion", "espressif")}}),
-                         {"update": {("conversion", "beken")}})
+                                                            ("conversion", "espressif"), ("readout", "esp8266")}}),
+                         {"update": {("conversion", "beken"), ("conversion", "esp8266")}})
 
 
 if __name__ == "__main__":

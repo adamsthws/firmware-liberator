@@ -279,6 +279,20 @@ class Esp8266EmuTests(unittest.TestCase):
         self.assertFalse((state / "stub-device.json.part").exists())
         self.assertFalse(any(line.startswith("run -d") for line in self.runs()))
 
+    def test_a_devices_stub_lists_the_accounts_other_devices_given_and_none_after(self):
+        # As the Beken emulator's (emulator-room.sh stub_others): an attended
+        # readout of every device in an account.
+        self.flash.write_bytes(built())
+        state = self.captures / "emulation" / "esp8266" / "state-4"
+        listed = self.folder / "mixed.json"
+        listed.write_text("[1]", encoding="utf-8")
+        self.env["AUTOFLASH_EMU_STUB_OTHERS"] = str(listed)
+        self.assertEqual(self.emu("--instance", "4", "device", str(self.flash)).returncode, 0)
+        self.assertEqual((state / "stub-others.json").read_text(encoding="utf-8"), "[1]")
+        del self.env["AUTOFLASH_EMU_STUB_OTHERS"]
+        self.assertEqual(self.emu("--instance", "4", "device", str(self.flash)).returncode, 0)
+        self.assertFalse((state / "stub-others.json").exists(), "an earlier start's cleared")
+
     def test_a_devices_home_access_point_advertises_the_kind_given(self):
         self.flash.write_bytes(built())
         done = self.emu("--instance", "4", "--wifi-security", "mixed", "device", str(self.flash))

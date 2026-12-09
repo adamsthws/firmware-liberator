@@ -548,10 +548,11 @@ without reading the device whole, is to be tried in every cell - a
 conversion and a readout, in each family's suite - as the attended
 scenarios are. `tools/repo/fault_coverage.py` holds the fault suites'
 reasons: its `NOT_EVERYWHERE` gives the cells a fault can only be for, and
-why (a Tasmota's settings erased by seven power cuts, on an S60 alone), its
+why (a Tasmota's safeboot, an ESP32's alone), its
 `NOT_IN` a single cell one cannot be tried in (a fallback network in an S61's
 readout, where nothing raises one), and its `NOT_YET` every cell a fault
-could be tried in and is not yet. Both suites are checked by one module,
+could be tried in and is not yet, each group naming the issue that fills it
+(an ESP8266's readout faults, fw-liberator-5z2). Both suites are checked by one module,
 `tools/repo/suite_coverage.py`, and `tests/repo/test_suite_coverage.py` fails
 on a cell missing from all of them, so a fault added to one suite asks for
 the others, and on one tried since, so the list only gets shorter. It prints
@@ -2502,11 +2503,18 @@ direct route only waits for Tasmota to answer; L1 by option A, after an
 outage, only reads where the installer runs and keeps the record). A readout of a fresh device, sent to
 the API beside the emulator, is the one readout scenario; the check reads
 out a device and starts its kept copy too. Not here, each with its reason
-beside `BAD_IMAGE_STEPS` in the module: a bad image at X3, L2 and W2;
-`badimage-restart`, stale records and the update routes, which are the Beken
-bootloader's, record's and an earlier release's; the shared families
-fw-liberator-yvi is for; faults inside a readout (fw-liberator-5z2); and
-ESPHome's own network at I2, not seen on the emulated ESP8266 yet. Six
+beside `BAD_IMAGE_STEPS` in the module, and its cell in
+`tools/repo/fault_coverage.py`: a bad image at X3, L2 and W2
+(fw-liberator-tem for L2 and W2); `badimage-restart`, the Beken bootloader's;
+the update routes (fw-liberator-jve) and an earlier release's run taken up;
+the shared families fw-liberator-yvi is for; faults inside a readout
+(fw-liberator-5z2); the way back with no backup on the computer
+(fw-liberator-5aj); ESPHome's own network at I2 (`fallback`), seen on the
+emulated ESP8266 since by the attended suite (`s20-to-esphome-own-network`),
+its fault scenario not written yet; and a stale record of a run: an
+ESP8266's outlasts the way back, which keeps it (`sonoff.restore_ranges`),
+so a later run's installer finds it, as a Beken device's - its scenarios
+are not written yet. Six
 scenarios that cannot pass yet are left out of the list until their issues
 are fixed, each naming its issue (`NOT_YET`, by id): the end-of-run check's
 outages, all four, and `sonoff>tasmota:F4:outage-5` (fw-liberator-f41: in
@@ -2711,16 +2719,17 @@ A batch is run, resumed and shared out as the fault suites' batches are
       --workers 4 --device MAC
   ```
 
-A scenario is a file in `tools/espressif/emulator/attended/` (an S60's) or
-`tools/beken/emulator/attended/` (an S61's), saying where the device starts,
-what is done to it first (a Tasmota web password, an ESPHome with a web login
+A scenario is a file in `tools/espressif/emulator/attended/` (an S60's),
+`tools/beken/emulator/attended/` (an S61's) or
+`tools/espressif/emulator/esp8266/attended/` (an S20's), saying where the
+device starts, what is done to it first (a Tasmota web password, an ESPHome with a web login
 and encrypted updates, a Tasmota's table resized as Tasmota's Partition Wizard
 does, its filesystem over the Sonoff identity's sector:
 `tools/espressif/emulator/partition_wizard.py`; sudo remembering no
 password), the run's options, the
 answers, and how the run should end, with a second run after one stopped
-part way (`again`), as you would start it again, in either chip family. The
-eWeLink sign-in is typed at its questions, in both. An answer can say what
+part way (`again`), as you would start it again, in every chip family. The
+eWeLink sign-in is typed at its questions, in each. An answer can say what
 must be on the screen as it is typed (`"shows"`), and what must not
 (`"never"`): why the answer before it was not taken, say, which is gone again
 by the end, or a list a key was pressed to clear. The scenario's `expect`
@@ -2765,34 +2774,45 @@ account the stub lists beside the device (`"account"`, one of
 `tools/ewelink/stub_cloud/accounts.py`'s): of every device (`"args":
 ["--all"]`), or of the one chosen at the menu of the account's devices
 (`attended_suite.reads_every_device` tells which). An S61's starts fresh from the dump
-or from a device the Beken fault suite's `prep` saved (`"start"`).
+or from a device the Beken fault suite's `prep` saved (`"start"`). An S20's
+starts from a test flash built afresh for its instance, its Sonoff release
+offered at its stub (`"fresh"`, or `"unprobed"` under a boot.bin the probe
+was not run on, which takes the via-lite route), or from a device the ESP8266
+fault suite's `prep` saved, on its one chip (`"tasmota"`, `"esphome"`), or
+the saved `"tasmota"` without the backup of its Sonoff firmware
+(`"tasmota-nobackup"`, for the way back with none on the computer): so the
+ESP8266 fault suite's `prep` is run on the machine first
+([below](#the-esp8266-fault-suite)), as the Beken one's is for an S61's.
 
 **Tried alike everywhere.** Each scenario names the situations it tries
 (`"covers"`): a window too short, a question stopped at with Ctrl-C, the
 device switched off part way, a readout not sent, and so on. Each one is
-to be tried in every cell - a conversion and a readout, on an S60 and on an
-S61 - and `tests/repo/test_suite_coverage.py` fails on a cell without it,
+to be tried in every cell - a conversion and a readout, on an S60, an S61
+and an S20 - and `tests/repo/test_suite_coverage.py` fails on a cell without it,
 unless `NOT_EVERYWHERE` in `attended_suite.py` names the cells it is for and
-says why (an update is a conversion's alone; only the Beken
-emulator's router can change the Wi-Fi's password), or `NOT_IN` the one
+says why (an update is a conversion's alone), or `NOT_IN` the one
 cell it cannot be tried in (an S61's readout has no helper whose page could
-be filled in). A situation added in
+be filled in; only the bekensim emulators' router can change the Wi-Fi's
+password), or `NOT_YET` that it is still to come (an S20's update, which
+the tool does not have yet). A situation added in
 one cell so asks to be added in the others. Every scenario key is taken by
-both families' engines, through one `run_environment`, but those an engine
-names as its own, with why (`OWN_KEYS`: `home_wifi`, the S61's); each
-`prep` action is one engine's alone, with why (`PREPS`: a Tasmota web
-password or a locked ESPHome on an S60, an OpenBeken web password on an
-S61). A run's terminal and how long it may take are
+every family's engine, through one `run_environment`, but those some engines
+name as their own, with why the others do not (`OWN_KEYS`: `home_wifi`, the
+S61's); each `prep` action is the engines' that name it alone, with why the
+others have none (`PREPS`: a Tasmota web password on an S60 or an S20, a
+locked ESPHome on an S60, an OpenBeken web password on an S61); one every
+family names is refused. A run's terminal and how long it may take are
 `100x40` and 30 minutes (`SIZE` and `MINUTES` in
 `tools/repo/attended_common.py`) for both, unless its scenario says
 (`"size"`, `"minutes"`); an `"again"` says its own `"minutes"`.
 
 **One harness, an engine a family.** `tools/repo/attended_suite.py` is the
 harness: the scenarios' format, the shared answers, the judging, the batch
-and its results, the same for both families. How a family's emulator starts
+and its results, the same for every family. How a family's emulator starts
 the device and runs the tool on it is that family's engine,
-`tools/espressif/emulator/attended_engine.py` or
-`tools/beken/emulator/attended_engine.py`, beside its scenarios: the few
+`attended_engine.py` beside the family's fault suite
+(`tools/espressif/emulator/`, `tools/beken/emulator/`,
+`tools/espressif/emulator/esp8266/`) and its scenarios: the few
 things `attended_suite.Engine` asks of one (its device and product, where its
 state is, a run and a run again, stopping it), and what only its emulator
 does (its `prep` actions, an S61's device left running for `again`). A
@@ -2803,11 +2823,19 @@ device; its saved starts): the device started afresh or from a saved one,
 waited for and made ready, the tool run on the computer on its Wi-Fi, the
 `again` on the device as the first run left it, the emulator stopped after.
 The S61's engine is that one with what is its own: its fresh start, its
-wait and its `prep` actions. What every engine
+wait and its `prep` actions. So is the S20's: its fresh start builds the
+instance's test flash as the ESP8266 fault suite builds a fresh one and
+offers its Sonoff release at its stub; it waits for the device every time,
+on the firmware its start runs, as `esp8266-emu.sh device` returns as the
+device starts; it starts every instance on the fault suite's one chip, so a
+saved device's backup, sealed for its chip, starts anywhere; its
+`tasmota-nobackup` is the saved `tasmota` copied without its backup; and its
+`prep` sets Tasmota's web password, then sees Tasmota refuse a command
+without it. What every engine
 uses to run a scenario - its answers file, its time and terminal, its
 `again`, its log, stopping a container - is `tools/repo/attended_common.py`,
-which imports none of them. A family added is
-`tools/<family>/emulator/attended_engine.py` and its `attended/` folder,
+which imports none of them. A family added is an `attended_engine.py`
+beside its fault suite and its `attended/` folder,
 registered under the family's name in `ENGINES` in `attended_suite.py`, in
 `suite_coverage.FAMILIES` (its cells) and in `routes.FAMILIES` (its stages),
 with the `NOT_EVERYWHERE` or `NOT_IN` reasons for what its emulator

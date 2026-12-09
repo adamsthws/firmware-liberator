@@ -337,6 +337,21 @@ fault-free runs' flash journals (`--flash-journal`), against each event of
 the run (`events.jsonl`, with the journal's length taken every 0.2 s), and
 each route's run is walked against the table again by `prep` (`walk`).
 
+## Attended runs (`attended_engine.py`)
+
+The attended suite's S20 scenarios, in `attended/`, run through
+`attended_engine.py`: the engine every device on bekensim runs through
+(`tools/repo/attended_bekensim.py`), made of this emulator's fault suite,
+with what is the S20's own - its fresh start built as the fault suite's
+`FRESH` and offered its release at its stub, its device waited for on its
+firmware each time, the suite's one chip, the saved `tasmota` without its
+backup (`tasmota-nobackup`), and Tasmota's web password as a `prep`. Its
+saved starts are the fault suite's, so its `prep` is run first. `device`
+copies in the account's other devices for its stub, as the Beken emulator's
+does (`AUTOFLASH_EMU_STUB_OTHERS`, `stub_others` in
+`tools/repo/emulator-room.sh`). How to run them:
+[docs/testing.md](../../../../docs/testing.md#attended-runs).
+
 ## Handling it while it runs
 
 - **`--flash-persist`** keeps what the firmware writes in the flash file

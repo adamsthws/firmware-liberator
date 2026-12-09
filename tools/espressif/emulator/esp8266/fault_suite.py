@@ -219,12 +219,16 @@ NOT_YET = {
                                       "checking no digest of it, and eboot copies it",
 }
 # Not tried here, each for its reason (fault_coverage holds the cells): the
-# Beken suite's badimage-restart, stale record, apply and outdated routes are
-# its bootloader's, record's and earlier release's; blips, lossy-phase,
-# seven-times, safemode-ten, ownbuild-replaced, ownnet-cut and
-# ownnet-dropupload are fw-liberator-yvi's; faults inside a readout and the
-# boot choice fw-liberator-5z2's; ESPHome's own network at I2 (fallback) is
-# not seen on the emulated ESP8266 yet.
+# Beken suite's badimage-restart and apply are its bootloader's; the update
+# routes are fw-liberator-jve's, and no release has converted an ESP8266 to
+# leave a run to take up (legacy); blips, lossy-phase, seven-times,
+# safemode-ten, ownbuild-replaced, ownnet-cut and ownnet-dropupload are
+# fw-liberator-yvi's, and so are ESPHome's own network at I2 (fallback), seen
+# on the emulated ESP8266 since (the attended s20-to-esphome-own-network), and
+# a stale record of a run, which an ESP8266's can be as a Beken device's (the
+# way back keeps it: sonoff.restore_ranges); faults inside a readout and the
+# boot choice fw-liberator-5z2's; the way back with no backup on the computer
+# fw-liberator-5aj's.
 
 # -- the write table -------------------------------------------------------------
 # A cut's kinds: once its erase is done, the sector all 0xFF (erased); half way

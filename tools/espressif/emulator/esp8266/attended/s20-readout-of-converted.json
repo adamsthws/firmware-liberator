@@ -1,0 +1,17 @@
+{
+ "about": "A readout of an S20 on Tasmota: its first stage alone - what it and eWeLink say, and the firmware eWeLink offers it - nothing sent to the device",
+ "covers": [
+  "from-converted",
+  "accepted"
+ ],
+ "start": "tasmota",
+ "command": "readout",
+ "minutes": 60,
+ "answers": [],
+ "expect": {
+  "exit": 0,
+  "shows": [
+   "^ *Readout complete!$"
+  ]
+ }
+}

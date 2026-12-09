@@ -12,11 +12,12 @@ from typing import Any, Iterable
 
 from tools.repo.suite_coverage import Cell, Suite
 
-TASMOTA = "only the S60 runs Tasmota"
+TASMOTA = "an S61 runs no Tasmota"
+# What only an ESP32's Tasmota has: its safeboot, and Berry.
+SAFEBOOT = "only an ESP32's Tasmota has a safeboot (an S20's has none), and an S61 runs no Tasmota"
+BERRY = "only an ESP32's Tasmota runs Berry (an S20's has none), and an S61 runs no Tasmota"
 WRITES_THROUGH = "the helper's writes through its own network: a readout writes nothing through it"
-STALE = ("a stale record of a run, where a later run's helper finds it: only a Beken device's lasts so, at its "
-         "download slot's end, which Sonoff's updater keeps; an Espressif helper's is erased as the next helper is "
-         "installed, or never written (run_record.py); and a readout carries no run on")
+STALE = "a stale record of a run, where a later run's helper finds it: a readout carries no run on"
 FIRST_STAGE = "a readout of a device off Sonoff's firmware reads its first stage alone, sending it nothing"
 NOT_EVERYWHERE: dict[str, tuple[tuple[str, ...], str]] = {
     **{f"none-{ending}": (("readout",), "a readout ending without the device read whole: a conversion has none")
@@ -28,38 +29,44 @@ NOT_EVERYWHERE: dict[str, tuple[tuple[str, ...], str]] = {
                                          "(readout-stopped-at-question-ctrl-c)"),
     "legacy": (("conversion",), "an earlier release's unfinished run taken up: a readout is never offered back to "
                                 "finish (readout.py)"),
-    "blips": (("conversion", "espressif"), "the helper's writes riding out the network by themselves: the "
-                                           "helper is the Espressif routes', and writes nothing in a readout, "
-                                           "which only reads through it (readout_espressif)"),
-    "lossy-phase": (("conversion", "espressif"), "as blips"),
+    "blips": (("conversion",), "the helper's writes riding out the network by themselves: it writes nothing in a "
+                               "readout, which only reads through it (readout_espressif, readout_esp8266)"),
+    "lossy-phase": (("conversion",), "as blips"),
     "badimage-restart": (("conversion", "beken"), "the run restarting the device to send a refused image afresh, "
                                                   "past its own sends (runner.GO_BACK_LIMIT): no Espressif step is "
                                                   "sent back to (errors.GoBack) - the helper refuses a spoilt block "
                                                   "or copy of itself at once and is sent it again (S1, I1), and an "
                                                   "image Tasmota's safeboot or ESPHome's update refuses is sent "
                                                   "again within the run, the safeboot restarted first "
-                                                  "(resend.until_taken: F2, L2, X3) - and a readout's refused reader "
-                                                  "ends it on either family, the device on Sonoff's firmware; the "
-                                                  "next sends it again (badimage-once)"),
-    "bootloop-fallback": (("conversion", "espressif"), f"Tasmota's boot-loop module: {TASMOTA}; {FIRST_STAGE}"),
-    "lostapp-factory": (("conversion", "espressif"), f"Tasmota's own safeboot: {TASMOTA}; {FIRST_STAGE}"),
+                                                  "(resend.until_taken: F2, L2, X3); no ESP8266 step is sent back "
+                                                  "to either, its installer refusing a spoilt block at once (W1, I1, "
+                                                  "R1) and Sonoff's updater an installer whose digest is not the "
+                                                  "update's (B2) - and a readout's refused reader ends it on every "
+                                                  "family, the device on Sonoff's firmware; the next sends it again "
+                                                  "(badimage-once)"),
+    "bootloop-fallback": (("conversion", "espressif"), f"Tasmota's boot loop falling back to its safeboot: {SAFEBOOT}; "
+                                                       f"{FIRST_STAGE}"),
+    "lostapp-factory": (("conversion", "espressif"), f"Tasmota's own safeboot: {SAFEBOOT}; {FIRST_STAGE}"),
     "lostapp-switched": (("conversion", "espressif"), "as lostapp-factory"),
-    "notemplate-generic": (("conversion", "espressif"), f"a Tasmota without its template: {TASMOTA}; {FIRST_STAGE}"),
-    "nohook-cut": (("conversion", "espressif"), f"F4's Berry driver, Tasmota's: {TASMOTA}"),
+    "notemplate-generic": (("conversion",), f"a Tasmota without its template, found as such (\"untemplated\"): "
+                                            f"{FIRST_STAGE}"),
+    "nohook-cut": (("conversion", "espressif"), f"F4's Berry driver: {BERRY}"),
     "nohook-run": (("conversion", "espressif"), "as nohook-cut"),
-    "seven-times": (("conversion", "espressif"), f"seven power cuts erase a Tasmota's settings: {TASMOTA}"),
+    "seven-times": (("conversion",), "seven power cuts erase a Tasmota's settings: a readout leaves no Tasmota"),
     "ownnet-cut": (("conversion",), WRITES_THROUGH),
     "ownnet-dropupload": (("conversion",), WRITES_THROUGH),
     "ownnet-restart": (("conversion", "espressif"), f"Tasmota's safeboot raising its own network as S1 leaves it: "
-                                                    f"{TASMOTA}"),
+                                                    f"{SAFEBOOT}"),
     "recordfail-once": (("conversion", "espressif"), "D5's record, saying Sonoff's firmware is written over, before "
                                                      "it writes ESPHome's bootloader: a Beken route writes no "
-                                                     "bootloader, the stock one installing each image, and a readout "
-                                                     "writes none"),
+                                                     "bootloader, the stock one installing each image; an ESP8266's "
+                                                     "keeps its record at N1, before anything is written over "
+                                                     "(helper_steps.keep_record), which --simulate-record-failure "
+                                                     "never fails; and a readout writes none"),
     "safemode-ten": (("conversion",), f"ESPHome's safe mode, on a converted device: {FIRST_STAGE}"),
     "ownbuild-replaced": (("conversion",), "a build of its own, an ESPHome builder's, which the tool leaves be "
                                            f"unless told to replace it: {FIRST_STAGE}, whosever the build"),
-    **{f"stale-{status}": (("conversion", "beken"), STALE) for status in ("complete", "running")},
+    **{f"stale-{status}": (("conversion",), STALE) for status in ("complete", "running")},
 }
 
 # A cell a situation cannot be tried in though the others it is for can, and
@@ -70,6 +77,18 @@ NOT_IN: dict[str, dict[Cell, str]] = {
                                        "(only ESPHome does, at K2)"},
     "ownnet-given": {("readout", "beken"): "the helper's own network: an S61 is read out through the reading "
                                            "OpenBeken (readout_beken), not the helper"},
+    **{situation: {("conversion", "beken"): "the helper's writes riding out the network by themselves are an "
+                                            "Espressif helper's (routes/espressif, routes/esp8266), not the Beken "
+                                            "installer's"} for situation in ("blips", "lossy-phase")},
+    **{situation: {("conversion", "beken"): TASMOTA} for situation in ("seven-times", "notemplate-generic")},
+    **{f"stale-{status}": {("conversion", "espressif"): "an ESP32's helper's record is erased as the next helper is "
+                                                        "installed, or never written (run_record.py); a Beken "
+                                                        "device's lasts at its download slot's end, which Sonoff's "
+                                                        "updater keeps, and an ESP8266's past every link, which the "
+                                                        "way back keeps (routes/esp8266/sonoff.py restore_ranges)"}
+       for status in ("complete", "running")},
+    "legacy": {("conversion", "esp8266"): "an earlier release's unfinished run taken up: no release has converted "
+                                          "an ESP8266, so there is no earlier run to take up"},
 }
 
 # Each cell a situation could be tried in and is not yet. Filling one takes it
@@ -78,11 +97,32 @@ NOT_YET: dict[str, tuple[Cell, ...]] = {
     "legacy": (("conversion", "beken"),),
     # A readout reaches the reader on its own network as a conversion does
     # (readout_espressif.find_bridge), and gives it the Wi-Fi there alike.
-    "ownnet-given": (("readout", "espressif"),),
+    "ownnet-given": (("readout", "espressif"), ("readout", "esp8266")),
     # The Beken helper raises its own network at N1 too (ownnet-given), and
     # writes N2 to N4 through it where no Wi-Fi is given.
-    "ownnet-cut": (("conversion", "beken"),),
-    "ownnet-dropupload": (("conversion", "beken"),),
+    "ownnet-cut": (("conversion", "beken"), ("conversion", "esp8266")),
+    "ownnet-dropupload": (("conversion", "beken"), ("conversion", "esp8266")),
+    # The shared fault families not yet run on the ESP8266: fw-liberator-yvi.
+    # Its routes find a Tasmota without its template as an ESP32's do
+    # (routes/esp8266's "untemplated" source), so that one's too.
+    **{situation: (("conversion", "esp8266"),)
+       for situation in ("blips", "lossy-phase", "seven-times", "safemode-ten", "ownbuild-replaced",
+                         "notemplate-generic")},
+    # ESPHome raising its own network at I2, seen on the emulated ESP8266 since
+    # (the attended s20-to-esphome-own-network): fw-liberator-yvi.
+    "fallback": (("conversion", "esp8266"),
+                 # and in its readout, as the other faults there (fw-liberator-5z2)
+                 ("readout", "esp8266")),
+    # An ESP8266's record outlasts the way back (restore_ranges keeps it), so a
+    # later run's installer finds it, as a Beken device's: fw-liberator-yvi.
+    **{f"stale-{status}": (("conversion", "esp8266"),) for status in ("complete", "running")},
+    # Faults inside an ESP8266's readout, and its endings: fw-liberator-5z2.
+    **{situation: (("readout", "esp8266"),)
+       for situation in ("badimage-once", "cancel-continue", "cancel-new", "corrupt-once", "crash", "ctrlc-apart",
+                         "ctrlc-once", "deviceoff", "diskfull-once", "double-deviceoff", "double-outage",
+                         "hangup-continue", "outage", "pcoff", "readdress-new", "second-run", "sleep",
+                         "token-login", "weak", "none-alike", "none-enough", "none-first-stage", "none-many",
+                         "none-mixed")},
 }
 
 
@@ -104,7 +144,8 @@ def suites() -> dict[str, Iterable[dict[str, Any]]]:
     """Every scenario of each family's suite, as its `list` gives them."""
     from tools.beken.emulator import fault_suite as beken
     from tools.espressif.emulator import fault_suite as espressif
-    return {"espressif": espressif.scenarios(), "beken": beken.scenarios()}
+    from tools.espressif.emulator.esp8266 import fault_suite as esp8266
+    return {"espressif": espressif.scenarios(), "beken": beken.scenarios(), "esp8266": esp8266.scenarios()}
 
 
 def covered(found: dict[str, Iterable[dict[str, Any]]]) -> dict[str, set[Cell]]:

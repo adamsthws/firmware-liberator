@@ -208,17 +208,6 @@ device_dump() {
 # shellcheck disable=SC2034  # read by home_network
 NETWORK_VARIABLE=AUTOFLASH_BEKEN_EMU_NETWORK
 
-# The account's other devices, which the stub lists beside this one, none of
-# them emulated (cloud_stub.others_in): AUTOFLASH_EMU_STUB_OTHERS names a JSON
-# list of them, as emu.sh takes it. None unless it is set, whatever an earlier
-# start left.
-stub_others() {
-    rm -f "$DEVICE_STATE/stub-others.json"
-    if [ -n "${AUTOFLASH_EMU_STUB_OTHERS:-}" ]; then
-        cp "$AUTOFLASH_EMU_STUB_OTHERS" "$DEVICE_STATE/stub-others.json"
-    fi
-}
-
 case "${1:-}" in
     stop) home_network_stop ;;
     dump) dump ;;
@@ -250,7 +239,7 @@ case "${1:-}" in
         # device's kind (the S61 where none is given, as device_state.py has it), on its stub.
         printf '{"family": "beken", "device": "%s", "cloud": "stub"}\n' "${AUTOFLASH_BEKEN_EMU_FLASH_DEVICE:-}" \
             > "$DEVICE_STATE/emulator-stats.json"
-        stub_others
+        stub_others "$DEVICE_STATE"
         starts_from=$(device_dump)
         home_wifi=()
         [ -z "${AUTOFLASH_BEKEN_EMU_HOME_WIFI:-}" ] || home_wifi=(-e "SSID=$AUTOFLASH_BEKEN_EMU_HOME_WIFI")

@@ -1,0 +1,18 @@
+{
+ "about": "The run stopped by the computer (SIGTERM) as a readout's go-ahead waits: the question taken off, the stage stopped",
+ "covers": [
+  "stopped-at-question-term"
+ ],
+ "start": "fresh",
+ "command": "readout",
+ "minutes": 60,
+ "answers": [
+  {
+   "when": "Type .+ to go ahead",
+   "signal": "TERM"
+  }
+ ],
+ "expect": {
+  "exit": 143
+ }
+}

@@ -47,6 +47,7 @@ import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -135,11 +136,7 @@ class Instance(fault_suite.Instance):
         shutil.rmtree(self.state, ignore_errors=True)
         self._mac = None
         if start in self.FRESH:
-            # A start on user2 is the device after Sonoff's own update to its
-            # release (flash.py --user2), so an earlier app does not apply.
-            app = os.environ.get(STOCK_APP_SETTING) if "--user2" not in self.FRESH[start] else None
-            self.sh("flash", *self.FRESH[start], *(["--app", app] if app else []), timeout=1800, check=True)
-            offer(self.state, flash.release(STATS_DEVICE))
+            fresh_flash(self.state, self.FRESH[start], lambda *args: self.sh(*args, timeout=1800, check=True))
         else:
             self.place(start)
         (self.state / "work/captures").mkdir(parents=True, exist_ok=True)
@@ -163,6 +160,20 @@ class Instance(fault_suite.Instance):
     def start(self, firmware: str, wait: float = fault_suite.ONLINE_WITHIN) -> bool:
         self.since = len(self.stub_said())
         return super().start(firmware, wait)
+
+
+def fresh_flash(state: Path, options: tuple[str, ...], script: Callable[..., object]) -> None:
+    """A device fresh from Sonoff's firmware, in the instance's `state`: its
+    test flash built with `options` (esp8266-emu.sh flash's, run through
+    `script`, which raises where the build fails), on its kind's Sonoff app
+    (flash.release) or STOCK_APP_SETTING's, and that release offered at its
+    stub (offer). Every fresh start, the check's, the fault suite's and the
+    attended suite's, is built here."""
+    # A start on user2 is the device after Sonoff's own update to its
+    # release (flash.py --user2), so an earlier app does not apply.
+    app = os.environ.get(STOCK_APP_SETTING) if "--user2" not in options else None
+    script("flash", *options, *(["--app", app] if app else []))
+    offer(state, flash.release(STATS_DEVICE))
 
 
 def offer(state: Path, release: flash.Release) -> None:

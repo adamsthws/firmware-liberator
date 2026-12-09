@@ -1,0 +1,65 @@
+{
+ "about": "An S20 from Sonoff's firmware to ESPHome, the installer refusing the ESPHome it is sent (simulated) nine times: each block tried three times in each of the stage's three tries, so the run fails, then What next tries the device again, which writes ESPHome afresh and converts it",
+ "covers": [
+  "from-sonoff",
+  "image-refused",
+  "failed-then-tried-again"
+ ],
+ "start": "fresh",
+ "minutes": 90,
+ "args": [
+  "--simulate-bad-image",
+  "I1:9"
+ ],
+ "answers": [
+  {
+   "when": "Press any key",
+   "type": "x",
+   "shows": [
+    "^ *-- You'll need:$",
+    "^ *- Keep the device powered and this computer on \\(don't interrupt it\\)\\.$"
+   ]
+  },
+  {
+   "when": "Press any key",
+   "type": "x",
+   "times": 2,
+   "optional": true
+  },
+  {
+   "when": "Which firmware should the device have",
+   "type": "2\r",
+   "never": [
+    "^ *-- You'll need:$"
+   ]
+  },
+  {
+   "when": "What now",
+   "type": "q\r",
+   "optional": true
+  },
+  {
+   "when": "eWeLink account email or phone number",
+   "type": "someone@example.invalid\r"
+  },
+  {
+   "when": "eWeLink password for",
+   "type": "made-up-password\r"
+  },
+  {
+   "when": "What next",
+   "type": "1\r",
+   "shows": [
+    "^ *1\\. Try this device again$"
+   ]
+  },
+  {
+   "when": "What next",
+   "type": "q\r"
+  }
+ ],
+ "expect": {
+  "exit": 0,
+  "result": "Converted"
+ }
+}

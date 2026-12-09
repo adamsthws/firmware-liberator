@@ -1,0 +1,75 @@
+{
+ "about": "An S20 from Sonoff's firmware to Tasmota in a window 80 wide, keys pressed by accident throughout - letters, the arrows, function keys, Enter - as stages run, as the report is put together, and before each answer: none shows, moves the cursor or answers a question; the report's wait held, so the keys typed in it come well before What next",
+ "covers": [
+  "from-sonoff",
+  "narrow-window",
+  "stray-keys"
+ ],
+ "start": "fresh",
+ "size": "80x40",
+ "minutes": 60,
+ "answers": [
+  {
+   "when": "Press any key",
+   "type": "x",
+   "shows": [
+    "^ *-- You'll need:$",
+    "^ *- Keep the device powered and this computer on \\(don't interrupt it\\)\\.$"
+   ]
+  },
+  {
+   "when": "Press any key",
+   "type": "x",
+   "times": 2,
+   "optional": true
+  },
+  {
+   "when": "Which firmware should the device have",
+   "type": "\u001b[A\u001b[B\u001b[C\u001b[D\u001b[H\u001b[F\u001bOP\t\u001b[5~1\r",
+   "never": [
+    "^ *-- You'll need:$"
+   ]
+  },
+  {
+   "when": "Stage +{stage:N1} - .* +- Underway",
+   "type": "zq\u001b[A\u001b[B\u001b[C\u001b[D\u001b[H\u001b[F\u001bOP\t\u001b[5~",
+   "anywhere": true
+  },
+  {
+   "when": "Stage +{stage:L1} - .* +- Underway",
+   "type": "zq\u001b[A\u001b[B\u001b[C\u001b[D\u001b[H\u001b[F\u001bOP\t\u001b[5~\r",
+   "anywhere": true
+  },
+  {
+   "when": "Generating your report",
+   "type": "zq\u001b[A\u001b[B\u001b[C\u001b[D\u001b[H\u001b[F\u001bOP\t\u001b[5~",
+   "anywhere": true
+  },
+  {
+   "when": "Type .+ to go ahead",
+   "type": "\u001b[A\u001b[B\u001b[C\u001b[D\u001b[H\u001b[F\u001bOP\t\u001b[5~PROCEED\r",
+   "times": 3
+  },
+  {
+   "when": "What next",
+   "type": "\u001b[A\u001b[B\u001b[C\u001b[D\u001b[H\u001b[F\u001bOP\t\u001b[5~q\r"
+  },
+  {
+   "when": "eWeLink account email or phone number",
+   "type": "someone@example.invalid\r"
+  },
+  {
+   "when": "eWeLink password for",
+   "type": "made-up-password\r"
+  }
+ ],
+ "expect": {
+  "exit": 0,
+  "result": "Converted",
+  "never": [
+   "zq",
+   "\\^\\["
+  ]
+ },
+ "hold_report": true
+}

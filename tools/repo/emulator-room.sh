@@ -281,6 +281,19 @@ emulator_stats_after() {
         >/dev/null 2>&1 &
 }
 
+# stub_others STATE - the account's other devices, which a bekensim device's
+# stub lists beside it, none of them emulated (cloud_stub.others_in):
+# AUTOFLASH_EMU_STUB_OTHERS names a JSON list of them, as emu.sh takes it,
+# copied into its state folder STATE, where its stub reads them
+# (tools/repo/device-net.sh). None unless it is set, whatever an earlier start
+# left. Both bekensim emulators' (beken-emu.sh, esp8266-emu.sh) device commands.
+stub_others() {
+    rm -f "$1/stub-others.json"
+    if [ -n "${AUTOFLASH_EMU_STUB_OTHERS:-}" ]; then
+        cp "$AUTOFLASH_EMU_STUB_OTHERS" "$1/stub-others.json"
+    fi
+}
+
 # device_switch STATE power off|on|cycle, or STATE router off|on [PASSWORD] - a
 # bekensim device's power switch or its home Wi-Fi's router, as its state
 # folder STATE has them for the supervisor that runs it

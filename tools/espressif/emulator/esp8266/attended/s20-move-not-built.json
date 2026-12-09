@@ -1,0 +1,38 @@
+{
+ "about": "An S20 on Tasmota, ESPHome chosen: no move between them is built on an ESP8266, so the run stops before anything is written, saying the way round",
+ "covers": [
+  "from-converted",
+  "move-not-built"
+ ],
+ "start": "tasmota",
+ "minutes": 30,
+ "answers": [
+  {
+   "when": "Press any key",
+   "type": "x",
+   "shows": [
+    "^ *-- You'll need:$",
+    "^ *- Keep the device powered and this computer on \\(don't interrupt it\\)\\.$"
+   ]
+  },
+  {
+   "when": "Press any key",
+   "type": "x",
+   "times": 2,
+   "optional": true
+  },
+  {
+   "when": "Which firmware should the device have",
+   "type": "2\r",
+   "never": [
+    "^ *-- You'll need:$"
+   ]
+  }
+ ],
+ "expect": {
+  "exit": 1,
+  "shows": [
+   "^ *FAILED: moving an ESP8266 device between Tasmota and ESPHome is not built"
+  ]
+ }
+}

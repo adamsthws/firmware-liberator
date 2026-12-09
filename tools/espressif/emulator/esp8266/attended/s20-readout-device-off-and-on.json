@@ -1,0 +1,39 @@
+{
+ "about": "A readout of an S20 on Sonoff's firmware, the device switched off as its memory is read: the read fails, the run says to switch it off and on, and it is; then the readout run again, as a person would, reads it whole",
+ "covers": [
+  "from-sonoff",
+  "device-switched-off"
+ ],
+ "start": "fresh",
+ "command": "readout",
+ "minutes": 60,
+ "answers": [
+  {
+   "when": "Stage +5 - .* +- Underway",
+   "power": "off",
+   "anywhere": true,
+   "after": 20
+  },
+  {
+   "when": "switch it off and on - it is safe now|switch it off and on, wait until|still on the readout firmware: switch it off",
+   "power": "on",
+   "anywhere": true
+  }
+ ],
+ "expect": {
+  "exit": 1,
+  "shows": [
+   "^ *FAILED: "
+  ]
+ },
+ "again": {
+  "minutes": 60,
+  "answers": [],
+  "expect": {
+   "exit": 0,
+   "shows": [
+    "^ *Readout complete!$"
+   ]
+  }
+ }
+}

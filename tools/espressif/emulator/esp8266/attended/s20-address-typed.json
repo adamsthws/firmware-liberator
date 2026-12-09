@@ -1,0 +1,35 @@
+{
+ "about": "Told the device is still on Sonoff's firmware when it runs Tasmota: not found, so its address typed - not an address, then one nothing answers at - then quit",
+ "covers": [
+  "address-typed",
+  "answer-retyped"
+ ],
+ "start": "tasmota",
+ "minutes": 60,
+ "answers": [
+  {
+   "when": "Which device is this run for",
+   "type": "2\r"
+  },
+  {
+   "when": "What now",
+   "type": "3\r"
+  },
+  {
+   "when": "The device's address",
+   "type": "eth0\r"
+  },
+  {
+   "when": "The device's address",
+   "type": "192.0.2.99\r"
+  },
+  {
+   "when": "The device's address",
+   "type": "q\r"
+  }
+ ],
+ "expect": {
+  "exit": 130,
+  "screen": false
+ }
+}

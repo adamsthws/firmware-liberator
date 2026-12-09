@@ -25,6 +25,10 @@ class WifiFallbackTests(unittest.TestCase):
         self.patches = [
             mock.patch.object(wifi, "read_wifi_from_device", return_value=found),
             mock.patch.object(output, "say"),
+            # Each test's made-up details kept out of the process's log no longer than
+            # it: a password "typed" left there was written <wifi-password> in a later
+            # test's report (test_report_answers, "Wi-Fi typed").
+            mock.patch.object(output, "private"),
         ]
         for patch in self.patches:
             patch.start()
@@ -89,6 +93,21 @@ class WifiFallbackTests(unittest.TestCase):
              mock.patch.object(context, "ask_credentials", return_value=("Home-2G", "new")) as asked:
             self.assertEqual(context.Context.wifi(ctx, why=["ESPHome is waiting on its own network."]),
                              ("Home-2G", "new"))
+        asked.assert_called_once()
+        wifi.read_wifi_from_device.assert_not_called()
+        backup.assert_not_called()
+
+    def test_an_esp8266_devices_are_asked_for_though_it_runs_tasmota(self):
+        # Only an ESP32's are read off the device: an S20's Tasmota is not read
+        # (the attended suite's wifi-typed is an S60's alone for this).
+        ctx = self.ctx(found=("Home-2G", "read"))
+        ctx.state.input = {"device_kind": "sonoff-s20", "source": "tasmota"}.get
+        with mock.patch.object(runs, "device_runs_tasmota", return_value=True), \
+             mock.patch.object(wifi, "wifi_from_backup") as backup, \
+             mock.patch.object(context.credentials, "get", return_value=None), \
+             mock.patch.object(prompts, "section"), \
+             mock.patch.object(context, "ask_credentials", return_value=("Home-2G", "typed")) as asked:
+            self.assertEqual(context.Context.wifi(ctx), ("Home-2G", "typed"))
         asked.assert_called_once()
         wifi.read_wifi_from_device.assert_not_called()
         backup.assert_not_called()

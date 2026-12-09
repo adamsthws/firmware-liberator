@@ -7,7 +7,7 @@ its own situations and reasons as a Suite: the attended scenarios
 
 A suite's not_everywhere names a situation that cannot be in every cell,
 with the cells it is for - "conversion", "readout", "espressif", "beken",
-each narrowing - and why; its not_in one cell alone it cannot be tried in,
+"esp8266", each narrowing - and why; its not_in one cell alone it cannot be tried in,
 and why; its not_yet each cell a situation could be tried in and is not yet.
 tests/repo/test_suite_coverage.py fails on a gap in none of them, and on one in
 not_yet filled since, so a situation added in one cell asks for the others
@@ -27,7 +27,7 @@ if __package__ in (None, ""):
 
 Cell = tuple[str, str]   # (what it runs: "conversion" or "readout", the chip family)
 COMMANDS = ("conversion", "readout")
-FAMILIES = ("espressif", "beken")
+FAMILIES = ("espressif", "beken", "esp8266")
 
 
 class Suite(NamedTuple):

@@ -85,6 +85,19 @@ class RunScriptHelperTests(unittest.TestCase):
         self.assertEqual(done.returncode, 1)
         self.assertIn("cryptography", done.stderr)
 
+    def test_the_accounts_other_devices_are_copied_in_for_the_stub_or_none(self):
+        # As emu.sh copies them for the Espressif emulator's stub; for both
+        # bekensim emulators' devices (beken-emu.sh, esp8266-emu.sh device).
+        with tempfile.TemporaryDirectory() as tmp:
+            listed = Path(tmp, "mixed.json")
+            listed.write_text("[1]", encoding="utf-8")
+            Path(tmp, "stub-others.json").write_text("left by an earlier start", encoding="utf-8")
+            for given, kept in ((str(listed), "[1]"), ("", None)):
+                done = bash(f"stub_others {tmp}", env={"AUTOFLASH_EMU_STUB_OTHERS": given})
+                self.assertEqual(done.returncode, 0, done.stderr)
+                found = Path(tmp, "stub-others.json")
+                self.assertEqual(found.read_text(encoding="utf-8") if found.exists() else None, kept)
+
     def test_the_pin_is_a_field_of_bekensims_upstream(self):
         done = bash(f"ROOT={ROOT}; bekensim_pin commit")
         self.assertRegex(done.stdout.strip(), r"^[0-9a-f]{40}$")

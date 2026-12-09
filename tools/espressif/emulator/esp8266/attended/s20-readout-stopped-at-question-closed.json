@@ -1,0 +1,18 @@
+{
+ "about": "The window closed (SIGHUP) as a readout's go-ahead waits: the question taken off, the stage stopped",
+ "covers": [
+  "stopped-at-question-closed"
+ ],
+ "start": "fresh",
+ "command": "readout",
+ "minutes": 60,
+ "answers": [
+  {
+   "when": "Type .+ to go ahead",
+   "signal": "HUP"
+  }
+ ],
+ "expect": {
+  "exit": 130
+ }
+}

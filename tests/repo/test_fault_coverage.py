@@ -19,5 +19,39 @@ class SituationTests(unittest.TestCase):
                          ("conversion", "espressif"))
 
 
+class SuitesTests(unittest.TestCase):
+    def test_every_familys_fault_suite_is_counted(self):
+        from tools.repo import suite_coverage
+        self.assertEqual(set(fault_coverage.suites()), set(suite_coverage.FAMILIES))
+
+
+class ReasonsTests(unittest.TestCase):
+    """Each ESP8266 cell left out for a fact of the code, held to it."""
+
+    def test_an_esp8266s_routes_find_a_tasmota_without_its_template_so_its_cell_is_to_come(self):
+        from tools.autoflash.routes import beken, esp8266, espressif
+        self.assertIn("untemplated", espressif.SOURCES)
+        self.assertIn("untemplated", esp8266.SOURCES)
+        self.assertNotIn("untemplated", beken.SOURCES)
+        self.assertEqual(fault_coverage.NOT_EVERYWHERE["notemplate-generic"][0], ("conversion",))
+        self.assertIn(("conversion", "beken"), fault_coverage.NOT_IN["notemplate-generic"])
+        self.assertIn(("conversion", "esp8266"), fault_coverage.NOT_YET["notemplate-generic"])
+
+    def test_an_esp8266s_record_outlasts_the_way_back_so_its_stale_cells_are_to_come(self):
+        from tools.autoflash.routes.esp8266 import images, sonoff
+        kept = sonoff.restore_ranges((0x81000, 0xD1000), 0xFB000)
+        self.assertFalse([span for span in kept if span[0] < images.RECORD_AT + 0x1000 and images.RECORD_AT < span[1]])
+        for status in ("complete", "running"):
+            self.assertEqual(fault_coverage.NOT_YET[f"stale-{status}"], (("conversion", "esp8266"),))
+
+    def test_no_esp8266_route_fails_its_record_as_asked(self):
+        # --simulate-record-failure fails D5's write (routes/espressif/helper.py)
+        # alone: an ESP8266's record goes through helper_steps.keep_record.
+        from pathlib import Path
+        from tools.autoflash.routes import esp8266
+        for path in Path(esp8266.__file__).parent.glob("*.py"):
+            self.assertNotIn("SIMULATED_RECORD_FAILURES", path.read_text(encoding="utf-8"), path.name)
+
+
 if __name__ == "__main__":
     unittest.main()

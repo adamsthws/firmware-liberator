@@ -1,0 +1,34 @@
+{
+ "about": "Ctrl-C twice as a readout reads the device's memory: stopped there, the device left on the readout's reading program; run again, it goes on from that program to the end",
+ "covers": [
+  "from-sonoff",
+  "accepted",
+  "stopped-then-run-again"
+ ],
+ "start": "fresh",
+ "command": "readout",
+ "minutes": 60,
+ "answers": [
+  {
+   "when": "Stage +5 - .* +- Underway",
+   "type": "\u0003\u0003",
+   "anywhere": true
+  }
+ ],
+ "expect": {
+  "exit": 130,
+  "shows": [
+   "Stopped with Ctrl-C"
+  ]
+ },
+ "again": {
+  "minutes": 60,
+  "answers": [],
+  "expect": {
+   "exit": 0,
+   "shows": [
+    "^ *Readout complete!$"
+   ]
+  }
+ }
+}

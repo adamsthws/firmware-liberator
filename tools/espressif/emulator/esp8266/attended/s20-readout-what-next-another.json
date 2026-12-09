@@ -1,0 +1,28 @@
+{
+ "about": "A readout of an S20 on Sonoff's firmware, accepted, then \"What next\": another read out, the same device, which the website then has: not needed, both in the report",
+ "covers": [
+  "from-sonoff",
+  "accepted",
+  "what-next-another"
+ ],
+ "start": "fresh",
+ "command": "readout",
+ "minutes": 120,
+ "answers": [
+  {
+   "when": "What next",
+   "type": "2\r"
+  },
+  {
+   "when": "What next",
+   "type": "q\r"
+  }
+ ],
+ "expect": {
+  "exit": 0,
+  "shows": [
+   "^ *Nothing was read out\\.$",
+   "Not needed: +1$"
+  ]
+ }
+}

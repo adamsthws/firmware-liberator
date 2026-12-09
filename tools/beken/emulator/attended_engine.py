@@ -25,14 +25,15 @@ from tools.repo import attended_bekensim, attended_common as common
 
 ROOT = Path(__file__).resolve().parents[3]
 SCENARIOS = ROOT / "tools/beken/emulator/attended"
-# The scenario keys this engine alone takes, and why (attended_suite.one_family_keys).
+# The scenario keys this engine alone takes, and why the others do not
+# (attended_suite.one_family_keys).
 OWN_KEYS = {
     "home_wifi": "the Espressif emulator's home Wi-Fi is its QEMU's own, its name fixed (PICSimLabWifi, "
-                 "lcgamboa's fork); the Beken emulator's access point is this project's, named as it starts "
-                 "(home_wifi.SSID)",
+                 "lcgamboa's fork), and the ESP8266 emulator's its test flash's (public_dump.HOME_WIFI); the "
+                 "Beken emulator's access point is this project's, named as it starts (home_wifi.SSID)",
 }
-# The `prep` actions this engine alone does (prepare), and why
-# (attended_suite.prep_actions).
+# The `prep` actions this engine does (prepare), and why the families
+# without them have none (attended_suite.prep_actions).
 PREPS = {"openbeken password": "only an S61 runs OpenBeken"}
 # Each key of its own that sets a variable on the run, and that variable: the
 # home Wi-Fi's name a fresh device starts on (beken-emu.sh device), else the

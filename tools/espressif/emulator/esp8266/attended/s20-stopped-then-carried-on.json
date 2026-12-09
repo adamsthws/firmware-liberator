@@ -1,0 +1,75 @@
+{
+ "about": "An S20 on Tasmota back to Sonoff's firmware, Ctrl-C as the installer is sent to Tasmota, q at the countdown: stopped after that stage; run again, \"did not finish\" offers it back, and it carries on to the end",
+ "covers": [
+  "from-converted",
+  "back-to-sonoff",
+  "stopped-then-run-again"
+ ],
+ "start": "tasmota",
+ "minutes": 60,
+ "answers": [
+  {
+   "when": "Press any key",
+   "type": "x",
+   "shows": [
+    "^ *-- You'll need:$",
+    "^ *- Keep the device powered and this computer on \\(don't interrupt it\\)\\.$"
+   ]
+  },
+  {
+   "when": "Press any key",
+   "type": "x",
+   "times": 2,
+   "optional": true
+  },
+  {
+   "when": "Which firmware should the device have",
+   "type": "3\r",
+   "never": [
+    "^ *-- You'll need:$"
+   ]
+  },
+  {
+   "when": "Stage +{stage:L2} - Sending installer firmware +- Underway",
+   "type": "\u0003",
+   "anywhere": true,
+   "after": 20
+  },
+  {
+   "when": "press Enter now",
+   "type": "q"
+  },
+  {
+   "when": "Wi-Fi network name",
+   "type": "home-wifi\r"
+  },
+  {
+   "when": "Wi-Fi password",
+   "type": "made-up-password\r"
+  },
+  {
+   "when": "Same password again",
+   "type": "made-up-password\r"
+  }
+ ],
+ "expect": {
+  "exit": 130
+ },
+ "again": {
+  "minutes": 60,
+  "answers": [
+   {
+    "when": "A conversion did not finish last time",
+    "type": "1\r"
+   },
+   {
+    "when": "What next",
+    "type": "q\r"
+   }
+  ],
+  "expect": {
+   "exit": 0,
+   "result": "Converted"
+  }
+ }
+}

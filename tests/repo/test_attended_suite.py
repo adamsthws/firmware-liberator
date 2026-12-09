@@ -19,6 +19,7 @@ from unittest import mock
 
 from tools.beken.emulator import attended_engine as beken_engine
 from tools.espressif.emulator import attended_engine as espressif_engine
+from tools.espressif.emulator.esp8266 import attended_engine as esp8266_engine
 from tools.repo import attended_common, attended_suite, saved_starts, suite_coverage
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -839,12 +840,15 @@ class ScenarioTests(unittest.TestCase):
         # tests/repo/test_suite_coverage.py.
         self.assertEqual(attended_suite.cell("beken", {"command": "readout"}), ("readout", "beken"))
         self.assertEqual(attended_suite.cell("espressif", {}), ("conversion", "espressif"))
-        # A family's engine is registered by its name, in every place one is.
+        # A family's engine is registered by its name, in every place one is,
+        # beside the fault suite that declares the family's gate.
         from tools.autoflash import routes
+        from tools.repo import fault_gate
         self.assertEqual(set(attended_suite.ENGINES), set(suite_coverage.FAMILIES))
+        suites = fault_gate.declared()
         for family, engine in attended_suite.ENGINES.items():
             with self.subTest(family=family):
-                self.assertEqual(engine.__name__, f"tools.{family}.emulator.attended_engine")
+                self.assertEqual(Path(engine.__file__), suites[family][0].parent / "attended_engine.py")
                 self.assertIn(family, routes.FAMILIES)   # its stages (stage_of)
 
     def test_a_key_one_family_alone_takes_is_said_by_that_familys_scenarios_alone(self):
@@ -852,7 +856,7 @@ class ScenarioTests(unittest.TestCase):
             for key in scenario:
                 if key in attended_suite.one_family_keys():
                     with self.subTest(scenario=name, key=key):
-                        self.assertEqual(family, attended_suite.one_family_keys()[key][0])
+                        self.assertIn(family, attended_suite.one_family_keys()[key][0])
 
     def test_both_families_engines_take_a_scenarios_settings_from_one_place(self):
         # So a setting - api_enough, api_down, again, start - reaches both:
@@ -871,7 +875,8 @@ class ScenarioTests(unittest.TestCase):
             return {call.func.attr if isinstance(call.func, ast.Attribute) else call.func.id
                     for call in ast.walk(tree) if isinstance(call, ast.Call)
                     and isinstance(call.func, (ast.Name, ast.Attribute))}
-        for family, starts in (("espressif", espressif_engine.wrapper), ("beken", beken_engine.ENGINE.computer)):
+        for family, starts in (("espressif", espressif_engine.wrapper), ("beken", beken_engine.ENGINE.computer),
+                               ("esp8266", esp8266_engine.ENGINE.computer)):
             module = attended_suite.engine(family)
             with self.subTest(family=family):
                 for path in {module.__file__, inspect.getsourcefile(module.run)}:
@@ -879,7 +884,8 @@ class ScenarioTests(unittest.TestCase):
                 self.assertIn("api_options", calls(starts))
                 for runner in (module.run, module.run_again):
                     self.assertLessEqual({"run_answers", starts.__name__}, calls(runner), runner.__name__)
-        self.assertIs(beken_engine.run.__func__, attended_bekensim.Bekensim.run)
+        for module in (beken_engine, esp8266_engine):
+            self.assertIs(module.run.__func__, attended_bekensim.Bekensim.run)
 
     def test_every_engine_offers_what_the_harness_asks_of_one_as_it_asks_it(self):
         import inspect
@@ -905,10 +911,21 @@ class ScenarioTests(unittest.TestCase):
                 own |= set(module.OWN_KEYS)
         self.assertEqual(set(attended_suite.KEYS), shared | own)
 
-    def test_a_key_two_engines_or_every_family_claim_is_refused(self):
+    def test_a_key_every_family_claims_or_every_family_takes_is_refused(self):
         for claimed in ("prep", "about"):
             with self.subTest(key=claimed), mock.patch.object(beken_engine, "OWN_KEYS", {claimed: "why"}), \
                     self.assertRaisesRegex(ValueError, claimed):
+                attended_suite.one_family_keys()
+        # Two families' own is theirs alone; every family's is no engine's own.
+        with mock.patch.object(beken_engine, "OWN_KEYS", {"made_up": "why"}), \
+                mock.patch.object(esp8266_engine, "OWN_KEYS", {"made_up": "why"}):
+            self.assertEqual(attended_suite.one_family_keys()["made_up"], (("beken", "esp8266"), "why"))
+            with mock.patch.object(espressif_engine, "OWN_KEYS", {"made_up": "why"}), \
+                    self.assertRaisesRegex(ValueError, "made_up"):
+                attended_suite.one_family_keys()
+            # Said for two reasons, it is refused, never one of them kept unseen.
+            with mock.patch.object(esp8266_engine, "OWN_KEYS", {"made_up": "another"}), \
+                    self.assertRaisesRegex(ValueError, "'why', 'another'"):
                 attended_suite.one_family_keys()
 
     def test_a_prep_action_is_said_by_its_familys_scenarios_alone(self):
@@ -916,13 +933,18 @@ class ScenarioTests(unittest.TestCase):
             for action in scenario.get("prep", []):
                 kind = action if isinstance(action, str) else action[0]
                 with self.subTest(scenario=name, action=kind):
-                    self.assertEqual(family, attended_suite.prep_actions()[kind][0])
-        # One two engines claim is refused, and the Beken engine refuses one it does not do.
+                    self.assertIn(family, attended_suite.prep_actions()[kind][0])
+        # A Tasmota's web password is the S60's and the S20's, not the S61's.
+        self.assertEqual(attended_suite.prep_actions()["tasmota password"][0], ("espressif", "esp8266"))
+        # One every engine claims is refused, and an engine refuses one it does not do.
         with mock.patch.object(beken_engine, "PREPS", {"convert": "why"}), \
+                mock.patch.object(esp8266_engine, "PREPS", {"convert": "why"}), \
                 self.assertRaisesRegex(ValueError, "convert"):
             attended_suite.prep_actions()
         with self.assertRaisesRegex(ValueError, "no such prep on an S61: tasmota password"):
             beken_engine.prepare(81, {"prep": [["tasmota password", "made-up-pw-1"]]}, io.StringIO())
+        with self.assertRaisesRegex(ValueError, "no such prep on an S20: openbeken password"):
+            esp8266_engine.prepare(81, {"prep": [["openbeken password", "made-up-pw-1"]]}, io.StringIO())
 
     def test_an_openbeken_password_is_set_and_seen_asked_for(self):
         # As its Config page sets it, then /api/info refused with OpenBeken's realm.
@@ -976,6 +998,61 @@ class ScenarioTests(unittest.TestCase):
 
 
 
+class ReasonsTests(unittest.TestCase):
+    """Each reason a cell is left out for that rests on a fact of the code, held to it."""
+
+    def test_the_esp8266_has_no_update_yet(self):
+        from tools.autoflash.routes import esp8266
+        self.assertNotIn("outdated", esp8266.SOURCES)
+        self.assertEqual(attended_suite.NOT_YET["update"], (("conversion", "esp8266"),))
+
+    def test_a_computer_on_bekensim_has_no_sudo(self):
+        dockerfile = ROOT / "tools/bekensim/bekensim-emu.Dockerfile"
+        self.assertNotIn("sudo", dockerfile.read_text(encoding="utf-8"))
+
+    def test_only_the_esp8266_refuses_a_move_between_tasmota_and_esphome_as_not_built(self):
+        from tools.autoflash import routes
+        from tools.autoflash.routes import esp8266
+        for source, firmware in (("tasmota", "esphome"), ("esphome", "tasmota")):
+            self.assertEqual(esp8266.steps_for(firmware, source), [esp8266.MOVE_NOT_BUILT])
+        for family, module in routes.FAMILIES.items():
+            if family == "esp8266":
+                continue
+            for source in module.SOURCES:
+                for firmware in module.FIRMWARES:
+                    try:
+                        steps = routes.steps_for(firmware, source, module)
+                    except ValueError:
+                        continue
+                    with self.subTest(family=family, source=source, firmware=firmware):
+                        self.assertNotIn(esp8266.MOVE_NOT_BUILT[0], [name for name, _, _ in steps])
+
+    def test_an_s61_runs_no_tasmota(self):
+        from tools.autoflash.routes import beken
+        self.assertNotIn("tasmota", beken.FIRMWARES)
+
+
+class S20ScenarioTests(unittest.TestCase):
+    def test_the_wifi_an_s20s_scenarios_type_is_its_test_flashs(self):
+        # The home Wi-Fi is the one the ESP8266 emulator's test flash joins;
+        # a page filled in with another name is one no network has.
+        from tools.espressif.emulator import public_dump
+        ssid, password = public_dump.HOME_WIFI
+        found = [scenario for family, scenario in attended_suite.scenarios().values() if family == "esp8266"]
+        self.assertEqual(len(found), 44)
+        named = pages = 0
+        for scenario in found:
+            for run in (scenario, scenario.get("again", {})):
+                for answer in run.get("answers", []):
+                    if answer["when"] == "Wi-Fi network name":
+                        named += 1
+                        self.assertEqual(answer["type"], f"{ssid}\r")
+                    if answer.get("page", {}).get("ssid") == ssid:
+                        pages += 1
+                        self.assertEqual(answer["page"]["password"], password)
+        self.assertTrue(named and pages)
+
+
 class RefusedImageTests(unittest.TestCase):
     """The scenarios whose run the installer's refusals fail (--simulate-bad-image STEP:N)."""
 
@@ -988,6 +1065,7 @@ class RefusedImageTests(unittest.TestCase):
         # many refusals fail the first run, and the run carried on converts.
         from tools.autoflash import helper_protocol, runner
         self.assertEqual(self.refusals("failed-then-tried-again"), helper_protocol.TRIES * runner.ATTEMPTS)
+        self.assertEqual(self.refusals("s20-esphome-failed-then-tried-again"), helper_protocol.TRIES * runner.ATTEMPTS)
         self.assertGreater(self.refusals("installer-refuses-tasmota-fails"), helper_protocol.TRIES * runner.ATTEMPTS)
         # The S61's: a run writes ESPHome once and again GO_BACK_LIMIT times,
         # then restarts the device and writes it as often again; refused so
@@ -996,7 +1074,8 @@ class RefusedImageTests(unittest.TestCase):
 
     def test_a_run_tried_again_failed_first(self):
         # What next offers the device again only after a run that failed.
-        for name in ("failed-then-tried-again", "s61-esphome-failed-then-tried-again"):
+        for name in ("failed-then-tried-again", "s61-esphome-failed-then-tried-again",
+                     "s20-esphome-failed-then-tried-again"):
             with self.subTest(name):
                 self.what_next_offers_it_again_only_after_a_failure(name)
 

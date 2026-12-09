@@ -1,0 +1,72 @@
+{
+ "about": "An S20 on ESPHome back to Sonoff's firmware, Ctrl-C as the report is put together: its notice drawn under that wait, the run converted, the notice gone from the screen it ends on",
+ "covers": [
+  "from-converted",
+  "back-to-sonoff",
+  "ctrl-c-at-report"
+ ],
+ "start": "esphome",
+ "minutes": 60,
+ "hold_report": true,
+ "answers": [
+  {
+   "when": "Press any key",
+   "type": "x",
+   "shows": [
+    "^ *-- You'll need:$",
+    "^ *- Keep the device powered and this computer on \\(don't interrupt it\\)\\.$"
+   ]
+  },
+  {
+   "when": "Press any key",
+   "type": "x",
+   "times": 2,
+   "optional": true
+  },
+  {
+   "when": "Which firmware should the device have",
+   "type": "2\r",
+   "never": [
+    "^ *-- You'll need:$"
+   ]
+  },
+  {
+   "when": "What next",
+   "type": "q\r"
+  },
+  {
+   "when": "Generating your report",
+   "type": "\u0003",
+   "anywhere": true
+  },
+  {
+   "when": "Press Ctrl-C again within",
+   "type": "",
+   "anywhere": true,
+   "shows": [
+    "^ *Generating your report",
+    "^ *! Are you sure\\?$"
+   ]
+  },
+  {
+   "when": "Wi-Fi network name",
+   "type": "home-wifi\r"
+  },
+  {
+   "when": "Wi-Fi password",
+   "type": "made-up-password\r"
+  },
+  {
+   "when": "Same password again",
+   "type": "made-up-password\r"
+  }
+ ],
+ "expect": {
+  "exit": 0,
+  "result": "Converted",
+  "gone": [
+   "Are you sure\\?",
+   "Press Ctrl-C again within"
+  ]
+ }
+}

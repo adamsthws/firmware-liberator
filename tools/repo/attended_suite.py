@@ -7,21 +7,26 @@ tool unattended.
 
 One harness, an engine for each chip family's emulator (Engine, ENGINES):
 the scenarios' format, their answers, the judging and the batch are this
-suite's, the same for both; how an emulator starts a device and runs the tool
-on it is its engine's (tools/espressif/emulator/attended_engine.py,
-tools/beken/emulator/attended_engine.py: a device on bekensim's, made of
-tools/repo/attended_bekensim.py). What both use to run one is
-tools/repo/attended_common.py's.
+suite's, the same for every family; how an emulator starts a device and runs
+the tool on it is its engine's (tools/espressif/emulator/attended_engine.py;
+tools/beken/emulator/attended_engine.py and
+tools/espressif/emulator/esp8266/attended_engine.py, each a device on
+bekensim's, made of tools/repo/attended_bekensim.py). What every engine uses
+to run one is tools/repo/attended_common.py's.
 
 A scenario is a JSON file in its engine's folder,
-tools/espressif/emulator/attended/ (an S60's, in the Espressif emulator) or
-tools/beken/emulator/attended/ (an S61's):
+tools/espressif/emulator/attended/ (an S60's, in the Espressif emulator),
+tools/beken/emulator/attended/ (an S61's) or
+tools/espressif/emulator/esp8266/attended/ (an S20's, in the ESP8266
+emulator):
 
     {"about": "what it shows", "covers": [situation, ...],
      "start": "fresh" | a device the fault suite's prep saved, as it names it
               before keying it by the device (each engine's saved_start:
-              unattended-test.sh --from; on an S61, the Beken fault suite's,
-              folders.SAVED),
+              unattended-test.sh --from; on an S61 or an S20, its family's
+              fault suite's saved(); on an S20, "unprobed" too, fresh under a
+              boot.bin the probe was not run on, and "tasmota-nobackup", the
+              saved "tasmota" without its backup),
      "prep": [...], "args": [...], "size": "100x40", "minutes": 30,
      "answers": [{"when": regex, "type": keys, "times": n, "optional": bool,
                   "shows": [regex, ...], "never": [regex, ...]}, ...],
@@ -35,8 +40,10 @@ and says its own `minutes`.
 
 `covers`: the situations it tries, each to be tried in every cell - a
 conversion and a readout, in each chip family - or NOT_EVERYWHERE (or, for
-one cell, NOT_IN) says why not (SUITE, tools/repo/suite_coverage.py). Every key is taken by both
-families' engines alike, but those one engine names as its own (one_family_keys), with why.
+one cell, NOT_IN) says why not, or NOT_YET that it is still to come (SUITE,
+tools/repo/suite_coverage.py). Every key is taken by every family's engine
+alike, but those some engines name as their own (one_family_keys), with why
+the others do not.
 
 `answers`: the scenario's own, before SHARED_ANSWERS - what every run is
 answered alike - for each question it does not answer itself (with_shared).
@@ -45,8 +52,8 @@ answered alike - for each question it does not answer itself (with_shared).
 no --new - a run stopped part way, offered back ("did not finish") - judged
 as the first is.
 
-`prep`, before the run, on the device - each action its engine's alone
-(Engine.PREPS, prep_actions). On an S60: ["convert", FIRMWARE] first, if at all (the device converted to it, unattended); "sudo forgets" (sudo
+`prep`, before the run, on the device - each action the engines' that name
+it alone (Engine.PREPS, prep_actions). On an S60: ["convert", FIRMWARE] first, if at all (the device converted to it, unattended); "sudo forgets" (sudo
 remembers no password in the emulator, so it asks again at every use - the
 end of the run too); ["tasmota password", PASSWORD] (Tasmota's web password
 set); ["locked esphome", "login" | "login and updates"] (this project's
@@ -56,7 +63,8 @@ updates); ["partition wizard", KB] (its Tasmota's table resized as Tasmota's
 Partition Wizard does, the filesystem KB long and over the Sonoff identity's
 sector, which a file's data fills: tools/espressif/emulator/partition_wizard.py).
 On an S61, once it is up: ["openbeken password", PASSWORD] (OpenBeken's web
-password set, as its "Enable web authentication" does). An answer is typed at its question only (unattended_run.Answer);
+password set, as its "Enable web authentication" does). On an S20, once it is
+up: ["tasmota password", PASSWORD] (Tasmota's, as its console sets it). An answer is typed at its question only (unattended_run.Answer);
 one `optional` need not be asked. A `when` names a conversion's stage by its
 step, "Stage +{stage:H1} - ", for the number the tool shows it with
 (stage_of), never a number a route's steps can move. An answer's `shows`: lines on the screen
@@ -64,8 +72,8 @@ each time it is typed, for what leaves the screen before the run ends - why
 the answer before it was not taken, say; its `never`: lines not on it then,
 for what an earlier answer should have taken off. In place of `type`, an
 answer can switch the device ("power": "off") or its home Wi-Fi's router
-("router": "off", or on the Beken emulator "on NEW-PASSWORD", the password
-changed), move the computer onto the device's own network or back ("wifi":
+("router": "off", or on the Beken or ESP8266 emulator "on NEW-PASSWORD",
+the password changed), move the computer onto the device's own network or back ("wifi":
 "join", "home"), or signal the run ("signal": "TERM"). Before typing, it can
 fill in the helper's own page and send it as a browser does ("page": {"ssid":
 ..., "password": ...}, once the page says each of "page_shows"), this
@@ -176,6 +184,7 @@ from tools.autoflash import cli, context, kinds, prompts, readout, report, signu
 from tools.autoflash.routes import source  # noqa: E402
 from tools.beken.emulator import attended_engine as beken_engine  # noqa: E402
 from tools.espressif.emulator import attended_engine as espressif_engine  # noqa: E402
+from tools.espressif.emulator.esp8266 import attended_engine as esp8266_engine  # noqa: E402
 from tools.ewelink.stub_cloud import accounts  # noqa: E402
 from tools.repo import (attended_common, cpu_load, disk_space, emulator_cap, emulator_instances, emulator_stats,  # noqa: E402
                         fault_verdicts, scenario_times, suite_coverage, unattended_run)
@@ -192,7 +201,7 @@ API_DOWN = "http://127.0.0.1:9/v1/readout"
 class Engine(Protocol):
     """What the suite asks of a chip family's emulator, the one piece each has
     of its own (its module, ENGINES): everything else - the scenarios' format,
-    their answers, the judging, the batch - is the suite's, the same for both."""
+    their answers, the judging, the batch - is the suite's, the same for every family."""
 
     SCENARIOS: Path                  # its scenarios' folder
     OWN_KEYS: dict[str, str]         # the scenario keys it alone takes, and why
@@ -224,44 +233,53 @@ class Engine(Protocol):
 
 
 # Each chip family's engine, by the family's name (suite_coverage.FAMILIES,
-# routes.FAMILIES): its emulator's module, tools/<family>/emulator/attended_engine.py.
-ENGINES: dict[str, Engine] = {"espressif": espressif_engine, "beken": beken_engine}
+# routes.FAMILIES): its emulator's module, attended_engine.py beside the
+# family's fault suite (the one whose GATE names the family).
+ENGINES: dict[str, Engine] = {"espressif": espressif_engine, "beken": beken_engine, "esp8266": esp8266_engine}
 
 
 def engine(family: str) -> Engine:
     return ENGINES[family]
 
 
-# What a scenario may say (the docstring above), taken by both chip families'
-# engines alike - through run_environment and attended_common - and, after
+# What a scenario may say (the docstring above), taken by every chip family's
+# engine alike - through run_environment and attended_common - and, after
 # them, the keys an engine names as its own (one_family_keys; tests/repo/
 # test_attended_suite.py fails on a scenario of another family that says one).
 SHARED_KEYS = ("about", "covers", "start", "prep", "args", "size", "minutes", "answers", "expect", "command", "again",
                "api_enough", "api_down", "api_links", "account", "hold_report")
 
 
-def one_family_keys() -> dict[str, tuple[str, str]]:
-    """The scenario keys one family alone takes: the family, and why. A key
-    claimed twice, or one every family takes, is refused (ValueError)."""
+def one_family_keys() -> dict[str, tuple[tuple[str, ...], str]]:
+    """The scenario keys some families alone take: those families, and why
+    the others do not. One every family takes is refused (ValueError)."""
     return _each_ones("OWN_KEYS", "key", SHARED_KEYS)
 
 
-def prep_actions() -> dict[str, tuple[str, str]]:
-    """The `prep` actions, each one family's engine's alone: the family, and
-    why. One claimed twice is refused (ValueError)."""
+def prep_actions() -> dict[str, tuple[tuple[str, ...], str]]:
+    """The `prep` actions, each some families' engines' alone: those
+    families, and why the others have none. One every family claims is
+    refused (ValueError): it is then no engine's own."""
     return _each_ones("PREPS", "prep", ())
 
 
-def _each_ones(name: str, what: str, every: tuple[str, ...]) -> dict[str, tuple[str, str]]:
-    """Each engine's `name` (OWN_KEYS, PREPS) by its entries: the family whose
-    it is, and why - one named by two, or in `every`, refused."""
-    found: dict[str, tuple[str, str]] = {}
+def _each_ones(name: str, what: str, every: tuple[str, ...]) -> dict[str, tuple[tuple[str, ...], str]]:
+    """Each engine's `name` (OWN_KEYS, PREPS) by its entries: the families
+    whose it is, and why the others have none - one in `every`, claimed by
+    every family, or said by two families with two reasons, refused."""
+    found: dict[str, tuple[tuple[str, ...], str]] = {}
     for family, each in ENGINES.items():
         for key, why in getattr(each, name).items():
-            if key in found or key in every:
-                raise ValueError(f"{family}'s own {what} {key!r} is "
-                                 f"{found[key][0] + 's' if key in found else 'every family'}'s too")
-            found[key] = (family, why)
+            if key in every:
+                raise ValueError(f"{family}'s own {what} {key!r} is every family's too")
+            families, said = found.get(key, ((), why))
+            if said != why:
+                raise ValueError(f"the {what} {key!r} is {', '.join(families)}'s for one reason and {family}'s "
+                                 f"for another: {said!r}, {why!r}")
+            found[key] = ((*families, family), said)
+    for key, (families, _) in found.items():
+        if len(families) == len(ENGINES):
+            raise ValueError(f"the {what} {key!r} is every family's own: it is no engine's alone")
     return found
 
 
@@ -274,34 +292,32 @@ KEYS = SHARED_KEYS + tuple(one_family_keys())
 # alike and cannot drift apart: tools/repo/suite_coverage.py lists any
 # cell without it, and tests/repo/test_suite_coverage.py fails on one. A
 # situation that cannot be in every cell is named here, with the cells it is
-# for - "conversion", "readout", "espressif", "beken", each narrowing - and why.
+# for - "conversion", "readout", "espressif", "beken", "esp8266", each
+# narrowing - and why.
 NOT_EVERYWHERE: dict[str, tuple[tuple[str, ...], str]] = {
     "accepted": (("readout",), "what the website made of a readout sent to it: a conversion sends none"),
     "not-needed": (("readout",), "the website holding enough of a readout's product: a conversion asks it nothing"),
     "not-sent": (("readout",), "a readout the website could not be sent, kept for later: a conversion sends none"),
     "update": (("conversion",), "a readout leaves the firmware it finds: there is nothing to update"),
     "back-to-sonoff": (("conversion",), "a readout puts Sonoff's firmware back itself, as a stage of its own"),
-    "back-to-sonoff-refused": (("conversion", "espressif"),
-                               "--simulate-no-identity and --simulate-no-sonoff-firmware act on the S60's route "
-                               "alone; an S61 goes back to Sonoff from the image eWeLink offers, never from a "
-                               "backup (routes/beken SONOFF_FROM_BACKUP)"),
+    "back-to-sonoff-refused": (("conversion",), "the way back to Sonoff's firmware refused before anything is "
+                                                "written: a readout puts it back itself, from what it read"),
     "image-refused": (("conversion",), "--simulate-bad-image spoils an image a conversion sends; a readout's "
                                        "reading program is none of them"),
-    "kept-as-it-is": (("conversion", "espressif"), "only Tasmota is kept as it is (its meter checked) - any other "
-                                                   "firmware a device runs is left out of the choices - and only "
-                                                   "an S60 runs Tasmota"),
+    "kept-as-it-is": (("conversion",), "only Tasmota is kept as it is (its meter checked) - any other firmware a "
+                                       "device runs is left out of the choices - and a readout keeps every "
+                                       "firmware as it is"),
     "device-password": (("conversion",), "a readout of a converted device sends it nothing, so never meets its "
                                          "password"),
-    "sudo-asked-again": (("espressif",), "the S61's emulated computer has no sudo (bekensim-emu.Dockerfile), so it "
-                                         "is never asked for"),
-    "wifi-typed": (("conversion", "espressif"), "an S61's Wi-Fi details are typed whether --wifi is given or not "
-                                                "(context.py), and a readout sends a device none"),
-    "home-wifi-changed": (("conversion", "beken"), "only the Beken emulator's router can change the home Wi-Fi's "
-                                                   "password (beken-emu.sh router on PASSWORD), and a readout "
-                                                   "leaves the device on the network it found it on"),
-    "own-network": (("conversion", "beken"), "ESPHome raises its own network when the home Wi-Fi's password has "
-                                             "changed, which only the Beken emulator's router can do"),
-    "own-network-joined-early": (("conversion", "beken"), "as own-network"),
+    "sudo-asked-again": (("espressif",), "the emulated computer an S61 or an S20 is converted from has no sudo "
+                                         "(tools/bekensim/bekensim-emu.Dockerfile), so it is never asked for"),
+    "wifi-typed": (("conversion", "espressif"), "an S61's or an S20's Wi-Fi details are typed, or given in advance, "
+                                                "whether --wifi is given or not: only an ESP32's are read off the "
+                                                "device (context.py), and a readout sends a device none"),
+    "home-wifi-changed": (("conversion",), "a readout leaves the device on the network it found it on"),
+    "own-network": (("conversion",), "ESPHome raising its own network when the home Wi-Fi's password has changed: a "
+                                     "readout installs no ESPHome"),
+    "own-network-joined-early": (("conversion",), "as own-network"),
     "chosen-from-the-account": (("readout",), "a readout offers the account's devices to choose from "
                                               "(readout.choose); a conversion offers those found on the network "
                                               "(routes/source.py), asked in every scenario of a device on another "
@@ -310,17 +326,35 @@ NOT_EVERYWHERE: dict[str, tuple[tuple[str, ...], str]] = {
                                    "the account (readout --all)"),
     "own-offer-first": (("readout",), "a readout of the device after the offer the run sent of it beside it: a "
                                       "conversion sends that offer too, but no readout after it"),
-    "repartitioned": (("conversion", "espressif"), "Tasmota's Partition Wizard resizes a Tasmota's table, and only "
-                                                   "an S60 runs Tasmota; a readout of a device on Tasmota sends it "
-                                                   "nothing, so never reads its table or the identity's sector"),
+    "repartitioned": (("conversion", "espressif"), "Tasmota's Partition Wizard resizes an ESP32's partition table: "
+                                                   "an ESP8266 has none, and an S61 runs no Tasmota; a readout of a "
+                                                   "device on Tasmota sends it nothing, so never reads its table or "
+                                                   "the identity's sector"),
     "address-typed": (("conversion",), "a readout asks the address only of a device that answers nowhere on the "
-                                       "network, which neither emulator can arrange while eWeLink lists it online"),
+                                       "network, which no emulator can arrange while eWeLink lists it online"),
+    "move-not-built": (("conversion", "esp8266"), "a move between Tasmota and ESPHome refused as not built: only "
+                                                  "the ESP8266's routes have none (routes/esp8266 MOVE_NOT_BUILT), "
+                                                  "and a readout moves nothing"),
 }
 # A cell a situation cannot be tried in though the others it is for can, and
 # why: as NOT_EVERYWHERE, for one cell alone.
 NOT_IN: dict[str, dict[suite_coverage.Cell, str]] = {
     "helper-page": {("readout", "beken"): "an S61 is read out through the reading OpenBeken (readout_beken.py), "
                                           "not the helper, so there is no helper's page to fill in"},
+    "back-to-sonoff-refused": {("conversion", "beken"): "an S61 goes back to Sonoff from the image eWeLink offers, "
+                                                        "never from a backup (routes/beken SONOFF_FROM_BACKUP), so no "
+                                                        "backup's want refuses it"},
+    "kept-as-it-is": {("conversion", "beken"): "an S61 runs no Tasmota"},
+    **{situation: {("conversion", "espressif"): "only a bekensim emulator's router changes the home Wi-Fi's "
+                                                "password (beken-emu.sh, esp8266-emu.sh router on PASSWORD)"}
+       for situation in ("home-wifi-changed", "own-network", "own-network-joined-early")},
+}
+# Each cell a situation could be tried in and is not yet. Filling one takes it
+# off; finding it cannot be moves it to NOT_EVERYWHERE or NOT_IN, with why.
+NOT_YET: dict[str, tuple[suite_coverage.Cell, ...]] = {
+    # The tool has no update for an ESP8266 device (routes/esp8266 has no
+    # "outdated" source): fw-liberator-jve.
+    "update": (("conversion", "esp8266"),),
 }
 
 
@@ -338,7 +372,7 @@ def tried() -> dict[str, set[suite_coverage.Cell]]:
     return cells
 
 
-SUITE = suite_coverage.Suite("attended scenarios", tried, NOT_EVERYWHERE, NOT_IN)
+SUITE = suite_coverage.Suite("attended scenarios", tried, NOT_EVERYWHERE, NOT_IN, NOT_YET)
 
 
 def asked(question: str) -> str:

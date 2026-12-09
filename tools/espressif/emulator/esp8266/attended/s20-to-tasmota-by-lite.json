@@ -1,0 +1,52 @@
+{
+ "about": "An S20 from Sonoff's firmware to Tasmota under a boot.bin the probe was not run on: the installer stays in user2 (option A), writes Tasmota lite, and lite takes the full build as its update (the via-lite route), the eWeLink sign-in typed",
+ "covers": [
+  "from-sonoff"
+ ],
+ "start": "unprobed",
+ "minutes": 60,
+ "answers": [
+  {
+   "when": "Press any key",
+   "type": "x",
+   "shows": [
+    "^ *-- You'll need:$",
+    "^ *- Keep the device powered and this computer on \\(don't interrupt it\\)\\.$"
+   ]
+  },
+  {
+   "when": "Press any key",
+   "type": "x",
+   "times": 2,
+   "optional": true
+  },
+  {
+   "when": "eWeLink account email or phone number",
+   "type": "someone@example.invalid\r"
+  },
+  {
+   "when": "eWeLink password for",
+   "type": "made-up-password\r"
+  },
+  {
+   "when": "Which firmware should the device have",
+   "type": "1\r",
+   "never": [
+    "^ *-- You'll need:$"
+   ]
+  },
+  {
+   "when": "Type .+ to go ahead",
+   "type": "PROCEED\r",
+   "times": 3
+  },
+  {
+   "when": "What next",
+   "type": "q\r"
+  }
+ ],
+ "expect": {
+  "exit": 0,
+  "result": "Converted"
+ }
+}
