@@ -10,9 +10,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "Built as 273d2fc57 (tx2c-readout): SONOFF_TX2C on PSF-B04-GL, pins SOURCED: Blakadder 30d9c9b1 TX-T0EU2C..T3EU2C and Tasmota 16.0.0 TEMPLATES.md / SONOFF_T12 module (touch 1 GPIO0, touch 2 GPIO9, relay 1 GPIO12, relay 2 GPIO5, LED GPIO13 inverted), ESPHome device pages a0dbbccd agree; SonoffLAN 5f376c25: TX2C, UIID 7, 2ch, 3.8.0. Caveat: no source ties product model TX2C to a board; FCC 2APN5T0US / 2APN5T2T3US had Dec 2021 changes, effect on pins unknown. Checks: 3.8.2 on the S26R2 donor (first time B04 ran on a non-Dual R2 flash) and FlashDumps' Sonoff-2gang-RF-WS-EU-2C.bin 3.5.1 app (FWSWES-0485): ten of ten each. No 3.8.0 is public. Suite OK. Gap found: the check presses only Button1; GPIO9 to relay 2 is never pressed, for any multi-button kind.",
+      "timestamp": "2026-12-09T17:18:55Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "TX2C: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-09T16:30:54Z"
+  "updated_at": "2026-12-09T17:18:55Z"
 }
