@@ -392,9 +392,12 @@ def settle_route(ctx: Context, defer: bool = False) -> tuple[str | None, str]:
     if running != "sonoff":
         # Found converted, so identified (source.adopt_device): an update of
         # its firmware is its kind's release. Sonoff's is found through eWeLink.
-        published = family_of(ctx.state).published_version(kinds.of_run(ctx.state), running)
-        if update.outdated(ctx, running, published) or (
-                ctx.replace_own_build and update.replace_own_build(ctx, running, published)):
+        # A family with no update route (no "outdated" among its SOURCES, as
+        # the ESP8266's) never calls a device outdated: no steps go from there.
+        family = family_of(ctx.state)
+        published = family.published_version(kinds.of_run(ctx.state), running)
+        if "outdated" in family.SOURCES and (update.outdated(ctx, running, published) or (
+                ctx.replace_own_build and update.replace_own_build(ctx, running, published))):
             running = "outdated"
     if running == "sonoff":
         if given == "sonoff":

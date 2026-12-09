@@ -225,8 +225,8 @@ class FamilyTests(unittest.TestCase):
 
     def test_a_firmware_another_family_takes_is_refused_for_this_device(self):
         other = a_kind("made-up", "madeup")
-        family = SimpleNamespace(FIRMWARES={"openbeken": "OpenBeken", "sonoff": "Sonoff"}, SONOFF_FROM_BACKUP=True,
-                                 published_version=lambda kind, firmware: None,
+        family = SimpleNamespace(FIRMWARES={"openbeken": "OpenBeken", "sonoff": "Sonoff"}, SOURCES=("sonoff",),
+                                 SONOFF_FROM_BACKUP=True, published_version=lambda kind, firmware: None,
                                  sonoff_without_backup=lambda ctx, source: None)
         state = self.state(device_kind="made-up")
         ctx = SimpleNamespace(state=state, replace_own_build=False, firmware_given="tasmota", esphome_firmware=None)
@@ -402,6 +402,31 @@ class BekenTargetTests(unittest.TestCase):
                 self.assertTrue(line.startswith("Converting the device ") and line.endswith(" to ESPHome."), line)
                 if running in ("midway", "committed", "installer"):
                     self.assertEqual(line, "Converting the device to ESPHome.")
+
+    def test_a_family_with_no_update_route_never_calls_a_device_outdated(self):
+        # An S20 on an official Tasmota older than the one pinned was called
+        # "outdated" (update.outdated), though routes/esp8266 has no route
+        # from there: steps_for then raised "no route from outdated". It is
+        # offered what any converted device is, and asked for what it runs,
+        # nothing to do.
+        from tools.autoflash.routes import esp8266, update
+        self.assertNotIn("outdated", esp8266.SOURCES)
+        for given, expected in (("sonoff", ("sonoff", "tasmota")), ("tasmota", None)):
+            with self.subTest(given=given):
+                state = RunState.open(Path(self.tmp.name) / f"s20-{given}")
+                state.set_input("device_kind", kinds.SONOFF_S20.key)
+                state.set_input("device_mac", "12:34:56:ab:cd:ef")
+                ctx = SimpleNamespace(state=state, replace_own_build=False, firmware_given=given, esphome_firmware=None)
+                with mock.patch.object(routes.source, "find_current_firmware", return_value="tasmota"), \
+                        mock.patch.object(routes.records, "find_backup", return_value=object()), \
+                        mock.patch.object(update, "outdated", return_value=True), \
+                        mock.patch.object(routes.output, "say"):
+                    if expected:
+                        self.assertEqual(routes.settle_route(ctx), expected)
+                        esp8266.steps_for(*expected)   # a route there is
+                    else:
+                        with self.assertRaises(routes.NothingToDo):
+                            routes.settle_route(ctx)
 
     def test_an_s60_with_no_backup_needs_its_identity(self):
         # On Tasmota, kept in its sector; failing that, or from ESPHome (whose
