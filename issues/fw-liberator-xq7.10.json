@@ -26,11 +26,15 @@
     {
       "text": "Review: (bug) sonoff_identity.FACTORY_NEEDS required uiid, so the Dual R2's Sonoff identity (record from 3.4.1, no uiid; 3.8.2 defaults it to -1 itself) was never kept: identity_kept false, the way back passed only by writing the whole backup; and the ESP8266 check does not fail identity_kept false. Disassembly: 3.8.2 on PSF-B04-GL is a fixed four-channel build (outputs GPIO12/5/4/15 set unconditionally, four outlets); uiid plays no part in the pins; header GPIO0/GPIO9 are relay 1/2's buttons on Sonoff's firmware. Decision 2 revised accordingly: converted firmware keeps header GPIO0→relay 1, GPIO9→relay 2, case GPIO10→relay 1, in ESPHome and Tasmota alike, so wall switches on the header keep working. Fixer on it, then a rerun of the check.",
       "timestamp": "2026-12-09T01:25:53Z"
+    },
+    {
+      "text": "Review fixed (879dab022 kind, 20f23ca49 'ESP8266 check: a conversion must keep the device's Sonoff identity', on main b06fb836c): uiid out of FACTORY_NEEDS; check.identity_problem fails a way whose report says identity_kept false or nothing (Beken's returns None); SONOFF_BUTTON keyed by firmware model; stale figures replaced by ESPHOME_OWN/ESPHOME_ROOM/DONORS; ESPHome gives header GPIO0→relay 1, GPIO9→relay 2, case GPIO10→relay 1 (rebuilt 2fe342f4…). emulator_check sonoff-dualr2 all five ways pass with identity_kept true; sonoff-s26 also passes the new identity judgement. Open: Tasmota cannot give two pins one button index (Pin() takes the first GPIO_KEY1), so its template still leaves the header free; options (a) Switch1/Switch2 on GPIO0/GPIO9 + SwitchMode 3 set by the tool, as motor.py already sets SwitchMode for the Dual R3; (b) Button1/2/3 with the case button on a relay that does not exist; (c) as now. Asking the user.",
+      "timestamp": "2026-12-09T02:09:29Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "DUALR2: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-09T01:25:53Z"
+  "updated_at": "2026-12-09T02:09:29Z"
 }
