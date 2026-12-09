@@ -13,6 +13,10 @@
     {
       "text": "FLAKE 2026-12-08 | tests: test_a_batch_below_its_worker_count_stops_each_device_before_its_slot_goes | test VM | gate-blind-spots branch (fw-liberator-c0n) | failed once in the unit suite, passed on rerun",
       "timestamp": "2026-12-09T18:25:45Z"
+    },
+    {
+      "text": "FLAKE 2026-12-08 | scenario: installer\u003esonoff:R1sel@before:deviceoff-1 (POW Elite, Espressif suite) | test VM | gate-blind-spots branch (fw-liberator-c0n) | FAIL-CHECKS 'meter did not confirm the switch' on the first runs, passed after",
+      "timestamp": "2026-12-09T18:25:45Z"
     }
   ],
   "priority": 3,
