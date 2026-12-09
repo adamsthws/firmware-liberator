@@ -301,7 +301,7 @@ class MainTests(unittest.TestCase):
     def test_it_writes_the_built_flash_from_the_fetched_files(self):
         import tempfile
         from pathlib import Path
-        fetched = {flash.DONOR.file: donor(), flash.STOCK_USER1.file: APP}
+        fetched = {flash.DONOR.file: donor(), flash.PSF_USER1.file: APP}
         with tempfile.TemporaryDirectory() as directory, \
                 mock.patch.object(flash.public_dump, "fetched", side_effect=lambda f: fetched[f.file]), \
                 mock.patch("sys.stdout"):
@@ -343,7 +343,7 @@ class MainTests(unittest.TestCase):
 
     def test_it_writes_an_instances_flash(self):
         import tempfile
-        fetched = {flash.DONOR.file: donor(), flash.STOCK_USER1.file: APP}
+        fetched = {flash.DONOR.file: donor(), flash.PSF_USER1.file: APP}
         with tempfile.TemporaryDirectory() as directory, \
                 mock.patch.object(flash.public_dump, "fetched", side_effect=lambda f: fetched[f.file]), \
                 mock.patch.object(flash, "OUT", Path(directory) / "esp8266" / "flash.bin"), \
@@ -370,16 +370,28 @@ class MainTests(unittest.TestCase):
         # Each kind's own model's (RELEASES): the S26's and SV's the S20's 3.8.2.
         import tempfile
         from tools.autoflash import kinds
-        psa = APP + b"PSA-B01-GL\0\0ITA-GZ1-GL\0\0"
-        fetched = {flash.DONOR.file: donor(), flash.PSA_USER1.file: psa}
-        for key in (kind.key for kind in kinds.EVERY if kind.stock_model == "PSA-B01-GL"):
-            with self.subTest(key), tempfile.TemporaryDirectory() as directory, \
+        apps = {"PSA-B01-GL": APP + b"PSA-B01-GL\0\0ITA-GZ1-GL\0\0", "PSF-B01-GL": APP + b"PSF-B01-GL\0\0"}
+        fetched = {flash.DONOR.file: donor(), flash.PSA_USER1.file: apps["PSA-B01-GL"],
+                   flash.PSF_USER1.file: apps["PSF-B01-GL"]}
+        for kind in (kind for kind in kinds.EVERY if kind.family == "esp8266"):
+            with self.subTest(kind.key), tempfile.TemporaryDirectory() as directory, \
                     mock.patch.object(flash.public_dump, "fetched", side_effect=lambda f: fetched[f.file]), \
                     mock.patch("sys.stdout"):
                 out = Path(directory) / "flash.bin"
-                self.assertEqual(flash.main(["--device", key, str(out)]), 0)
-                self.assertEqual(out.read_bytes(), flash.built(donor(), psa))
-                self.assertEqual(flash.stub_device(out.read_bytes())["model"], "PSA-B01-GL")
+                self.assertEqual(flash.main(["--device", kind.key, str(out)]), 0)
+                self.assertEqual(out.read_bytes(), flash.built(donor(), apps[kind.stock_model]))
+                self.assertEqual(flash.stub_device(out.read_bytes())["model"], kind.stock_model)
+
+    def test_every_esp8266_kind_has_its_release_both_halves_pinned(self):
+        # What the check's stub offers it, as eWeLink offers a device its own firmware.
+        from tools.autoflash import kinds
+        for kind in (kind for kind in kinds.EVERY if kind.family == "esp8266"):
+            with self.subTest(kind.key):
+                release = flash.release(kind)
+                self.assertEqual((release.user1.file[-9:], release.user2.file[-9:]), ("user1.bin", "user2.bin"))
+                self.assertNotEqual(release.user1.sha256, release.user2.sha256)
+        # PSF-B01-GL's, the S26R2's and its group's, the app the test flash runs with no device named.
+        self.assertEqual(flash.RELEASES["PSF-B01-GL"], flash.Release("3.8.2", flash.PSF_USER1, flash.PSF_USER2))
 
     def test_a_device_with_no_app_published_for_its_model_is_refused(self):
         from tools.autoflash import kinds
@@ -392,7 +404,7 @@ class MainTests(unittest.TestCase):
 
     def test_with_trust_ca_it_writes_the_stubs_device(self):
         import tempfile
-        fetched = {flash.DONOR.file: donor(), flash.STOCK_USER1.file: CA_APP}
+        fetched = {flash.DONOR.file: donor(), flash.PSF_USER1.file: CA_APP}
         with tempfile.TemporaryDirectory() as directory, \
                 mock.patch.object(flash.public_dump, "fetched", side_effect=lambda f: fetched[f.file]), \
                 mock.patch("sys.stdout"):
@@ -469,7 +481,7 @@ class MainTests(unittest.TestCase):
             self.assertIn("flash.py [--instance N] [--device KEY] [--app USER1] --trust-ca CA [OUT]", err)
 
     def test_the_pinned_files_are_flashdumps_at_public_dumps_commit(self):
-        for published in (flash.DONOR, flash.STOCK_USER1, flash.PSA_USER1, flash.PSA_USER2):
+        for published in (flash.DONOR, flash.PSF_USER1, flash.PSF_USER2, flash.PSA_USER1, flash.PSA_USER2):
             self.assertIn(flash.public_dump.COMMIT, published.url)
             self.assertTrue(published.url.endswith(published.file))
             self.assertRegex(published.sha256, r"^[0-9a-f]{64}$")

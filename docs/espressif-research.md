@@ -1500,6 +1500,21 @@ file rests on their firmware model and version. No whole dump of an S20,
 an original S26, an S26R1 or an SV is public: FlashDumps' `Sonoff_S26.bin`,
 the emulator's donor, is an S26R2's (above).
 
+The S26R2's build is public too, both halves:
+`SONOFF_Basic-R2-S26_(FWSW-0185)_ESP8266_v3.8.2_user1.bin` and
+`..._user2.bin` (`PSF_USER1` and `PSF_USER2` in `flash.py`), each naming
+`PSF-B01-GL` alone. A readout sent in for a TX1C, product model `TX1C` on
+`PSF-B01-GL` 3.8.2, held the two files eWeLink offered it: compared on 8
+December 2026, each is byte for byte the published file, so eWeLink offers
+the TX1C the Basic R2's and S26's build, and the devices on `PSF-B01-GL`
+share one release where their offers agree. No offer to an S26R2, a Basic R2
+or the other four is held to compare. Earlier versions of the build carry
+the same names: FlashDumps' `eWeLink_Sonoff_Basic_R2_ESP8285_1mb.bin`
+is a Basic R2's whole flash on 3.7.6 of `FWSW-0185`, and its
+`eWeLink_Sonoff-Touch-EUC1_(FWSW-0185)_ESP8266_v3.5.0_user1.bin`, a Touch's
+3.5.0, names `PSF-B01-GL` too. FlashDumps' `Sonoff_S26.bin` itself is on
+3.5.1, waiting to be paired.
+
 ### The chip seal (ESP8266)
 
 Sonoff's ESP8266 firmware keeps a sector at `0xF8000` that binds the flash to

@@ -228,10 +228,10 @@ class ReadoutTests(unittest.TestCase):
                 self.assertEqual(self.ctx.state.input("device_kind"), kind.key)
 
     def test_one_no_kind_names_is_not_read(self):
-        # An S26R2 on the S20's firmware name would be another device: refused, nothing sent.
-        asked = account.Asked("3.8.2", S20.stock_model, "S26R2", [], {}, "1000abcdef")
+        # A product no kind names, on the S20's firmware name, would be another device: refused, nothing sent.
+        asked = account.Asked("3.8.2", S20.stock_model, "OTHER", [], {}, "1000abcdef")
         with mock.patch.object(account, "ask_account", return_value=asked):
-            self.run_it(self.reading(), record("S26R2", S20.stock_model))
+            self.run_it(self.reading(), record("OTHER", S20.stock_model))
         self.assertEqual(self.events, [])
         self.assertFalse(readout.offer.call_args.args[1]["read"])
 

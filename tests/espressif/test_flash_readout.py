@@ -58,16 +58,17 @@ class QueryDeviceTests(unittest.TestCase):
             self.kind_of("POWR320D", kinds.SONOFF_POW_ELITE.stock_model)
         self.assertNotIn("product model", str(other.exception))
 
-    def test_a_device_with_the_s20s_firmware_is_taken_for_the_kind_its_product_names(self):
-        # The S20, S26 and SV are only among the kinds where the emulator's tooling
-        # looks: a device with their firmware name and another product is neither.
+    def test_a_device_on_a_shared_firmware_is_taken_for_the_kind_its_product_names(self):
+        # These kinds are only among those where the emulator's tooling looks
+        # (EVERY): a device with their firmware name and another product is none.
+        own = (("S20", kinds.SONOFF_S20), ("S26R1", kinds.SONOFF_S26), ("SV", kinds.SONOFF_SV))
         with mock.patch.object(kinds, "ALL", kinds.EVERY):
-            self.assertIs(self.kind_of("S20", "PSA-B01-GL")[1], kinds.SONOFF_S20)
-            self.assertIs(self.kind_of("S26R1", "PSA-B01-GL")[1], kinds.SONOFF_S26)
-            self.assertIs(self.kind_of("SV", "PSA-B01-GL")[1], kinds.SONOFF_SV)
-            for product in ("S26R2", "OTHER"):
-                with self.subTest(product), self.assertRaises(flash_readout.Stop):
-                    self.kind_of(product, "PSA-B01-GL")
+            for product, kind in own:
+                with self.subTest(product):
+                    self.assertIs(self.kind_of(product, kind.stock_model)[1], kind)
+            for stock in sorted({kind.stock_model for _, kind in own}):
+                with self.subTest(stock), self.assertRaises(flash_readout.Stop):
+                    self.kind_of("OTHER", stock)
 
 
 class FakeSender:

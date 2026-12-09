@@ -140,14 +140,18 @@ class Published:
 DONOR = Published("Sonoff_S26.bin", "8ce784a3f2ef3cb938aa8c94e063c891b11f0d8401908c1574943b9812fe9698",
                   f"{FLASH_DUMPS}/Sonoff_S26.bin")
 # The app Sonoff publishes for the S26R2 and the Basic R2 (FWSW-0185), 3.8.2,
-# linked for user1. Sonoff's build of 3.8.2 for the S20, S26, S26R1 and SV is
+# linked for user1 and user2: the two files eWeLink offered a real TX1C on
+# PSF-B01-GL, byte for byte (docs/espressif-research.md, "Learning the
+# firmware name"). Sonoff's build of 3.8.2 for the S20, S26, S26R1 and SV is
 # another file, built the same day for other models (PSA-B01-GL, ITA-GZ1-GL).
-STOCK_USER1 = Published("SONOFF_Basic-R2-S26_(FWSW-0185)_ESP8266_v3.8.2_user1.bin",
-                        "25fdaaf6fe8449f5fc501c0bf43901d3189ea0accd4473000e84f0380efe8126",
-                        f"{public_dump.OTA_FIRMWARE}/SONOFF_Basic-R2-S26_(FWSW-0185)_ESP8266_v3.8.2_user1.bin")
+PSF_FILE = "SONOFF_Basic-R2-S26_(FWSW-0185)_ESP8266_v3.8.2_user{}.bin"
+PSF_USER1 = Published(PSF_FILE.format(1), "25fdaaf6fe8449f5fc501c0bf43901d3189ea0accd4473000e84f0380efe8126",
+                      f"{public_dump.OTA_FIRMWARE}/{PSF_FILE.format(1)}")
+PSF_USER2 = Published(PSF_FILE.format(2), "a4dc4153c3c985e599ea05572585115179199bf2239d34792fd8efeead6e4360",
+                      f"{public_dump.OTA_FIRMWARE}/{PSF_FILE.format(2)}")
 # That build, as FlashDumps publishes it under the S26R1's and SV's name: byte
 # for byte the two files eWeLink offers an S20 (docs/espressif-research.md,
-# "The update path").
+# "Learning the firmware name").
 PSA_FILE = "SONOFF_S26R1-SV_(FWSW-01)_ESP8266_v3.8.2_user{}.bin"
 PSA_USER1 = Published(PSA_FILE.format(1), "2e6e185b74bb1653fff3c3d79b5125bf9198e342127115b77a8366753c562f8b",
                       f"{public_dump.OTA_FIRMWARE}/{PSA_FILE.format(1)}")
@@ -168,7 +172,8 @@ class Release:
 # Each model's release, by the model a kind's firmware names (Kind.stock_model):
 # what flash.py --device KEY writes into user1, and what the ESP8266 check
 # offers the device at its stub, as eWeLink offers it its own firmware.
-RELEASES = {"PSA-B01-GL": Release("3.8.2", PSA_USER1, PSA_USER2)}
+RELEASES = {"PSA-B01-GL": Release("3.8.2", PSA_USER1, PSA_USER2),
+            "PSF-B01-GL": Release("3.8.2", PSF_USER1, PSF_USER2)}
 
 
 def release(kind: kinds.Kind) -> Release:
@@ -541,7 +546,7 @@ def main(argv: list[str] | None = None) -> int:
         flash = from_readout(Path(given["--readout"]).read_bytes(), made_up(instance), ca_pem)
     else:
         app = Path(given["--app"]).read_bytes() if "--app" in given else \
-            public_dump.fetched(release(kind).user1 if kind else STOCK_USER1)
+            public_dump.fetched(release(kind).user1 if kind else PSF_USER1)
         flash = built(public_dump.fetched(DONOR), app, made_up(instance), ca_pem=ca_pem)
     out = Path(rest[0]) if rest else instance_out(instance)
     out.parent.mkdir(parents=True, exist_ok=True)

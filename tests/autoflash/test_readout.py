@@ -1622,9 +1622,9 @@ class ChooseTests(unittest.TestCase):
                 # Not once its status no longer wants a readout.
                 with mock.patch.dict(kinds.STATUSES, {kind.key: kinds.Status.NOT_SUPPORTED}):
                     self.assertFalse(readout.reads_out(device))
-        for product in ("S26R2", "OTHER"):
-            with self.subTest(product):
-                device = record(product, kinds.SONOFF_S20.stock_model)
+        for product, stock in (("OTHER", kinds.SONOFF_S20.stock_model), ("OTHER", "PSF-B01-GL")):
+            with self.subTest(stock):
+                device = record(product, stock)
                 listed = readout.kind_of(device)
                 self.assertIsNone(listed)
                 self.assertFalse(readout.reads_out(device))

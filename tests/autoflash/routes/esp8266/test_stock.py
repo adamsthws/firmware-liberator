@@ -65,7 +65,7 @@ class FromStockTests(Esp8266TestCase):
 
     def test_b1_turns_down_a_model_it_does_not_convert(self):
         ctx = self.context(device_kind=None)
-        ctx.account_devices = lambda: [{**self.DEVICE, "productModel": "S26R2", "extra": {"model": "PSF-B01-GL"}}]
+        ctx.account_devices = lambda: [{**self.DEVICE, "productModel": "OTHER", "extra": {"model": "PSF-B01-GL"}}]
         records.remember_device(MAC, ewelink_id="1001234abc")
         with mock.patch.object(stock.prompts, "section"), \
                 self.assertRaisesRegex(errors.Abort, "PSF-B01-GL, which this tool does not convert yet"):
@@ -84,7 +84,7 @@ class FromStockTests(Esp8266TestCase):
         # Readouts sent in show the original S26, S26R1 and SV with the S20's
         # PSA-B01-GL: only a kind's product model (S20, S26, SV) says which device
         # it is; another product on that firmware is none of them.
-        for product in ("S26R2", "OTHER"):
+        for product in ("S26R", "OTHER"):
             with self.subTest(product):
                 ctx = self.context(device_kind=None)
                 ctx.account_devices = lambda product=product: [{**self.DEVICE, "productModel": product}]

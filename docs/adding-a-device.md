@@ -144,9 +144,15 @@ or [beken-research.md](beken-research.md).
    file for it, as FlashDumps publishes it, in `COPIES` in
    [public_copies.py](../tools/autoflash/routes/public_copies.py), by name and
    SHA-256: a device going back to Sonoff's firmware with no backup and nothing
-   from eWeLink takes it. Set `product_model_decides` if another
-   device shares its stock model but is wired differently, so that it is never
-   mistaken for that one. List in `not_products` the product
+   from eWeLink takes it. An ESP8266 device (`family="esp8266"`) has no
+   wrapper and no entry there: its Sonoff release, both halves by name and
+   SHA-256, goes in `RELEASES` in
+   [flash.py](../tools/espressif/emulator/esp8266/flash.py), under the model
+   its firmware calls itself, unless a kind on that model has put it there
+   already. The emulator's test copy (`flash.py --device`) and check take it
+   from there, and a test fails for an ESP8266 kind without one. Set
+   `product_model_decides` if another device shares its stock model but is
+   wired differently, so that it is never mistaken for that one. List in `not_products` the product
    models of other devices that its firmware name or product pattern could be
    taken to name, where a readout or the device's page has shown one: such a
    device is not found as this kind. Give it a [status](#its-status): `not-supported`

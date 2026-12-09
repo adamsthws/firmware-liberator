@@ -74,8 +74,8 @@ class KnownByTests(unittest.TestCase):
             with self.subTest(product):
                 self.assertIs(kinds.for_account(product, "PSA-B01-GL", among=kinds.EVERY), kind)
                 self.assertIs(kinds.for_account(product, "", among=kinds.EVERY), kind)
-        # The S26R2 is another device on another firmware; none, or another, is none of them.
-        for other in ("S26R2", "S26R", "SVR2", "", "OTHER"):
+        # None, or a product no kind names, is none of them.
+        for other in ("S26R", "SVR2", "", "OTHER"):
             with self.subTest(other):
                 self.assertIsNone(kinds.for_account(other, "PSA-B01-GL", among=kinds.EVERY))
 
