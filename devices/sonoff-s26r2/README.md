@@ -42,7 +42,7 @@ are on [their own page](../sonoff-s26/README.md).
 | Chip | ESP8285 ([Blakadder's template page](https://github.com/blakadder/templates/blob/30d9c9b16014817641f83a0cf8f2f266a0dbaef2/_templates/sonoff_S26R2)) |
 | Firmware name | none: an ESP8266 update file has no wrapper |
 | Flash | 1 MB, inside the chip, as Blakadder's page says and an S26R2's public dump is |
-| Stock model | `PSF-B01-GL`, which other devices' firmware reports too (the [BASIC2](../sonoff-basic2/README.md), [BASICR2](../sonoff-basicr2/README.md), [G1](../sonoff-g1/README.md), [PS-16](../sonoff-ps-16/README.md), [S55](../sonoff-s55r1/README.md) and [TX 1-gang](../sonoff-tx1c/README.md)): only eWeLink's product model, `S26R2` in [readouts sent in](../../docs/espressif-research.md#learning-the-firmware-name), says a device is an S26R2 |
+| Stock model | `PSF-B01-GL`, which other devices' firmware reports too (each device's page in [the list of devices](../README.md) gives its stock model): only eWeLink's product model, `S26R2` in [readouts sent in](../../docs/espressif-research.md#learning-the-firmware-name), says a device is an S26R2 |
 | Product models | `S26R2` |
 | Relay | GPIO12 |
 | Status LED | GPIO13, inverted |

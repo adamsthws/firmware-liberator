@@ -42,7 +42,7 @@ driven by the ESP8285.
 | Chip | ESP8285 ([Tasmota's page](https://tasmota.github.io/docs/devices/Sonoff-Dual-R2); the [PSF-B04 module's datasheet](https://datasheet.lcsc.com/datasheet/pdf/ddfa71c6102e4203aca01271cf56d87d.pdf?productCode=C168937)) |
 | Firmware name | none: an ESP8266 update file has no wrapper |
 | Flash | 1 MB, inside the chip ([research](research.md#its-sonoff-firmware-and-flash)) |
-| Stock model | `PSF-B04-GL`, the [4CH Pro R2's](../sonoff-4chpror2/README.md), [4CH Pro R3's](../sonoff-4chpror3/README.md), [TX 2-gang's](../sonoff-tx2c/README.md) and [iFan02's](../sonoff-ifan02/README.md) too: only eWeLink's product model, `DUALR2`, says a device is a Dual R2 |
+| Stock model | `PSF-B04-GL`, which other devices' firmware reports too (each device's page in [the list of devices](../README.md) gives its stock model): only eWeLink's product model, `DUALR2`, says a device is a Dual R2 |
 | Product models | `DUALR2` |
 | Relays | GPIO12 (relay 1) and GPIO5 (relay 2) |
 | Status LED | GPIO13, inverted |
