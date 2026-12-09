@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-09T00:03:53Z",
+  "description": "The scheduled firmware-update run of 2026-12-07 (ESPHome 2026.10.2) failed: the S61's update rewrites artifacts/README.md's one 'built with ESPHome X on LibreTiny Y' sentence, which is the S61's, and the Basic Gen5's update after it looks for the old release in it and stops. Only the S61's update should rewrite that sentence.",
+  "id": "fw-liberator-ums",
+  "labels": [
+    "repo"
+  ],
+  "priority": 1,
+  "status": "open",
+  "title": "Firmware update: --every-device stops at the Basic Gen5's ESPHome docs",
+  "type": "bug",
+  "updated_at": "2026-12-09T00:03:53Z"
+}
