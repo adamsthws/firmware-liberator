@@ -81,11 +81,15 @@
     {
       "text": "2026-12-09: rebased onto main 769824d08, tip fabb90608 (13 signed). Conflicts with 9e2917c1c (earlier Sonoff app) resolved: STOCK_APP_SETTING kept, AUTOFLASH_ESP8266_EMU_APP gone; every fresh start but user2's takes --app \u003cSTOCK_APP\u003e. Unit 8002 OK at tip; ESP8266 check PASS for sonoff-s20 and sonoff-basicr2. Review round 1 next.",
       "timestamp": "2026-12-09T16:44:36Z"
+    },
+    {
+      "text": "2026-12-09: review round 1 (Opus) on fabb90608: 2 bugs (a write cut that bricks the device outside a brick window ends EMULATOR-LOST-AGAIN, counted done, not BRICK/MISTIMED; keep_cut_off/end_if_bricked loop with no deadline), 5 should-fix (attended fresh start ignores a failed flash build and re-implements check.Instance.reset, dropping the stock app; fresh-start-only batch never walks the write table; dead 'suite' arming mode; coverage follow-ups not naming fw-liberator-yvi), 5 nits. Findings attached (grh-review-1.md). Fix round 1 next, all findings.",
+      "timestamp": "2026-12-09T16:53:28Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-09T16:44:36Z"
+  "updated_at": "2026-12-09T16:53:28Z"
 }
