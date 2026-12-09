@@ -11,9 +11,15 @@
     "emulator",
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "2026-12-09: from fw-liberator-grh's installer-route plan: B4's backup guard on a run begun on the installer, the way back with no backup from each half-converted layout, and F4's look for the kept identity in this computer's last run rest on unit tests in grh (every grh scenario takes a backup before L1); their emulator scenarios belong here.",
+      "timestamp": "2026-12-09T23:24:19Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266's way back to Sonoff with no backup has its fault scenarios",
   "type": "task",
-  "updated_at": "2026-12-09T10:44:53Z"
+  "updated_at": "2026-12-09T23:24:19Z"
 }
