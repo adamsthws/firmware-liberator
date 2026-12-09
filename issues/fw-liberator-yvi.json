@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-09T10:22:59Z",
+  "description": "Follow-up from fw-liberator-grh's plan, which leaves these shared fault families as NOT_YET for the ESP8266 in suite_coverage: blips, lossy-phase, seven-times, safemode-ten, ownbuild-replaced, ownnet-cut and ownnet-dropupload. Run each on the ESP8266 suite through the shared scenario bodies, moving its cell from NOT_YET to covered, or to NOT_IN with the reason the ESP8266 cannot have it. Done when: none of the seven is NOT_YET for the ESP8266.",
+  "id": "fw-liberator-yvi",
+  "labels": [
+    "emulator",
+    "espressif"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "The shared fault families run on the ESP8266",
+  "type": "task",
+  "updated_at": "2026-12-09T10:22:59Z"
+}
