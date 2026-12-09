@@ -1472,6 +1472,17 @@ from its update file:
   CoolKit's own, carried in the image and kept in a flash sector, so a
   stand-in cloud needs that CA swapped, as for an ESP32 device's firmware.
 
+The S26R2's public dump, which ran 3.5.1 from user1, holds the boot
+parameter `fc e7` (usr_bin 0, boot_status set, version 7, normal mode) in
+both copies of the SDK's parameters, the second live: its flag sector
+starts `01 ff ff ff`, then `aa 55 aa 55` and 24 bytes more. The emulator's
+test flash built as after an update to user2 (`flash.py --user2`) writes
+the S26R2's 3.8.2 user2 file at `0x81000`, the live copy with `fd e7`
+(usr_bin 1) to the other copy, and the flag sector's first byte naming it,
+the rest as it was, user1's app left in place. boot_v1.7 then prints `jump
+to run user2 @ 81000`, and the 3.8.2 there registers at the stub and holds
+its WebSocket as user1's does (seen 9 December 2026).
+
 One version is more than one build. Sonoff's 3.8.2 for the S20 (452,580
 bytes a half) and the 3.8.2 FlashDumps publishes for the Basic R2 and the S26R2
 (`FWSW-0185`, 452,612 bytes; its `Sonoff_S26.bin` donor is an S26R2, going by
@@ -2137,6 +2148,14 @@ image tried (by its hash, the header's flash settings left out), on a 1 MB
 flash (size map 2, the one layout tried), with a parameter of its own
 version (`PROBE_TESTED`, `start_plan`); any other, or none readable, gets
 option A.
+
+Sonoff's boot.bin ends well inside its sector: on the S26R2's public dump
+sector 0's last bytes, `0xFF0` to `0xFFF`, are `0xFF`, padding the image
+does not reach. The emulator's test flash with its last byte made `0x00`
+(`flash.py --unprobed`) is a boot.bin the probe was not run on, its hash
+none in `PROBE_TESTED` (`start_plan` gives option A), and it starts Sonoff's
+3.8.2 from user1 as before, which comes online at its stub (seen 9 December
+2026).
 
 ## Reading a network's security on the ESP8266
 

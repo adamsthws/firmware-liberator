@@ -1162,6 +1162,9 @@ tools/espressif/emulator/esp8266/esp8266-emu.sh --instance 2 device   # it besid
 tools/espressif/emulator/esp8266/esp8266-emu.sh flash --app captures/s20-user1.bin   # another model's Sonoff app (an S20's 3.8.2) in place of the S26R2's
 tools/espressif/emulator/esp8266/esp8266-emu.sh run          # a flash booted on no network, its serial log on your terminal
 tools/espressif/emulator/esp8266/esp8266-emu.sh --instance 2 flash --readout captures/flash.bin   # a readout's copy made instance 2's device
+tools/espressif/emulator/esp8266/esp8266-emu.sh flash --user2      # as after Sonoff's own update: its 3.8.2 in user2, the boot parameter naming it
+tools/espressif/emulator/esp8266/esp8266-emu.sh flash --unprobed   # a boot.bin the probe was not run on, so a conversion takes option A
+AUTOFLASH_ESP8266_EMU_CHIP=2 tools/espressif/emulator/esp8266/esp8266-emu.sh --instance 3 flash   # instance 3 on instance 2's chip, its identity too
 tools/espressif/emulator/esp8266/esp8266-emu.sh test         # the emulator's own unit tests
 tools/espressif/emulator/esp8266/esp8266-emu.sh stop
 ```
@@ -1172,6 +1175,9 @@ another device beside the first, on a network of its own. Each instance's
 chip has a MAC of its own, which its flash holds too, as a real device's
 does: `--instance N flash` builds instance N's, and `device` refuses a
 Sonoff flash made for another instance's chip.
+`AUTOFLASH_ESP8266_EMU_CHIP=M` makes an instance instance M's chip instead
+(0 the first's), and its flash M's identity, so several instances can be
+one device, each on its own network with its own stub and state.
 
 A device runs as the Beken emulator's does: on a Docker network of its own,
 its router `.1` in its container giving it its address and answering as

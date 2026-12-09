@@ -83,7 +83,13 @@ it as the Beken emulator's does an S61.
   holds, as on a real device: `esp8266-emu.sh --instance N flash` builds
   instance N's (`flash-N.bin`), from the one made-up identity
   (`flash.made_up`), and `device` refuses a Sonoff flash made for another
-  instance's chip.
+  instance's chip. `AUTOFLASH_ESP8266_EMU_CHIP=M` makes instance N instance
+  M's chip instead (0 the first's): its OTP's MAC, the identity `flash`
+  builds (`flash.py --instance M`, written to N's own `flash-N.bin`) and
+  the one `device` reads its record by (`--stub-device --instance M`). So
+  two instances can be one device, each still on its own network, with its
+  own stub, state and containers: two side by side on one chip each came
+  online at its own stub (9 December 2026).
 - **Its time is the wall's** (`--hold-clock`): never ahead of it. bekensim's
   clock is its count of instructions, and it skips the firmware's idle
   waits, so idle it would run far ahead.
@@ -152,6 +158,22 @@ devices'. Nothing of Sonoff's or of the donor's is in this repository:
   bekensim's, as a copy read in the emulator's is: `flash.py --sealed-for
   COPY` says which chip, and `esp8266-emu.sh run COPY --otp-mac MAC` boots it
   on that chip ([why](../../../../docs/espressif-research.md#the-chip-seal-esp8266)).
+- **Sonoff's firmware in user2** (`flash.py --user2`, `esp8266-emu.sh flash
+  --user2`): the flash as after Sonoff's own update from user1 to user2,
+  the release's user2 file (`RELEASES`, the device's with `--device`) at
+  `0x81000`, trusting the stub as user1 does, and the boot parameter naming
+  user2 in normal mode, written as the SDK saves it: the live copy changed
+  into the other copy, then the flag sector's first byte naming that copy.
+  user1 keeps the app it was built with, as an update leaves the older one
+  there, and the stores are the same; `--stub-device` reads them by it. Not
+  with `--app` or `--readout`, for which no user2 file is published
+  ([what the dump holds](../../../../docs/espressif-research.md#the-update-path)).
+- **A boot.bin the probe was not run on** (`flash.py --unprobed`,
+  `esp8266-emu.sh flash --unprobed`, with any of the above): sector 0's
+  last byte, padding past boot.bin's image, made `0x00`, so its hash is
+  none `esp8266_boot.PROBE_TESTED` knows and a conversion takes option A
+  (`start_plan`). It is refused where `0xFF0` to `0xFFF` are not all
+  `0xFF`, which would then not be padding. Nothing boot.bin runs changes.
 - **It trusts the stub** (`--trust-ca`, as `esp8266-emu.sh flash` builds it):
   the stub's CA in place of eWeLink's, in the app's CA slot and the
   firmware's copy at `0x7F000`, the app sealed again, and the stub's dispatch
@@ -174,6 +196,8 @@ On the patches as they are now (26 November 2026):
 | An ESP8266_RTOS_SDK v3.4 HTTP server, on bekensim's built-in network | answers `GET /hello` with `200 OK` |
 | The S20's own 3.8.2, its emulator check (`emulator_check.py sonoff-s20`, a computer on its Wi-Fi running the tool) | converted to ESPHome and back to Sonoff's, and to Tasmota and back, each at its first run, its button switching its relay on every firmware it ends on (2 December 2026); run whole again with the device read out first, each way passing, its exit status 0 (8 December 2026) |
 | The S26's and the SV's 3.8.2, the S20's as FlashDumps publishes it for the S26R1 and SV, their account naming product `S26` or `SV`: their emulator checks (`emulator_check.py sonoff-s26`, `sonoff-sv`) | each check run whole (8 December 2026): the device read out first, then converted to Tasmota and back on one emulator and to ESPHome and back on another, as the S20's, each way passing, its button switching its relay on every firmware it ends on; the readout way as it ran ([S26](../../../../devices/sonoff-s26/research.md#in-the-emulator), [SV](../../../../devices/sonoff-sv/research.md#in-the-emulator)) |
+| The S26R2's 3.8.2 in user2 (`flash --user2`), as `esp8266-emu.sh device` | boot.bin prints `jump to run user2 @ 81000`, and it registers at the stub (`role: device`) as from user1 (9 December 2026) |
+| The test flash with a boot.bin the probe was not run on (`flash --unprobed`) | `jump to run user1 @ 1000`, registers at the stub as the test flash does; `start_plan` gives option A (9 December 2026) |
 | The S20's 3.8.2 on the test flash, put through the readout's scrub (`esp8266_scrub.py`) | byte for byte on the instance's chip: restarts after `factory?` over and over, its chip seal naming another chip; on a chip with the made-up MAC (`run --otp-mac`): starts once and puts its Wi-Fi up as that MAC; made the instance's device (`flash --readout`): starts on the instance's chip (8 and 9 December 2026) |
 | The S20's, the S26's and the SV's emulator checks, with the readout's kept copy started on the chip it is sealed for (`copy_problem`) | each check run whole (9 December 2026), the S20 on its own 3.8.2: the readout way, the Tasmota way and the ESPHome way each passing (10 results, none failing), the kept copy starting once and reaching `mode : sta` as the made-up MAC, the exit status 0; with the scrub's seal made to keep the device's word the step failed (`the kept copy starts on no chip`), and with that test left out, on its restarting twice (`the kept copy restarted 2 times as Sonoff's firmware started`) |
 | The S26R2's own 3.8.2 on its own public flash, its account naming product `S26R2`: its emulator check (`emulator_check.py sonoff-s26r2`) | run whole (9 December 2026), its exit status 0: the device read out first, then converted to Tasmota and back on one emulator and to ESPHome and back on another, each way passing, its button switching its relay on every firmware it ends on; the readout way as it ran ([S26R2](../../../../devices/sonoff-s26r2/research.md#in-the-emulator)) |

@@ -343,6 +343,55 @@ class Esp8266EmuTests(unittest.TestCase):
         done = self.emu("flash", "--readout", str(self.inside / "none.bin"))
         self.assertEqual(done.returncode, 2)
         self.assertIn("--readout needs a readout's copy of the flash", done.stderr)
+        # Sonoff's firmware in user2, and a boot.bin not probed: passed on as they are.
+        done = self.emu("--instance", "2", "flash", "--user2", "--unprobed")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.runs()[-1], f"python3 -I {SCRIPT.parent}/flash.py --instance 2 --device sonoff-s26 "
+                                          f"--user2 --unprobed --trust-ca {ca}/ca.crt {ca.parent}/flash-2.bin")
+        done = self.emu("--instance", "2", "flash", "--readout", str(self.flash), "--unprobed", str(self.inside / "o.bin"))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.runs()[-1], f"python3 -I {SCRIPT.parent}/flash.py --instance 2 --readout {self.flash} "
+                                          f"--unprobed --trust-ca {ca}/ca.crt {self.inside}/o.bin")
+
+    def test_instances_can_share_one_chip(self):
+        # AUTOFLASH_ESP8266_EMU_CHIP: instance 3's chip for instance 4, its
+        # OTP's MAC and the identity its flash is built and read by; its
+        # container, network and state its own.
+        # flash.py's build recorded, not run, as in the test above; the rest real.
+        python3 = Path(self.env["PATH"].split(":")[0]) / "python3"
+        python3.write_text(f"#!/bin/bash\ncase \"$*\" in *--trust-ca*) ;; *) exec {sys.executable} \"$@\" ;; esac\n"
+                           "printf 'python3 %s\\n' \"$*\" >> \"$FAKE_LOG\"\n", encoding="utf-8")
+        python3.chmod(0o755)
+        self.env.update(AUTOFLASH_ESP8266_EMU_CHIP="3", AUTOFLASH_CAPTURES=str(self.inside / "captures"))
+        done = self.emu("--instance", "4", "flash")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        ca = self.inside / "captures" / "emulation" / "esp8266" / "stub-cloud"
+        self.assertEqual(self.runs()[-1], f"python3 -I {SCRIPT.parent}/flash.py --instance 3 --trust-ca {ca}/ca.crt "
+                                          f"{ca.parent}/flash-4.bin")
+        self.env["AUTOFLASH_CAPTURES"] = str(self.captures)
+        self.flash.write_bytes(built(3))
+        done = self.emu("--instance", "4", "device", str(self.flash))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        state = self.captures / "emulation" / "esp8266" / "state-4"
+        self.assertEqual(json.loads((state / "stub-device.json").read_text(encoding="utf-8"))["deviceid"],
+                         flash.made_up(3).deviceid)
+        run = next(line for line in self.runs() if line.startswith("run -d"))
+        for part in ("--name autoflash-esp8266-emu-4 --network autoflash-esp8266-emu-4 ", f"-v {state}:/state",
+                     f"-e DEVICE_OTP_MAC={flash.otp_mac(3)}"):
+            self.assertIn(part, run)
+        self.assertEqual(self.emu("--instance", "4", "run", str(self.flash)).returncode, 0)
+        self.assertIn("--name autoflash-esp8266-emu-4 ", self.runs()[-1])
+        self.assertIn(f"--otp-mac {flash.otp_mac(3)}", self.runs()[-1])
+        # The first instance's chip, 0, for another; never one that is no instance's.
+        self.env["AUTOFLASH_ESP8266_EMU_CHIP"] = "0"
+        self.assertEqual(self.emu("--instance", "4", "run", str(self.flash)).returncode, 0)
+        self.assertIn(f"--otp-mac {flash.otp_mac(0)}", self.runs()[-1])
+        for wrong in ("100", "x", "-1", "07"):
+            with self.subTest(chip=wrong):
+                self.env["AUTOFLASH_ESP8266_EMU_CHIP"] = wrong
+                done = self.emu("--instance", "4", "run", str(self.flash))
+                self.assertEqual(done.returncode, 2)
+                self.assertIn("AUTOFLASH_ESP8266_EMU_CHIP needs an instance's number, 0-99", done.stderr)
 
     def test_upgrade_offers_the_files_and_sends_the_command(self):
         one, two = self.inside / "one.bin", self.inside / "two.bin"
@@ -367,7 +416,7 @@ class Esp8266EmuTests(unittest.TestCase):
         done = self.emu()
         self.assertEqual(done.returncode, 2)
         self.assertIn("esp8266-emu.sh run [FLASH] [ARGS...]", done.stdout)
-        self.assertIn("esp8266-emu.sh flash --readout COPY [OUT]", done.stdout)
+        self.assertIn("esp8266-emu.sh flash --readout COPY [--unprobed] [OUT]", done.stdout)
         self.assertIn("flash.py --sealed-for COPY", done.stdout)   # the chip a copy starts on as it is
 
 

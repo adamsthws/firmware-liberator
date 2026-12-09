@@ -53,6 +53,22 @@ device's flash chip - which is not the instance's: Sonoff's firmware starts
 on it only made so. The rest of its flash, its user2 slot and boot choice,
 stays as the copy holds it. --app and --device are not given with it.
 
+    python3 tools/espressif/emulator/esp8266/flash.py [--instance N] [--device KEY] [--trust-ca CA] --user2 [OUT]
+
+builds the flash as after Sonoff's own update from user1 to user2
+(on_user2): the release's user2 file (RELEASES, the kind's with --device)
+in the user2 slot, trusting CA where --trust-ca gives one, the boot
+parameter naming user2, as the SDK saves it, and user1 as built, the older
+app an update leaves there. Not with --app or --readout, which have no
+user2 file.
+
+    python3 tools/espressif/emulator/esp8266/flash.py [OPTIONS...] --unprobed [OUT]
+
+builds any of the flashes above with a boot.bin the probe was not run on
+(unprobed): sector 0's last byte, padding, 0x00, so its hash is none
+esp8266_boot.PROBE_TESTED knows and a conversion takes option A; nothing
+boot.bin runs changes.
+
     python3 tools/espressif/emulator/esp8266/flash.py --sealed-for FLASH
 
 prints the chip a Sonoff flash starts on (sealed_for): first the MAC the
@@ -540,6 +556,42 @@ def built(donor: bytes, user1: bytes, identity: Identity | None = None, ca_pem: 
                        dispatch, model)
 
 
+def unprobed(flash: bytes) -> bytes:
+    """`flash` with a boot.bin the probe was not run on: sector 0's last
+    byte, padding past the image boot.bin runs, 0xFF made 0x00. Its hash
+    (esp8266_boot.sector_hash) is then none PROBE_TESTED knows, so a
+    conversion takes option A (esp8266_boot.start_plan), while nothing
+    boot.bin runs changes. Refused where the sector's last 16 bytes are not
+    all 0xFF: then they are not padding."""
+    last = esp8266_boot.SECTOR - 1
+    if flash[last - 15:last + 1] != b"\xff" * 16:
+        raise SystemExit("sector 0 does not end in 16 bytes of 0xFF padding: its last byte is not padding to change")
+    return flash[:last] + b"\0" + flash[last + 1:]
+
+
+def on_user2(flash: bytes, user2: bytes, ca_pem: bytes | None = None) -> bytes:
+    """`flash` as after Sonoff's own update from user1 to user2: `user2`, an
+    app linked for user2, in the user2 slot (esp8266_boot.layout), the rest
+    of the slot erased; with `ca_pem`, trusting that CA as `built` makes
+    user1 trust it; and the boot parameter naming user2 in normal mode
+    (esp8266_boot.normal), as the SDK saves it: the live copy of its
+    parameters, changed, written to the other copy, then the flag sector's
+    first byte naming that copy. user1 is left as it is, as an update
+    leaves the older app there; the stores are the same either way."""
+    if ca_pem is not None:
+        user2 = trusting(user2, ca_pem)
+    at = esp8266_boot.layout(flash)
+    if not user2.startswith(b"\xea") or len(user2) > SLOT_LIMIT:
+        raise SystemExit("not an app for user2: an ea image of at most 0x73000 bytes")
+    out = bytearray(flash)
+    out[at.user2:at.user2 + SLOT_LIMIT] = b"\xff" * SLOT_LIMIT
+    out[at.user2:at.user2 + len(user2)] = user2
+    live, other = esp8266_boot.live_params(flash), esp8266_boot.other_params(flash)
+    out[other:other + stores.SECTOR] = esp8266_boot.normal(flash[live:live + stores.SECTOR], user2=True)
+    out[at.flag] = 0 if other == at.params[0] else 1
+    return bytes(out)
+
+
 def readout_app(copy: bytes) -> bytes:
     """The Sonoff app a readout's copy holds in its user1 slot, whole, its
     stores read under its key (stub_device): what --readout keeps. Refused
@@ -568,13 +620,20 @@ def from_readout(copy: bytes, identity: Identity | None = None, ca_pem: bytes | 
     return built(copy, readout_app(copy), identity, ca_pem)
 
 
-def options(args: list[str], names: tuple[str, ...]) -> tuple[dict[str, str], list[str]] | None:
-    """`args`' leading options among `names`, each with its value, and what
-    follows; None for one given twice or with no value, or an option among
-    what follows (never the name of a file to write)."""
+def options(args: list[str], names: tuple[str, ...],
+            switches: tuple[str, ...] = ()) -> tuple[dict[str, str], list[str]] | None:
+    """`args`' leading options among `names`, each with its value, and among
+    `switches`, which take none (given as ""), and what follows; None for one
+    given twice or with no value, or an option among what follows (never the
+    name of a file to write)."""
     given: dict[str, str] = {}
-    while args and args[0] in names:
-        if args[0] in given or len(args) < 2 or args[1].startswith("-"):
+    while args and args[0] in names + switches:
+        if args[0] in given:
+            return None
+        if args[0] in switches:
+            given[args[0]], args = "", args[1:]
+            continue
+        if len(args) < 2 or args[1].startswith("-"):
             return None
         given[args[0]], args = args[1], args[2:]
     if any(a.startswith("-") for a in args):
@@ -625,13 +684,15 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(f"{mac_text(mac)}\n0x{flash_id:06x}")
         return 0
-    parsed = options(args, ("--instance", "--device", "--app", "--readout", "--trust-ca"))
+    parsed = options(args, ("--instance", "--device", "--app", "--readout", "--trust-ca"), ("--user2", "--unprobed"))
     # What is left is OUT alone. An option there is a mistake, never the name
-    # of the flash to write. A readout's copy keeps its own app: no other is given.
+    # of the flash to write. A readout's copy keeps its own app: no other is
+    # given, nor a user2. An app of yours has no user2 published beside it.
     kind = kinds.find(parsed[0].get("--device")) if parsed else None
     if not parsed or len(parsed[1]) > 1 or instance_of(parsed[0]) is None \
             or ("--device" in parsed[0] and kind is None) \
-            or ("--readout" in parsed[0] and ("--app" in parsed[0] or "--device" in parsed[0])):
+            or ("--readout" in parsed[0] and ("--app" in parsed[0] or "--device" in parsed[0])) \
+            or ("--user2" in parsed[0] and ("--app" in parsed[0] or "--readout" in parsed[0])):
         print(__doc__, file=sys.stderr)
         return 2
     given, rest = parsed
@@ -640,10 +701,14 @@ def main(argv: list[str] | None = None) -> int:
     if "--readout" in given:
         flash = from_readout(Path(given["--readout"]).read_bytes(), made_up(instance), ca_pem)
     else:
-        app = Path(given["--app"]).read_bytes() if "--app" in given else \
-            public_dump.fetched(release(kind).user1 if kind else PSF_USER1)
+        published = release(kind) if kind else RELEASES["PSF-B01-GL"]
+        app = Path(given["--app"]).read_bytes() if "--app" in given else public_dump.fetched(published.user1)
         flash = built(one_flash(public_dump.fetched(donor(kind))), app, made_up(instance), ca_pem=ca_pem,
                       model=kind.stock_model if kind else None)
+        if "--user2" in given:
+            flash = on_user2(flash, public_dump.fetched(published.user2), ca_pem)
+    if "--unprobed" in given:
+        flash = unprobed(flash)
     out = Path(rest[0]) if rest else instance_out(instance)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(flash)

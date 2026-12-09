@@ -242,6 +242,73 @@ class BuiltTests(unittest.TestCase):
             flash.built(donor()[:0x80000], APP)
 
 
+# Sonoff's boot parameter as its 3.8.2 leaves it on user1: boot_v1.7's
+# version, normal mode, usr_bin 0 with boot_status set (esp8266_boot.normal).
+ON_USER1 = esp8266_boot.normal(b"\x00\x07" + b"\xff" * 6, user2=False)
+USER2_APP = app() + b"user2 app " * 90
+
+
+def on_user1(flash_: bytes) -> bytes:
+    """`flash_` with both copies of its parameters' boot parameter naming
+    user1 as Sonoff's 3.8.2 leaves it."""
+    out = bytearray(flash_)
+    for at in esp8266_boot.layout(out).params:
+        out[at:at + len(ON_USER1)] = ON_USER1
+    return bytes(out)
+
+
+class UnprobedTests(unittest.TestCase):
+    def test_its_last_padding_byte_is_changed_and_nothing_else(self):
+        built = flash.built(donor(), APP)
+        out = flash.unprobed(built)
+        last = esp8266_boot.SECTOR - 1
+        self.assertEqual((built[last], out[last]), (0xFF, 0x00))
+        self.assertEqual(out[:last] + out[last + 1:], built[:last] + built[last + 1:])
+        self.assertNotEqual(esp8266_boot.sector_hash(out[:esp8266_boot.SECTOR]),
+                            esp8266_boot.sector_hash(built[:esp8266_boot.SECTOR]))
+
+    def test_a_sector_not_ending_in_padding_is_refused(self):
+        for at in range(esp8266_boot.SECTOR - 16, esp8266_boot.SECTOR):
+            other = bytearray(flash.built(donor(), APP))
+            other[at] = 0x00
+            with self.subTest(at=hex(at)), self.assertRaisesRegex(SystemExit, "not padding"):
+                flash.unprobed(bytes(other))
+
+
+class User2Tests(unittest.TestCase):
+    def test_the_user2_app_is_in_user2_and_the_boot_parameter_names_it(self):
+        for live in (0, 1):
+            before = on_user1(flash.built(donor(live=live), APP))
+            out = flash.on_user2(before, USER2_APP)
+            at = esp8266_boot.layout(out)
+            with self.subTest(live=live):
+                self.assertEqual(out[at.user2:at.user2 + len(USER2_APP)], USER2_APP)
+                self.assertEqual(set(out[at.user2 + len(USER2_APP):at.user2 + flash.SLOT_LIMIT]), {0xFF})
+                # The other copy written and the flag naming it, as the SDK saves them.
+                self.assertEqual(esp8266_boot.live_params(out), esp8266_boot.other_params(before))
+                params = esp8266_boot.live_params(out)
+                self.assertEqual(esp8266_boot.chosen(out[params:params + 8], at),
+                                 esp8266_boot.Choice(False, at.user2, esp8266_boot.USER1))
+                self.assertEqual(out[params + 8:params + stores.SECTOR],
+                                 before[esp8266_boot.live_params(before) + 8:][:stores.SECTOR - 8])
+                # user1, the stores and the stub's record of it as built.
+                self.assertEqual(out[flash.USER1:flash.USER1 + flash.SLOT_LIMIT],
+                                 before[flash.USER1:flash.USER1 + flash.SLOT_LIMIT])
+                self.assertEqual(flash.stub_device(out), flash.stub_device(before))
+                self.assertEqual(flash.params_mac(out), flash.made_up_mac())
+
+    def test_it_trusts_the_ca_user1_trusts(self):
+        before = on_user1(flash.built(donor(), CA_APP, ca_pem=pem(STUB_DER)))
+        out = flash.on_user2(before, CA_APP + b"2", ca_pem=pem(STUB_DER))
+        user2 = flash.trusting(CA_APP + b"2", pem(STUB_DER))
+        at = esp8266_boot.layout(out).user2
+        self.assertEqual(out[at:at + len(user2)], user2)
+
+    def test_not_a_user2_app_is_refused(self):
+        with self.assertRaisesRegex(SystemExit, "not an app for user2"):
+            flash.on_user2(on_user1(flash.built(donor(), APP)), b"\xe9" + APP)
+
+
 class TrustTests(unittest.TestCase):
     def test_the_stubs_ca_takes_ewelinks_slot_and_the_app_is_sealed_again(self):
         out = flash.trusting(CA_APP, pem(STUB_DER))
@@ -329,6 +396,35 @@ class MainTests(unittest.TestCase):
             out = Path(directory) / "esp8266" / "flash.bin"
             self.assertEqual(flash.main([str(out)]), 0)
             self.assertEqual(out.read_bytes(), flash.built(donor(), APP))
+
+    def test_it_writes_sonoffs_firmware_in_user2_from_the_release(self):
+        # The release's own user2 file, the device's with --device.
+        from tools.autoflash import kinds
+        s20 = APP + b"PSA-B01-GL\0\0ITA-GZ1-GL\0\0"
+        fetched = {flash.DONOR.file: on_user1(donor()), flash.PSF_USER1.file: APP, flash.PSF_USER2.file: USER2_APP,
+                   flash.PSA_USER1.file: s20, flash.PSA_USER2.file: USER2_APP + b"PSA"}
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(flash.public_dump, "fetched", side_effect=lambda f: fetched[f.file]), \
+                mock.patch("sys.stdout"):
+            out = Path(directory) / "flash.bin"
+            self.assertEqual(flash.main(["--instance", "3", "--user2", str(out)]), 0)
+            self.assertEqual(out.read_bytes(),
+                             flash.on_user2(flash.built(fetched[flash.DONOR.file], APP, flash.made_up(3)), USER2_APP))
+            self.assertEqual(flash.main(["--device", kinds.SONOFF_S20.key, "--user2", str(out)]), 0)
+            self.assertEqual(out.read_bytes(),
+                             flash.on_user2(flash.built(fetched[flash.DONOR.file], s20), USER2_APP + b"PSA"))
+
+    def test_it_writes_a_boot_bin_the_probe_was_not_run_on(self):
+        fetched = {flash.DONOR.file: on_user1(donor()), flash.PSF_USER1.file: APP, flash.PSF_USER2.file: USER2_APP}
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(flash.public_dump, "fetched", side_effect=lambda f: fetched[f.file]), \
+                mock.patch("sys.stdout"):
+            out = Path(directory) / "flash.bin"
+            self.assertEqual(flash.main(["--unprobed", str(out)]), 0)
+            self.assertEqual(out.read_bytes(), flash.unprobed(flash.built(fetched[flash.DONOR.file], APP)))
+            self.assertEqual(flash.main(["--user2", "--unprobed", str(out)]), 0)
+            self.assertEqual(out.read_bytes(), flash.unprobed(flash.on_user2(
+                flash.built(fetched[flash.DONOR.file], APP), USER2_APP)))
 
     def test_it_says_the_stubs_record(self):
         import tempfile
@@ -610,7 +706,9 @@ class MainTests(unittest.TestCase):
                      ["--app"], ["--app", "--instance", "1"], ["--stub-device", "f.bin", "--instance"],
                      ["--device"], ["--device", "no-such-device"],
                      ["--stub-device", "f.bin", "x"], ["--readout"], ["--sealed-for"], ["--sealed-for", "f.bin", "x"],
-                     ["--readout", "c.bin", "--app", "a.bin"], ["--readout", "c.bin", "--device", "sonoff-s20"]):
+                     ["--readout", "c.bin", "--app", "a.bin"], ["--readout", "c.bin", "--device", "sonoff-s20"],
+                     ["--user2", "--user2"], ["--unprobed", "--unprobed"], ["--user2", "--app", "a.bin"],
+                     ["--readout", "c.bin", "--user2"], ["out.bin", "--user2"]):
             status, _, err = self.main_writing_nothing(args)
             self.assertEqual(status, 2, args)
             self.assertIn("flash.py [--instance N] [--device KEY] [--app USER1] --trust-ca CA [OUT]", err)
