@@ -10,9 +10,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "Stopped after research, nothing built. Itead's schematic (2017-11-23, arendst/arendst.github.io@5a703499 media/ifan02/iFan02Schematics.pdf): the ESP8285 drives NO relay. Its outputs GPIO12/5/4/15 and key inputs GPIO0/9/10/14 all go to a GD32F130C8T6, which drives the lamp relay K4 and fan relays K1 (2.5 uF), K2 (3 uF), K3 (direct) through a ULN2003, a buzzer and the ESP's reset, and reads the case button and the radio. GPIO13 is the MCU check line and the blue LED (inverted). Speeds over relays 2-4: 1 = 2; 2 = 2+3; 3 = 2+4 (Tasmota 16.0.0 xdrv_22 kIFan02Speed, SonoffLAN 5f376c25 fan.py, ESPHome devices a0dbbccd). Tasmota needs BASE 44 (module Sonoff iFan02) for FanSpeed; Kind fixes BASE 1. Blakadder and Tasmota #8996: after a power cut WifiConfig changed to 2, fixed by SetOption1 1 (the MCU's key lines trigger button actions). Real uiid 34 per SonoffLAN devices.py comment. FCC 2APN5IFAN02 unread. Needs a decision: (A) full kind: Kind.tasmota_base, a per-kind SetOption1, an ESPHome fan+light design, check taught a fan/light; or (B) readout-only: NO_ESPHOME_YET, Tasmota left out, a readout-only mode in the ESP8266 check.",
+      "timestamp": "2026-12-09T19:18:20Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "IFAN02: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-09T19:13:19Z"
+  "updated_at": "2026-12-09T19:18:20Z"
 }
