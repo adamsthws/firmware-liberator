@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-09T00:03:53Z",
@@ -9,8 +9,8 @@
     "repo"
   ],
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Firmware update: --every-device stops at the Basic Gen5's ESPHome docs",
   "type": "bug",
-  "updated_at": "2026-12-09T00:03:53Z"
+  "updated_at": "2026-12-09T00:03:56Z"
 }
