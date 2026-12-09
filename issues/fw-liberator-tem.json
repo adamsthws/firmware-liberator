@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-09T10:22:59Z",
+  "description": "Follow-up from fw-liberator-grh's plan. Whether Tasmota's L2 and the via-lite W2 on an ESP8266 take a spoilt or truncated image is unproven (ESPHome's X3 is known to take one: it checks only the upload's MD5 and first byte, devices/sonoff-s20/research.md). Add a bad-image scenario for each to the ESP8266 fault suite, with the expected verdict settled by the run, and record what each does in docs/espressif-research.md. Done when: both scenarios run in the ESP8266 suite with their verdicts recorded, or the reason one cannot is in the docs.",
+  "id": "fw-liberator-tem",
+  "labels": [
+    "emulator",
+    "espressif"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "The ESP8266 fault suite proves whether L2 and W2 take a spoilt image",
+  "type": "task",
+  "updated_at": "2026-12-09T10:22:59Z"
+}
