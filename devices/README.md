@@ -38,6 +38,7 @@ None has been converted for real.
 | [BASIC2](sonoff-basic2/README.md) | Readout wanted | As the S20, on the S26R2's build of Sonoff's 3.8.2: a readout puts the installer beside Sonoff's firmware and restarts into it, shown on the S26R2's published flash with the 3.8.2 eWeLink offers a BASIC2; its pins are inferred, as no source names its board ([where it stops](sonoff-basic2/README.md#where-it-stops)) | A real BASIC2 read out, then converted |
 | [PS-16](sonoff-ps-16/README.md) | Readout wanted | As the S20, on the S26R2's build of Sonoff's firmware: a readout puts the installer beside Sonoff's firmware and restarts into it, shown on the S26R2's published flash with the 3.8.2 eWeLink offers a PS-16, and with a 3.7.6 of that build, the version it is seen on; its pins are inferred, as no source names them ([where it stops](sonoff-ps-16/README.md#where-it-stops)) | A real PS-16 read out, then converted |
 | [S55](sonoff-s55r1/README.md) | Readout wanted | As the S20, on the S26R2's build of Sonoff's firmware: a readout puts the installer beside Sonoff's firmware and restarts into it, shown on the S26R2's published flash with that build's 3.8.2, and with its 3.5.0, eWeLink's product model `S55R1` named (it reports 3.3.0, which none publishes); its pins are Blakadder's for the S55, which no source ties to the `S55R1` but its name ([where it stops](sonoff-s55r1/README.md#where-it-stops)) | A real S55 read out, then converted |
+| [TX 2-gang](sonoff-tx2c/README.md) | Readout wanted | As the Dual R2, on its build of Sonoff's firmware (`PSF-B04-GL`): a readout puts the installer beside Sonoff's firmware and restarts into it, shown on the S26R2's published flash with that build's 3.8.2, and with its 3.5.1, a two-gang wall switch's, eWeLink's product model `TX2C` named (it reports 3.8.0, which none publishes); its pins are Blakadder's for the TX two-gang, which no source ties to the `TX2C` but its name ([where it stops](sonoff-tx2c/README.md#where-it-stops)) | A real TX2C read out, then converted |
 
 ## Devices listed without a kind
 
@@ -102,7 +103,6 @@ read from a name, or "not known", and a status of **Not supported yet**.
 | [Sonoff POW](sonoff-pow/README.md) | POW | not known |
 | [Sonoff RF Bridge 433](sonoff-rfbridge433/README.md) | RFBRIDGE433 | ESP8285 |
 | [Sonoff TH16 R2](sonoff-th16r2/README.md) | TH16R2 | not known |
-| [Sonoff TX 2-gang](sonoff-tx2c/README.md) | TX2C | ESP8285 |
 | [Sonoff MINI ONE PM](sonoff-mini-1gsp/README.md) | MINI-1GSP, MINI-1GSP-TEST | ESP32-C6 |
 | [Sonoff MINI-2GS](sonoff-mini-2gs/README.md) | MINI-2GS | ESP32-C3 |
 | [Sonoff MINI Extreme Matter](sonoff-minir4m/README.md) | MINIR4M | ESP32-C3 |

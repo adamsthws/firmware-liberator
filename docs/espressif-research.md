@@ -1528,7 +1528,9 @@ is a Basic R2's whole flash on 3.7.6 of `FWSW-0185`
 
 Another build of 3.8.2, `FWSWES-0485`, serves a group of devices whose
 firmware calls itself `PSF-B04-GL`: the Dual R2 (product model `DUALR2`),
-the 4CH Pro R2 and R3, the TX2C and, going by its firmware model, the iFan02.
+the 4CH Pro R2 and R3, the TX 2-gang (`TX2C`,
+[its research](../devices/sonoff-tx2c/research.md)) and, going by its
+firmware model, the iFan02.
 FlashDumps publishes it, at the commit `public_dump.COMMIT` pins, as
 `SONOFF_Dual-R2-TwoGang_(FWSWES-0485)_ESP8266_v3.8.2_user1.bin` and
 `..._user2.bin` (456,884 bytes each, `B04_USER1` and `B04_USER2` in
@@ -1558,7 +1560,9 @@ flash, read on 9 December 2026:
 A third public flash, `IoT/ESP8266/Sonoff-2gang-RF-WS-EU-2C.bin`, a 2-gang
 wall switch on 3.5.1, also names `PSF-B04-GL` and `FWSWES-0485`, its
 factory `uiid` -1, its seal bound to flash id `51 40 14`. Which product it
-is has not been settled.
+is has not been settled. Its user1's 3.5.1 is the app the TX 2-gang's
+second emulator check ran
+([the TX 2-gang's research](../devices/sonoff-tx2c/research.md#in-the-emulator)).
 
 The 3.8.2 holds no STM32 or other second chip's strings, as Tasmota's page
 says the Dual R2 has none: both relays are driven by the ESP8285.

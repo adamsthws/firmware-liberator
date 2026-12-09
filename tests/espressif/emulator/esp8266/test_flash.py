@@ -446,6 +446,10 @@ class MainTests(unittest.TestCase):
         from tools.autoflash import kinds
         self.assertEqual(flash.release(kinds.SONOFF_DUALR2),
                          flash.Release("3.8.2", flash.B04_USER1, flash.B04_USER2))
+        # The TX two-gang's firmware calls itself PSF-B04-GL too: the same
+        # release, on the S26R2's flash, as no TX2C's is public.
+        self.assertIs(flash.release(kinds.SONOFF_TX2C), flash.RELEASES["PSF-B04-GL"])
+        self.assertIs(flash.donor(kinds.SONOFF_TX2C), flash.DONOR)
 
     def test_a_device_with_no_app_published_for_its_model_is_refused(self):
         from tools.autoflash import kinds

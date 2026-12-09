@@ -35,7 +35,8 @@ Huawei's HiLink app; no readout has shown one on eWeLink.
 
 No TX1C's whole flash is published: FlashDumps, at the commit
 `public_dump.COMMIT` pins, has no one-gang TX dump; its two-gang wall
-switch's is on the Dual R2's build, not this one's
+switch's ([the TX 2-gang's research](../sonoff-tx2c/research.md#its-flash))
+is on the Dual R2's build, not this one's
 ([the Dual R2's build](../../docs/espressif-research.md#the-dual-r2s-build)).
 So the emulator's test copy is the S26R2's public
 flash (`DONOR` in `flash.py`), with the 3.8.2 above in user1, as for every

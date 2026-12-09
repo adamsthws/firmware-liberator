@@ -67,6 +67,9 @@ class WaysTests(unittest.TestCase):
         # The Dual R2's case button, not its header's (GPIO0 and GPIO9, left free); its first relay.
         self.assertEqual(check.board_inputs(kinds.SONOFF_DUALR2), {"buttons": (10,), "switches": (), "pushed": (0, 9)})
         self.assertEqual(check.relay_pin(kinds.SONOFF_DUALR2), 12)
+        # The TX two-gang's two touch panels, Button1 on GPIO0; its first relay.
+        self.assertEqual(check.board_inputs(kinds.SONOFF_TX2C), {"buttons": (0, 9), "switches": (), "pushed": ()})
+        self.assertEqual(check.relay_pin(kinds.SONOFF_TX2C), 12)
 
 
 class IdentityTests(unittest.TestCase):
@@ -178,6 +181,8 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(check.sonoff_button(kinds.SONOFF_DUALR2), 0)
         self.assertNotEqual(check.board_inputs(kinds.SONOFF_DUALR2)["buttons"][0], 0)
         self.assertEqual(check.sonoff_button(kinds.SONOFF_S20), check.board_inputs(kinds.SONOFF_S20)["buttons"][0])
+        # The TX two-gang's touch panel 1, its Button1, is the pin that build switches relay 1 from.
+        self.assertEqual(check.sonoff_button(kinds.SONOFF_TX2C), check.board_inputs(kinds.SONOFF_TX2C)["buttons"][0])
         with mock.patch.object(check, "STATS_DEVICE", kinds.SONOFF_DUALR2), \
                 mock.patch.object(check.state_board, "buttons") as buttons:
             buttons.return_value.press.side_effect = lambda pin, held: None

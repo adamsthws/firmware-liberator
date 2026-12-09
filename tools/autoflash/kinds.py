@@ -861,6 +861,18 @@ SONOFF_DUALR2 = replace(SONOFF_S20, key="sonoff-dualr2", name="Sonoff Dual R2", 
                         product=re.compile(r"DUALR2"), stock_model="PSF-B04-GL", example_product_model="DUALR2",
                         tasmota_gpio=(160, 1, 0, 1, 0, 225, 161, 32, 224, 320, 0, 0, 0, 0),
                         push_button_switches=True)
+# The TX series two-gang touch wall switch, eWeLink's product model TX2C
+# (devices/sonoff-tx2c/): reporting PSF-B04-GL 3.8.0, the name the Dual R2's
+# firmware, FWSWES-0485, calls itself, told apart by its product model
+# alone. Its pins are Blakadder's templates' for the TX two-gang (T0 to T3),
+# in Tasmota's TEMPLATES.md too, as Tasmota's own Sonoff T1 2CH module has
+# them: touch panel 1 GPIO0, touch panel 2 GPIO9, relays GPIO12 and GPIO5,
+# LED GPIO13 (inverted), GPIO1-3 free. Those are the buttons and relays that
+# firmware's four-channel build switches first. No source names the product
+# model TX2C: that it is the TX two-gang they describe is read from its name.
+SONOFF_TX2C = replace(SONOFF_S20, key="sonoff-tx2c", name="Sonoff TX 2-gang", short="TX2C",
+                      product=re.compile(r"TX2C"), stock_model="PSF-B04-GL", example_product_model="TX2C",
+                      tasmota_gpio=(32, 1, 1, 1, 0, 225, 33, 0, 224, 320, 0, 0, 0, 0))
 
 
 def _sonoff_m5(gang: int, gpio: tuple[int, ...]) -> Kind:
@@ -907,7 +919,8 @@ EVERY = (SONOFF_S60, SONOFF_S61, SONOFF_POW_ELITE, SONOFF_POW_ELITE_20A, SONOFF_
          SONOFF_TX1C,
          SONOFF_BASIC2,
          SONOFF_PS16,
-         SONOFF_S55R1)
+         SONOFF_S55R1,
+         SONOFF_TX2C)
 # Every kind the tool converts.
 READY = tuple(kind for kind in EVERY if kind.ready)
 # Being worked on: not converted yet. For the emulator, this variable has the

@@ -64,6 +64,9 @@ What was found out about one device is kept with its files, in its
 - [Sonoff S55](../devices/sonoff-s55r1/research.md): its Sonoff firmware,
   the S26R2's, what sources say of the device and its pins, and its check
   in the ESP8266 emulator, on 3.8.2 and on 3.5.0.
+- [Sonoff TX 2-gang](../devices/sonoff-tx2c/research.md): its Sonoff
+  firmware, the Dual R2's, what sources say of the device and its pins, and
+  its check in the ESP8266 emulator, on 3.8.2 and on 3.5.1.
 
 The emulators most of it was found with are described in
 [emulator.md](emulator.md) and

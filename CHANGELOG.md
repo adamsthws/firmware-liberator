@@ -242,6 +242,13 @@ check.
   published; no 3.3.0, the version it reports, was run. Its pins are Blakadder's
   template for the S55; that the `S55R1` is that S55 is read from its name
   ([its page](devices/sonoff-s55r1/README.md#where-it-stops)).
+- The Sonoff TX 2-gang (eWeLink's `TX2C`), a two-gang touch wall switch, is
+  now **Readout wanted**, read out as the Dual R2 is, on its Sonoff firmware
+  (`PSF-B04-GL`). Shown in the emulator with that firmware's 3.8.2, on an
+  S26R2's published flash, and with a 3.5.1 of that build, a two-gang wall
+  switch's; no 3.8.0, the version it reports, was run. Its pins are
+  Blakadder's templates for the TX two-gang; that the `TX2C` is that switch
+  is read from its name ([its page](devices/sonoff-tx2c/README.md#where-it-stops)).
 - The Sonoff Dual R3 is now **Supported**: two real ones, with the CSE7761
   meter, were converted to ESPHome and reported, one in motor mode, which the
   tool carried across, and another to Tasmota. The go-ahead before a run's

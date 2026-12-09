@@ -85,10 +85,32 @@ class KnownByTests(unittest.TestCase):
             with self.subTest(product):
                 self.assertIs(kinds.for_account(product, "PSF-B04-GL", among=kinds.EVERY), kinds.SONOFF_DUALR2)
                 self.assertIs(kinds.for_account(product, "", among=kinds.EVERY), kinds.SONOFF_DUALR2)
-        for other in ("4CHPROR2", "4CHPROR3", "TX2C", "IFAN02", "DUALR2X", "", "OTHER"):
+        for other in ("4CHPROR2", "4CHPROR3", "IFAN02", "DUALR2X", "", "OTHER"):
             with self.subTest(other):
                 self.assertIsNone(kinds.for_account(other, "PSF-B04-GL", among=kinds.EVERY))
+        self.assertIs(kinds.for_account("TX2C", "PSF-B04-GL", among=kinds.EVERY), kinds.SONOFF_TX2C)
         self.assertNotIn(kinds.SONOFF_DUALR2, kinds.READY)
+
+    def test_the_tx2c_is_its_kind_by_its_product_model_alone(self):
+        # Its firmware calls itself PSF-B04-GL, the Dual R2's: only its product
+        # model says it is the TX two-gang.
+        kind = kinds.SONOFF_TX2C
+        for product in ("TX2C", "tx2c"):
+            for stock in ("PSF-B04-GL", ""):
+                with self.subTest(product=product, stock=stock):
+                    self.assertIs(kinds.for_account(product, stock, among=kinds.EVERY), kind)
+        self.assertTrue(kind.product_model_decides)
+        self.assertNotIn(kind, kinds.READY)
+        self.assertIsNone(kinds.for_account("TX2C", "PSF-B04-GL"))
+        # The one-gang is a kind of its own, on PSF-B01-GL, whatever it reports.
+        self.assertIs(kinds.for_account("TX1C", "PSF-B04-GL", among=kinds.EVERY), kinds.SONOFF_TX1C)
+        # The three-gang (SonoffLAN's TX3C), the earlier T1 two-gang as the
+        # Homey eWeLink app names it ("T1 2C"), the TX two-gangs' item numbers
+        # as Blakadder's templates give them, and the TX Ultimate two-gang.
+        for other in ("TX3C", "TX2CX", "T1 2C", "T0EU2C", "T1EU2C", "T2EU2C", "T3EU2C", "T2UK2C", "T2T3US",
+                      "T0US", "T5-2C-86", "T5-2C-120"):
+            with self.subTest(other):
+                self.assertIsNone(kinds.for_account(other, "PSF-B04-GL", among=kinds.EVERY))
 
     def test_the_devices_on_psf_b01_gl_are_told_apart_by_their_product_model(self):
         # Readouts show other devices' firmware calling itself PSF-B01-GL too
@@ -109,7 +131,7 @@ class KnownByTests(unittest.TestCase):
             self.assertNotIn(kind, kinds.READY)
             self.assertIsNone(kinds.for_account(kind.example_product_model, kind.stock_model))
         for other in ("0185", "S26R2X", "BASICR2X", "BASIC2X", "BASIC", "BASIC_R3", "BASICRF_R3", "BASICR3",
-                      "TX1CX", "TX2C", "PS-16X", "PS16", "PS-16-DZ", "PS-16-M", "PS-16-NE", "PS-16-WPE",
+                      "TX1CX", "TX3C", "PS-16X", "PS16", "PS-16-DZ", "PS-16-M", "PS-16-NE", "PS-16-WPE",
                       "S55", "S55R1X", "S55TPB", "S55TPD", "S55TPE", "S55TPF", "S55TPG", "S55TPI", "", "OTHER"):
             with self.subTest(other):
                 self.assertIsNone(kinds.for_account(other, "PSF-B01-GL", among=kinds.EVERY))
@@ -139,6 +161,9 @@ class KnownByTests(unittest.TestCase):
             # The Dual R2 is wired as its own module, its header's switches push
             # buttons, on another build of 3.8.2 (PSF-B04-GL).
             (kinds.SONOFF_DUALR2, kinds.SONOFF_S20, {"tasmota_gpio", "stock_model", "push_button_switches"}),
+            # The TX two-gang, on the Dual R2's firmware (PSF-B04-GL), wired as
+            # Blakadder's TX two-gang templates: its touch panels buttons.
+            (kinds.SONOFF_TX2C, kinds.SONOFF_S20, {"tasmota_gpio", "stock_model"}),
         )
         for kind, base, own in made_from:
             with self.subTest(kind.key):
@@ -152,6 +177,12 @@ class KnownByTests(unittest.TestCase):
         # GPIO4 free where the S20's leaves GPIO2.
         self.assertEqual(json.loads(kinds.SONOFF_S55R1.tasmota_template())["GPIO"],
                          [32, 1, 0, 1, 1, 0, 0, 0, 224, 320, 0, 0, 0, 0])
+
+    def test_the_tx2cs_template_is_the_one_tasmota_publishes_for_it(self):
+        # Blakadder's templates for the TX T0 to T3 EU two-gang, as Tasmota
+        # 16.0.0's TEMPLATES.md carries them: Tasmota's Sonoff T1 2CH module's pins.
+        self.assertEqual(json.loads(kinds.SONOFF_TX2C.tasmota_template())["GPIO"],
+                         [32, 1, 1, 1, 0, 225, 33, 0, 224, 320, 0, 0, 0, 0])
 
     def test_the_product_model_decides_across_kinds(self):
         # Another kind's firmware name does not beat the product model's kind.
