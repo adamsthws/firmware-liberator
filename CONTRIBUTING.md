@@ -361,6 +361,13 @@ happens and why, and names where to look for the rest.
   a test holding it to the code's.
 - **Comments sit beside what they explain**, so a change to one is made with
   the other in view.
+- **Write so the next change needs no edit elsewhere.** Where a comment, a
+  test's name or a page speaks of a group - devices on one firmware, kinds
+  of one family, steps the suites share - say what its members have in
+  common, or name what lists them, rather than counting or listing them:
+  then adding or changing a member leaves the rest true. Where two things
+  must stay alike, keep them in one place, or have a test hold them
+  together, so they cannot drift apart unnoticed.
 
 The most common way a page goes stale is a rename, so
 `tests/repo/test_layout.py` fails when a page names, in backticks, a path
