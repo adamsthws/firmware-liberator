@@ -17,9 +17,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "Review fixed (29b2feb3d, 937573103, on main 5d5b7c289): release claim narrowed to 'share one release where their offers agree'; counts and kind lists out of prose (name RELEASES instead); shared-firmware test names and kind.stock_model in place of literals; PSF_* beside PSA_*; adding-a-device.md says where an ESP8266 kind's release goes. Test copy bytes unchanged. Suite 7616 OK on each commit. Next: rebase onto main and land (held: user asked for a pause until 03:41).",
+      "timestamp": "2026-12-09T01:31:55Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "S26R2: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-08T22:39:22Z"
+  "updated_at": "2026-12-09T01:31:55Z"
 }
