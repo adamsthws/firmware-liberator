@@ -2,6 +2,8 @@
   "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-09T00:32:37Z",
+  "close_reason": "landed with proof",
   "created": "2026-12-08T20:26:05Z",
   "description": "SV (devices/sonoff-sv/), firmware model PSA-B01-GL; first-stage readouts showed version 3.8.2. The S20's own firmware model and version, whose readout is already proven in the emulator: only eWeLink's product model tells them apart. Steps: a test copy for the ESP8266 emulator (its Sonoff app on a donor flash, as the S26R2's runs; the update file eWeLink offered it is held from first-stage readouts), a kind in kinds.py with status readout-wanted and product_model_decides where its firmware model is shared, a readout run in the emulator that leaves it on its Sonoff firmware, its page and README row moved off devices/listed.json. Done when: its status is readout-wanted, its readout proven in the emulator, with tests.",
   "id": "fw-liberator-xq7.9",
@@ -21,7 +23,7 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "SV: Readout wanted, its readout proven in the emulator",
   "type": "task",
   "updated_at": "2026-12-09T00:32:37Z"
