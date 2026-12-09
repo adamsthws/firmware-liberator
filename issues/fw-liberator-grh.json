@@ -65,11 +65,15 @@
     {
       "text": "2026-12-09: follow-ups opened with the maintainer's approval: fw-liberator-jve (ESP8266 update route; the attended 'update' cell's NOT_YET names it), fw-liberator-5aj (no-backup way back's fault scenarios). The outdated mis-call is fixed inside grh in its own commit. Plan final; building next.",
       "timestamp": "2026-12-09T10:44:53Z"
+    },
+    {
+      "text": "2026-12-09: build round A started on branch esp8266-fault-suite (from 08ab25e60): plan commits 1-7 plus the outdated-route fix; round B (attended engine, coverage) follows.",
+      "timestamp": "2026-12-09T10:45:26Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-09T10:44:53Z"
+  "updated_at": "2026-12-09T10:45:26Z"
 }
