@@ -4,6 +4,7 @@
     "fw-liberator-xq7.1"
   ],
   "blocks": [],
+  "closed_at": "2026-12-09T11:55:32Z",
   "created": "2026-12-08T20:26:04Z",
   "description": "BASICR2 (devices/sonoff-basicr2/), firmware model PSF-B01-GL; first-stage readouts showed version 3.5.1 and 3.7.6. Steps: a test copy for the ESP8266 emulator (its Sonoff app on a donor flash, as the S26R2's runs; the update file eWeLink offered it is held from first-stage readouts), a kind in kinds.py with status readout-wanted and product_model_decides where its firmware model is shared, a readout run in the emulator that leaves it on its Sonoff firmware, its page and README row moved off devices/listed.json. Done when: its status is readout-wanted, its readout proven in the emulator, with tests.",
   "id": "fw-liberator-xq7.3",
@@ -23,7 +24,7 @@
     }
   ],
   "priority": 3,
-  "status": "in_progress",
+  "status": "closed",
   "title": "BASICR2: Readout wanted, its readout proven in the emulator",
   "type": "task",
   "updated_at": "2026-12-09T11:55:32Z"
