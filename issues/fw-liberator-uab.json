@@ -31,11 +31,15 @@
     {
       "text": "Proved at 3f55f94e2 (docs only since the run): whole ESP8266 check for sonoff-s20, sonoff-s26 and sonoff-sv each 10 PASS, 0 FAIL, kept copies starting; broken _seal caught at the copy step's seal guard ('the kept copy starts on no chip'), and with that guard bypassed the boot judge reported 'restarted 2 times'; full suite 7763 OK. Ready to land (held: user asked for a pause until 03:41).",
       "timestamp": "2026-12-09T01:47:32Z"
+    },
+    {
+      "text": "Landed: main 83f360b1c (suite 7785 OK on the rebased tip).",
+      "timestamp": "2026-12-09T09:40:08Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 scrubbed readout copy starts in the emulator",
   "type": "task",
-  "updated_at": "2026-12-09T01:47:32Z"
+  "updated_at": "2026-12-09T09:40:08Z"
 }
