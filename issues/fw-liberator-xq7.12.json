@@ -10,9 +10,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "Built as 45bb93880 (4chpror3-readout): SONOFF_4CHPROR3 on PSF-B04-GL, pins SOURCED (Blakadder sonoff_4CHPROR3 30d9c9b1, Tasmota 16.0.0 TEMPLATES.md 'Sonoff 4CHPROR3', NotEnoughTech R3 article July 2020; ESPHome only has an R2 page, same pins): buttons GPIO0/9/10/14, relays GPIO12/5/4/15, LED GPIO13 inverted. ESP drives the relays; an STM32 reads the 433 MHz radio (how it reaches the ESP: no source). Checks: 3.8.2 on the S26R2 donor and the 4CH Pro's public 3.4.1 (names no model; needed flash.with_stores model= so the test copy's factory record names PSF-B04-GL): ten of ten each. Concern for review: ESPHOME_SAVED_ENTITIES raised 4 -\u003e 8 shrinks the identity room from 272 to 240 bytes for EVERY ESP8266 kind, and a scrub test's record was trimmed to fit; per-kind room preferred.",
+      "timestamp": "2026-12-09T18:42:39Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "4CHPROR3: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-09T17:39:45Z"
+  "updated_at": "2026-12-09T18:42:39Z"
 }
