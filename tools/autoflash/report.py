@@ -457,6 +457,14 @@ ONLINE_WAIT = 180.0
 ANSWER_WAIT, ANSWER_EVERY = 240.0, 3.0
 
 
+# Logged where no meter can show that a relay the firmware says switched
+# really did. A BASICR4 converted through 3.3.0's interim Tasmota had a relay
+# that answered but did not click until its power was cut (GitHub issue #36);
+# not on the screen, as a run since 4.0.0 takes no Tasmota on the way.
+UNSEEN_RELAY = ("No meter can show the relay switched. If it does not switch its load, "
+                "switch the device off for a few seconds, then on again.")
+
+
 def describe_hardware(switched: bool, restored: bool,
                       on: dict[str, Any] | None, off: dict[str, Any] | None, metered: bool = True) -> dict[str, str]:
     """The report's Relay and Power meter lines, from the relay's
@@ -487,6 +495,8 @@ def describe_hardware(switched: bool, restored: bool,
     else:
         relay = "switches (meter unchanged)"
     if not metered:
+        if relay == RELAY_SWITCHES:
+            output.log_only(UNSEEN_RELAY)
         return {"Relay": relay}
     return {
         "Relay": relay,

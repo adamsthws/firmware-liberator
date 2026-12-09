@@ -400,6 +400,16 @@ class DescribeHardwareTests(unittest.TestCase):
         self.assertEqual(report.describe_hardware(True, True, {"Voltage": 238, "Power": 40}, None),
                          {"Relay": report.RELAY_SWITCHES, "Power meter": "on: 238 V, 40 W; off: no reading"})
 
+    def test_a_relay_no_meter_can_see_has_the_log_say_to_switch_it_off_and_on(self):
+        with mock.patch.object(report.output, "log_only") as logged:
+            self.assertEqual(report.describe_hardware(True, True, None, None, metered=False),
+                             {"Relay": report.RELAY_SWITCHES})
+        logged.assert_called_once_with(report.UNSEEN_RELAY)
+        with mock.patch.object(report.output, "log_only") as logged:
+            report.describe_hardware(True, True, {"Voltage": 239, "Power": 0}, {"Voltage": 0, "Power": 0})
+            report.describe_hardware(True, False, None, None, metered=False)
+        logged.assert_not_called()
+
     def test_a_relay_that_does_not_follow_the_command_is_reported(self):
         result = report.describe_hardware(True, False, None, None)
         self.assertEqual(result["Relay"], "did not switch")
