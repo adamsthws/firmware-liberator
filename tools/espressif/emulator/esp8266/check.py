@@ -8,10 +8,9 @@ emulator's.
     AUTOFLASH_ESP8266_EMU_FLASH_DEVICE=KEY tools/espressif/emulator/esp8266/check.py [--instances N,M]
 
 The device KEY (tools/autoflash/kinds.py, an ESP8266 one; the S20 when not
-given), on the Sonoff app published for its model (flash.py --device:
-the S20's, S26's and SV's 3.8.2), written over the S26R2's in the test flash
-the emulator builds from files others publish; the S20 on the user1 file
-AUTOFLASH_ESP8266_EMU_APP names (APP_SETTING), the same app as an eWeLink
+given), on the Sonoff app published for its model (flash.py --device,
+RELEASES), written into the S26R2's flash the emulator builds from files
+others publish; the S20 on the user1 file AUTOFLASH_ESP8266_EMU_APP names (APP_SETTING), the same app as an eWeLink
 offer to an S20 gives it, without which its check stops before anything
 starts (NO_APP). Its account at the stub names its product as eWeLink names
 it (AUTOFLASH_ESP8266_EMU_FLASH_DEVICE), and the stub offers it that

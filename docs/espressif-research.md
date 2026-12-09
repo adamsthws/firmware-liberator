@@ -1513,7 +1513,8 @@ the same names: FlashDumps' `eWeLink_Sonoff_Basic_R2_ESP8285_1mb.bin`
 is a Basic R2's whole flash on 3.7.6 of `FWSW-0185`, and its
 `eWeLink_Sonoff-Touch-EUC1_(FWSW-0185)_ESP8266_v3.5.0_user1.bin`, a Touch's
 3.5.0, names `PSF-B01-GL` too. FlashDumps' `Sonoff_S26.bin` itself is on
-3.5.1, waiting to be paired.
+3.5.1, waiting to be paired
+([the S26R2's research](../devices/sonoff-s26r2/research.md#its-flash)).
 
 ### The chip seal (ESP8266)
 

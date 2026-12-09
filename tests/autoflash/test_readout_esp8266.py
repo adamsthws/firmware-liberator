@@ -215,9 +215,11 @@ class ReadoutTests(unittest.TestCase):
         said = " ".join(str(call.args) for call in readout_esp8266.output.say.call_args_list)
         self.assertIn(readout_esp8266.cannot(None), said)
 
-    def test_a_device_sharing_the_s20s_firmware_is_read_in_full_as_its_own_kind(self):
-        # The S26, S26R1 and SV run the S20's PSA-B01-GL: eWeLink's product model says which it is.
-        for product, kind in (("S26", kinds.SONOFF_S26), ("S26R1", kinds.SONOFF_S26), ("SV", kinds.SONOFF_SV)):
+    def test_a_device_on_a_shared_firmware_is_read_in_full_as_its_own_kind(self):
+        # The S26, S26R1 and SV run the S20's PSA-B01-GL, the S26R2 another
+        # firmware some others share: eWeLink's product model says which it is.
+        for product, kind in (("S26", kinds.SONOFF_S26), ("S26R1", kinds.SONOFF_S26), ("SV", kinds.SONOFF_SV),
+                              ("S26R2", kinds.SONOFF_S26R2)):
             with self.subTest(product):
                 self.events = []
                 start_run(self)

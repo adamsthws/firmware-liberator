@@ -757,8 +757,8 @@ SONOFF_S20 = Kind(
 
 # The original S26 and the S26R1, one page (devices/sonoff-s26/): the S20's
 # firmware, model and version, and Tasmota's same Sonoff S2X module, on a page
-# and a status of its own. Not the S26R2, whose firmware is another
-# (PSF-B01-GL): a product model is matched whole.
+# and a status of its own. Not the S26R2 (SONOFF_S26R2), whose firmware is
+# another (PSF-B01-GL): a product model is matched whole.
 SONOFF_S26 = replace(SONOFF_S20, key="sonoff-s26", name="Sonoff S26", short="S26", product=re.compile(r"S26(R1)?"),
                      example_product_model="S26")
 # The SV, a relay board for low-voltage DC (devices/sonoff-sv/): the S20's
@@ -767,6 +767,14 @@ SONOFF_S26 = replace(SONOFF_S20, key="sonoff-s26", name="Sonoff S26", short="S26
 # GPIO1, 3, 4, 5 and 14 and the ADC free.
 SONOFF_SV = replace(SONOFF_S20, key="sonoff-sv", name="Sonoff SV", short="SV", product=re.compile(r"SV"),
                     example_product_model="SV", tasmota_gpio=(32, 1, 0, 1, 1, 1, 0, 0, 224, 320, 1, 0, 0, 1))
+# The S26R2, an ESP8285 (devices/sonoff-s26r2/): another build of Sonoff's
+# 3.8.2 (FWSW-0185, the Basic R2's and S26's file), whose firmware calls itself
+# PSF-B01-GL, as other devices' does: eWeLink's product model alone says it is
+# an S26R2. Its pins are the S20's: Blakadder's Sonoff S26R2 template
+# (Tasmota's Sonoff S2X module), button GPIO0, relay GPIO12, LED GPIO13
+# (inverted), GPIO1-3 free.
+SONOFF_S26R2 = replace(SONOFF_S20, key="sonoff-s26r2", name="Sonoff S26R2", short="S26R2",
+                       product=re.compile(r"S26R2"), stock_model="PSF-B01-GL", example_product_model="S26R2")
 
 
 def _sonoff_m5(gang: int, gpio: tuple[int, ...]) -> Kind:
@@ -806,7 +814,8 @@ SONOFF_M5_3C = _sonoff_m5(3, (33, 0, 0, 0, 32, 576, 0, 0, 0, 0, 0, 34, 0, 0, 0, 
 # Every kind, the S60 first.
 EVERY = (SONOFF_S60, SONOFF_S61, SONOFF_POW_ELITE, SONOFF_POW_ELITE_20A, SONOFF_POWR316, SONOFF_POWCT,
          SONOFF_TH_ELITE, SONOFF_TH_ELITE_16A, SONOFF_DUALR3, SONOFF_BASIC_1GS, SONOFF_WS01, SONOFF_NSPANEL,
-         SONOFF_BASICR4, SONOFF_MINIR4, SONOFF_M5_1C, SONOFF_M5_2C, SONOFF_M5_3C, SONOFF_S20, SONOFF_S26, SONOFF_SV)
+         SONOFF_BASICR4, SONOFF_MINIR4, SONOFF_M5_1C, SONOFF_M5_2C, SONOFF_M5_3C, SONOFF_S20, SONOFF_S26, SONOFF_SV,
+         SONOFF_S26R2)
 # Every kind the tool converts.
 READY = tuple(kind for kind in EVERY if kind.ready)
 # Being worked on: not converted yet. For the emulator, this variable has the

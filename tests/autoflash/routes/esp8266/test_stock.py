@@ -63,7 +63,18 @@ class FromStockTests(Esp8266TestCase):
         self.assertEqual(weighed.call_args.args[4](),
                          stock.join.Transfer(max(map(len, files.values())), helper_steps.DELIVERY_WAIT))
 
+    def test_b1_knows_the_s26r2_by_its_account_record(self):
+        # Its firmware calls itself PSF-B01-GL, as other devices' does: its product model says which.
+        ctx = self.context(device_kind=None)
+        ctx.account_devices = lambda: [{**self.DEVICE, "productModel": "S26R2", "extra": {"model": "PSF-B01-GL"}}]
+        records.remember_device(MAC, ewelink_id="1001234abc")
+        with mock.patch.object(stock.prompts, "section"):
+            result = stock.step_identify(ctx)
+        self.assertEqual((result["model"], result["product"]), ("PSF-B01-GL", "S26R2"))
+        self.assertEqual(ctx.state.input("device_kind"), kinds.SONOFF_S26R2.key)
+
     def test_b1_turns_down_a_model_it_does_not_convert(self):
+        # A product no kind names, on the S26R2's firmware: another of its group, never taken for it.
         ctx = self.context(device_kind=None)
         ctx.account_devices = lambda: [{**self.DEVICE, "productModel": "OTHER", "extra": {"model": "PSF-B01-GL"}}]
         records.remember_device(MAC, ewelink_id="1001234abc")
@@ -105,6 +116,36 @@ class FromStockTests(Esp8266TestCase):
                 self.assertRaisesRegex(errors.Abort, "PSA-B01-GL, which this tool does not convert yet"):
             stock.step_identify(ctx)
         self.assertIsNone(ctx.state.input("device_kind"))
+
+    def test_b1_turns_down_an_s26r2_while_its_kind_is_not_ready(self):
+        self.assertFalse(kinds.SONOFF_S26R2.ready)
+        ctx = self.context(device_kind=None)
+        ctx.account_devices = lambda: [{**self.DEVICE, "productModel": "S26R2", "extra": {"model": "PSF-B01-GL"}}]
+        records.remember_device(MAC, ewelink_id="1001234abc")
+        with mock.patch.object(kinds, "ALL", kinds.READY), mock.patch.object(stock.prompts, "section"), \
+                self.assertRaisesRegex(errors.Abort, "PSF-B01-GL, which this tool does not convert yet"):
+            stock.step_identify(ctx)
+        self.assertIsNone(ctx.state.input("device_kind"))
+
+    def test_b2_sends_an_s26r2_on_another_firmware_nothing(self):
+        # Product S26R2 finds its kind whatever the firmware calls itself: one
+        # that calls itself an S20's is another firmware, and is sent nothing.
+        ctx = self.context(device_kind=kinds.SONOFF_S26R2.key, stock_version="3.8.2")
+        ctx.account_device = mock.Mock(device_id="1001234abc")
+        device = {**self.DEVICE, "productModel": "S26R2"}
+        ctx.account_devices = lambda: [device]
+
+        def deliver(**kwargs):
+            kwargs["check_device"](device, "PSA-B01-GL")
+            raise AssertionError("sent")
+
+        with mock.patch.object(helper_steps.firewall, "choose_port", return_value=8088), \
+                mock.patch.object(helper_steps.firewall, "ensure_firewall"), \
+                mock.patch.object(helper_steps.output, "say"), \
+                mock.patch.object(ota_push, "deliver", side_effect=deliver), \
+                self.assertRaisesRegex(helper_steps.EwelinkError, "the device's model is PSA-B01-GL, not the "
+                                                                  "Sonoff S26R2's PSF-B01-GL"):
+            stock.step_push(ctx)
 
     def test_b2_offers_each_app_slot_its_own_link_through_ewelink(self):
         ctx = self.context(stock_version="3.8.2")

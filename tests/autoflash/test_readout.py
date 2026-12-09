@@ -1606,23 +1606,24 @@ class ChooseTests(unittest.TestCase):
         self.assertTrue(readout.reads_out(record("NEWTHING", kinds.SONOFF_S60.stock_model)))
         self.assertFalse(readout.reads_out(DEVICE))
 
-    def test_a_device_on_the_s20s_firmware_is_read_out_whole_only_as_a_kind_its_product_names(self):
-        # Readouts sent in show the S26, S26R1 and SV with PSA-B01-GL too: each
-        # is read out whole as its own kind, by its product model; another
-        # product on that firmware gets no whole readout and no reader.
+    def test_a_device_on_a_shared_firmware_is_read_out_whole_only_as_a_kind_its_product_names(self):
+        # Readouts sent in show the S26, S26R1 and SV with PSA-B01-GL too, and
+        # other devices with the S26R2's PSF-B01-GL: each kind is read out
+        # whole by its product model; another product on that firmware gets no
+        # whole readout and no reader.
         from tools.autoflash import kinds
         name = SimpleNamespace(name=kinds.SONOFF_S20.wrapper_model)
         for product, kind in (("S20", kinds.SONOFF_S20), ("S26", kinds.SONOFF_S26), ("S26R1", kinds.SONOFF_S26),
-                              ("SV", kinds.SONOFF_SV)):
+                              ("SV", kinds.SONOFF_SV), ("S26R2", kinds.SONOFF_S26R2)):
             with self.subTest(product):
-                device = record(product, kinds.SONOFF_S20.stock_model)
+                device = record(product, kind.stock_model)
                 self.assertIs(readout.kind_of(device), kind)
                 self.assertTrue(readout.reads_out(device))
                 self.assertTrue(readout.whole_readout(kind, name))
                 # Not once its status no longer wants a readout.
                 with mock.patch.dict(kinds.STATUSES, {kind.key: kinds.Status.NOT_SUPPORTED}):
                     self.assertFalse(readout.reads_out(device))
-        for product, stock in (("OTHER", kinds.SONOFF_S20.stock_model), ("OTHER", "PSF-B01-GL")):
+        for product, stock in (("OTHER", kinds.SONOFF_S20.stock_model), ("OTHER", kinds.SONOFF_S26R2.stock_model)):
             with self.subTest(stock):
                 device = record(product, stock)
                 listed = readout.kind_of(device)

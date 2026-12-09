@@ -75,11 +75,12 @@ class KindTests(unittest.TestCase):
         self.assertIsNone(firmware.kind_of("E32-2SW-P0", ""))
 
     def test_a_device_on_a_shared_firmware_by_its_product_model_alone_not_by_the_name(self):
-        # The S26, S26R1 and SV's firmware calls itself an S20's: only the
-        # product model says which device it is.
+        # The S26, S26R1 and SV's firmware calls itself an S20's, and other
+        # devices' the S26R2's: only the product model says which device it is.
         from tools.autoflash import kinds
         from tools.ewelink.stub_cloud import firmware
-        own = (("S20", kinds.SONOFF_S20), ("S26", kinds.SONOFF_S26), ("SV", kinds.SONOFF_SV))
+        own = (("S20", kinds.SONOFF_S20), ("S26", kinds.SONOFF_S26), ("SV", kinds.SONOFF_SV),
+               ("S26R2", kinds.SONOFF_S26R2))
         for product, kind in own:
             with self.subTest(product):
                 self.assertIs(firmware.kind_of(kind.stock_model, product), kind)

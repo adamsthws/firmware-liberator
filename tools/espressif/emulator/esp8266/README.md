@@ -102,9 +102,10 @@ devices'. Nothing of Sonoff's or of the donor's is in this repository:
   SDK's parameters at the top. It ran 3.5.1 from user1, waiting to be paired.
 - **The app** in its user1 slot is Sonoff's 3.8.2 for its model
   (`PSF-B01-GL`), from FlashDumps' published update files, the rest of the
-  slot erased. `--device KEY` (`AUTOFLASH_ESP8266_EMU_FLASH_DEVICE` to
+  slot erased: the S26R2's own, which `--device sonoff-s26r2` writes too.
+  `--device KEY` (`AUTOFLASH_ESP8266_EMU_FLASH_DEVICE` to
   `esp8266-emu.sh flash`) writes the 3.8.2 published for that device's model
-  there instead (`RELEASES` in `flash.py`): for the S20 that is the file
+  there (`RELEASES` in `flash.py`): for the S20 that is the file
   FlashDumps publishes as the S26R1's and SV's, byte for byte the one eWeLink
   offers an S20. `--app USER1` (`esp8266-emu.sh flash --app`) writes a file
   of yours. Either way the factory record names the model that app names
@@ -157,6 +158,7 @@ On the patches as they are now (26 November 2026):
 | The S26's and the SV's 3.8.2, the S20's as FlashDumps publishes it for the S26R1 and SV, their account naming product `S26` or `SV`: their emulator checks (`emulator_check.py sonoff-s26`, `sonoff-sv`) | each check run whole (8 December 2026): the device read out first, then converted to Tasmota and back on one emulator and to ESPHome and back on another, as the S20's, each way passing, its button switching its relay on every firmware it ends on; the readout way as it ran ([S26](../../../../devices/sonoff-s26/research.md#in-the-emulator), [SV](../../../../devices/sonoff-sv/research.md#in-the-emulator)) |
 | The S20's 3.8.2 on the test flash, put through the readout's scrub (`esp8266_scrub.py`) | byte for byte on the instance's chip: restarts after `factory?` over and over, its chip seal naming another chip; on a chip with the made-up MAC (`run --otp-mac`): starts once and puts its Wi-Fi up as that MAC; made the instance's device (`flash --readout`): starts on the instance's chip (8 and 9 December 2026) |
 | The S20's, the S26's and the SV's emulator checks, with the readout's kept copy started on the chip it is sealed for (`copy_problem`) | each check run whole (9 December 2026), the S20 on its own 3.8.2: the readout way, the Tasmota way and the ESPHome way each passing (10 results, none failing), the kept copy starting once and reaching `mode : sta` as the made-up MAC, the exit status 0; with the scrub's seal made to keep the device's word the step failed (`the kept copy starts on no chip`), and with that test left out, on its restarting twice (`the kept copy restarted 2 times as Sonoff's firmware started`) |
+| The S26R2's own 3.8.2 on its own public flash, its account naming product `S26R2`: its emulator check (`emulator_check.py sonoff-s26r2`) | run whole (9 December 2026), its exit status 0: the device read out first, then converted to Tasmota and back on one emulator and to ESPHome and back on another, each way passing, its button switching its relay on every firmware it ends on; the readout way as it ran ([S26R2](../../../../devices/sonoff-s26r2/research.md#in-the-emulator)) |
 | This project's helper 5.0.0, sent the S26R2 as `esp8266-emu.sh upgrade` sends an update (`helper_check.py`) | starts from user2, joins the home Wi-Fi 3.8.2 saved; with the router off raises its own network after its window, tries the home network again only once the station has left it, a whole retry period's time later and more, and joins it with the router back, surveying its one access point once for that try (1 December 2026) |
 
 The emulated CPU runs about 11 million instructions a second on one core of
@@ -199,10 +201,11 @@ The device runs the 3.8.2 published for its model (`flash.py --device`),
 and the S20 the user1 file `AUTOFLASH_ESP8266_EMU_APP` names, without which
 its check stops before it starts, though the same file is published and
 `flash.py --device sonoff-s20` builds the S20's test copy from it. The S26R2's 3.8.2, which the test flash
-runs, cannot stand in: it calls itself `PSF-B01-GL`, and the tool sends an
-S20's installer only to firmware that calls itself an S20 (`PSA-B01-GL`): a
-check on it stopped at B2 for that (2 December 2026). The device's account
-at the stub names its product as eWeLink names it
+runs with no device named, cannot stand in for the S20's: it calls itself
+`PSF-B01-GL`, and the tool sends an S20's installer only to firmware that
+calls itself an S20 (`PSA-B01-GL`): a check on it stopped at B2 for that
+(2 December 2026). It is the S26R2's own, which its check runs. The
+device's account at the stub names its product as eWeLink names it
 (`flash.py --stub-device --device`), and the stub offers it that same
 release (`offer`), as eWeLink offers a device its own firmware, so its
 readout holds the offered files as a real one's does. Each emulator's test

@@ -1188,15 +1188,14 @@ switch the device and its home Wi-Fi as `beken-emu.sh`'s do
 The tool there takes the S20, which it does not convert on a real device yet
 (`AUTOFLASH_NOT_READY_YET`).
 
-**Its device.** The test flash runs the S26R2's 3.8.2, which no kind the
-tool knows has. `AUTOFLASH_ESP8266_EMU_FLASH_DEVICE=KEY` names the device it
-is instead: `esp8266-emu.sh flash` writes the Sonoff app published for its
-model over it (the S20's 3.8.2, which FlashDumps publishes under the S26R1's
-and SV's name), and the stub's account names its product as eWeLink names
-it, as the tool sends a device's installer only to firmware that calls itself
-that device. `--app USER1` writes another file instead. The emulator check
-does both, the S20's still taking its app from `AUTOFLASH_ESP8266_EMU_APP`
-([for now](#known-gaps-esp8266)):
+**Its device.** The test flash is an S26R2's, on its own 3.8.2.
+`AUTOFLASH_ESP8266_EMU_FLASH_DEVICE=KEY` names the device it is:
+`esp8266-emu.sh flash` writes the Sonoff app published for its model over
+it (`RELEASES` in `flash.py`), and the stub's account names its product as
+eWeLink names it, as the tool sends a device's installer only to firmware
+that calls itself that device. `--app USER1` writes another file instead.
+The emulator check does both, the S20's still taking its app from
+`AUTOFLASH_ESP8266_EMU_APP` ([for now](#known-gaps-esp8266)):
 
 ```sh
 AUTOFLASH_ESP8266_EMU_APP=captures/s20-user1.bin .venv/bin/python -I tools/repo/emulator_check.py sonoff-s20
@@ -1234,7 +1233,7 @@ kind.
   `flash --device sonoff-s20` builds the S20's test copy from it: until its
   check does too, CI cannot run it.
 - **A Linux computer only,** as the Beken emulator's.
-- **One flash.** The S26R2's public dump; FlashDumps' others (the Mini R2,
-  POW R2, TH and Dual R2) are not tried yet, and no dump of an S20, an
-  original S26, an S26R1 or an SV is published (their 3.8.2 runs on the
+- **One flash.** The S26R2's public dump; FlashDumps' others (the Basic R2,
+  Mini R2, POW R2, TH and Dual R2) are not tried yet, and no dump of an S20,
+  an original S26, an S26R1 or an SV is published (their 3.8.2 runs on the
   S26R2's, `flash --device`).

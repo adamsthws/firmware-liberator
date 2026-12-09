@@ -131,18 +131,6 @@
     "family": "esp8266",
     "what": "A bridge between Wi-Fi and 433 MHz radio remotes and sensors."
   },
-  "sonoff-s26r2": {
-    "name": "Sonoff S26R2",
-    "products": [
-      "S26R2"
-    ],
-    "firmware_models": [
-      "PSF-B01-GL"
-    ],
-    "chip": "ESP8285",
-    "family": "esp8266",
-    "what": "A Wi-Fi smart socket, named S26R2 in eWeLink."
-  },
   "sonoff-s55r1": {
     "name": "Sonoff S55",
     "products": [

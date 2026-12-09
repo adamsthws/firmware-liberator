@@ -176,7 +176,8 @@
     "sonoff-m5-3c": "Sonoff M5 3-gang",
     "sonoff-s20": "Sonoff S20",
     "sonoff-s26": "Sonoff S26",
-    "sonoff-sv": "Sonoff SV"
+    "sonoff-sv": "Sonoff SV",
+    "sonoff-s26r2": "Sonoff S26R2"
   },
   "convertedKinds": [
     "sonoff-s60",
@@ -211,7 +212,8 @@
       "M5-3C(-\\d+)?",
       "S20",
       "S26(R1)?",
-      "SV"
+      "SV",
+      "S26R2"
     ],
     "names": [
       "4CHPROR2",
@@ -225,7 +227,6 @@
       "POW",
       "PS-16",
       "RFBRIDGE433",
-      "S26R2",
       "S55R1",
       "TH16R2",
       "TX1C",
@@ -384,6 +385,7 @@
           "sonoff-s20",
           "sonoff-s26",
           "sonoff-sv",
+          "sonoff-s26r2",
           null
         ]
       },
@@ -833,6 +835,7 @@
         "sonoff-s20",
         "sonoff-s26",
         "sonoff-sv",
+        "sonoff-s26r2",
         null
       ]
     },

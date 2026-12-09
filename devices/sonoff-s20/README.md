@@ -51,7 +51,7 @@ started by Sonoff's boot.bin rather than a partition table
 | Chip | ESP8266 |
 | Firmware name | none: an ESP8266 update file has no wrapper |
 | Flash | 1 MB |
-| Stock model | `PSA-B01-GL`, which readouts sent in show on the original S26, the S26R1 ([their page](../sonoff-s26/README.md)) and the [SV](../sonoff-sv/README.md) too (readouts show the S26R2, product `S26R2`, with `PSF-B01-GL`): only eWeLink's product model `S20`, which real S20s' readouts carry, says a device is an S20 |
+| Stock model | `PSA-B01-GL`, which readouts sent in show on the original S26, the S26R1 ([their page](../sonoff-s26/README.md)) and the [SV](../sonoff-sv/README.md) too (readouts show the [S26R2](../sonoff-s26r2/README.md), product `S26R2`, with `PSF-B01-GL`): only eWeLink's product model `S20`, which real S20s' readouts carry, says a device is an S20 |
 | Relay | GPIO12 |
 | Status LED | GPIO13, inverted |
 | Button | GPIO0 |

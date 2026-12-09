@@ -31,6 +31,7 @@ None has been converted for real.
 | [S20](sonoff-s20/README.md) | Readout wanted | Sonoff's 3.8.2 installs the installer, sent through eWeLink; it backs the flash up and writes Tasmota or ESPHome, and puts Sonoff's firmware back from that backup; a readout puts the installer beside Sonoff's firmware and restarts into it ([where it stops](sonoff-s20/README.md#where-it-stops)) | A real S20 read out, then converted |
 | [S26](sonoff-s26/README.md) | Readout wanted | As the S20, whose Sonoff firmware it runs: a readout puts the installer beside Sonoff's firmware and restarts into it, shown on the S20's 3.8.2 as published for the S26R1 and SV ([where it stops](sonoff-s26/README.md#where-it-stops)) | A real S26 or S26R1 read out, then converted |
 | [SV](sonoff-sv/README.md) | Readout wanted | As the S20, whose Sonoff firmware it runs: a readout puts the installer beside Sonoff's firmware and restarts into it, shown on the S20's 3.8.2 as published for the S26R1 and SV ([where it stops](sonoff-sv/README.md#where-it-stops)) | A real SV read out, then converted |
+| [S26R2](sonoff-s26r2/README.md) | Readout wanted | As the S20, on its own build of Sonoff's 3.8.2: a readout puts the installer beside Sonoff's firmware and restarts into it, shown on an S26R2's own public flash and its own 3.8.2 ([where it stops](sonoff-s26r2/README.md#where-it-stops)) | A real S26R2 read out, then converted |
 
 ## Devices listed without a kind
 
@@ -98,7 +99,6 @@ read from a name, or "not known", and a status of **Not supported yet**.
 | [Sonoff POW](sonoff-pow/README.md) | POW | not known |
 | [Sonoff PS-16](sonoff-ps-16/README.md) | PS-16 | ESP8285 |
 | [Sonoff RF Bridge 433](sonoff-rfbridge433/README.md) | RFBRIDGE433 | ESP8285 |
-| [Sonoff S26R2](sonoff-s26r2/README.md) | S26R2 | ESP8285 |
 | [Sonoff S55](sonoff-s55r1/README.md) | S55R1 | ESP8285 |
 | [Sonoff TH16 R2](sonoff-th16r2/README.md) | TH16R2 | not known |
 | [Sonoff TX 1-gang](sonoff-tx1c/README.md) | TX1C | ESP8285 |

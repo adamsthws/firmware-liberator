@@ -201,6 +201,10 @@ check.
   The Type E, the WS01TPE-E, whose firmware has not been seen, is listed on a
   page of its own and turned down. Before, the Orb Socket was listed and read
   only as far as Sonoff's firmware and eWeLink tell.
+- The Sonoff S26R2 is now **Readout wanted**, read out as the S20 is, on
+  its own Sonoff firmware (`PSF-B01-GL`). Shown in the emulator on an
+  S26R2's own flash and firmware as published
+  ([its page](devices/sonoff-s26r2/README.md#where-it-stops)).
 - The Sonoff Dual R3 is now **Supported**: two real ones, with the CSE7761
   meter, were converted to ESPHome and reported, one in motor mode, which the
   tool carried across, and another to Tasmota. The go-ahead before a run's

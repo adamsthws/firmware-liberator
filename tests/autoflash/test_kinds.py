@@ -79,14 +79,39 @@ class KnownByTests(unittest.TestCase):
             with self.subTest(other):
                 self.assertIsNone(kinds.for_account(other, "PSA-B01-GL", among=kinds.EVERY))
 
-    def test_the_devices_on_the_s20s_firmware_share_all_but_their_names_with_it(self):
-        # Made from the S20's (dataclasses.replace): its firmware, layout and pins written once.
+    def test_the_devices_on_psf_b01_gl_are_told_apart_by_their_product_model(self):
+        # Readouts show other devices' firmware calling itself PSF-B01-GL too
+        # (devices/listed.json), and the product 0185 with it: only product
+        # S26R2 says a device is an S26R2.
+        s26r2 = kinds.SONOFF_S26R2
+        self.assertEqual(s26r2.stock_model, "PSF-B01-GL")
+        for product in ("S26R2", "s26r2"):
+            for stock in ("PSF-B01-GL", ""):
+                with self.subTest(product=product, stock=stock):
+                    self.assertIs(kinds.for_account(product, stock, among=kinds.EVERY), s26r2)
+        for other in ("0185", "S26R2X", "", "OTHER"):
+            with self.subTest(other):
+                self.assertIsNone(kinds.for_account(other, "PSF-B01-GL", among=kinds.EVERY))
+        # Not converted yet: no real run takes it.
+        self.assertNotIn(s26r2, kinds.READY)
+        self.assertIsNone(kinds.for_account("S26R2", "PSF-B01-GL"))
+
+    def test_the_devices_made_from_another_kind_share_all_but_their_names_with_it(self):
+        # Made from another kind (dataclasses.replace): its firmware, layout and
+        # pins written once. Each row: the kind, the one it is made from, and
+        # what else of its own it has.
         named = {"key", "name", "short", "product", "example_product_model"}
-        # The SV is wired as Tasmota's Sonoff SV module, not its S2X.
-        for kind, own in ((kinds.SONOFF_S26, set()), (kinds.SONOFF_SV, {"tasmota_gpio"})):
+        made_from = (
+            (kinds.SONOFF_S26, kinds.SONOFF_S20, set()),
+            # The SV is wired as Tasmota's Sonoff SV module, not its S2X.
+            (kinds.SONOFF_SV, kinds.SONOFF_S20, {"tasmota_gpio"}),
+            # The S26R2's firmware is another build, which calls itself PSF-B01-GL.
+            (kinds.SONOFF_S26R2, kinds.SONOFF_S20, {"stock_model"}),
+        )
+        for kind, base, own in made_from:
             with self.subTest(kind.key):
                 differ = [field.name for field in dataclasses.fields(kind)
-                          if getattr(kind, field.name) != getattr(kinds.SONOFF_S20, field.name)]
+                          if getattr(kind, field.name) != getattr(base, field.name)]
                 self.assertLessEqual(set(differ), named | own, differ)
                 self.assertTrue(kind.product_model_decides, "a device with no product model is none of them")
 

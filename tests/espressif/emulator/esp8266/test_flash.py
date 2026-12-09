@@ -367,7 +367,8 @@ class MainTests(unittest.TestCase):
             self.assertEqual(out.read_bytes(), flash.built(donor(), s20, flash.made_up(3)))
 
     def test_it_writes_the_app_published_for_the_device_asked_for(self):
-        # Each kind's own model's (RELEASES): the S26's and SV's the S20's 3.8.2.
+        # Each kind's own model's (RELEASES): the S26's and SV's the S20's 3.8.2,
+        # the S26R2's its own, the app written with no --device.
         import tempfile
         from tools.autoflash import kinds
         apps = {"PSA-B01-GL": APP + b"PSA-B01-GL\0\0ITA-GZ1-GL\0\0", "PSF-B01-GL": APP + b"PSF-B01-GL\0\0"}
@@ -381,6 +382,10 @@ class MainTests(unittest.TestCase):
                 self.assertEqual(flash.main(["--device", kind.key, str(out)]), 0)
                 self.assertEqual(out.read_bytes(), flash.built(donor(), apps[kind.stock_model]))
                 self.assertEqual(flash.stub_device(out.read_bytes())["model"], kind.stock_model)
+                if kind is kinds.SONOFF_S26R2:
+                    own = Path(directory) / "own.bin"
+                    self.assertEqual(flash.main([str(own)]), 0)
+                    self.assertEqual(own.read_bytes(), out.read_bytes())
 
     def test_every_esp8266_kind_has_its_release_both_halves_pinned(self):
         # What the check's stub offers it, as eWeLink offers a device its own firmware.
@@ -392,6 +397,7 @@ class MainTests(unittest.TestCase):
                 self.assertNotEqual(release.user1.sha256, release.user2.sha256)
         # PSF-B01-GL's, the S26R2's and its group's, the app the test flash runs with no device named.
         self.assertEqual(flash.RELEASES["PSF-B01-GL"], flash.Release("3.8.2", flash.PSF_USER1, flash.PSF_USER2))
+        self.assertIs(flash.release(kinds.SONOFF_S26R2), flash.RELEASES["PSF-B01-GL"])
 
     def test_a_device_with_no_app_published_for_its_model_is_refused(self):
         from tools.autoflash import kinds

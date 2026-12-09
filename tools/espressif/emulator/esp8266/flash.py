@@ -7,14 +7,14 @@ others publish: no Sonoff firmware, and no dump, is in this repository.
 OUT (default captures/emulation/esp8266/flash.bin, flash-N.bin for instance
 N) is a Sonoff S26R2's whole 1 MB flash as it would be on 3.8.2: a public dump
 of a real S26R2 (its boot.bin, its stores, its radio calibration, its SDK
-parameters), with the 3.8.2 app for its model written over its user1 slot.
-Both come from FlashDumps, pinned by hash, the same repository and commit
-public_dump.py's ESP32 dumps come from. No dump of another ESP8266 device
-this tool knows is public; its firmware is the same build family (3.8.2,
-another model string). --device KEY writes the app of the device KEY
-(tools/autoflash/kinds.py) into user1 instead, the release published for
-the model its firmware names (RELEASES): the S20's, S26's and SV's
-PSA-B01-GL. --app USER1 writes that file instead, a Sonoff app linked for
+parameters), which ran 3.5.1, with the 3.8.2 app for its model written over
+its user1 slot. Both come from FlashDumps, pinned by hash, the same
+repository and commit public_dump.py's ESP32 dumps come from. No dump of
+another ESP8266 device this tool knows is public; their firmware is the same
+build family (3.8.2, another model string). --device KEY writes the app of
+the device KEY (tools/autoflash/kinds.py) into user1, the release published
+for the model its firmware names (RELEASES); with no --device it is the
+S26R2's own. --app USER1 writes that file instead, a Sonoff app linked for
 user1. Either way the factory record then names the model the app names.
 
 The donor is a stranger's device, so what identifies it is made up before
