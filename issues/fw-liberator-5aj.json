@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-09T10:44:53Z",
+  "description": "Found while planning fw-liberator-grh. The way back with no backup on the computer (sonoff.official_app: eWeLink's offered app plus the kept identity) writes a different image from the backup way back, and grh gives it no fault scenarios or write cuts; its attended scenarios meet only its two refusals. Add its writes to the ESP8266 suite's write table and its cuts, deviceoff and outage scenarios. Done when: those scenarios run in the ESP8266 fault suite with the same verdict rules as the backup way back.",
+  "id": "fw-liberator-5aj",
+  "labels": [
+    "emulator",
+    "espressif"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "The ESP8266's way back to Sonoff with no backup has its fault scenarios",
+  "type": "task",
+  "updated_at": "2026-12-09T10:44:53Z"
+}
