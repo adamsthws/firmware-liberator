@@ -1666,6 +1666,25 @@ def handling_problem(fault: str, arg: object, notes: dict, done: bool, runs: int
     return None
 
 
+# How long a device cut off part way is kept off, at most, waiting for its run
+# to ask for it to be switched off and on - a revive: the Espressif suite's at
+# its REVIVE_STEPS, a write cut's kept off in the Beken suite's runner (its
+# deviceoff argument) - then switched on unasked, for the runs after.
+UNSEEN_OFF = 600
+
+
+def revive_problem(notes: dict, done: bool, runs: int) -> str | None:
+    """What a revive got wrong, as every suite judges one (None for nothing):
+    a device cut off part way, answering as nothing and kept off, must be
+    asked for by its run to be switched off and on (`notes["revive_asked"]`,
+    the ask seen) and converted by that same run (`done`, converted; `runs`,
+    the runs from the fault on). Switched on unasked, or converted only by a
+    later run: FAIL-NOT-REVIVED."""
+    if not notes.get("revive_asked") or done and runs > 1:
+        return "FAIL-NOT-REVIVED"
+    return None
+
+
 def run_meter_demand(state: dict, firmware: str, suite_kind: kinds.Kind) -> str | None:
     """meter_demand by the kind a run's record (autoflash-state.json) says it
     converted: one with a meter (the S61) must confirm the switch, one without

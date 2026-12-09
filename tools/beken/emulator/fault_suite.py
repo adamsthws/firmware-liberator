@@ -141,6 +141,10 @@ earlier attempts' beside them, numbered (logs/<scenario>.1 the first). A fault t
 NOT-FIRED, not a pass. Each result's notes say how short of memory the computer
 was; a failure while it was starved prints "memory-starved", as the device's
 connections can then fail with nothing wrong.
+
+This runner runs another emulator's fault suite too, whose devices run on
+bekensim: a module of the same names (suite_of lists them), its scenarios,
+starts, folders and results its own, judged as these are.
 """
 from __future__ import annotations
 
@@ -179,6 +183,57 @@ BK_EMU = REPO / "tools/beken/emulator/beken-emu.sh"
 # Beken device's flash (AUTOFLASH_BEKEN_EMU_FLASH) is said by
 # AUTOFLASH_BEKEN_EMU_FLASH_DEVICE, its key, which its emulator stats are of.
 DEVICE = kinds.SONOFF_S61
+
+
+THIS = sys.modules[__name__]
+
+
+def suite_of(instance) -> object:
+    """The suite `instance` runs in: the one its class names (Instance.suite),
+    this module for anything else that stands in for a device.
+
+    A suite is this module, or another emulator's module of the same names
+    whose devices run on bekensim, which this module's runner runs: its
+    entry points (scenarios' use, batch, starts, needs, record, all_passed,
+    report, main, check, check_way) take it as `suite`, this module by
+    default, and its Instance names it (Instance.suite), so a scenario's
+    body, and save, read it from the device it runs on. What a suite
+    provides, each as this module has it:
+
+        Instance        a device, its Wi-Fi and its computer (this module's
+                        Instance, with its own `suite`, kind, script and state)
+        DEVICE          the family's device, whose family and chip claim the
+                        emulators and name the engine and image a result ran on
+        STATS_DEVICE    the device it runs, by kind
+        OUT, RESULTS    where its logs and its results go
+        SAVED, saved, whose, STARTS, needed_starts, start_of,
+        recipe_of, start_problem, prep_command, cannot_make, dump_absent,
+        keep_for_saving, and a function for each maker STARTS names (prep)
+                        its saved starts, what makes them and how they are
+                        kept (needs)
+        scenarios(quick=False), ROUTES, STILL_STEPS, scenario_point(sc),
+        OTHER           its scenarios, their routes and steps, where each
+                        fault lands, a firmware's other (cancel-switch)
+        BUILT_HERE, latest(firmware), release_of(instance, firmware),
+        meter_demand(state, firmware)
+                        what a converted device must end on and check
+        identity_problem, board_inputs, inputs_problem, copy_problem,
+        CHECK_WAYS      its check (check_way)
+        start_held(instance, sc)
+                        why a scenario's start was not what its route means,
+                        once its runs are done (NOT-FIRED), or None
+        backup_whole(instance)
+                        whether the backup a run took is whole, by its
+                        family's manifest (backup_held)
+        GATE, NAMED_LISTS, suite_roots(), migrate(), WORKERS, RUN_LIMIT,
+        __doc__         its gate, `list NAME`'s lists, its folders, the
+                        setting of how many emulators a batch runs, how long
+                        a run may take, its usage
+
+    What stays this module's for every suite: RECOVERY_RUNS, converted,
+    inject, cut_power, Person, at_point, recover, the batch's workers, and
+    every judge in fault_verdicts."""
+    return getattr(type(instance), "suite", None) or THIS
 
 
 def suite_device() -> kinds.Kind:
@@ -399,6 +454,8 @@ TOKEN_STEPS = {"B2"}
 DISKFULL = ("sonoff>openbeken", "B4")
 DISKFULL_LIMIT = 1_000_000   # bytes a file may grow to while it lasts, for a minute
 RUN_LIMIT = 1500       # seconds one run of the tool may take
+# The setting that says how many emulators a batch runs at once.
+WORKERS = "AUTOFLASH_BEKEN_EMU_WORKERS"
 # Seconds EARLIER_RELEASE's prep may take (prep_update): its three runs of the tool, and the starts between;
 # a batch waits for a making longer (saved_starts.MAKER_WAIT).
 EARLIER_PREP_LIMIT = 4 * RUN_LIMIT
@@ -621,16 +678,17 @@ def converted(log: Path) -> bool:
         return False
 
 
-def route_after(route: str, switched: bool) -> str:
+def route_after(route: str, switched: bool, other: dict[str, str] | None = None) -> str:
     """The route a scenario's device is judged on - its firmware's release, its
     names: `route`, or after a switch
-    to the other firmware (cancel-switch) a conversion to that one - from the
+    to the other firmware (cancel-switch, `other`'s: a suite's OTHER, this
+    module's unless given) a conversion to that one - from the
     firmware an update's device ran (outdated>esphome's ESPHome), which takes
     no update's steps but a conversion's."""
     source, target = route.split(">")
     if not switched:
         return route
-    return f"{target if source == 'outdated' else source}>{OTHER[target]}"
+    return f"{target if source == 'outdated' else source}>{(OTHER if other is None else other)[target]}"
 
 
 def meter_demand(state: dict, firmware: str) -> str | None:
@@ -662,6 +720,7 @@ class Instance:
 
     kind = STATS_DEVICE   # the device emulated, which its names are judged as (name_problems)
     CONTAINER_STEM = "autoflash-beken-emu"   # its containers' and network's names, as beken-emu.sh --instance N's
+    suite = THIS          # the suite it runs in, whose tables its scenarios read (suite_of; check_way)
 
     def __init__(self, n: int, crew: batch_workers.Workers | None = None):
         self.n = n
@@ -718,7 +777,7 @@ class Instance:
         folders.clear(self.state)
         self._mac = None
         if start != "sonoff":
-            shutil.copytree(saved(start), self.state)
+            shutil.copytree(self.suite.saved(start), self.state)
         (self.state / "work/captures").mkdir(parents=True, exist_ok=True)
         (self.state / "work/captures/tool.env").write_text(ACCOUNT, encoding="utf-8")
         self.before = {fault_verdicts.filed_as(path) for path in self.all_runs()}
@@ -820,7 +879,7 @@ class Instance:
         self.env["AUTOFLASH_EMU_STUB_OTHERS"] = str(listed)
         if name == "enough":
             self.env["AUTOFLASH_API_ENOUGH"] = ",".join(
-                [STATS_DEVICE.example_product_model, accounts.ACCOUNTS["enough"][0]["productModel"]])
+                [self.suite.STATS_DEVICE.example_product_model, accounts.ACCOUNTS["enough"][0]["productModel"]])
         if name == "many":
             self.env["AUTOFLASH_LOCAL_READOUT_LIMIT"] = "1"
 
@@ -949,9 +1008,10 @@ def happened(instance: Instance, event: str, **fields) -> bool:
                for item in instance.last_events())
 
 
-def wait_for_step(instance: Instance, step: str, run: subprocess.Popen, limit: float = RUN_LIMIT) -> bool:
-    """Until the run starts `step`; False if it ends, or takes too long, first."""
-    deadline = time.monotonic() + limit
+def wait_for_step(instance: Instance, step: str, run: subprocess.Popen, limit: float | None = None) -> bool:
+    """Until the run starts `step`; False if it ends, or takes too long (its
+    suite's RUN_LIMIT unless `limit`), first."""
+    deadline = time.monotonic() + (suite_of(instance).RUN_LIMIT if limit is None else limit)
     while time.monotonic() < deadline and run.poll() is None:
         if happened(instance, "began", step=step):
             return True
@@ -960,14 +1020,15 @@ def wait_for_step(instance: Instance, step: str, run: subprocess.Popen, limit: f
 
 
 def at_point(instance: Instance, marks: list, unless: list, run: subprocess.Popen | None, since: float,
-             limit: float = RUN_LIMIT) -> str:
+             limit: float | None = None) -> str:
     """Until the run and the device reach `marks` (fault_points.Watch) from the
     epoch's `since`: "reached", or "missed" where `unless` comes first, or the
-    run ends or takes too long. Followed here, through the newest run's
-    events, as nothing in a Beken step is over in less than a look takes."""
+    run ends or takes too long (its suite's RUN_LIMIT unless `limit`). Followed
+    here, through the newest run's events, as nothing in a Beken step is over
+    in less than a look takes."""
     watch = fault_points.Watch(marks, None, str(instance.state / "serial.log"), since=since, unless=unless,
                                events_of=instance.last_events)
-    deadline = time.monotonic() + limit
+    deadline = time.monotonic() + (suite_of(instance).RUN_LIMIT if limit is None else limit)
     while time.monotonic() < deadline:
         state = watch.poll()
         if state != "waiting":
@@ -1354,11 +1415,11 @@ def handling_verdict(sc: dict, notes: dict, ok: bool, runs: int, texts: Callable
 
 
 def finish(run: subprocess.Popen, instance: Instance) -> None:
-    """The run waited for; one over RUN_LIMIT has its computer killed. Raises
-    DockerSilent where Docker does not answer the kill: a run left alive is
-    never judged."""
+    """The run waited for; one over its suite's RUN_LIMIT has its computer
+    killed. Raises DockerSilent where Docker does not answer the kill: a run
+    left alive is never judged."""
     try:
-        run.wait(timeout=RUN_LIMIT)
+        run.wait(timeout=suite_of(instance).RUN_LIMIT)
     except subprocess.TimeoutExpired:
         emulator_harness.answered("kill", instance.computer)
 
@@ -1478,34 +1539,40 @@ def cannot_make(start: str, maker: str) -> str | None:
     return None
 
 
-def needs(n: int, crew: batch_workers.Workers | None = None) -> saved_starts.Needs:
-    """What this suite says of its saved starts (saved_starts.Needs), made on
-    emulator instance `n` and its slot, which the batch's workers take after it
-    (`crew`: the batch's, which stops the making's emulator when it is told to
-    stop; none given, one is made, once, for whichever makers run). Nothing
-    here reads the flash, which may have to be fetched, until a start is to be
-    looked at."""
+def needs(n: int, crew: batch_workers.Workers | None = None, suite=None) -> saved_starts.Needs:
+    """What `suite` (this module by default) says of its saved starts
+    (saved_starts.Needs), made on emulator instance `n` and its slot, which the
+    batch's workers take after it (`crew`: the batch's, which stops the
+    making's emulator when it is told to stop; none given, one is made, once,
+    for whichever makers run). Its makers are those its STARTS name, in that order, each the
+    suite's function of that name (prep-update: prep_update), given (n, slot,
+    crew, starts). Nothing here reads the flash, which may have to be
+    fetched, until a start is to be looked at."""
+    suite = suite or THIS
     shared = [crew]
 
     def together() -> batch_workers.Workers:
         if shared[0] is None:
             shared[0] = prep_crew()
         return shared[0]
+
+    def maker(name: str) -> Callable[[set[str]], None]:
+        return lambda starts: getattr(suite, name.replace("-", "_"))(n, saved_starts.admitted, together(), starts)
     return saved_starts.Needs(
-        saved=SAVED, whose=whose, needed=needed_starts,
-        name=lambda start: saved(start).name,
-        makers={"prep": lambda starts: prep(n, saved_starts.admitted, together(), starts),
-                "prep-update": lambda starts: prep_update(n, saved_starts.admitted, together(), starts)},
-        command=prep_command, cannot=cannot_make, absent=dump_absent,
-        problems=lambda starts: {start: why for start in starts if (why := start_problem(start))})
+        saved=suite.SAVED, whose=suite.whose, needed=suite.needed_starts,
+        name=lambda start: suite.saved(start).name,
+        makers={name: maker(name) for name in dict.fromkeys(suite.STARTS.values())},   # in STARTS' order
+        command=suite.prep_command, cannot=suite.cannot_make, absent=suite.dump_absent,
+        problems=lambda starts: {start: why for start in starts if (why := suite.start_problem(start))})
 
 
-def starts(ids_file: str | None, first: int, again: bool, check: bool) -> None:
-    """The saved devices the scenarios of `ids_file` (every one without) begin
-    from, made where missing (`check`: only said, by refusing where one is, and
-    claiming no instance)."""
-    n = first if check else emulator_cap.take("beken", first)[0]
-    saved_starts.starts(needs(n), scenarios(), ids_file, again, check)
+def starts(ids_file: str | None, first: int, again: bool, check: bool, suite=None) -> None:
+    """The saved devices the scenarios of `ids_file` (every one of `suite`'s
+    without, this module's by default) begin from, made where missing
+    (`check`: only said, by refusing where one is, and claiming no instance)."""
+    suite = suite or THIS
+    n = first if check else emulator_cap.take(suite.DEVICE.family, first)[0]
+    saved_starts.starts(needs(n, suite=suite), suite.scenarios(), ids_file, again, check)
 
 
 JOIN_AGAIN_EVERY = 15.0   # seconds between tries of a join that has not taken, while the run asks
@@ -1576,8 +1643,11 @@ class Person(threading.Thread):
 
 
 def run_scenario(instance: Instance, sc: dict) -> dict:
+    """One scenario on `instance`, in the suite it runs in (suite_of): its
+    results' folder, starts and tables that suite's."""
+    suite = suite_of(instance)
     source, target = sc["route"].split(">")
-    folder = fault_verdicts.scenario_folder(OUT / "logs", sc["id"])
+    folder = fault_verdicts.scenario_folder(suite.OUT / "logs", sc["id"])
     keep_earlier(folder)
     folder.mkdir(parents=True)
     log = folder / "tool.log"
@@ -1585,7 +1655,7 @@ def run_scenario(instance: Instance, sc: dict) -> dict:
     notes: dict = {}
     memory = MemoryWatch()
     memory.start()
-    instance.reset(start_of(sc["route"]))
+    instance.reset(suite.start_of(sc["route"]))
     instance.account(sc, folder)
     if not instance.start(source):
         notes["memory"] = memory.note()
@@ -1594,7 +1664,8 @@ def run_scenario(instance: Instance, sc: dict) -> dict:
             # (rule a), HARNESS-ERROR through the catch-all's judged_error, with the reason in its notes.
             raise emulator_harness.DockerSilent(instance.start_failed)
         # Not ready, as another container may be that came up and went (a restart, or none ever up).
-        verdict, _ = fault_verdicts.judged_after_restarts(instance.starts, sc["id"], "NOT-READY", notes, RESULTS)
+        verdict, _ = fault_verdicts.judged_after_restarts(instance.starts, sc["id"], "NOT-READY", notes,
+                                                          suite.RESULTS)
         return dict(verdict=verdict, notes=notes)
     instance.starts.seen()
     person = Person(instance, notes, log)
@@ -1629,8 +1700,17 @@ def run_scenario(instance: Instance, sc: dict) -> dict:
         outcome = dict(verdict=fault_verdicts.lost_verdict(lost, notes))
     else:
         outcome = judged(instance, sc, outcome, target, log, notes, began)
+        # A start that was not what its route means tested something else: a
+        # done verdict (a pass, or a brick in its window) proves nothing of it,
+        # and a failure stands.
+        held = suite.start_held(instance, sc)
+        if held:
+            notes["start_not_held"] = held
+            if outcome["verdict"] in fault_verdicts.DONE:
+                outcome = dict(outcome, verdict="NOT-FIRED")
     # As the Espressif suite, last, with every read of the router's log made.
-    verdict, dhcp = fault_verdicts.judged_after_restarts(instance.starts, sc["id"], outcome["verdict"], notes, RESULTS)
+    verdict, dhcp = fault_verdicts.judged_after_restarts(instance.starts, sc["id"], outcome["verdict"], notes,
+                                                         suite.RESULTS)
     outcome = dict(outcome, verdict=verdict)
     # What is kept of it, each as a clean-up: a file that cannot be written is said, and never
     # replaces the verdict the scenario came to with an error.
@@ -1660,7 +1740,9 @@ def judged(instance: Instance, sc: dict, outcome: dict, target: str, log: Path, 
         # As the Espressif suite: a run stopped by an error the tool did not see
         # coming is a bug, whatever the fault, though the next run converts.
         outcome = dict(outcome, verdict="FAIL-UNEXPECTED")
-    release = release_of(instance, target) if outcome["verdict"] == "PASS" and target in BUILT_HERE else None
+    suite = suite_of(instance)
+    release = (suite.release_of(instance, target) if outcome["verdict"] == "PASS" and target in suite.BUILT_HERE
+               else None)
     # As the Espressif suite, at the end of every scenario, kept in its notes;
     # BAD-NAME where nothing else failed - a device converted, or read out: a
     # name it should never have, or not its converted one at the end
@@ -1670,12 +1752,13 @@ def judged(instance: Instance, sc: dict, outcome: dict, target: str, log: Path, 
         outcome = dict(outcome, verdict="BAD-NAME")
         notes["bad_names"] = problems
     if outcome["verdict"] in ("PASS", "BAD-NAME") and target not in READOUTS:
-        checks = fault_verdicts.checks_problem(instance.last_log(), target, meter_demand(instance.last_state(), target),
+        checks = fault_verdicts.checks_problem(instance.last_log(), target,
+                                               suite.meter_demand(instance.last_state(), target),
                                                instance.last_outcome(began))
         if checks and outcome["verdict"] == "PASS":
             outcome = dict(outcome, verdict="FAIL-CHECKS")
             notes["checks"] = checks
-        if target in BUILT_HERE and release != latest(target) and outcome["verdict"] == "PASS":
+        if target in suite.BUILT_HERE and release != suite.latest(target) and outcome["verdict"] == "PASS":
             # Converted, but not on this checkout's release: an update from an
             # earlier one, or a conversion that release began, left behind.
             outcome = dict(outcome, verdict="FAIL-NOT-LATEST")
@@ -1915,6 +1998,13 @@ def second_cut(instance: Instance, run: subprocess.Popen, sc: dict, notes: dict,
     return True
 
 
+def backup_held(instance) -> bool:
+    """Whether the device's backup a run took is whole, as the suite
+    `instance` runs in (suite_of) judges its family's backups: each family
+    files its own manifest (backup_whole)."""
+    return suite_of(instance).backup_whole(instance)
+
+
 def backup_whole(instance: Instance) -> bool:
     """Whether the device's backup this run took is there, every file of it as
     its manifest says (records.save_beken_backup)."""
@@ -2031,7 +2121,7 @@ def stale_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: 
     after = device_record(instance, at)
     notes["record_after"] = None if after is None else f"{after.status}, to {after.firmware}, run {after.run}"
     wrong = stale_problem(planted, "".join(instance.run_texts()), after, run_ids(instance), target,
-                          backup_whole(instance))
+                          backup_held(instance))
     return dict(verdict=wrong or "PASS", runs=runs)
 
 
@@ -2043,7 +2133,8 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
     reruns = 0
     # A fault in the end-of-run check waits for the route's last step: the
     # check follows it, in the same run.
-    step = ROUTES[sc["route"]][-1] if sc["step"] == END_CHECK_STEP else sc["step"]
+    suite = suite_of(instance)
+    step = suite.ROUTES[sc["route"]][-1] if sc["step"] == END_CHECK_STEP else sc["step"]
     while not wait_for_step(instance, step, run):
         run.wait(timeout=60)
         reruns += 1
@@ -2053,7 +2144,7 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
         recover(instance, target, notes)
         started = time.time()
         run = instance.tool(target, log)
-    marks, unless = scenario_point(sc)
+    marks, unless = suite.scenario_point(sc)
     if sc["fault"] == "readdress":
         # Once the step is done: the device takes its new address as it next asks.
         marks, unless = [marks[0], *unless], []
@@ -2094,7 +2185,7 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
             time.sleep(1)
     # After Ctrl-C twice, the person runs it to the other firmware (switch) or
     # afresh (new), as the Espressif suite's cancel does; else as it was.
-    route = route_after(sc["route"], (sc["fault"], sc["arg"]) == ("cancel", "switch"))
+    route = route_after(sc["route"], (sc["fault"], sc["arg"]) == ("cancel", "switch"), suite.OTHER)
     target = route.split(">")[1]
     afresh = (sc["fault"], sc["arg"]) == ("cancel", "new")
     second = sc["fault"] == "double" and not notes.get(fault_verdicts.SECOND_CUT)
@@ -2103,7 +2194,7 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
         recover(instance, target, notes)
         again_since = time.time()
         run = instance.tool(target, log, new=afresh, firmware=not elsewhere)
-        if second and at_point(instance, *scenario_point(sc), run, again_since) == "reached":
+        if second and at_point(instance, *suite.scenario_point(sc), run, again_since) == "reached":
             # The second fault, as the tool sends the step again.
             notes[fault_verdicts.SECOND_CUT], second = True, False
             inject(instance, *fault_verdicts.doubled(sc["arg"]), notes)
@@ -2124,7 +2215,7 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
     if ok and not_fired(sc["fault"], notes):
         return dict(verdict="NOT-FIRED", runs=runs)
     wrong = handling_verdict(sc, notes, ok, runs, instance.run_texts)
-    if sc["fault"] == "diskfull" and not backup_whole(instance):
+    if sc["fault"] == "diskfull" and not backup_held(instance):
         wrong = "FAIL-BAD-BACKUP"   # never on without the whole backup
     if elsewhere and not wrong:
         # Asked, not carried on by its record, another firmware, or no backup.
@@ -2163,8 +2254,9 @@ def api_problems(instance: Instance, log: Path) -> list[str] | None:
         api.mkdir()
     kept = sorted(path.name for path in runs[-1].parent.glob("readout*.tar"))
     run = fault_verdicts.last_run(runs[-1].read_text(encoding="utf-8", errors="replace"))
-    problems, _ = fault_verdicts.readout_api_problems(run, True, api, 1, STATS_DEVICE.example_product_model,
-                                                      "beken", kept)
+    suite = suite_of(instance)
+    problems, _ = fault_verdicts.readout_api_problems(run, True, api, 1, suite.STATS_DEVICE.example_product_model,
+                                                      suite.DEVICE.family, kept)
     return [f"{verdict}: {why}" for verdict, why in problems]
 
 
@@ -2183,6 +2275,13 @@ def readout_problems(instance: Instance) -> list[str] | None:
     if kept is None:
         return None
     return fault_verdicts.readout_problems(kept.read_bytes(), instance.kind.family)
+
+
+def start_held(instance: Instance, sc: dict) -> str | None:
+    """Why the scenario `sc`'s runs on `instance` did not go as its start
+    means (a start whose premise its route needs), once they are done: None,
+    as every Beken start is the device it says."""
+    return None
 
 
 def copy_problem(instance: Instance) -> str | None:
@@ -2318,8 +2417,8 @@ def api_run(instance: Instance, log: Path, number: int, since: int, code: int, s
     run = fault_verdicts.last_run(runs[-1].read_text(encoding="utf-8", errors="replace")) if runs else ""
     kept = sorted(path.name for path in runs[-1].parent.glob("readout*.tar")) if runs else []
     problems, summary = fault_verdicts.readout_api_problems(
-        run, code == 0, api, len(accounts.ACCOUNTS[sc["account"]]) + 1, STATS_DEVICE.example_product_model,
-        "beken", kept)
+        run, code == 0, api, len(accounts.ACCOUNTS[sc["account"]]) + 1,
+        suite_of(instance).STATS_DEVICE.example_product_model, suite_of(instance).DEVICE.family, kept)
     return {"code": code, "problems": problems, **summary}
 
 
@@ -2392,51 +2491,60 @@ def converted_readout(instance: Instance, log: Path, notes: dict) -> dict:
     return dict(verdict="PASS" if instance.answering() else "FAIL-DISTURBED", runs=1)
 
 
-def all_passed(ids_file: str | None = None) -> bool:
-    """Whether every scenario of `ids_file` (else every one) is done
-    (fault_verdicts.done) by its latest result."""
-    wanted = scenario_times.read_ids(ids_file) if ids_file else [sc["id"] for sc in scenarios()]
-    passed = {i for i, entry in fault_verdicts.latest(RESULTS).items() if fault_verdicts.done(entry)}
+def all_passed(ids_file: str | None = None, suite=None) -> bool:
+    """Whether every scenario of `ids_file` (else every one of `suite`'s, this
+    module's by default) is done (fault_verdicts.done) by its latest result."""
+    suite = suite or THIS
+    wanted = scenario_times.read_ids(ids_file) if ids_file else [sc["id"] for sc in suite.scenarios()]
+    passed = {i for i, entry in fault_verdicts.latest(suite.RESULTS).items() if fault_verdicts.done(entry)}
     return all(i in passed for i in wanted)
 
 
-def record(sc: dict, outcome: dict) -> None:
-    # With the engine and image it ran on, which a comparison of two batches
-    # says (tools/repo/fault_compare.py): a batch kept from before bekensim
-    # says python.
-    fault_verdicts.append_row(RESULTS, {"id": sc["id"], "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
-                                        "engine": emulator_stats.engine("beken"),
-                                        "image": emulator_stats.image("beken"),
-                                        fault_verdicts.POINTS: True, **outcome})
+def record(sc: dict, outcome: dict, suite=None) -> None:
+    """A scenario's result, in its suite's results (this module's by default).
+    With the engine and image it ran on, its device's family's, which a
+    comparison of two batches says (tools/repo/fault_compare.py): a batch kept
+    from before bekensim says python."""
+    suite = suite or THIS
+    family = suite.DEVICE.family
+    fault_verdicts.append_row(suite.RESULTS, {"id": sc["id"], "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                                              "engine": emulator_stats.engine(family),
+                                              "image": emulator_stats.image(family),
+                                              fault_verdicts.POINTS: True, **outcome})
 
 
-def batch(ids_file: str | None = None, first: int = 1, prep_missing: bool = True) -> None:
-    every = {sc["id"]: sc for sc in scenarios()}
+def batch(ids_file: str | None = None, first: int = 1, prep_missing: bool = True, suite=None) -> None:
+    """`suite`'s scenarios of `ids_file` (every one without), this module's by
+    default, those not done, on its emulators side by side (main's `batch`)."""
+    suite = suite or THIS
+    OUT = suite.OUT   # where its logs and stats go, as every suite's batch says it (test_emulator_stats)
+    every = {sc["id"]: sc for sc in suite.scenarios()}
     wanted = scenario_times.read_ids(ids_file) if ids_file else list(every)
-    earlier = fault_verdicts.latest(RESULTS)   # those run here before: a re-run's pass rate is apart (emulator_stats)
+    earlier = fault_verdicts.latest(suite.RESULTS)   # those run here before: a re-run's pass rate is apart (emulator_stats)
     passed = {i for i, entry in earlier.items() if fault_verdicts.done(entry)}
     todo: queue.Queue = queue.Queue()
     # The longest first, so the batch does not end on one started last (scenario_times).
     remaining = scenario_times.longest_first([every[i] for i in wanted if i in every and i not in passed],
-                                             scenario_times.times(*suite_roots()))
-    count = int(os.environ.get("AUTOFLASH_BEKEN_EMU_WORKERS", cpu_load.emulators_at_once(DEVICE.chip, 2)))
-    short = cpu_load.cores_short([DEVICE.chip] * count)
+                                             scenario_times.times(*suite.suite_roots()))
+    device = suite.DEVICE
+    count = int(os.environ.get(suite.WORKERS, cpu_load.emulators_at_once(device.chip, 2)))
+    short = cpu_load.cores_short([device.chip] * count)
     if short:
         print(f"batch: {short}", flush=True)
     workers = batch_workers.printing()
     # Told to stop (remote_tree.py's `stop`), the batch ends the containers it has started: from
     # here, before the instances are taken (nothing is running before it).
     workers.stop_on_signals()
-    numbers = emulator_cap.take("beken", first, count)
+    numbers = emulator_cap.take(device.family, first, count)
     # Before any scenario runs: one begun from a device not made would be an error.
     with workers.guard():   # told to stop while the starts are made: the stopper exits
-        saved_starts.ensure(needs(numbers[0], workers), remaining, prep_missing)
+        saved_starts.ensure(needs(numbers[0], workers, suite), remaining, prep_missing)
     # Said once the batch is sure to start: not before a refusal, which would have it said and no batch.
-    fault_verdicts.say_lost_again(RESULTS, [i for i in wanted if i in every])
+    fault_verdicts.say_lost_again(suite.RESULTS, [i for i in wanted if i in every])
     for sc in remaining:
         todo.put(sc)
     lock = threading.Lock()
-    instances = {n: Instance(n, workers) for n in numbers}
+    instances = {n: suite.Instance(n, workers) for n in numbers}
 
     def work(n: int) -> None:
         instance = instances[n]
@@ -2460,9 +2568,9 @@ def batch(ids_file: str | None = None, first: int = 1, prep_missing: bool = True
                 # (Workers.stopped_in_slot): the instance's device may be up yet, and the
                 # next scenario on it would collide with it. None: the batch was stopped while
                 # it waited, or Docker never answered (a HARNESS-ERROR row, the batch stopped).
-                with fault_verdicts.admitted(workers, DEVICE.family, n, DEVICE.chip, sc["id"], lock,
+                with fault_verdicts.admitted(workers, device.family, n, device.chip, sc["id"], lock,
                                              lambda notes, sc=sc: record(sc, dict(verdict="HARNESS-ERROR",
-                                                                                  notes=notes))) as slot:
+                                                                                  notes=notes), suite)) as slot:
                     if slot is None:
                         return
                     try:
@@ -2477,15 +2585,16 @@ def batch(ids_file: str | None = None, first: int = 1, prep_missing: bool = True
                             outcome = dict(verdict="ERROR", notes={})
                             # Its emulator started again, or never up, is what ended it, and judged as any scenario is.
                             outcome["verdict"] = fault_verdicts.judged_error(instance.starts, sc["id"], exc,
-                                                                             outcome["notes"], RESULTS, "ERROR")
+                                                                             outcome["notes"], suite.RESULTS, "ERROR")
                         with lock:
                             # Not once told to stop: what ended the scenario is no result of it.
-                            if not workers.record(record, sc, outcome):
+                            if not workers.record(record, sc, outcome, suite):
                                 return
                             print(fault_verdicts.batch_line(n, outcome["verdict"], sc["id"], outcome.get("notes", {})),
                                   flush=True)
                         # The device's eWeLink is always the local stub (ACCOUNT).
-                        fault_verdicts.fault_stats(OUT, family=STATS_DEVICE.family, device=STATS_DEVICE.key, sc=sc,
+                        fault_verdicts.fault_stats(OUT, family=suite.STATS_DEVICE.family,
+                                                   device=suite.STATS_DEVICE.key, sc=sc,
                                                    row=outcome, started=started,
                                                    captures=instance.state / "work/captures", cloud="stub",
                                                    workers=count, rerun=sc["id"] in earlier)
@@ -2495,9 +2604,10 @@ def batch(ids_file: str | None = None, first: int = 1, prep_missing: bool = True
             emulator_harness.cleaned_up(print, instance.finish)
 
     with workers.guard():   # told to stop (TERM, Ctrl-C), nothing is reported and it is the stopper that exits
-        emulator_stats.began(OUT, family=STATS_DEVICE.family, suite="fault", device=STATS_DEVICE.key, total=len(every),
-                             planned=todo.qsize(), cloud="stub", workers=count,
-                             tier=emulator_stats.tier(wanted, every, (sc["id"] for sc in scenarios(quick=True))))
+        emulator_stats.began(OUT, family=suite.STATS_DEVICE.family, suite="fault",
+                             device=suite.STATS_DEVICE.key, total=len(every), planned=todo.qsize(), cloud="stub",
+                             workers=count,
+                             tier=emulator_stats.tier(wanted, every, (sc["id"] for sc in suite.scenarios(quick=True))))
         for n in numbers:
             workers.add(work, n).start()
         workers.join()
@@ -2508,10 +2618,12 @@ def batch(ids_file: str | None = None, first: int = 1, prep_missing: bool = True
         workers.end()
 
 
-def making_lock():
-    """The exclusive lock on this device's saved starts, for a making
-    (saved_starts.exclusive): a batch's own is not taken again."""
-    return saved_starts.exclusive(SAVED, whose())
+def making_lock(suite=None):
+    """The exclusive lock on the saved starts of `suite`'s device (this
+    module's by default), for a making (saved_starts.exclusive): a batch's own
+    is not taken again."""
+    suite = suite or THIS
+    return saved_starts.exclusive(suite.SAVED, suite.whose())
 
 
 def prep(first: int = 1, slot=emulator_cap.holding, crew: batch_workers.Workers | None = None,
@@ -2576,12 +2688,15 @@ def prep_crew() -> batch_workers.Workers:
 
 def save(instance: Instance, firmware: str, only: set[str] | None = None) -> None:
     """The device as it is kept as the start `firmware`, put in place whole
-    (saved_starts.replace) where `only` (starts; every one without) has it."""
+    (saved_starts.replace) where `only` (starts; every one without) has it,
+    as its suite (suite_of) keeps its starts."""
+    suite = suite_of(instance)
     instance.stop()
     if only is None or firmware in only:
-        saved_starts.replace(saved(firmware), lambda path: shutil.copytree(instance.state, path, ignore=keep_for_saving),
-                             recipe_of(firmware))
-        print(f"saved the device on {firmware} in {saved(firmware)}", flush=True)
+        saved_starts.replace(suite.saved(firmware),
+                             lambda path: shutil.copytree(instance.state, path, ignore=suite.keep_for_saving),
+                             suite.recipe_of(firmware))
+        print(f"saved the device on {firmware} in {suite.saved(firmware)}", flush=True)
 
 
 def prep_update(first: int = 1, slot=emulator_cap.holding, crew: batch_workers.Workers | None = None,
@@ -2676,18 +2791,18 @@ def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
     ("sonoff>readout", readout_way_problems), then started again on what it
     ended on and its button pressed. `suite` is what the device
     is, this module by default, or another emulator's module of the same
-    names, which a check of a device on bekensim runs through this one: its
-    Instance (whose name_problems judges the names by its kind), OUT (where
-    its logs go), STATS_DEVICE (its kind), meter_demand, identity_problem,
-    board_inputs and inputs_problem (tools/espressif/emulator/esp8266/check.py, the
-    ESP8266's), FAN_FIRMWARES and fan_problem, which set a fan
-    (Kind.fan_speeds) to each speed on the firmwares that have them,
-    RADIO_FIRMWARES and radio_problem, which ask a device with a radio chip on
-    its serial line (Kind.serial_radio) to learn a code, and copy_problem,
-    which judges the readout's kept copy with the device off. A button is
-    pressed for its relay to switch, so on a kind with no relay
-    (Kind.has_relay) it is not pressed: started again on Sonoff's firmware,
-    such a device is held to coming online alone.
+    names (suite_of lists them), which a check of a device on bekensim runs
+    through this one: its Instance (whose name_problems judges the names by
+    its kind), OUT (where its logs go), STATS_DEVICE (its kind), meter_demand,
+    identity_problem, board_inputs and inputs_problem
+    (tools/espressif/emulator/esp8266/check.py, the ESP8266's), FAN_FIRMWARES
+    and fan_problem, which set a fan (Kind.fan_speeds) to each speed on the
+    firmwares that have them, RADIO_FIRMWARES and radio_problem, which ask a
+    device with a radio chip on its serial line (Kind.serial_radio) to learn a
+    code, and copy_problem, which judges the readout's kept copy with the
+    device off. A button is pressed for its relay to switch, so on a kind with
+    no relay (Kind.has_relay) it is not pressed: started again on Sonoff's
+    firmware, such a device is held to coming online alone.
     What a run is given and how it is judged stay this module's, for every
     suite alike: RUN_LIMIT, RECOVERY_RUNS, converted and fault_verdicts."""
     suite = suite or sys.modules[__name__]
@@ -2861,9 +2976,11 @@ def suite_roots() -> list[Path]:
     return [folders.BEKEN, *scenario_times.kept(folders.EMU, folders.BEKEN.name)]
 
 
-def report() -> None:
-    found = fault_verdicts.latest(RESULTS)
-    for sc in scenarios():
+def report(suite=None) -> None:
+    """The latest result of each of `suite`'s scenarios (this module's by default)."""
+    suite = suite or THIS
+    found = fault_verdicts.latest(suite.RESULTS)
+    for sc in suite.scenarios():
         entry = found.get(sc["id"], {})
         label = fault_verdicts.starved_label(entry.get("verdict"), entry.get("notes", {}))
         print(f"{entry.get('verdict', '-'):9} {sc['id']}{label}")
@@ -2880,12 +2997,30 @@ def gate_run(kind: kinds.Kind) -> fault_gate.Run:
 GATE = fault_gate.Declared(family=DEVICE.family, wide=DEVICE, run=gate_run)
 
 
-def main(argv: list[str]) -> int:
+def migrate() -> list[str]:
+    """The folders an earlier checkout named after the S61 moved to this
+    suite's, once (folders.migrate): what main says of it."""
+    return folders.migrate()
+
+
+# The lists `list NAME` gives besides every scenario, a routine run's and the
+# gate's: each a suite's own, where it has one.
+NAMED_LISTS = {"openbeken": OPENBEKEN_CHECK}
+
+
+def main(argv: list[str], suite=None) -> int:
     command = argv[0] if argv else ""
     emulator_stats.mark("check" if command == "check" else "fault")   # its runs not taken for ones by hand
-    for line in folders.migrate():
+    # The command line of `suite`: this module's by default, or another
+    # emulator's module of the same names, whose main is this with itself. Its
+    # __doc__ is its usage; `prep-update` is there where its STARTS name it,
+    # `list NAME` for each of its NAMED_LISTS.
+    suite = suite or THIS
+    own = {} if suite is THIS else {"suite": suite}   # each entry point's default otherwise
+    for line in suite.migrate():
         print(line, file=sys.stderr)
-    if command in ("prep", "prep-update", "starts", "batch"):
+    makers = set(suite.STARTS.values())
+    if command in ("prep", "starts", "batch") or command == "prep-update" and command in makers:
         import argparse
         parser = argparse.ArgumentParser(prog=f"fault_suite.py {command}")
         if command in ("starts", "batch"):
@@ -2894,41 +3029,44 @@ def main(argv: list[str]) -> int:
         saved_starts.add_options(parser, command)
         args = parser.parse_args(argv[1:])
         if command == "prep":
-            prep(args.first_instance)
+            suite.prep(args.first_instance)
         elif command == "prep-update":
-            prep_update(args.first_instance)
+            suite.prep_update(args.first_instance)
         elif command == "starts":
-            starts(args.file, args.first_instance, args.again, args.check)
+            starts(args.file, args.first_instance, args.again, args.check, **own)
         else:
-            batch(args.file, args.first_instance, args.prep)
-            return 0 if all_passed(args.file) else 1
+            batch(args.file, args.first_instance, args.prep, **own)
+            return 0 if all_passed(args.file, **own) else 1
     elif command == "check":
         import argparse
+        ways = suite.CHECK_WAYS
         parser = argparse.ArgumentParser(prog="fault_suite.py check")
         parser.add_argument("--instances", help="the two emulators to use (default: two free ones)")
         given = parser.parse_args(argv[1:]).instances
         numbers = given.split(",") if given else None
-        if numbers is not None and (len(numbers) != len(CHECK_WAYS) or not all(n.isdigit() for n in numbers)):
-            parser.error(f"--instances needs {len(CHECK_WAYS)} numbers, such as 3,4")
-        return check(emulator_cap.chosen("beken", None if numbers is None else [int(n) for n in numbers],
-                                               len(CHECK_WAYS), chip=DEVICE.chip))
+        if numbers is not None and (len(numbers) != len(ways) or not all(n.isdigit() for n in numbers)):
+            parser.error(f"--instances needs {len(ways)} numbers, such as 3,4")
+        return check(emulator_cap.chosen(suite.DEVICE.family, None if numbers is None else [int(n) for n in numbers],
+                                         len(ways), chip=suite.DEVICE.chip), **own)
     elif command == "list":
-        if argv[1:] not in ([], ["openbeken"], ["quick"]) and argv[1:2] != ["gate"]:
-            print("list takes openbeken, quick or gate", file=sys.stderr)
+        named = suite.NAMED_LISTS
+        if argv[1:] not in ([], ["quick"], *([name] for name in named)) and argv[1:2] != ["gate"]:
+            print(f"list takes {', '.join([*named, 'quick'])} or gate", file=sys.stderr)
             return 2
         if argv[1:2] == ["gate"]:
-            ids = [sc["id"] for sc in fault_gate.listed(GATE, STATS_DEVICE, scenarios, argv[1:])]
+            ids = [sc["id"] for sc in fault_gate.listed(suite.GATE, suite.STATS_DEVICE, suite.scenarios, argv[1:])]
+        elif argv[1:2] and argv[1] in named:
+            ids = named[argv[1]]
         else:
-            ids = (OPENBEKEN_CHECK if argv[1:] == ["openbeken"]
-                   else [sc["id"] for sc in scenarios(quick=argv[1:] == ["quick"])])
+            ids = [sc["id"] for sc in suite.scenarios(quick=argv[1:] == ["quick"])]
         for i in ids:
             print(i)
     elif command == "report":
-        report()
+        report(**own)
     elif command == "status":
-        return fault_status.main(argv[1:], scenarios(), folders.BEKEN, "fault_suite.py status")
+        return fault_status.main(argv[1:], suite.scenarios(), suite.suite_roots()[0], "fault_suite.py status")
     elif command == "found":
-        for line in fault_yield.found(fault_yield.rows(*suite_roots())):
+        for line in fault_yield.found(fault_yield.rows(*suite.suite_roots())):
             print(line)
     elif command == "share":
         # share IDS WORKERS... [--times-from DIR]..., as the Espressif suite's
@@ -2939,16 +3077,15 @@ def main(argv: list[str]) -> int:
         parser.add_argument("--times-from", action="append", default=[], type=Path, metavar="DIR")
         args = parser.parse_args(argv[1:])
         try:
-            for line in scenario_times.write_shares(args.file, args.workers, scenarios(),
-                                                    scenario_times.times(*suite_roots(), *args.times_from)):
+            for line in scenario_times.write_shares(args.file, args.workers, suite.scenarios(),
+                                                    scenario_times.times(*suite.suite_roots(), *args.times_from)):
                 print(line)
         except ValueError as exc:
             parser.error(str(exc))
     else:
-        print(__doc__)
+        print(suite.__doc__)
         return 2
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))

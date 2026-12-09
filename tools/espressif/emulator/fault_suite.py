@@ -900,7 +900,7 @@ BAD_IMAGE_STEPS = {"S1", "I1", "X3", "L2", "F2"}
 # same, for the runs after. The run must ask, and convert the device itself
 # (FAIL-NOT-REVIVED where it never asked, or a second run was needed).
 REVIVE_STEPS = {"F2", "L2"}
-UNSEEN_OFF = 600
+UNSEEN_OFF = fault_verdicts.UNSEEN_OFF
 # Faults just begun and nearly done at the riskiest steps - 10% and 90% of
 # their data moved - and two in a row there: where a firmware is replaced
 # (X3, L2: the helper sent over ESPHome's other slot, or Tasmota's app), or
@@ -4187,9 +4187,9 @@ class Scenario:
         # This suite's own: the steps whose image is sent again, or whose device is revived.
         if fault == "badimage" and arg == "once" and self.sc["step"] in BAD_IMAGE_STEPS and done and ran > 1:
             return "FAIL-NOT-SENT-AGAIN"  # refused once, the run itself sends it again
-        if (fault, arg) == ("deviceoff", UNSEEN_OFF) and self.sc["step"] in REVIVE_STEPS and (
-                not self.notes.get("revive_asked") or done and ran > 1):
-            return "FAIL-NOT-REVIVED"  # answering as nothing, the run itself has it switched off and on
+        if (fault, arg) == ("deviceoff", UNSEEN_OFF) and self.sc["step"] in REVIVE_STEPS:
+            # Answering as nothing, the run itself has it switched off and on.
+            return fault_verdicts.revive_problem(self.notes, done, ran)
         return None
 
     def bricked(self):

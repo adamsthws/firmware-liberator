@@ -1614,6 +1614,30 @@ class FaultsJudgedAlikeTests(unittest.TestCase):
         self.assertEqual(fault_verdicts.run_meter_demand({"inputs": {}}, "tasmota", kinds.SONOFF_S60),
                          fault_verdicts.CONFIRMS)
 
+class ReviveTests(unittest.TestCase):
+    """A device cut off part way and kept off until its run asks for it to be
+    switched off and on (revive_problem), as every suite judges one."""
+
+    def test_asked_and_converted_by_the_same_run_passes(self):
+        self.assertIsNone(fault_verdicts.revive_problem({"revive_asked": True}, True, 1))
+
+    def test_converted_only_by_a_later_run_is_not_revived(self):
+        self.assertEqual(fault_verdicts.revive_problem({"revive_asked": True}, True, 2), "FAIL-NOT-REVIVED")
+
+    def test_never_asked_for_is_not_revived_however_it_ended(self):
+        # Switched on unasked: proves nothing of the run's own ask.
+        for done, runs in ((True, 1), (True, 3), (False, 1)):
+            with self.subTest(done=done, runs=runs):
+                self.assertEqual(fault_verdicts.revive_problem({}, done, runs), "FAIL-NOT-REVIVED")
+
+    def test_asked_but_not_converted_is_left_to_the_scenarios_own_verdict(self):
+        self.assertIsNone(fault_verdicts.revive_problem({"revive_asked": True}, False, 4))
+
+    def test_the_espressif_suite_keeps_a_device_off_as_long_as_the_shared_rule_says(self):
+        from tools.espressif.emulator import fault_suite
+        self.assertEqual(fault_suite.UNSEEN_OFF, fault_verdicts.UNSEEN_OFF)
+
+
 class FaultStatsTests(unittest.TestCase):
     """The emulator stats of a scenario that has its row, for both suites."""
 

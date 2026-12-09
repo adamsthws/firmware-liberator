@@ -793,7 +793,7 @@ tool's own by a unit test.
 |---|---|
 | `outage` | the network gone (the router off) for 5, 15, 30, 120 or 180 s |
 | `weak` | a weak network: one packet in ten lost for a minute |
-| `deviceoff` | the device's power off for 1, 5, 30 or 180 s; at F2 and L2 also kept off (`deviceoff-600`) through the run's wait for its upload's answer and its look after, until the run, finding the device answering as nothing, asks for it to be switched off and on (its "switch" event, `resend.Taker.restart`) - then switched on as asked - or 600 s have gone by: the run must ask, and convert the device itself (FAIL-NOT-REVIVED) |
+| `deviceoff` | the device's power off for 1, 5, 30 or 180 s; at F2 and L2 also kept off (`deviceoff-600`) through the run's wait for its upload's answer and its look after, until the run, finding the device answering as nothing, asks for it to be switched off and on (its "switch" event, `resend.Taker.restart`) - then switched on as asked - or 600 s have gone by: the run must ask, and convert the device itself (FAIL-NOT-REVIVED, by the rule every suite shares: `fault_verdicts.revive_problem`, `UNSEEN_OFF`) |
 | `crash` | the tool and what it serves killed outright, as in a crash, and started again 1 or 180 s later; also 60 s at C2 and where the device raises a network of its own |
 | `sleep` | the computer asleep for 10 minutes; also for 2 at the riskiest steps, at C2, and where the device raises a network of its own |
 | `pcoff` | the computer off for 30 s or 2 minutes, then its run started again |
@@ -2030,6 +2030,19 @@ emulated ones started from the public S61s dump
 [its README](../tools/beken/emulator/README.md)), each on a home Wi-Fi of its
 own with the local eWeLink stub, so nothing reaches the internet and every
 scenario can run side by side. `fault_suite.py list` lists its scenarios.
+
+Its runner is shared with any other emulator whose devices run on bekensim:
+another module of the same names (the list is `fault_suite.suite_of`'s) -
+its own scenarios, routes, points, saved starts (`STARTS`, and the `prep`
+that makes them), folders and gate - runs through this one's batch, starts,
+record, report and command line (`main(argv, suite)`), its devices'
+`Instance` naming it, so every scenario's body reads its suite's tables. What a run is given and how
+it is judged stay this module's for every suite: the runs after a fault
+(`RECOVERY_RUNS`), how a fault is brought, the person, and every verdict in
+`tools/repo/fault_verdicts.py`. `prep-update` and `list openbeken` are the
+Beken suite's own. A suite may also say why a scenario's start was not what
+its route means (`start_held`): what would count as done - a pass, or an
+EXPECTED-BRICK - is then NOT-FIRED, and a failure stands.
 
 #### What it covers (Beken)
 

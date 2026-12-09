@@ -3071,7 +3071,7 @@ class StaleScenarioTests(unittest.TestCase):
             with mock.patch.object(fault_suite.fault_verdicts, "go_elsewhere", return_value=["x/runs"]) as taken, \
                     mock.patch.object(fault_suite, "finish"), mock.patch.object(fault_suite, "recover"), \
                     mock.patch.object(fault_suite, "converted", side_effect=[False, False, True, True]), \
-                    mock.patch.object(fault_suite, "backup_whole", return_value=True), \
+                    mock.patch.object(fault_suite, "backup_held", return_value=True), \
                     mock.patch.object(fault_suite, "stale_problem", return_value=None) as judge:
                 outcome = fault_suite.stale_scenario(instance, self.scenarios["running"], "esphome", log, notes := {})
         self.assertEqual(outcome, {"verdict": "PASS", "runs": 2})
@@ -4010,6 +4010,17 @@ class HandlingVerdictTests(unittest.TestCase):
             (backup / "config.bin").write_bytes(b"da")
             self.assertFalse(fault_suite.backup_whole(instance))
 
+    def test_a_backup_is_judged_by_the_suite_the_device_runs_in(self):
+        # Each family files its own manifest: an ESP8266's has no regions.
+        asked = []
+        suite = SimpleNamespace(backup_whole=lambda instance: asked.append(instance) or False)
+        device = type("Device", (), {"suite": suite})()
+        self.assertFalse(fault_suite.backup_held(device))
+        self.assertEqual(asked, [device])
+        with mock.patch.object(fault_suite, "backup_whole", return_value=True) as beken:
+            self.assertTrue(fault_suite.backup_held(SimpleNamespace(state=None)))
+        beken.assert_called_once()
+
 
 class CancelRunsTests(unittest.TestCase):
     def runs(self, arg, target="openbeken", said=("",), converts_after=1):
@@ -4112,6 +4123,191 @@ class PrepTests(unittest.TestCase):
         # As the Espressif suite's prep does: one line, where there is much to clear.
         import inspect
         self.assertIn("prune_captures.suggest()", inspect.getsource(fault_suite.prep))
+
+
+class OtherSuiteTests(unittest.TestCase):
+    """The runner run with another emulator's suite (fault_suite.suite_of):
+    a module of the same names, whose scenarios, devices, starts and results
+    are its own, run as this module runs its own."""
+
+    def made_up(self, tmp: str):
+        """A made-up suite of an ESP8266 device, its files in `tmp`: two
+        scenarios, one start its prep makes, and a device that records what
+        is asked of it."""
+        import types
+        suite = types.ModuleType("made_up_suite", "made-up suite: its usage")
+        made = self.made = []
+
+        class Instance(fault_suite.Instance):
+            def __init__(self, n, crew=None):
+                self.n, self.crew, self.computer = n, crew, f"made-up-computer-{n}"
+                self.state, self.starts = Path(tmp, f"state-{n}"), containers("a")
+                made.append(("instance", n))
+
+            def reset(self, start):
+                made.append(("reset", start))
+
+            def start(self, firmware, wait=0):
+                made.append(("start", firmware))
+                return True
+
+            def tool(self, target, log, new=False, **_):
+                made.append(("tool", target, Path(log).name))
+                return SimpleNamespace(wait=lambda timeout=None: made.append(("waited", timeout)))
+
+            def stop(self):
+                made.append(("stop",))
+
+            def finish(self):
+                made.append(("finish",))
+        Instance.suite = suite
+        rows = [{"id": f"sonoff>tasmota:L1:deviceoff-{arg}", "route": "sonoff>tasmota", "step": "L1",
+                 "fault": "deviceoff", "arg": arg, "at": 40} for arg in (1, 30)]
+        suite.__dict__.update(
+            Instance=Instance, DEVICE=fault_suite.kinds.SONOFF_S20, STATS_DEVICE=fault_suite.kinds.SONOFF_S20,
+            OUT=Path(tmp, "suite"), RESULTS=Path(tmp, "suite/results.jsonl"), SAVED=Path(tmp, "saved"),
+            WORKERS="MADE_UP_WORKERS", RUN_LIMIT=77, ROUTES={"sonoff>tasmota": ("L1",)}, STILL_STEPS=set(),
+            OTHER={}, BUILT_HERE=("esphome",), STARTS={"tasmota": "prep"}, NAMED_LISTS={},
+            scenarios=lambda quick=False: rows[:1] if quick else list(rows),
+            scenario_point=lambda sc: ([{"event": "began", "step": sc["step"]}], []),
+            start_of=lambda route: route.split(">")[0], needed_starts=lambda todo: {},
+            saved=lambda start: Path(tmp, "saved", start), whose=lambda: "made-up", recipe_of=lambda start: None,
+            start_problem=lambda start: None, prep_command=lambda maker: f"made_up.py {maker}",
+            cannot_make=lambda start, maker: None, dump_absent=lambda: None,
+            keep_for_saving=fault_suite.keep_for_saving, suite_roots=lambda: [Path(tmp, "suite")],
+            migrate=lambda: ["moved nothing"], start_held=lambda instance, sc: None,
+            latest=lambda firmware: "2026.1.0", release_of=lambda instance, firmware: "2025.12.0",
+            meter_demand=mock.Mock(return_value=None), prep=mock.Mock())
+        return suite
+
+    def test_suite_of_is_the_devices_own_and_this_module_for_anything_else(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            suite = self.made_up(tmp)
+            self.assertIs(fault_suite.suite_of(suite.Instance(81)), suite)
+        self.assertIs(fault_suite.suite_of(fault_suite.Instance(81)), fault_suite)
+        for stand_in in (SimpleNamespace(), mock.Mock(), mock.MagicMock()):
+            self.assertIs(fault_suite.suite_of(stand_in), fault_suite)
+
+    def test_a_batch_runs_the_suites_scenarios_on_its_devices_and_records_them_as_its_familys(self):
+        ran = []
+        with tempfile.TemporaryDirectory() as tmp:
+            suite = self.made_up(tmp)
+            with mock.patch.object(fault_suite, "run_scenario",
+                                   side_effect=lambda instance, sc: ran.append((instance.suite, instance.n, sc["id"]))
+                                   or {"verdict": "PASS"}), \
+                    mock.patch.dict(fault_suite.os.environ, {"MADE_UP_WORKERS": "1"}), \
+                    mock.patch.object(fault_suite.emulator_cap, "take", return_value=[81]) as took, \
+                    mock.patch.object(fault_suite.emulator_stats, "engine", side_effect=lambda family: f"{family}-engine"), \
+                    mock.patch.object(fault_suite.emulator_stats, "image", side_effect=lambda family: f"{family}-image"), \
+                    mock.patch.object(fault_suite.emulator_stats, "began") as began, \
+                    mock.patch.object(fault_suite.emulator_stats, "fault_run"), \
+                    mock.patch.object(fault_suite.emulator_stats, "send", return_value=""), \
+                    mock.patch.object(fault_suite.cpu_load, "wait_for_room"), \
+                    mock.patch.object(fault_suite.scenario_times, "times", return_value={}), \
+                    mock.patch("builtins.print"):
+                fault_suite.batch(first=81, suite=suite)
+                rows = [json.loads(line) for line in suite.RESULTS.read_text(encoding="utf-8").splitlines()]
+                passed = fault_suite.all_passed(suite=suite)
+        self.assertEqual(sorted(ran), [(suite, 81, sc["id"]) for sc in suite.scenarios()])
+        self.assertEqual(took.call_args.args[:3], ("esp8266", 81, 1))
+        self.assertEqual({(row["engine"], row["image"]) for row in rows}, {("esp8266-engine", "esp8266-image")})
+        self.assertEqual(sorted(row["id"] for row in rows), sorted(sc["id"] for sc in suite.scenarios()))
+        self.assertEqual((began.call_args.args[0], began.call_args.kwargs["family"]), (suite.OUT, "esp8266"))
+        self.assertTrue(passed)
+
+    def test_its_starts_are_made_by_its_own_makers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            suite = self.made_up(tmp)
+            needs = fault_suite.needs(81, crew="its crew", suite=suite)
+            self.assertEqual(list(needs.makers), ["prep"])
+            needs.makers["prep"]({"tasmota"})
+            self.assertEqual(suite.prep.call_args.args, (81, saved_starts.admitted, "its crew", {"tasmota"}))
+            self.assertEqual((needs.saved, needs.command("prep")), (suite.SAVED, "made_up.py prep"))
+
+    def test_a_run_is_given_its_suites_limit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            instance = self.made_up(tmp).Instance(81)
+        waited = []
+        fault_suite.finish(SimpleNamespace(wait=lambda timeout: waited.append(timeout)), instance)
+        fault_suite.finish(SimpleNamespace(wait=lambda timeout: waited.append(timeout)), SimpleNamespace())
+        self.assertEqual(waited, [77, fault_suite.RUN_LIMIT])
+
+    def judging(self, tmp, starts=None):
+        """A made-up suite's device, to run run_scenario on (its scenario's body
+        given by each test), with `starts` (a device's container that stays,
+        else)."""
+        suite = self.made_up(tmp)
+        instance = suite.Instance(81)
+        instance.starts = starts or containers("a")
+        instance.account = lambda sc, folder: None
+        for name, value in (("runs", list), ("all_events", list), ("run_texts", list), ("stub_said", bytes),
+                            ("dhcp_log", str), ("last_log", str), ("last_state", dict),
+                            ("last_outcome", lambda since: None), ("records", lambda: Path(tmp, "records")),
+                            ("name_problems", lambda target, notes: [])):
+            setattr(instance, name, value)
+        return suite, instance
+
+    def run_judged(self, instance, sc, body):
+        with mock.patch.object(fault_suite, "MemoryWatch"), \
+                mock.patch.object(fault_suite, "Person", return_value=mock.Mock(
+                    silence=fault_suite.emulator_harness.Silence(), is_alive=lambda: False)), \
+                mock.patch.object(fault_suite, "step_scenario", side_effect=body), \
+                mock.patch.object(fault_suite.fault_verdicts, "checks_problem", return_value=None), \
+                mock.patch("builtins.print"):
+            return fault_suite.run_scenario(instance, sc)
+
+    def test_a_scenario_is_kept_and_judged_where_its_suite_says(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            suite, instance = self.judging(tmp)
+            sc = suite.scenarios()[0]
+
+            def ended(verdict):
+                return lambda *_: {"verdict": verdict, "runs": 1}
+            outcome = self.run_judged(instance, sc, ended("PASS"))
+            kept = (suite.OUT / "logs").is_dir()
+            # Converted to a firmware built here, but not on this checkout's release (its suite's latest).
+            built = self.run_judged(instance, dict(sc, route="sonoff>esphome"), ended("PASS"))
+            suite.start_held = lambda instance, sc: "the route went another way"
+            # Its start not held: what would count as done is NOT-FIRED - a brick in its window too,
+            # which came on another route's write of the same span - and a failure stands.
+            not_held = {verdict: self.run_judged(instance, sc, ended(verdict))
+                        for verdict in ("PASS", "EXPECTED-BRICK", "NO-TRAFFIC", "FAIL", "BRICK")}
+        self.assertEqual(self.made[1], ("reset", "sonoff"))
+        self.assertTrue(kept)
+        self.assertEqual(outcome["verdict"], "PASS")
+        self.assertEqual((built["verdict"], built["notes"]["release"]), ("FAIL-NOT-LATEST", "esphome 2025.12.0"))
+        suite.meter_demand.assert_any_call({}, "esphome")
+        self.assertEqual({verdict: row["verdict"] for verdict, row in not_held.items()},
+                         {"PASS": "NOT-FIRED", "EXPECTED-BRICK": "NOT-FIRED", "NO-TRAFFIC": "NOT-FIRED",
+                          "FAIL": "FAIL", "BRICK": "BRICK"})
+        self.assertEqual(not_held["EXPECTED-BRICK"]["notes"]["start_not_held"], "the route went another way")
+
+    def test_its_command_line_is_its_own(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            suite = self.made_up(tmp)
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                listed = fault_suite.main(["list"], suite)
+                quick = fault_suite.main(["list", "quick"], suite)
+                openbeken = fault_suite.main(["list", "openbeken"], suite)
+                update = fault_suite.main(["prep-update"], suite)
+            with mock.patch.object(fault_suite, "batch") as batch, \
+                    mock.patch.object(fault_suite.emulator_instances, "running", return_value=set()), \
+                    mock.patch.object(fault_suite, "all_passed", return_value=True) as passed, \
+                    mock.patch.object(fault_suite.fault_status, "main", return_value=0) as status, \
+                    mock.patch("builtins.print"):
+                fault_suite.main(["batch", "--first-instance", "81"], suite)
+                fault_suite.main(["status"], suite)
+        ids = [sc["id"] for sc in suite.scenarios()]
+        self.assertEqual((listed, quick, openbeken, update), (0, 0, 2, 2))
+        self.assertEqual(out.getvalue().split("\n")[:3], [*ids, ids[0]])
+        # No list nor command of the Beken suite's own: its usage, its own.
+        self.assertIn("list takes quick or gate", err.getvalue())
+        self.assertIn("made-up suite: its usage", out.getvalue())
+        self.assertIn("moved nothing", err.getvalue())
+        batch.assert_called_once_with(None, 81, True, suite=suite)
+        passed.assert_called_once_with(None, suite=suite)
+        self.assertEqual(status.call_args.args[2], suite.OUT)
 
 
 class EndCheckScenarioTests(unittest.TestCase):
