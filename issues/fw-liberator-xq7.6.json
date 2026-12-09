@@ -16,11 +16,15 @@
     {
       "text": "Built as 4815e9848 (ps16-readout): SONOFF_PS16 from the S20's on PSF-B01-GL, product PS-16, pins inferred. Sources: Elektroda PS-16-M teardown (archive.org 20260317160949): ESP8285 on board, one relay, no meter, no second chip, no pins given; Homey eWeLink 1ccba193 coolkit-outdoor-socket takes PS-16 as on/off only; SonoffLAN, Blakadder (PS-16-DZ is a different dimmer), ESPHome, FlashDumps: nothing. Every rating found is 10 A, not 16 A: PS-16 names several eWeLink sockets. Emulator check on the default copy (3.8.2) and on the BASICR2 dump's 3.7.6 app: all ten results pass each. Full suite OK. Open doubt for review: eWeLink offers by model name, so 'the same file offered' adds nothing over 'the same model name' as a basis for the pins (BASIC2's page has the same framing).",
       "timestamp": "2026-12-09T15:09:44Z"
+    },
+    {
+      "text": "Review fixes landed: 694c60d1f (BASIC2 wording: pins rest on the firmware model it reports, sourced siblings and two unchecked assumptions; the offer adds nothing) and 769824d08 (PS-16, amended: same framing, weaker for PS-16; 16 A unconfirmed, PS-16-M/-NE are 10 A; chip soldered, not the module; Elektroda re-read from archive, all claims hold). A PS-16 on another firmware model is refused before anything is sent (helper_steps check), now pinned by a test over every product-matched ESP8266 kind. esphome.yaml comment left stale ('board or pins'): editing it would stale the image pin. Full suite OK.",
+      "timestamp": "2026-12-09T15:25:38Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "PS-16: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-09T15:09:44Z"
+  "updated_at": "2026-12-09T15:25:38Z"
 }
