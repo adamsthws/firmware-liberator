@@ -14,11 +14,15 @@
     {
       "text": "2026-12-08: a public S26 whole dump is already in captures/emulation/public-dumps/Sonoff_S26.bin, a test copy's starting point.",
       "timestamp": "2026-12-08T21:07:37Z"
+    },
+    {
+      "text": "Landed 2026-12-09: df3e7a92a (ESP8266 check by kind, a clean readout first; the readout way judged on the run's exit, a whole readout matching the device's hash, and the device's own connection back on Sonoff's firmware ('role: device', never the app's), one ONLINE_WITHIN wait), 00e3e6794 (S26/S26R1 kind), b22455679 (SV kind), 5d5b7c289 (proof results). Three review rounds. Proof on s60box: emulator_check passes whole (readout, both conversions, back, button switching the relay) for sonoff-s26, sonoff-sv and sonoff-s20; the old online constant shown to fail the new test; readout-wanted refuses a conversion at discovery once AUTOFLASH_NOT_READY_YET is taken out, testers-wanted converts (the emulator's computer sets that variable, hiding the gate there; unit tests hold it). Found: the S26R1/SV app is public and the S20's 3.8.2 byte for byte; FlashDumps' Sonoff_S26.bin is an S26R2's. s60box reached 94 C with six emulators: cap it at four. Full suite OK on the landed tip.",
+      "timestamp": "2026-12-09T00:32:37Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "S26 (and S26R1): Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-08T21:13:17Z"
+  "updated_at": "2026-12-09T00:32:37Z"
 }
