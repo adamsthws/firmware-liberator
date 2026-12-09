@@ -16,11 +16,15 @@
     {
       "text": "Built (28cb81797): SONOFF_TX1C from the S20 on PSF-B01-GL, the S20's pins (Blakadder T0EU1C..T4EU1C at 30d9c9b1, Tasmota 16.0.0 Sonoff T1 1CH module, ESPHome T1/T2/T3 and T1-R2 pages at a0dbbccd), default donor (no public TX flash), ESPHome 2026.10.0-1 (DOUT). emulator_check sonoff-tx1c all ten results pass; suite 7828 OK. Findings: (1) Blakadder's TX templates use BASE 28 (Sonoff T1 1CH); the tool's templates always say BASE 1, and Tasmota inverts the LED while power is on for the T1 modules only, so after conversion GPIO13 lights with the relay on, not off; documented, not changed. (2) FlashDumps' SONOFF_TX1C HWA-X31-GL 1.1.0 is a HiLink build (FWSW-HW0185-HUAWEISWITCH-8285), not eWeLink's. (3) which of T0..T4 eWeLink's TX1C is: open. (4) Sonoff-2gang-RF-WS-EU-2C.bin (PSF-B04-GL) a possible TX2C donor.",
       "timestamp": "2026-12-09T12:23:53Z"
+    },
+    {
+      "text": "Review fixed (docs only: Sonoff Basic base, ESPHome's T1 R1/R2 pages, T4EU1C no-neutral, GPIO13 on each firmware, the Touch EUC1's 3.5.0 app). LED behaviour left as the siblings'. Landed: main 4a57253ba.",
+      "timestamp": "2026-12-09T12:30:03Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "TX1C: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-09T12:23:53Z"
+  "updated_at": "2026-12-09T12:30:03Z"
 }
