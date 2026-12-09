@@ -4310,6 +4310,360 @@ class OtherSuiteTests(unittest.TestCase):
         self.assertEqual(status.call_args.args[2], suite.OUT)
 
 
+class WriteCutTests(unittest.TestCase):
+    """A power cut at a flash write (write_cut_scenario), with a made-up suite
+    that names one, a made-up device's serial output and journal: where the
+    cut landed, and how the device ended."""
+
+    FLAG = (0x3FC000, 0x3FD000)
+    CUT = {"cut": "erase:0x3fc000:1", "span": FLAG, "event": "user1_start-parameter_flag",
+           "keep_off": "program:0x0ff000"}
+    SC = {"id": "sonoff>tasmota:L1user1_start-parameter_flag@erased:deviceoff-5", "route": "sonoff>tasmota",
+          "step": "L1", "fault": "deviceoff", "arg": 5, "at": "erased", "write": "flag",
+          "part": "user1_start-parameter_flag"}
+    LINE = "[ESP] power cut at erase 0x3fc000 (change #41)\n"
+
+    @staticmethod
+    def phases(*names, step="L1", done=False):
+        return happened(("began", {"step": step}), *(("phase", {"phase": name}) for name in names),
+                        *((("done", {"step": step}),) if done else ()))
+
+    def fired(self, *names, address=0x3FC000, **more):
+        return {"kind": "erase", "address": address, "change": 41, "events": self.phases(*names, **more)}
+
+    def test_a_cut_in_its_parts_write_landed(self):
+        self.assertIsNone(fault_suite.cut_landing(
+            self.fired("user1_start-parameter_copy", "user1_start-parameter_flag"), self.CUT, "L1"))
+
+    def test_a_cut_before_its_parts_event_or_after_the_next_is_mistimed(self):
+        before = fault_suite.cut_landing(self.fired("user1_start-parameter_copy"), self.CUT, "L1")
+        after = fault_suite.cut_landing(self.fired("user1_start-parameter_flag", "user1_start-restart"), self.CUT, "L1")
+        self.assertEqual(before, "in phase user1_start-parameter_copy, not user1_start-parameter_flag")
+        self.assertEqual(after, "in phase user1_start-restart, not user1_start-parameter_flag")
+        self.assertEqual(fault_suite.cut_landing(self.fired(), self.CUT, "L1"),
+                         "in phase none, not user1_start-parameter_flag")
+
+    def test_a_cut_outside_its_parts_addresses_is_mistimed_whatever_the_phase(self):
+        self.assertEqual(fault_suite.cut_landing(self.fired("user1_start-parameter_flag", address=0x3FB000),
+                                                 self.CUT, "L1"),
+                         "at erase 0x3fb000, not in its part's 0x3fc000-0x3fd000")
+
+    def test_a_write_with_no_event_of_its_own_landed_with_its_step_begun_and_not_done(self):
+        cut = dict(self.CUT, event=None)
+        self.assertIsNone(fault_suite.cut_landing(self.fired("anything"), cut, "L1"))
+        self.assertEqual(fault_suite.cut_landing(self.fired(done=True), cut, "L1"), "after L1 was done")
+        self.assertEqual(fault_suite.cut_landing(self.fired(step="B2"), cut, "L1"), "before L1 began")
+
+    def verdict(self, fired=True, mistimed=None, done=True, window=None, bricked=False, revive=False, notes=None,
+                runs=1):
+        notes = {} if notes is None else notes
+        return fault_suite.write_cut_verdict(fired, mistimed, done, window, lambda: bricked, revive, notes, runs), notes
+
+    def test_each_verdict_of_a_cut(self):
+        self.assertEqual(self.verdict(fired=False, done=True)[0], "NOT-FIRED")
+        self.assertEqual(self.verdict(mistimed="in phase x, not y"), ("MISTIMED", {"mistimed": "in phase x, not y"}))
+        self.assertEqual(self.verdict(), ("PASS", {}))
+        self.assertEqual(self.verdict(done=False)[0], "FAIL")
+        # A device that cannot start: expected only in a brick window, never accepted elsewhere.
+        self.assertEqual(self.verdict(done=False, window="sector0", bricked=True)[0], "EXPECTED-BRICK")
+        self.assertEqual(self.verdict(done=False, bricked=True)[0], "BRICK")
+        self.assertEqual(self.verdict(done=False, window="sector0")[0], "FAIL")
+        self.assertEqual(self.verdict(window="sector0"), ("PASS", {"window": "sector0: in the window, recovered"}))
+        self.assertIn("BRICK", fault_verdicts.VERDICT_ORDER[4])
+        self.assertIn("EXPECTED-BRICK", fault_verdicts.DONE)
+
+    def test_a_revive_passes_only_asked_for_and_converted_by_that_run(self):
+        self.assertEqual(self.verdict(revive=True, notes={"revive_asked": True})[0], "PASS")
+        self.assertEqual(self.verdict(revive=True)[0], "FAIL-NOT-REVIVED")
+        self.assertEqual(self.verdict(revive=True, notes={"revive_asked": True}, runs=2)[0], "FAIL-NOT-REVIVED")
+        self.assertEqual(self.verdict(revive=True, done=False)[0], "FAIL-NOT-REVIVED")
+        self.assertEqual(self.verdict(revive=True, done=False, notes={"revive_asked": True})[0], "FAIL")
+
+    def kept_off(self, events, stop_after=None):
+        """off_until_asked after a cut at 100, the run's events `events`, its
+        run ending after `stop_after` looks (None: not ending); time passes
+        only as it waits. Its notes, what it switched, how long it waited, and
+        what it said."""
+        clock, powered, looks = [100.0], [], [0]
+
+        class Stop:
+            def is_set(self):
+                return stop_after is not None and looks[0] >= stop_after
+
+            def wait(self, seconds):
+                looks[0] += 1
+                clock[0] += seconds
+        notes = {}
+        instance = SimpleNamespace(all_events=lambda: events, power=powered.append)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite.time, "time",
+                                                                     side_effect=lambda: clock[0]):
+            fault_suite.off_until_asked(instance, 100.0, Stop(), notes, Path(tmp, "tool.log"))
+            said = Path(tmp, "tool.log").read_text(encoding="utf-8")
+        return notes, powered, clock[0] - 100.0, said
+
+    def test_kept_off_the_device_is_switched_on_once_the_run_asks(self):
+        asked = [{"at": 50.0, "event": "switch", "now": True}, {"at": 400.0, "event": "switch", "now": True}]
+        notes, powered, waited, said = self.kept_off(asked)
+        self.assertEqual((notes, powered), ({"revive_asked": True}, ["on"]))
+        self.assertLess(waited, fault_verdicts.UNSEEN_OFF)
+        self.assertIn("the run asked", said)
+
+    def test_never_asked_it_is_switched_on_unasked_at_the_limit_or_the_runs_end(self):
+        before = [{"at": 50.0, "event": "switch", "now": True}, {"at": 300.0, "event": "switch"}]
+        for stop_after, longest in ((3, 10), (None, fault_verdicts.UNSEEN_OFF)):
+            with self.subTest(stop_after=stop_after):
+                notes, powered, waited, said = self.kept_off(before, stop_after)
+                self.assertEqual((notes, powered), ({}, ["on"]))
+                self.assertLessEqual(waited, longest)
+                self.assertIn("switched on unasked", said)
+        self.assertGreaterEqual(self.kept_off(before)[2], fault_verdicts.UNSEEN_OFF)
+
+    def device(self, tmp, suite, events, line=None):
+        """A made-up device of `suite`: its events `events`; arming its cut
+        prints `line` in its serial output, as bekensim does once the write comes."""
+        calls = []
+
+        class Device(fault_suite.Instance):
+            def __init__(self):
+                self.state = Path(tmp, "state")
+                self.state.mkdir()
+                (self.state / "serial.log").write_text("booted\n", encoding="utf-8")
+                (self.state / "flash.journal").write_text("#41 erase 0x3fc000 4096 power cut after it\n",
+                                                          encoding="utf-8")
+
+            def in_emulator(self, spec, run=None):
+                calls.append(("armed", spec["cut"], spec["marks"]))
+                if line:
+                    with open(self.state / "serial.log", "a", encoding="utf-8") as serial:
+                        serial.write(line)
+                return {"state": "reached", "armed": "ok"}
+
+            def cut_at(self, spec):
+                calls.append(("cut_at", spec))
+                return "ok"
+
+            def last_events(self):
+                return list(events)
+
+            def all_events(self):
+                return list(events)
+
+            def power(self, how):
+                calls.append(("power", how))
+
+            def tool(self, target, log, **_):
+                calls.append(("run",))
+                return SimpleNamespace(poll=lambda: 0)
+        Device.suite = suite
+        return Device(), calls
+
+    def cut(self, events, line=LINE, converted=(True,), window=None, bricked=False, cut=CUT, sc=SC):
+        """write_cut_scenario with a made-up suite naming `cut` (its part in
+        `window`, its device `bricked` or not), the device's events `events`
+        and serial line `line`; each run converting the device or not in turn
+        (`converted`, the last for every run after). Its outcome, notes, what
+        the device was asked, and whether its journal was kept."""
+        import types
+        suite = types.ModuleType("made_up_cuts")
+        suite.__dict__.update(cut_of=lambda instance, sc: cut, window_of=lambda sc: window,
+                              bricked=mock.Mock(return_value=bricked), RUN_LIMIT=60,
+                              scenario_point=lambda sc: ([{"event": "phase", "phase": "user1_start-parameter_copy"}],
+                                                         [{"event": "done", "step": sc["step"]}]))
+        results = list(converted)
+        ran = []
+
+        def is_converted(log):   # asked once a run has ended: the last answer for every run after
+            return results[min(len(ran), len(results)) - 1]
+        with tempfile.TemporaryDirectory() as tmp:
+            instance, calls = self.device(tmp, suite, events, line)
+            log = Path(tmp, "scenario/tool.log")
+            log.parent.mkdir()
+            with mock.patch.object(fault_suite, "run_to_step",
+                                   return_value=(SimpleNamespace(poll=lambda: None), time.time())), \
+                    mock.patch.object(fault_suite, "finish", side_effect=lambda run, instance, *_: ran.append(run)), \
+                    mock.patch.object(fault_suite, "recover"), \
+                    mock.patch.object(fault_suite, "converted", side_effect=is_converted), \
+                    mock.patch("builtins.print"):
+                outcome = fault_suite.write_cut_scenario(instance, sc, "tasmota", log, notes := {})
+            kept = (log.parent / "flash.journal").is_file()
+        return outcome, notes, calls, kept, suite.bricked
+
+    def test_a_cut_that_landed_and_a_device_converted_passes_its_journal_kept(self):
+        outcome, notes, calls, kept, _ = self.cut(self.phases("user1_start-parameter_copy",
+                                                              "user1_start-parameter_flag"))
+        self.assertEqual(outcome, {"verdict": "PASS", "runs": 1})
+        self.assertEqual(calls[0], ("armed", "erase:0x3fc000:1",
+                                    [{"event": "phase", "phase": "user1_start-parameter_copy"}]))
+        self.assertEqual((notes["cut_at"], notes["cut"], notes["armed"]),
+                         ("erase:0x3fc000:1", "erase 0x3fc000 (change #41)", "ok"))
+        self.assertTrue(kept)
+
+    def test_a_cut_that_never_came_is_not_fired_and_kept_off_the_steps_after(self):
+        outcome, notes, calls, _, _ = self.cut(self.phases("user1_start-parameter_flag", done=True), line=None)
+        self.assertEqual(outcome["verdict"], "NOT-FIRED")
+        self.assertIn(("cut_at", "program:0x0ff000"), calls)
+        self.assertEqual(notes["kept_off"], "program:0x0ff000: ok")
+
+    def test_a_cut_that_came_in_the_next_parts_write_is_mistimed(self):
+        outcome, notes, _, _, _ = self.cut(self.phases("user1_start-parameter_flag", "user1_start-restart"))
+        self.assertEqual(outcome["verdict"], "MISTIMED")
+        self.assertEqual(notes["mistimed"], "in phase user1_start-restart, not user1_start-parameter_flag")
+
+    def test_a_window_part_bricked_is_expected_and_run_no_more(self):
+        events = self.phases("user1_start-parameter_flag")
+        outcome, notes, calls, _, bricked = self.cut(events, converted=(False,), window="sector0", bricked=True)
+        self.assertEqual(outcome, {"verdict": "EXPECTED-BRICK", "runs": 1})
+        self.assertNotIn(("run",), calls)
+        self.assertTrue(notes["bricked"])
+        self.assertEqual(bricked.call_count, 1)
+
+    def test_another_part_bricked_is_a_brick_after_every_run_a_person_tries(self):
+        outcome, _, calls, _, _ = self.cut(self.phases("user1_start-parameter_flag"), converted=(False,),
+                                           bricked=True)
+        self.assertEqual(outcome, {"verdict": "BRICK", "runs": fault_suite.RECOVERY_RUNS + 1})
+        self.assertEqual(calls.count(("run",)), fault_suite.RECOVERY_RUNS)
+
+    def test_a_window_part_converted_passes_noted_as_recovered(self):
+        outcome, notes, _, _, bricked = self.cut(self.phases("user1_start-parameter_flag"), converted=(False, True),
+                                                 window="sector0")
+        self.assertEqual(outcome, {"verdict": "PASS", "runs": 2})
+        self.assertEqual(notes["window"], "sector0: in the window, recovered")
+
+    def test_a_revive_is_kept_off_from_the_cut_and_on_again_once_its_run_has_ended(self):
+        sc = dict(self.SC, arg=fault_verdicts.UNSEEN_OFF)
+        outcome, notes, calls, _, _ = self.cut(self.phases("user1_start-parameter_flag"), sc=sc)
+        self.assertEqual([call for call in calls if call[0] == "power"], [("power", "off"), ("power", "on")])
+        self.assertEqual(outcome["verdict"], "FAIL-NOT-REVIVED")   # never asked for, though converted
+
+    def test_a_mark_that_never_came_is_not_reached(self):
+        import types
+        with tempfile.TemporaryDirectory() as tmp:
+            suite = types.ModuleType("made_up_cuts")
+            suite.__dict__.update(cut_of=lambda instance, sc: self.CUT, window_of=lambda sc: None, RUN_LIMIT=60,
+                                  scenario_point=lambda sc: ([{"event": "phase", "phase": "x"}], []))
+            instance, _ = self.device(tmp, suite, [])
+            instance.in_emulator = lambda spec, run=None: {"state": "missed"}
+            log = Path(tmp, "tool.log")
+            with mock.patch.object(fault_suite, "run_to_step", return_value=(SimpleNamespace(poll=lambda: 0), 0.0)), \
+                    mock.patch.object(fault_suite, "finish"), mock.patch("builtins.print"):
+                outcome = fault_suite.write_cut_scenario(instance, self.SC, "tasmota", log, notes := {})
+        self.assertEqual(outcome["verdict"], "NOT-REACHED")
+        self.assertEqual(notes["not_reached"], "event phase (phase x), to arm erase:0x3fc000:1")
+
+    def test_the_beken_suite_names_no_write_cut_no_window_and_no_brick(self):
+        self.assertIsNone(fault_suite.cut_of(None, self.SC))
+        self.assertIsNone(fault_suite.window_of(self.SC))
+        self.assertFalse(fault_suite.bricked(None))
+        self.assertFalse([sc for sc in fault_suite.scenarios() if sc.get("part")])
+
+    def test_a_scenario_with_a_part_is_run_as_a_write_cut(self):
+        import inspect
+        source = inspect.getsource(fault_suite.run_scenario)
+        self.assertLess(source.index('sc.get("part")'), source.index('sc["step"] == "apply"'))
+
+    def test_a_cut_that_never_comes_in_a_run_that_never_ends_is_looked_for_no_longer_than_run_limit(self):
+        # A run stalled in its step (a prompt nobody answers): the wait ends at its RUN_LIMIT, and
+        # finish() kills the run then, not RUN_LIMIT after.
+        suite = SimpleNamespace(RUN_LIMIT=60)
+        instance = type("Device", (), {"suite": suite, "computer": "computer-1"})()
+        run = SimpleNamespace(poll=lambda: None)
+        clock = [1000.0]
+
+        def sleep(seconds):
+            clock[0] += seconds
+        with mock.patch.object(fault_suite, "happened", return_value=False), \
+                mock.patch.object(fault_suite.time, "time", side_effect=lambda: clock[0]), \
+                mock.patch.object(fault_suite.time, "sleep", side_effect=sleep):
+            fault_suite.keep_cut_off(instance, self.SC, self.CUT, run, SimpleNamespace(fired=None), {}, 1000.0)
+            self.assertGreaterEqual(clock[0], 1060.0)
+            self.assertLess(clock[0], 1061.0)
+            waited = mock.Mock(side_effect=subprocess.TimeoutExpired("run", 0))
+            with mock.patch.object(fault_suite.emulator_harness, "answered") as answered:
+                fault_suite.finish(SimpleNamespace(wait=waited), instance, 1000.0)
+        self.assertEqual(waited.call_args.kwargs["timeout"], 0.0)
+        answered.assert_called_once_with("kill", "computer-1")
+
+    def test_an_arming_the_device_refused_is_noted(self):
+        instance = SimpleNamespace(in_emulator=lambda spec, run: {"state": "reached", "armed": "error: no port"})
+        notes = {}
+        self.assertEqual(fault_suite.arm_cut(instance, self.CUT, [], [], None, 0.0, notes), "failed")
+        self.assertEqual(notes["not_applied"], ["the cut armed at erase:0x3fc000:1: error: no port"])
+
+
+class InEmulatorTests(unittest.TestCase):
+    """A point followed inside the device's container (Instance.in_emulator)."""
+
+    def test_the_watch_runs_in_the_devices_container_and_is_stopped_when_the_run_ends(self):
+        started = []
+
+        class Watching:
+            def __init__(self, command, **options):
+                started.append((command, options["stdin"].name))
+                self.looks = 0
+
+            def poll(self):
+                self.looks += 1
+                stop = Path(json.loads(started[0][0][-1])["stop"].replace("/state", str(instance.state), 1))
+                return 0 if stop.exists() else None
+
+            def communicate(self, timeout=None):
+                return '{"state": "stopped", "armed": null}\n', ""
+        with tempfile.TemporaryDirectory() as tmp:
+            instance = fault_suite.Instance(3)
+            instance.state = Path(tmp)
+            with mock.patch.object(fault_suite.subprocess, "Popen", side_effect=Watching):
+                found = instance.in_emulator({"marks": [{"event": "began", "step": "L1"}], "action": "cut-at",
+                                              "cut": "erase:0x0"}, run=SimpleNamespace(poll=lambda: 0))
+            left = list(Path(tmp).iterdir())
+        command, source = started[0]
+        self.assertEqual(command[:7], ["docker", "exec", "-i", "autoflash-beken-emu-3", "python3", "-I", "-"])
+        self.assertEqual(source, fault_suite.fault_points.__file__)
+        spec = json.loads(command[-1])
+        self.assertEqual((spec["captures"], spec["serial"], spec["cut"]),
+                         ("/state/work/captures", "/state/serial.log", "erase:0x0"))
+        self.assertEqual(found["state"], "stopped")
+        self.assertEqual(left, [], "its stop file taken away")
+
+    def test_a_cut_armed_now_is_a_watch_with_no_marks(self):
+        instance = fault_suite.Instance(3)
+        with mock.patch.object(instance, "in_emulator", return_value={"state": "reached", "armed": "ok"}) as watched:
+            self.assertEqual(instance.cut_at("program:0x0ff000"), "ok")
+        watched.assert_called_once_with({"marks": [], "action": "cut-at", "cut": "program:0x0ff000",
+                                         "limit": fault_suite.CUT_AT_LIMIT})
+        with mock.patch.object(instance, "in_emulator", return_value={"state": "failed", "error": "no python3"}):
+            self.assertEqual(instance.cut_at("program:0x0ff000"), "error: no python3")
+
+    def test_an_exec_that_never_ends_with_no_run_to_end_it_is_dockers_silence_past_its_limit(self):
+        # A Docker that does not answer the exec: the cut armed as a step ends (keep_cut_off) waited for no longer.
+        killed, clock = [], iter(range(0, 10_000, 7))
+
+        class Hung:
+            def __init__(self, command, **options):
+                self.looks = 0
+
+            def poll(self):
+                self.looks += 1
+                return None if self.looks < 1000 else 0   # never spun for ever, whatever the code under test
+
+            def kill(self):
+                killed.append(True)
+
+            def communicate(self, timeout=None):
+                raise fault_suite.subprocess.TimeoutExpired("docker", timeout)
+        with tempfile.TemporaryDirectory() as tmp:
+            instance = fault_suite.Instance(3)
+            instance.state = Path(tmp)
+            with mock.patch.object(fault_suite.subprocess, "Popen", side_effect=Hung), \
+                    mock.patch.object(fault_suite.time, "monotonic", side_effect=lambda: next(clock)), \
+                    mock.patch.object(fault_suite.time, "sleep"), \
+                    self.assertRaisesRegex(fault_suite.emulator_harness.DockerSilent, "autoflash-beken-emu-3"):
+                instance.cut_at("program:0x0ff000")
+            left = list(Path(tmp).iterdir())
+        self.assertEqual(killed, [True])
+        self.assertEqual(left, [], "its stop file taken away")
+        self.assertLess(next(clock), 7 * (fault_suite.CUT_AT_LIMIT + fault_suite.IN_EMULATOR_MARGIN), "not let run on")
+
+
 class EndCheckScenarioTests(unittest.TestCase):
     def test_each_route_ending_on_a_firmware_checked_on_the_device_has_its_end_check_faulted(self):
         found = [sc for sc in fault_suite.scenarios() if sc["step"] == fault_suite.END_CHECK_STEP]

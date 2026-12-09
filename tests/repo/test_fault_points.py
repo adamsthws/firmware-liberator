@@ -1,9 +1,12 @@
 """Where a fault lands: points found by what the run and the device say
 (tools/repo/fault_points.py)."""
+import contextlib
 import json
+import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -318,6 +321,84 @@ class InEmulatorTests(unittest.TestCase):
                                               "captures": str(run.captures), "serial": str(run.serial),
                                               "stop": str(Path(tmp, "stop"))})
         self.assertEqual(found["state"], "stopped")
+
+
+class CutAtTests(unittest.TestCase):
+    """A power cut armed at a flash write from inside the emulator (the
+    cut-at action): bekensim's `cut-at` on the device's control port."""
+
+    def control_port(self, answer="ok"):
+        """A made-up control port on this computer's loopback, answering
+        `answer`, named by DEVICE_CONTROL_PORT as the container names its
+        own: its port, and the lines it was sent."""
+        import socket
+        heard = []
+        server = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(server.close)
+
+        def serve():
+            connection, _ = server.accept()
+            with connection:
+                heard.append(connection.makefile("r", encoding="utf-8").readline().strip())
+                connection.sendall((answer + "\n").encode("utf-8"))
+        threading.Thread(target=serve, daemon=True).start()
+        port = server.getsockname()[1]
+        named = mock.patch.dict(os.environ, {"DEVICE_CONTROL_PORT": str(port)})
+        named.start()
+        self.addCleanup(named.stop)
+        return port, heard
+
+    @staticmethod
+    def named_by_state(path):
+        """The port named by the state's file at `path` alone (CONTROL_PORT_FILE),
+        none by the container."""
+        stack = contextlib.ExitStack()
+        stack.enter_context(mock.patch.dict(os.environ))
+        os.environ.pop("DEVICE_CONTROL_PORT", None)
+        stack.enter_context(mock.patch.object(fault_points, "CONTROL_PORT_FILE", str(path)))
+        return stack
+
+    def test_the_cut_is_armed_the_moment_its_point_comes(self):
+        port, heard = self.control_port()
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Run(tmp)
+            run.event("began", step="L1")
+            run.event("phase", phase="user1_start-parameter_copy")
+            found = fault_points.in_emulator({"marks": [{"event": "phase", "phase": "user1_start-parameter_copy"}],
+                                              "captures": str(run.captures), "serial": str(run.serial),
+                                              "stop": str(Path(tmp, "stop")), "action": "cut-at",
+                                              "cut": "erase:0x3fc000:1"})
+        self.assertEqual((found["state"], found["armed"]), ("reached", "ok"))
+        self.assertEqual(heard, ["cut-at erase:0x3fc000:1"])
+
+    def test_no_marks_arm_it_at_once_on_the_port_the_container_or_its_state_names(self):
+        for where in ("environment", "state"):
+            with self.subTest(where), tempfile.TemporaryDirectory() as tmp:
+                port, heard = self.control_port()
+                named = Path(tmp, "control-port")
+                named.write_text(f"{port}\n", encoding="utf-8")
+                run = Run(tmp)
+                spec = {"marks": [], "captures": str(run.captures), "stop": str(Path(tmp, "stop")),
+                        "action": "cut-at", "cut": "program:0xff000"}
+                with (self.named_by_state(named) if where == "state" else
+                      mock.patch.object(fault_points, "CONTROL_PORT_FILE", str(Path(tmp, "none")))):
+                    found = fault_points.in_emulator(spec)
+                self.assertEqual(found["armed"], "ok")
+                self.assertEqual(heard, ["cut-at program:0xff000"])
+
+    def test_a_refusal_or_no_port_is_said_never_taken_for_armed(self):
+        port, _ = self.control_port("error --cut-at takes erase:ADDRESS[:N] or program:ADDRESS[:N]")
+        self.assertTrue(fault_points.cut_at({"cut": "write:0x0"}).startswith("error --cut-at"))
+        with tempfile.TemporaryDirectory() as tmp, self.named_by_state(Path(tmp, "none")):
+            said = fault_points.cut_at({"cut": "erase:0x0"})
+        self.assertTrue(said.startswith("error: "), said)
+
+    def test_a_watch_with_no_action_arms_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Run(tmp)
+            found = fault_points.in_emulator({"marks": [], "captures": str(run.captures),
+                                              "stop": str(Path(tmp, "stop"))})
+        self.assertEqual((found["state"], found["armed"]), ("reached", None))
 
 
 class WhereCutTests(unittest.TestCase):

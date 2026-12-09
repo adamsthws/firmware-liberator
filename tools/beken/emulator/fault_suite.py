@@ -144,7 +144,11 @@ connections can then fail with nothing wrong.
 
 This runner runs another emulator's fault suite too, whose devices run on
 bekensim: a module of the same names (suite_of lists them), its scenarios,
-starts, folders and results its own, judged as these are.
+starts, folders and results its own, judged as these are. Such a suite may
+cut the device's power at one of its flash writes (a scenario with a `part`:
+write_cut_scenario), armed at the write by bekensim, where it landed read
+from the device's serial output: MISTIMED elsewhere, EXPECTED-BRICK only in a
+brick window (window_of, bricked), BRICK anywhere else.
 """
 from __future__ import annotations
 
@@ -454,6 +458,12 @@ TOKEN_STEPS = {"B2"}
 DISKFULL = ("sonoff>openbeken", "B4")
 DISKFULL_LIMIT = 1_000_000   # bytes a file may grow to while it lasts, for a minute
 RUN_LIMIT = 1500       # seconds one run of the tool may take
+# How long a watch inside the device's container (Instance.in_emulator) may
+# take past its own limit to say where it found its point, before its docker
+# exec is taken for one Docker never ran; and the limit of one with no point
+# to wait for, a cut armed at once (cut_at).
+IN_EMULATOR_MARGIN = 120
+CUT_AT_LIMIT = 30
 # The setting that says how many emulators a batch runs at once.
 WORKERS = "AUTOFLASH_BEKEN_EMU_WORKERS"
 # Seconds EARLIER_RELEASE's prep may take (prep_update): its three runs of the tool, and the starts between;
@@ -914,6 +924,63 @@ class Instance:
     def router(self, how: str) -> None:
         """The home Wi-Fi's router "off" or "on" (beken-emu.sh router)."""
         self.sh("router", how, timeout=60, check=True)
+
+    def in_emulator(self, spec: dict, run: subprocess.Popen | None = None) -> dict:
+        """A point followed inside the device's container, its action brought
+        there the moment it comes (fault_points.in_emulator: this checkout's
+        fault_points.py on the stdin of the container's own Python), on
+        `spec` with the device's state as the container has it (/state: its
+        serial log, its computer's captures in /state/work/captures). Told
+        to stop once `run` has ended. What the watch said, or {"state":
+        "failed", "error": ...} where it said nothing. Raises DockerSilent
+        where Docker does not start it, or its exec has not ended
+        IN_EMULATOR_MARGIN past the watch's own limit - with no run to end
+        it (a cut armed, cut_at), nothing else would."""
+        stop = f"point-stop-{os.getpid()}-{threading.get_ident()}-{time.time_ns()}"
+        spec = {"captures": "/state/work/captures", "serial": "/state/serial.log", "stop": f"/state/{stop}",
+                "limit": suite_of(self).RUN_LIMIT, **spec}
+        deadline = time.monotonic() + spec["limit"] + IN_EMULATOR_MARGIN
+        try:
+            with open(fault_points.__file__, "rb") as source:
+                watching = subprocess.Popen(["docker", "exec", "-i", self.device, "python3", "-I", "-",
+                                             json.dumps(spec)], stdin=source, stdout=subprocess.PIPE,
+                                            stderr=subprocess.PIPE, text=True)
+        except OSError as exc:
+            raise emulator_harness.DockerSilent(f"docker exec in {self.device}: {exc}") from exc
+        try:
+            while watching.poll() is None:
+                if run is not None and run.poll() is not None:
+                    (self.state / stop).touch()   # the watch's own state folder: it sees it at its next look
+                    break
+                if time.monotonic() > deadline:
+                    (self.state / stop).touch()   # a watch that did start ends at its next look
+                    watching.kill()
+                    try:
+                        watching.communicate(timeout=10)
+                    except (OSError, subprocess.TimeoutExpired):
+                        pass
+                    raise emulator_harness.DockerSilent(
+                        f"docker exec in {self.device}: no end {spec['limit'] + IN_EMULATOR_MARGIN} s on")
+                time.sleep(0.2)
+            out, err = watching.communicate(timeout=60)
+        except (OSError, subprocess.TimeoutExpired):
+            watching.kill()
+            out, err = watching.communicate()
+        finally:
+            (self.state / stop).unlink(missing_ok=True)
+        try:
+            return json.loads(out.strip().splitlines()[-1])
+        except (IndexError, ValueError):
+            return {"state": "failed", "error": (err or out).strip()[-300:]}
+
+    def cut_at(self, spec: str) -> str:
+        """A power cut armed now at a flash write (bekensim's `cut-at
+        KIND:ADDRESS[:N]` on the device's control port, fault_points.cut_at:
+        an erase cut once done, a program half way, at the Nth change covering
+        ADDRESS from now; one armed at a time, this one replacing any before,
+        and none once the boot has ended). Its answer: "ok" where armed."""
+        found = self.in_emulator({"marks": [], "action": "cut-at", "cut": spec, "limit": CUT_AT_LIMIT})
+        return found.get("armed") or f"error: {found.get('error') or found['state']}"
 
     def tool(self, target: str, log: Path, new: bool = False, more: tuple[str, ...] = (),
              api: bool = False, firmware: bool = True) -> subprocess.Popen:
@@ -1414,12 +1481,14 @@ def handling_verdict(sc: dict, notes: dict, ok: bool, runs: int, texts: Callable
     return fault_verdicts.handling_problem(sc["fault"], sc["arg"], notes, ok, runs, readout, texts)
 
 
-def finish(run: subprocess.Popen, instance: Instance) -> None:
-    """The run waited for; one over its suite's RUN_LIMIT has its computer
-    killed. Raises DockerSilent where Docker does not answer the kill: a run
-    left alive is never judged."""
+def finish(run: subprocess.Popen, instance: Instance, started: float | None = None) -> None:
+    """The run waited for; one over its suite's RUN_LIMIT - from now, or
+    from `started` (time.time()) where given - has its computer killed.
+    Raises DockerSilent where Docker does not answer the kill: a run left
+    alive is never judged."""
+    limit = suite_of(instance).RUN_LIMIT
     try:
-        run.wait(timeout=suite_of(instance).RUN_LIMIT)
+        run.wait(timeout=limit if started is None else max(0.0, started + limit - time.time()))
     except subprocess.TimeoutExpired:
         emulator_harness.answered("kill", instance.computer)
 
@@ -1598,8 +1667,7 @@ class Person(threading.Thread):
         self.switching = fault_verdicts.Switching(lambda: self.instance.power("cycle"), self.say, notes)
 
     def say(self, text: str) -> None:
-        with open(self.log, "a", encoding="utf-8") as out:
-            out.write(f"{time.strftime('%T')} {text}\n")
+        say_in(self.log, text)
 
     def wifi(self, *args: str) -> bool:
         """`wifi ARGS` on the computer, as your user with its Wi-Fi's rights. Raises
@@ -1678,6 +1746,8 @@ def run_scenario(instance: Instance, sc: dict) -> dict:
                 outcome = readout_scenario(instance, sc, log, notes)
             elif target == "readout-all":
                 outcome = readout_all_scenario(instance, sc, log, notes)
+            elif sc.get("part"):
+                outcome = write_cut_scenario(instance, sc, target, log, notes)
             elif sc["step"] == "apply":
                 outcome = apply_scenario(instance, sc, target, log, notes)
             elif sc["fault"] == "badimage":
@@ -2125,25 +2195,38 @@ def stale_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: 
     return dict(verdict=wrong or "PASS", runs=runs)
 
 
-def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: dict) -> dict:
+def run_to_step(instance: Instance, sc: dict, step: str, target: str, log: Path,
+                notes: dict) -> tuple[subprocess.Popen, float] | None:
+    """A run of the tool to `target` from the scenario's start, until it
+    begins `step`: the run, and when it was started. A run a fault ended
+    reaches its later steps only through runs again, with the switch off and
+    on the tool asks for, as a person would. None where no run began it
+    within RECOVERY_RUNS more, or one converted the device first, which is
+    noted (not_reached)."""
     started = time.time()
     run = instance.tool(target, log, new=True)
-    # A run a fault ended reaches its later steps only through runs again, with
-    # the switch off and on the tool asks for, as a person would.
     reruns = 0
-    # A fault in the end-of-run check waits for the route's last step: the
-    # check follows it, in the same run.
-    suite = suite_of(instance)
-    step = suite.ROUTES[sc["route"]][-1] if sc["step"] == END_CHECK_STEP else sc["step"]
     while not wait_for_step(instance, step, run):
         run.wait(timeout=60)
         reruns += 1
         if reruns > RECOVERY_RUNS or converted(log):
             notes["not_reached"] = f"{sc['step']}: never begun"
-            return dict(verdict="NOT-REACHED")
+            return None
         recover(instance, target, notes)
         started = time.time()
         run = instance.tool(target, log)
+    return run, started
+
+
+def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: dict) -> dict:
+    # A fault in the end-of-run check waits for the route's last step: the
+    # check follows it, in the same run.
+    suite = suite_of(instance)
+    step = suite.ROUTES[sc["route"]][-1] if sc["step"] == END_CHECK_STEP else sc["step"]
+    reached = run_to_step(instance, sc, step, target, log, notes)
+    if reached is None:
+        return dict(verdict="NOT-REACHED")
+    run, started = reached
     marks, unless = suite.scenario_point(sc)
     if sc["fault"] == "readdress":
         # Once the step is done: the device takes its new address as it next asks.
@@ -2230,6 +2313,253 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
     return dict(verdict="PASS" if ok else "FAIL", runs=runs, route=route)
 
 
+# -- a power cut at a flash write (a write cut) --------------------------------
+# A scenario with a `part` (its suite's: cut_of) cuts the device's power at one
+# of its flash writes, as bekensim's FlashStore cuts it: an erase once done,
+# the sector all 0xFF, a program half way; the device then started again by
+# its supervisor 5 s later (device_bekensim.run_once, "halted"), unless its
+# state's power says off - a deviceoff-5. Its line as the cut comes, in the
+# device's serial output: the change's kind, where it began, its number.
+CUT_LINE = re.compile(rb"power cut at (erase|program) 0x([0-9a-fA-F]+) \(change #(\d+)\)")
+# How often the serial output is looked at for it.
+CUT_POLL = 0.05
+
+
+def say_in(log: Path, text: str) -> None:
+    """A line of the scenario's own in its log, as the person's are (Person.say)."""
+    with open(log, "a", encoding="utf-8") as out:
+        out.write(f"{time.strftime('%T')} {text}\n")
+
+
+def cut_landing(fired: dict, cut: dict, step: str) -> str | None:
+    """Why a write cut that came (`fired`: its line's "kind" and "address",
+    and the newest run's "events" as it came) did not land in the part
+    `cut` names (cut_of: its "span", and its write's "event") in `step`: its
+    address not the part's, or the run's last phase then not the part's own -
+    for a write with no event of its own, the step not begun, or done. None
+    where it landed."""
+    start, end = cut["span"]
+    if not start <= fired["address"] < end:
+        return f"at {fired['kind']} 0x{fired['address']:06x}, not in its part's 0x{start:06x}-0x{end:06x}"
+    events = fired["events"]
+    if cut.get("event"):
+        phases = [item.get("phase") for item in events if item.get("event") == "phase"]
+        if not phases or phases[-1] != cut["event"]:
+            return f"in phase {phases[-1] if phases else 'none'}, not {cut['event']}"
+        return None
+    begun = [at for at, item in enumerate(events) if item.get("event") == "began" and item.get("step") == step]
+    if not begun:
+        return f"before {step} began"
+    if any(item.get("event") == "done" and item.get("step") == step for item in events[begun[-1]:]):
+        return f"after {step} was done"
+    return None
+
+
+def write_cut_verdict(fired: bool, mistimed: str | None, done: bool, window: str | None,
+                      bricked: Callable[[], bool], revive: bool, notes: dict, runs: int) -> str:
+    """A write cut's verdict: NOT-FIRED where the cut never came, MISTIMED
+    where it came elsewhere (`mistimed`, why); then `done`, the device
+    converted, is PASS - noted where its part is in a brick window (`window`)
+    as recovered, which says the window is smaller - unless a revive was
+    not (fault_verdicts.revive_problem); not converted, a device that cannot
+    start (`bricked`, asked only then) is EXPECTED-BRICK in a window and BRICK
+    anywhere else, never accepted; else FAIL, or FAIL-NOT-REVIVED."""
+    if not fired:
+        return "NOT-FIRED"
+    if mistimed:
+        notes["mistimed"] = mistimed
+        return "MISTIMED"
+    if done:
+        if revive and (problem := fault_verdicts.revive_problem(notes, done, runs)):
+            return problem
+        if window:
+            notes["window"] = f"{window}: in the window, recovered"
+        return "PASS"
+    if bricked():
+        notes["bricked"] = True
+        return "EXPECTED-BRICK" if window else "BRICK"
+    return (revive and fault_verdicts.revive_problem(notes, done, runs)) or "FAIL"
+
+
+def off_until_asked(instance: Instance, fired: float, stop: threading.Event, notes: dict, log: Path) -> None:
+    """The device kept off, from its cut at `fired`, until a run asks for it
+    to be switched off and on (a "switch" event, now, since the cut), noted
+    ("revive_asked") and left to the person, who does as asked
+    (fault_verdicts.Switching) - switched on here too once they have had the
+    time, which is nothing to one on - as the Espressif suite's revive. Not
+    asked within fault_verdicts.UNSEEN_OFF seconds, or by the run's end
+    (`stop`), switched on unasked, for the runs after."""
+    deadline = time.time() + fault_verdicts.UNSEEN_OFF
+    while time.time() < deadline and not stop.is_set():
+        if any(item["event"] == "switch" and item.get("now") and item.get("at", 0) >= fired
+               for item in instance.all_events()):
+            notes["revive_asked"] = True
+            say_in(log, "FAULT: the run asked for the device to be switched off and on")
+            stop.wait(fault_verdicts.SWITCH_TAKES["switch_now"] + 30)
+            break
+        stop.wait(2)
+    else:
+        say_in(log, "FAULT: never asked for; switched on unasked")
+    instance.power("on")
+
+
+class CutWatch(threading.Thread):
+    """A write cut followed through the device's serial output from where it
+    is now: bekensim's line as the armed cut comes (CUT_LINE), kept as
+    `fired` with the newest run's events then, which cut_landing judges.
+    With `revive`, the device is switched off at once, inside the 5 s its
+    supervisor waits before starting it again, and kept off until its run
+    asks for it (off_until_asked), `run_ended` ending the wait. `settled` is
+    set once it has done all it will; an error of it is kept (`error`), for
+    the scenario to raise."""
+
+    def __init__(self, instance: Instance, notes: dict, log: Path, revive: bool):
+        super().__init__(daemon=True)
+        self.instance, self.notes, self.log, self.revive = instance, notes, log, revive
+        self.fired: dict | None = None
+        self.error: BaseException | None = None
+        self.done, self.run_ended, self.settled = threading.Event(), threading.Event(), threading.Event()
+        try:
+            self.offset = (instance.state / "serial.log").stat().st_size
+        except OSError:
+            self.offset = 0
+
+    def run(self) -> None:
+        try:
+            self.follow()
+        except Exception as exc:  # noqa: BLE001 - kept, and raised by the scenario
+            self.error = exc
+        finally:
+            self.settled.set()
+
+    def follow(self) -> None:
+        seen = b""
+        while not self.done.is_set():
+            try:
+                with open(self.instance.state / "serial.log", "rb") as serial:
+                    serial.seek(self.offset)
+                    new = serial.read()
+            except OSError:
+                new = b""
+            self.offset += len(new)
+            seen = seen[-512:] + new
+            found = CUT_LINE.search(seen)
+            if found:
+                at = time.time()
+                if self.revive:
+                    self.instance.power("off")
+                self.fired = {"kind": found.group(1).decode(), "address": int(found.group(2), 16),
+                              "change": int(found.group(3)), "at": at, "events": self.instance.last_events()}
+                if self.revive:
+                    say_in(self.log, "FAULT: the device kept off after its cut")
+                    off_until_asked(self.instance, at, self.run_ended, self.notes, self.log)
+                return
+            self.done.wait(CUT_POLL)
+
+
+def arm_cut(instance: Instance, cut: dict, marks: list, unless: list, run: subprocess.Popen, since: float,
+            notes: dict) -> str:
+    """The cut armed at its mark (the suite's scenario_point), inside the
+    device's container the moment the mark comes (Instance.in_emulator,
+    fault_points' cut-at action), in time for a write that follows its mark
+    within milliseconds: "armed", "missed" where the mark never came in its
+    step (noted: not_reached), or "failed" where the device did not take it
+    (noted)."""
+    found = instance.in_emulator({"marks": marks, "unless": unless, "since": since, "action": "cut-at",
+                                  "cut": cut["cut"]}, run)
+    answer = None if found["state"] in ("missed", "stopped") else (
+        found.get("armed") or f"error: {found.get('error') or found['state']}")
+    if answer is None:
+        notes["not_reached"] = f"{fault_points.describe(marks)}, to arm {cut['cut']}"
+        return "missed"
+    notes["armed"] = answer
+    if answer != "ok":
+        not_applied(notes, f"the cut armed at {cut['cut']}: {answer}")
+        return "failed"
+    notes["point"] = fault_points.describe(marks)
+    return "armed"
+
+
+def keep_cut_off(instance: Instance, sc: dict, cut: dict, run: subprocess.Popen, watch: CutWatch,
+                 notes: dict, started: float) -> None:
+    """The armed cut kept off the steps after its own: once the step is done
+    and the cut has not come, armed again at an address nothing later
+    writes (the cut's "keep_off"), replacing it, as bekensim takes no
+    disarm. A cut that comes late all the same is MISTIMED (cut_landing).
+    Looked for no longer than the run, `started` then, may take (its
+    suite's RUN_LIMIT): finish() then ends it."""
+    deadline = started + suite_of(instance).RUN_LIMIT
+    while watch.fired is None and run.poll() is None and time.time() < deadline:
+        if happened(instance, "done", step=sc["step"]):
+            if cut.get("keep_off") and watch.fired is None:
+                notes["kept_off"] = f"{cut['keep_off']}: {instance.cut_at(cut['keep_off'])}"
+            return
+        time.sleep(STEP_POLL)
+
+
+def write_cut_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: dict) -> dict:
+    """A power cut at a flash write: the run to `target` taken to the step,
+    the cut armed at its mark (arm_cut) as its suite says (cut_of), and
+    kept off the steps after (keep_cut_off); where it landed judged as it
+    comes (CutWatch, cut_landing). Then, as after any deviceoff, the tool run
+    again as a person would until the device is converted or RECOVERY_RUNS
+    more have failed - none after the first where its part is in a brick
+    window and the device cannot start (suite.bricked): nothing recovers it.
+    A revive (deviceoff-UNSEEN_OFF) keeps the device off until its run asks.
+    The device's flash journal is kept beside its log. write_cut_verdict
+    judges it."""
+    suite = suite_of(instance)
+    reached = run_to_step(instance, sc, sc["step"], target, log, notes)
+    if reached is None:
+        return dict(verdict="NOT-REACHED")
+    run, started = reached
+    cut = suite.cut_of(instance, sc)
+    if not cut:
+        not_applied(notes, "its suite names no write to cut")
+        finish(run, instance)
+        return dict(verdict="NOT-FIRED", runs=1)
+    notes["cut_at"] = cut["cut"]
+    revive = sc["arg"] == fault_verdicts.UNSEEN_OFF
+    watch = CutWatch(instance, notes, log, revive)
+    watch.start()
+    runs, window, brick = 1, suite.window_of(sc), []
+
+    def bricked() -> bool:   # once it cannot start, nothing makes it: asked again only until then
+        if not brick and suite.bricked(instance):
+            brick.append(True)
+        return bool(brick)
+    try:
+        armed = arm_cut(instance, cut, *suite.scenario_point(sc), run, started, notes)
+        if armed == "armed":
+            keep_cut_off(instance, sc, cut, run, watch, notes, started)
+        finish(run, instance, started)
+        watch.run_ended.set()
+        if armed == "missed":
+            return dict(verdict="NOT-REACHED", runs=runs)
+        if watch.fired:
+            watch.settled.wait(fault_verdicts.UNSEEN_OFF + 120)   # a revive's device switched on first
+        while not converted(log) and runs <= RECOVERY_RUNS and not (watch.fired and window and bricked()):
+            recover(instance, target, notes)
+            watch.run_ended.clear()
+            finish(instance.tool(target, log), instance)
+            watch.run_ended.set()
+            runs += 1
+    finally:
+        watch.done.set()
+        watch.run_ended.set()
+        watch.join(30)
+        emulator_harness.cleaned_up(print, lambda: fault_verdicts.keep_log(instance.state / "flash.journal",
+                                                                           log.parent / "flash.journal"))
+    if watch.error is not None:
+        raise watch.error
+    fired = watch.fired
+    if fired:
+        notes["cut"] = f"{fired['kind']} 0x{fired['address']:06x} (change #{fired['change']})"
+    mistimed = cut_landing(fired, cut, sc["step"]) if fired else None
+    return dict(verdict=write_cut_verdict(bool(fired), mistimed, converted(log), window, bricked, revive, notes,
+                                          runs), runs=runs)
+
+
 def to_api(sc: dict) -> bool:
     """Whether the scenario's readout goes to the API beside the emulator: the
     one fresh from Sonoff's firmware with no fault, so both sides of a readout
@@ -2275,6 +2605,29 @@ def readout_problems(instance: Instance) -> list[str] | None:
     if kept is None:
         return None
     return fault_verdicts.readout_problems(kept.read_bytes(), instance.kind.family)
+
+
+def cut_of(instance: Instance, sc: dict) -> dict | None:
+    """What a write cut's scenario (one with a `part`) cuts, on `instance`
+    as it is now (write_cut_scenario): {"cut": KIND:ADDRESS[:N] to arm,
+    "span": (start, end), the part's addresses, "event": the phase its write
+    begins with (None where it has none of its own: the step begun and not
+    done), "keep_off": KIND:ADDRESS to arm once the step is done, where
+    nothing later writes}. None here: the Beken suite has no write cuts."""
+    return None
+
+
+def window_of(sc: dict) -> str | None:
+    """The brick window a write cut's part is in - where no order of writes
+    makes a cut safe, so a device that cannot start after it is
+    EXPECTED-BRICK - by its name; None for none, as every Beken part."""
+    return None
+
+
+def bricked(instance: Instance) -> bool:
+    """Whether the device cannot start, as its serial output shows after a
+    write cut: False here, a Beken suite having no write cuts."""
+    return False
 
 
 def start_held(instance: Instance, sc: dict) -> str | None:

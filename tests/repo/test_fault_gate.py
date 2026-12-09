@@ -64,6 +64,17 @@ class CoverTests(unittest.TestCase):
         self.assertNotEqual(fault_gate.variant(row("a", arg=1)), fault_gate.variant(row("a", arg="1")))
         self.assertEqual(fault_gate.variant(row("a", step="X", at=10)), fault_gate.variant(row("b")))
 
+    def test_a_write_cuts_part_says_where_as_its_step_does_and_its_class_what(self):
+        # One cut of each class at each step and of each kind, not one of each part.
+        flag = [row(f"L1-{part}@{kind}", step="L1", fault="deviceoff", arg=5, at=kind, write="flag", part=part)
+                for part in ("user1_start-parameter_flag", "high_start-parameter_flag") for kind in ("erased", "during")]
+        self.assertEqual(fault_gate.variant(flag[0]), fault_gate.variant(flag[2]))
+        self.assertNotEqual(fault_gate.variant(flag[0]), fault_gate.variant(dict(flag[0], write="sector0")))
+        self.assertEqual(fault_gate.step_kind(flag[0]), "L1flag")
+        found = fault_gate.cover(flag, fault_gate.SAMPLE)
+        self.assertEqual([sc["id"] for sc in found],
+                         ["L1-user1_start-parameter_flag@erased", "L1-user1_start-parameter_flag@during"])
+
     def test_what_is_seen_already_is_not_covered_again(self):
         seen = [row("x", arg=120)]
         found = fault_gate.cover(self.POOL, ("variant",), seen)

@@ -76,8 +76,9 @@ def step_kind(sc: Scenario) -> str:
 
 
 # What a scenario is besides where it happens: everything but its identity, its
-# route, step and point. Taken from the dict, so a field the suites add is in it.
-NOT_VARIANT = {"id", "route", "step", "at"}
+# route, step and point, and the part a write cut is at (`part`: its `write`,
+# the part's class, is in). Taken from the dict, so a field the suites add is in it.
+NOT_VARIANT = {"id", "route", "step", "at", "part"}
 
 
 def variant(sc: Scenario) -> tuple:

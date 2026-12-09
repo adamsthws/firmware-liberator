@@ -510,7 +510,9 @@ inside a write of a few milliseconds - the Espressif suite follows the point
 inside the emulator, the same file run there by its own Python, which cuts
 the power, or kills the tool, the moment it is reached (sparing itself,
 whose own command line names what it kills). The Beken suite
-follows its points from outside, nothing in a Beken step being that short.
+follows its points from outside, nothing in a Beken step being that short,
+but for a write cut's, which arms bekensim's cut there, on the device's
+control port, the moment its mark comes (`cut-at`).
 
 What stays timed is what a fault itself lasts - an outage of 30 s, the
 computer asleep for 10 minutes, a weak network for a minute - from its point,
@@ -2043,6 +2045,35 @@ it is judged stay this module's for every suite: the runs after a fault
 Beken suite's own. A suite may also say why a scenario's start was not what
 its route means (`start_held`): what would count as done - a pass, or an
 EXPECTED-BRICK - is then NOT-FIRED, and a failure stands.
+
+**A power cut at a flash write** (a write cut) is a scenario kind of this
+runner for any suite on bekensim, the Beken suite naming none yet. A scenario
+with a `part` - its `write` the part's class, which the gate samples, and
+`part` where it is, as `step` and `at` say (`fault_gate.NOT_VARIANT`) - asks
+its suite what to cut on the device as it is then (`cut_of`): bekensim's
+`cut-at KIND:ADDRESS[:N]`, an erase cut once done (the sector all 0xFF) or a
+program half way, at the Nth change covering ADDRESS from the arming; the
+part's addresses; the run's event its write begins with, if it has one; and
+an address nothing later writes. The cut is armed at the scenario's mark, the
+event before the write's own, inside the device's container the moment the
+mark comes (`fault_points`' `cut-at` action on the device's control port),
+and once its step is done without it, armed again at
+the address nothing later writes, as bekensim has no disarm. The suite reads
+the device's serial output for bekensim's `power cut at KIND 0x...` line,
+with no clock: the cut landed where its address is in the part's and the
+run's last `phase` then is the part's own (for a write with no event of its
+own, its step begun and not done), and is MISTIMED otherwise, a cut that
+fires late included; one that never came is NOT-FIRED. The device starts
+again by itself 5 s after the cut (`[device] halted`), so the run must
+convert it within the runs a person tries, as after any `deviceoff`, unless
+the part is in a brick window (`window_of`): there a device that cannot start
+(`bricked`) is EXPECTED-BRICK and has no runs after, one that converted
+passes with a note that the window recovered, and a device that cannot start
+after a cut anywhere else is BRICK. A cut kept off (`deviceoff-600`) is a
+revive: the device switched off as the cut comes, inside the supervisor's
+5 s, and on again when the run asks, or unasked after 600 s or at the run's
+end, judged by the rule the Espressif suite's revive uses. Each such
+scenario keeps the device's flash journal (`flash.journal`) beside its log.
 
 #### What it covers (Beken)
 

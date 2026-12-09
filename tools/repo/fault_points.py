@@ -30,10 +30,11 @@ as a finding of its own.
 
 A point is followed in the suite (Watch), or - where the moment is too short
 for the suite to act on in time, a power cut inside a write of a few
-milliseconds - inside the emulator, this file run there by its own Python
+milliseconds, or a cut armed at a flash write that follows its mark at once -
+inside the emulator, this file run there by its own Python
 (`python3 -I - SPEC < fault_points.py`), which acts at the point itself before
-saying where it found it (ACTIONS). It uses Python's standard library only,
-for that.
+saying where it found it (in_emulator's actions: power-off, kill, cut-at).
+It uses Python's standard library only, for that.
 """
 
 from __future__ import annotations
@@ -43,6 +44,7 @@ import json
 import os
 import re
 import signal
+import socket
 import sys
 import time
 
@@ -312,8 +314,9 @@ class Watch:
 
 
 # What a watch run inside the emulator does the moment it reaches its point:
-# the device's power cut as `device off` cuts it, or the tool killed outright
-# as in a crash (the patterns as pkill -f takes them).
+# the device's power cut as `device off` cuts it, the tool killed outright
+# as in a crash (the patterns as pkill -f takes them), or a power cut armed at
+# a flash write (cut_at).
 def power_off() -> None:
     with open(os.path.join(POWER_DIR, "power"), "w", encoding="utf-8") as power:
         power.write("off\n")
@@ -344,10 +347,38 @@ def kill(patterns: list) -> None:
                 pass
 
 
+# Where a bekensim device's control port is named in its state folder, inside
+# its container (device_state.CONTROL_PORT), where the container's
+# DEVICE_CONTROL_PORT does not name it.
+CONTROL_PORT_FILE = "/state/control-port"
+
+
+def cut_at(spec: dict) -> str:
+    """A power cut armed at a flash write of a device on bekensim
+    (`cut-at KIND:ADDRESS[:N]` on its control port, its FlashStore's: an
+    erase cut once done, a program half way, at the Nth change covering
+    ADDRESS from now; one armed at a time, a second replacing the first), as
+    `spec["cut"]` says: the port the container's DEVICE_CONTROL_PORT names,
+    else the one its state names (CONTROL_PORT_FILE). Its answer ("ok"
+    where armed), or "error: WHY" where none came."""
+    try:
+        port = os.environ.get("DEVICE_CONTROL_PORT")
+        if not port:
+            with open(CONTROL_PORT_FILE, encoding="utf-8") as named:
+                port = named.read().strip()
+        with socket.create_connection(("127.0.0.1", int(port)), timeout=10) as control:
+            control.sendall(("cut-at %s\n" % spec["cut"]).encode("utf-8"))
+            answer = control.makefile("r", encoding="utf-8").readline().strip()
+    except (OSError, ValueError) as exc:
+        return "error: %s" % exc
+    return answer or "error: no answer"
+
+
 def in_emulator(spec: dict) -> dict:
     """A watch inside the emulator (the module's own command line): until its
     point, the stop file `spec["stop"]` appearing, or `spec["limit"]` seconds;
-    then the action, at once."""
+    then the action, at once: "power-off", "kill" or "cut-at" (cut_at, its
+    answer said as "armed"). No marks is a point reached at once."""
     watch = Watch(spec["marks"], spec["captures"], spec.get("serial"), spec.get("since", 0.0),
                   spec.get("unless"), spec.get("within_run", True), spec.get("serial_from"))
     deadline = time.monotonic() + spec.get("limit", 7200)
@@ -366,9 +397,11 @@ def in_emulator(spec: dict) -> dict:
                     slow.step()   # the device let run a moment, then held while it is looked at
                 else:
                     time.sleep(POLL)
-        serial_at = flash_cut = None
+        serial_at = flash_cut = armed = None
         if state == "reached" and spec.get("action") == "power-off":
             power_off()   # SIGKILL takes a QEMU held too
+        elif state == "reached" and spec.get("action") == "cut-at":
+            armed = cut_at(spec)
     finally:
         if slow is not None:
             slow.end()
@@ -381,7 +414,7 @@ def in_emulator(spec: dict) -> dict:
         if spec.get("flash") and spec.get("action") == "power-off":
             flash_cut = flash_region(spec["flash"], settled=True)
     return {"state": state, "found": watch.found, "serial_at_first": watch.serial_at_first,
-            "serial_at": serial_at, "lag": lag, "flash_first": flash_first, "flash_cut": flash_cut}
+            "serial_at": serial_at, "lag": lag, "flash_first": flash_first, "flash_cut": flash_cut, "armed": armed}
 
 
 class Slowed:
