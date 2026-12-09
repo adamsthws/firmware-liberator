@@ -1512,7 +1512,10 @@ the TX1C the Basic R2's and S26's build. Every device whose firmware calls
 itself `PSF-B01-GL` that reported an offer to the tool, whatever version it
 was on, was offered that same 3.8.2 (offers compared by their hashes, 9
 December 2026), so the devices on `PSF-B01-GL` share one release: the two
-public files. Earlier versions of the build carry
+public files. A first stage sent in for a G1, a switch Itead says reaches
+eWeLink over GPRS with no Wi-Fi needed, shows it on `PSF-B01-GL` 2.6.0
+offered those same two files: eWeLink offers by model name, not by board
+([its page](../devices/sonoff-g1/README.md#the-device)). Earlier versions of the build carry
 the same names: FlashDumps' `eWeLink_Sonoff_Basic_R2_ESP8285_1mb.bin`
 is a Basic R2's whole flash on 3.7.6 of `FWSW-0185`
 ([the Basic R2's research](../devices/sonoff-basicr2/research.md#its-flash)), and its

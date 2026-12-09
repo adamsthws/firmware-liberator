@@ -33,7 +33,7 @@
     ],
     "chip": "not known",
     "family": "esp8266",
-    "what": "A power switch controlled over a GSM/GPRS network."
+    "what": "A power switch that Itead says reaches eWeLink over a GSM/GPRS network, with no Wi-Fi needed."
   },
   "sonoff-ifan02": {
     "name": "Sonoff iFan02",
