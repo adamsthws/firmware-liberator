@@ -564,11 +564,12 @@ def scenarios(quick: bool = False) -> list[dict]:
                         continue
                     found.append(dict(id=sid(route, f"{step}{part}", fault, arg, when), route=route, step=step,
                                       write=part, fault=fault, arg=arg, at=when))
-        # An image the bootloader refuses, sent again.
-        for step in set(steps) & BAD_IMAGE_STEPS:
+        # An image the bootloader refuses, sent again: in the route's order,
+        # never a set's, which changes from one run of Python to the next.
+        for step in [step for step in steps if step in BAD_IMAGE_STEPS]:
             found.append(dict(id=sid(route, step, "badimage", "once"), route=route, step=step,
                               fault="badimage", arg="once", at=40))
-        for step in set(steps) & RESTART_IMAGE_STEPS:
+        for step in [step for step in steps if step in RESTART_IMAGE_STEPS]:
             found.append(dict(id=sid(route, step, "badimage", "restart"), route=route, step=step,
                               fault="badimage", arg="restart", at=40))
         # The device switched off while its bootloader writes the new firmware in:

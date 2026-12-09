@@ -1,6 +1,7 @@
 """The parity gate's lists (tools/repo/fault_gate.py), from the fault suites' own."""
 
 import contextlib
+import os
 import subprocess
 import sys
 import tempfile
@@ -277,6 +278,21 @@ class DeclaredTests(unittest.TestCase):
         for family, (_, gate) in fault_gate.declared().items():
             chips = [kind.chip for kind in gate.devices]
             self.assertEqual(len(chips), len(set(chips)), family)
+
+    def test_each_suites_lists_are_the_same_whatever_pythons_hash_seed(self):
+        # A list made by looping over a set changes from one run of Python to
+        # the next, and its gate's sample with it. Seen: the Beken suite's
+        # bad-image steps, its small gate taking B2's one run and N3's the next.
+        for family, (path, gate) in fault_gate.declared().items():
+            args, env = gate.run(gate.wide)
+            for wanted in (["list"], ["list", "gate", "small"]):
+                with self.subTest(family=family, list=wanted):
+                    said = [subprocess.run([sys.executable, str(path), *args, *wanted], capture_output=True,
+                                           text=True, check=True, timeout=fault_gate.LIST_LIMIT,
+                                           env={**os.environ, **env, "PYTHONHASHSEED": seed}).stdout
+                            for seed in ("1", "2")]
+                    self.assertTrue(said[0].split())
+                    self.assertEqual(said[0], said[1])
 
     def test_each_devices_arguments_are_what_its_suite_takes(self):
         gate = espressif.GATE
