@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-09T01:20:10Z",
+  "description": "Found building fw-liberator-xq7.20 (POWR316). tools/checks/meter_check.shows_switch confirms a switch when the voltage is live with the relay on and dead with it off, or a load is drawn then nothing. So a device whose relay never switches its load still passes on the voltage alone, where its meter reads the switched side.\n\nSeen: on main before the GPIO21 fix (1f23da7cf on powr316-readout), the POW Elite's 1.2.0 test copy ran as a latching board: GPIO13 never rose and it read 0 W with the relay on, yet its round trip back to Sonoff's firmware passed ('switches (meter confirms)') because the voltage fell when switched off.\n\nOn a real device the voltage-only rule stays right: nothing may be plugged in (the ESPHome under 3 W case too). In the emulator a load is always there (about 100 W), so its checks can ask more.\n\nDone when: in the emulator checks (Espressif and Beken suites, emulator_check), a device whose meter is on the load side passes the relay check only if the power rises with the relay on and falls with it off, on every firmware including back on Sonoff's; real runs keep today's rule; a test fails on today's code with a reading of live volts and 0 W on; the POW Elite's old latching-board copy (HELD_LOW without GPIO21) would fail it; docs/emulator.md says so.",
+  "id": "fw-liberator-pou",
+  "labels": [
+    "emulator"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "Emulator checks: the relay check back on Sonoff's firmware also asks the power to rise when the relay turns on",
+  "type": "bug",
+  "updated_at": "2026-12-09T01:20:10Z"
+}
