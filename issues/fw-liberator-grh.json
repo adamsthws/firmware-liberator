@@ -113,11 +113,15 @@
     {
       "text": "2026-12-09: installer-route plan attached (grh-installer-plan.md). Reuses existing steps (to Tasmota A5 N1 B4 L1 W1 W2 F4; to ESPHome A5 N1 B4 L1 I1 I2; to Sonoff B4 A5 R1 R2). Found: B4 could file a half-written flash as the Sonoff backup on a fresh run (guard planned); source.installer_routes hands an ESP8266 installer to the Espressif helper, whose record_of needs /efuse (found bug, own commit); N1's refusal under eboot misstates what to do. W2/F4 cancel-new need an 'untemplated' source too.",
       "timestamp": "2026-12-09T22:56:29Z"
+    },
+    {
+      "text": "2026-12-09 maintainer's decisions on the installer-route plan: (1) going back to Sonoff from an installer that has already written over Sonoff's firmware (stopped in or after L1, W1 or I1) is built in grh, for every layout, with its write cuts; (2) the ESP8266 'untemplated' route is built in grh (to Tasmota A5 W2 F4; to Sonoff as from Tasmota; F4 looks for the kept Sonoff identity in this computer's last run); (3) the installer_routes /efuse bug is fixed in grh in its own commit (found bug). Plan being extended.",
+      "timestamp": "2026-12-09T23:09:23Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-09T22:56:29Z"
+  "updated_at": "2026-12-09T23:09:23Z"
 }
