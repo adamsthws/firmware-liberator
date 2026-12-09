@@ -235,6 +235,13 @@ check.
   the version it reports. No source names its pins: they are inferred
   from the Sonoff firmware it reports, and matter only once it is
   converted ([its page](devices/sonoff-ps-16/README.md#where-it-stops)).
+- The Sonoff S55 (eWeLink's `S55R1`), an outdoor socket, is now **Readout
+  wanted**, read out as the S20 is, on the S26R2's Sonoff firmware
+  (`PSF-B01-GL`). Shown in the emulator with that firmware's 3.8.2, on an
+  S26R2's published flash, and with a 3.5.0 of that build, the earliest
+  published; no 3.3.0, the version it reports, was run. Its pins are Blakadder's
+  template for the S55; that the `S55R1` is that S55 is read from its name
+  ([its page](devices/sonoff-s55r1/README.md#where-it-stops)).
 - The Sonoff Dual R3 is now **Supported**: two real ones, with the CSE7761
   meter, were converted to ESPHome and reported, one in motor mode, which the
   tool carried across, and another to Tasmota. The go-ahead before a run's

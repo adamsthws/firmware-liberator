@@ -76,8 +76,9 @@ eWeLink offers firmware by model name, and offers the same file to the
 over GPRS. The kinds on
 `PSF-B01-GL` whose pages cite a source for their pins (the kinds are in
 [`tools/autoflash/kinds.py`](../../tools/autoflash/kinds.py)) all have the
-S20's: button GPIO0, relay GPIO12, LED GPIO13 inverted, GPIO1 to GPIO3
-free. So the tool's Tasmota template and ESPHome give the BASIC2 those.
+S20's button, relay and LED: button GPIO0, relay GPIO12, LED GPIO13
+inverted. So the tool's Tasmota template and ESPHome give the BASIC2
+those, and the S20's GPIO1 to GPIO3 free.
 That assumes the app fixes its pins in the build, and that a board made to
 run it is wired for them; neither has been checked. The one hint about the
 BASIC2 itself is SonoffLAN's list, which gives `Basic2` UIID 1, its

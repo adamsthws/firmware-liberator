@@ -63,7 +63,8 @@ are inferred, from these and no more:
    that app, not to a board.
 2. The kinds on `PSF-B01-GL` whose pages cite a source for their pins (the
    kinds are in [`tools/autoflash/kinds.py`](../../tools/autoflash/kinds.py))
-   all have the S20's.
+   all have the S20's button, relay and LED (GPIO0, GPIO12, GPIO13
+   inverted). The free pins are the S20's too, for want of any source.
 3. The inference assumes the app fixes its pins in the build, and that a board made to
    run it is wired for them. Neither has been checked.
 

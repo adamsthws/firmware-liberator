@@ -182,7 +182,8 @@
     "sonoff-basicr2": "Sonoff BASICR2",
     "sonoff-tx1c": "Sonoff TX 1-gang",
     "sonoff-basic2": "Sonoff BASIC2",
-    "sonoff-ps-16": "Sonoff PS-16"
+    "sonoff-ps-16": "Sonoff PS-16",
+    "sonoff-s55r1": "Sonoff S55"
   },
   "convertedKinds": [
     "sonoff-s60",
@@ -223,7 +224,8 @@
       "BASICR2",
       "TX1C",
       "BASIC2",
-      "PS-16"
+      "PS-16",
+      "S55R1"
     ],
     "names": [
       "4CHPROR2",
@@ -233,7 +235,6 @@
       "MINI",
       "POW",
       "RFBRIDGE433",
-      "S55R1",
       "TH16R2",
       "TX2C",
       "MINI-1GSP",
@@ -396,6 +397,7 @@
           "sonoff-tx1c",
           "sonoff-basic2",
           "sonoff-ps-16",
+          "sonoff-s55r1",
           null
         ]
       },
@@ -851,6 +853,7 @@
         "sonoff-tx1c",
         "sonoff-basic2",
         "sonoff-ps-16",
+        "sonoff-s55r1",
         null
       ]
     },

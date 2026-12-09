@@ -83,18 +83,6 @@
     "family": "esp8266",
     "what": "A bridge between Wi-Fi and 433 MHz radio remotes and sensors."
   },
-  "sonoff-s55r1": {
-    "name": "Sonoff S55",
-    "products": [
-      "S55R1"
-    ],
-    "firmware_models": [
-      "PSF-B01-GL"
-    ],
-    "chip": "ESP8285",
-    "family": "esp8266",
-    "what": "A weatherproof (IP55) outdoor smart socket."
-  },
   "sonoff-th16r2": {
     "name": "Sonoff TH16 R2",
     "products": [

@@ -32,6 +32,7 @@ You start it by pasting one line into a terminal; the front page has the line fo
 - [Sonoff TX 1-gang](https://firmwareliberator.com/devices/sonoff-tx1c): Readout wanted. A one-gang touch wall switch on an ESP8285: model TX1C, its Sonoff firmware PSF-B01-GL, the S26R2's.
 - [Sonoff BASIC2](https://firmwareliberator.com/devices/sonoff-basic2): Readout wanted. A one-channel device on an ESP8285: model BASIC2, its Sonoff firmware PSF-B01-GL, the S26R2's; no source names its board.
 - [Sonoff PS-16](https://firmwareliberator.com/devices/sonoff-ps-16): Readout wanted. A socket switched on and off: model PS-16, its Sonoff firmware PSF-B01-GL, the S26R2's; no source names its pins.
+- [Sonoff S55](https://firmwareliberator.com/devices/sonoff-s55r1): Readout wanted. A weatherproof (IP55) outdoor socket: model S55R1, its Sonoff firmware PSF-B01-GL, the S26R2's; its pins are Blakadder's for the S55, tied to S55R1 by its name.
 - [Sonoff 4CH Pro R2](https://firmwareliberator.com/devices/sonoff-4chpror2): Not supported yet. A 4-channel Wi-Fi switch; ESPHome's device page for the R2 gives it four relays.
 - [Sonoff 4CH Pro R3](https://firmwareliberator.com/devices/sonoff-4chpror3): Not supported yet. A Wi-Fi switch; SonoffLAN lists the 4CH Pro as a 4-channel device, and the R3 is taken to be one by its name.
 - [Sonoff G1](https://firmwareliberator.com/devices/sonoff-g1): Not supported yet. A power switch that Itead says reaches eWeLink over a GSM/GPRS network, with no Wi-Fi needed.
@@ -39,7 +40,6 @@ You start it by pasting one line into a terminal; the front page has the line fo
 - [Sonoff MINI](https://firmwareliberator.com/devices/sonoff-mini): Not supported yet. A small in-wall Wi-Fi switch.
 - [Sonoff POW](https://firmwareliberator.com/devices/sonoff-pow): Not supported yet. A Wi-Fi switch with a power meter.
 - [Sonoff RF Bridge 433](https://firmwareliberator.com/devices/sonoff-rfbridge433): Not supported yet. A bridge between Wi-Fi and 433 MHz radio remotes and sensors.
-- [Sonoff S55](https://firmwareliberator.com/devices/sonoff-s55r1): Not supported yet. A weatherproof (IP55) outdoor smart socket.
 - [Sonoff TH16 R2](https://firmwareliberator.com/devices/sonoff-th16r2): Not supported yet. A Wi-Fi switch of the TH16 range, which takes a temperature or humidity sensor.
 - [Sonoff TX 2-gang](https://firmwareliberator.com/devices/sonoff-tx2c): Not supported yet. A wall switch with, going by its name, 2 gangs; no source seen lists the model.
 - [Sonoff MINI ONE PM](https://firmwareliberator.com/devices/sonoff-mini-1gsp): Not supported yet. A one-channel Wi-Fi switch with Matter and a power meter, sold as the MINI ONE PM.

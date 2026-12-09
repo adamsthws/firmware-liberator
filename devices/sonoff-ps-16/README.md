@@ -82,8 +82,9 @@ offers the same file to the [G1](../sonoff-g1/README.md#the-device), a
 switch Itead says reaches eWeLink over GPRS. The kinds on `PSF-B01-GL`
 whose pages cite a source for their pins (the kinds are in
 [`tools/autoflash/kinds.py`](../../tools/autoflash/kinds.py)) all have the
-S20's: button GPIO0, relay GPIO12, LED GPIO13 inverted, GPIO1 to GPIO3
-free. So the tool's Tasmota template and ESPHome give the PS-16 those. That
+S20's button, relay and LED: button GPIO0, relay GPIO12, LED GPIO13
+inverted. So the tool's Tasmota template and ESPHome give the PS-16 those,
+and the S20's GPIO1 to GPIO3 free. That
 assumes the app fixes its pins in the build, and that a board made to run
 it is wired for them; neither has been checked. For the PS-16 it is weaker
 still: `PS-16` is a name third-party makers use, and the one board seen, a

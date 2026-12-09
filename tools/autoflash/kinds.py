@@ -817,10 +817,10 @@ SONOFF_TX1C = replace(SONOFF_S20, key="sonoff-tx1c", name="Sonoff TX 1-gang", sh
 # calls itself, told apart by its product model alone. No source names its
 # board or its pins: they are inferred, the S20's (button GPIO0, relay
 # GPIO12, LED GPIO13 inverted, GPIO1-3 free), as the kinds on PSF-B01-GL
-# whose pages cite a source for their pins have them, taking the app to fix
-# its pins and a board made to run it to be wired for them; neither is
-# checked. A readout leaves it on Sonoff's firmware, so they matter only
-# once it is converted.
+# whose pages cite a source for their pins have its button, relay and LED,
+# taking the app to fix its pins and a board made to run it to be wired for
+# them; neither is checked. A readout leaves it on Sonoff's firmware, so
+# they matter only once it is converted.
 SONOFF_BASIC2 = replace(SONOFF_S20, key="sonoff-basic2", name="Sonoff BASIC2", short="BASIC2",
                         product=re.compile(r"BASIC2"), stock_model="PSF-B01-GL", example_product_model="BASIC2")
 # eWeLink's product model PS-16, a socket switched on and off as one channel
@@ -828,13 +828,24 @@ SONOFF_BASIC2 = replace(SONOFF_S20, key="sonoff-basic2", name="Sonoff BASIC2", s
 # firmware, FWSW-0185, calls itself, told apart by its product model alone.
 # No source names its pins: they are inferred, the S20's (button GPIO0, relay
 # GPIO12, LED GPIO13 inverted, GPIO1-3 free), as the kinds on PSF-B01-GL
-# whose pages cite a source for their pins have them, taking the app to fix
-# its pins and a board made to run it to be wired for them; neither is
-# checked, and PS-16 is a name third-party makers use on boards of their
-# own. No source gives it a meter. A readout leaves it on Sonoff's firmware,
-# so the pins matter only once it is converted.
+# whose pages cite a source for their pins have its button, relay and LED,
+# taking the app to fix its pins and a board made to run it to be wired for
+# them; neither is checked, and PS-16 is a name third-party makers use on
+# boards of their own. No source gives it a meter. A readout leaves it on
+# Sonoff's firmware, so the pins matter only once it is converted.
 SONOFF_PS16 = replace(SONOFF_S20, key="sonoff-ps-16", name="Sonoff PS-16", short="PS-16",
                       product=re.compile(r"PS-16"), stock_model="PSF-B01-GL", example_product_model="PS-16")
+# The S55, an outdoor IP55 socket, eWeLink's product model S55R1
+# (devices/sonoff-s55r1/): reporting PSF-B01-GL 3.3.0, the name the S26R2's
+# firmware, FWSW-0185, calls itself, told apart by its product model alone.
+# Its pins are Blakadder's Sonoff S55 template's, in Tasmota's TEMPLATES.md
+# too: button GPIO0, relay GPIO12, LED GPIO13 (inverted), the S20's, with
+# GPIO1, 3 and 4 free, as two S55 owners' ESPHome configs have the button,
+# relay and LED. No source names the product model S55R1: that it is the S55
+# they describe is read from its name.
+SONOFF_S55R1 = replace(SONOFF_S20, key="sonoff-s55r1", name="Sonoff S55", short="S55",
+                       product=re.compile(r"S55R1"), stock_model="PSF-B01-GL", example_product_model="S55R1",
+                       tasmota_gpio=(32, 1, 0, 1, 1, 0, 0, 0, 224, 320, 0, 0, 0, 0))
 # The Dual R2, an ESP8285 with two relays (devices/sonoff-dualr2/): another
 # build of Sonoff's 3.8.2 (FWSWES-0485), whose firmware calls itself
 # PSF-B04-GL, as the 4CH Pro R2 and R3's, TX2C's and iFan02's do: only
@@ -895,7 +906,8 @@ EVERY = (SONOFF_S60, SONOFF_S61, SONOFF_POW_ELITE, SONOFF_POW_ELITE_20A, SONOFF_
          SONOFF_BASICR2,
          SONOFF_TX1C,
          SONOFF_BASIC2,
-         SONOFF_PS16)
+         SONOFF_PS16,
+         SONOFF_S55R1)
 # Every kind the tool converts.
 READY = tuple(kind for kind in EVERY if kind.ready)
 # Being worked on: not converted yet. For the emulator, this variable has the
