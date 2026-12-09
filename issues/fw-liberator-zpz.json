@@ -8,9 +8,15 @@
   "labels": [
     "repo"
   ],
+  "comments": [
+    {
+      "text": "Seen again 2026-12-09 on the laptop, a full-suite run in a detached worktree at 7fd825f53 (docs-only change): 'espressif emulator instance 84 already has a slot'; the rerun passed.",
+      "timestamp": "2026-12-09T17:39:38Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "repo.test_emulator_cap's thread-limit test passes every time",
   "type": "bug",
-  "updated_at": "2026-12-08T17:36:27Z"
+  "updated_at": "2026-12-09T17:39:38Z"
 }
