@@ -22,11 +22,15 @@
     {
       "text": "Built on dualr2-readout (ee54ca89f): kind from the S20 with PSF-B04-GL, Tasmota's Dual R2 module pins, header pins free; test copy on the Dual R2's own public flash with its 3.8.2 (flash.DONORS by kind; stub reads a missing uiid as -1); ESPHome 2026.10.0-1 pinned; ESPHOME_SAVED_ENTITIES 2→4 (identity room 288→272). emulator_check sonoff-dualr2 passes all five ways with buttons. Findings: (1) in the emulator 3.8.2 on PSF-B04-GL drives the 4CH Pro's pins (GPIO0→GPIO12, GPIO9→GPIO5, GPIO10→GPIO4, GPIO14→GPIO15), even with uiid 2, so on Sonoff's firmware the check presses GPIO0, not the case button; not seen on a real one, and the dump's own 3.4.1 not run. (2) the 4CH Pro children's 8 saved entities would leave 240 bytes for the identity: check before building them. (3) the public 2-gang dump (flash id 51 40 14) still unidentified: for xq7.11. (4) update_firmware.py esphome builds the latest ESPHome release when no version is given, not the pinned one.",
       "timestamp": "2026-12-09T01:19:27Z"
+    },
+    {
+      "text": "Review: (bug) sonoff_identity.FACTORY_NEEDS required uiid, so the Dual R2's Sonoff identity (record from 3.4.1, no uiid; 3.8.2 defaults it to -1 itself) was never kept: identity_kept false, the way back passed only by writing the whole backup; and the ESP8266 check does not fail identity_kept false. Disassembly: 3.8.2 on PSF-B04-GL is a fixed four-channel build (outputs GPIO12/5/4/15 set unconditionally, four outlets); uiid plays no part in the pins; header GPIO0/GPIO9 are relay 1/2's buttons on Sonoff's firmware. Decision 2 revised accordingly: converted firmware keeps header GPIO0→relay 1, GPIO9→relay 2, case GPIO10→relay 1, in ESPHome and Tasmota alike, so wall switches on the header keep working. Fixer on it, then a rerun of the check.",
+      "timestamp": "2026-12-09T01:25:53Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "DUALR2: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-09T01:19:27Z"
+  "updated_at": "2026-12-09T01:25:53Z"
 }
