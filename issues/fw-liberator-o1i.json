@@ -8,9 +8,15 @@
   "labels": [
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "From the POWR316 plan (xq7.20): Sonoff's 1.2.0 reads GPIO21 and GPIO23 with pull-ups at start-up: 21 low + 23 low is the 16 A board (POWR316D and POWR316), 21 low + 23 high the 20 A, 21 high a third latching board (26 A / 6250 W) no listed product matches. The safety net's rule should be both low; it cannot tell a POWR316 from a 316D; the installer reads without pull-ups, so a 320D's floating GPIO23 might read 0.",
+      "timestamp": "2026-12-09T00:41:47Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "POW Elite 16A: a conversion refuses a board whose GPIO23 reads high (a 20A's latching relay)",
   "type": "feature",
-  "updated_at": "2026-12-08T23:18:06Z"
+  "updated_at": "2026-12-09T00:41:47Z"
 }
