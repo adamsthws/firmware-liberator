@@ -69,11 +69,15 @@
     {
       "text": "2026-12-09: build round A started on branch esp8266-fault-suite (from 08ab25e60): plan commits 1-7 plus the outdated-route fix; round B (attended engine, coverage) follows.",
       "timestamp": "2026-12-09T10:45:26Z"
+    },
+    {
+      "text": "2026-12-09: build round A done, tip f065c5f6d (9 signed commits: i1t.1; outdated fix; bad-image hooks; plan makers and spans; test flash variants incl. user2 and one chip; runner takes a suite; cut at a flash write as a fault point; a bricked device's run ends (shared-runner bug found in the emulator); the suite and its gate). Lists: 724 full, 588 quick, 653 gate, 84 gate small, 139 write cuts. Unit 7952 OK at the tip. Shown in the emulator: cut arming in time (L1 flag PASS), EXPECTED-BRICK at W1 eboot and X3 copy, revive PASS, user2 start PASS (Sonoff 3.8.2 starts from user2, so nothing moves out), unprobed W2 PASS on its second run. Open: after a W2 cut the full Tasmota once did not join Wi-Fi (cause unknown, in docs/testing.md Still open). Found on main: the Beken list order varies run to run (a set at BAD_IMAGE_STEPS). Round B next: attended engine and coverage.",
+      "timestamp": "2026-12-09T14:03:44Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-09T10:45:26Z"
+  "updated_at": "2026-12-09T14:03:44Z"
 }
