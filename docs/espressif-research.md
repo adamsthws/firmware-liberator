@@ -1508,11 +1508,14 @@ The S26R2's build is public too, both halves:
 `PSF-B01-GL` alone. A readout sent in for a TX1C, product model `TX1C` on
 `PSF-B01-GL` 3.8.2, held the two files eWeLink offered it: compared on 8
 December 2026, each is byte for byte the published file, so eWeLink offers
-the TX1C the Basic R2's and S26's build, and the devices on `PSF-B01-GL`
-share one release where their offers agree. No offer to an S26R2, a Basic R2
-or the other four is held to compare. Earlier versions of the build carry
+the TX1C the Basic R2's and S26's build. Every device whose firmware calls
+itself `PSF-B01-GL` that reported an offer to the tool, whatever version it
+was on, was offered that same 3.8.2 (offers compared by their hashes, 9
+December 2026), so the devices on `PSF-B01-GL` share one release: the two
+public files. Earlier versions of the build carry
 the same names: FlashDumps' `eWeLink_Sonoff_Basic_R2_ESP8285_1mb.bin`
-is a Basic R2's whole flash on 3.7.6 of `FWSW-0185`, and its
+is a Basic R2's whole flash on 3.7.6 of `FWSW-0185`
+([the Basic R2's research](../devices/sonoff-basicr2/research.md#its-flash)), and its
 `eWeLink_Sonoff-Touch-EUC1_(FWSW-0185)_ESP8266_v3.5.0_user1.bin`, a Touch's
 3.5.0, names `PSF-B01-GL` too. FlashDumps' `Sonoff_S26.bin` itself is on
 3.5.1, waiting to be paired

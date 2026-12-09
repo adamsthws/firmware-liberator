@@ -1614,7 +1614,8 @@ class ChooseTests(unittest.TestCase):
         from tools.autoflash import kinds
         name = SimpleNamespace(name=kinds.SONOFF_S20.wrapper_model)
         for product, kind in (("S20", kinds.SONOFF_S20), ("S26", kinds.SONOFF_S26), ("S26R1", kinds.SONOFF_S26),
-                              ("SV", kinds.SONOFF_SV), ("S26R2", kinds.SONOFF_S26R2)):
+                              ("SV", kinds.SONOFF_SV), ("S26R2", kinds.SONOFF_S26R2),
+                              ("BASICR2", kinds.SONOFF_BASICR2)):
             with self.subTest(product):
                 device = record(product, kind.stock_model)
                 self.assertIs(readout.kind_of(device), kind)

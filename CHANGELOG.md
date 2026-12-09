@@ -212,6 +212,10 @@ check.
   keep the header's button pins as Sonoff's firmware has them, relay 1's
   and relay 2's, each press switching its relay once
   ([its page](devices/sonoff-dualr2/README.md#where-it-stops)).
+- The Sonoff BASICR2 is now **Readout wanted**, read out as the S20 is, on
+  the S26R2's Sonoff firmware (`PSF-B01-GL`). Shown in the emulator on a
+  real BASICR2's published flash with that firmware's 3.8.2
+  ([its page](devices/sonoff-basicr2/README.md#where-it-stops)).
 - The Sonoff Dual R3 is now **Supported**: two real ones, with the CSE7761
   meter, were converted to ESPHome and reported, one in motor mode, which the
   tool carried across, and another to Tasmota. The go-ahead before a run's

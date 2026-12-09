@@ -42,8 +42,9 @@ Dual R3's `esphome-motor.yaml`.
 `artifacts/esphome-sonoff-s20-imprintable-2026.10.0-1.bin`,
 `artifacts/esphome-sonoff-s26-imprintable-2026.10.0-1.bin`,
 `artifacts/esphome-sonoff-sv-imprintable-2026.10.0-1.bin`,
-`artifacts/esphome-sonoff-s26r2-imprintable-2026.10.0-1.bin` and
-`artifacts/esphome-sonoff-dualr2-imprintable-2026.10.0-1.bin`, for the ESP8266,
+`artifacts/esphome-sonoff-s26r2-imprintable-2026.10.0-1.bin`,
+`artifacts/esphome-sonoff-dualr2-imprintable-2026.10.0-1.bin` and
+`artifacts/esphome-sonoff-basicr2-imprintable-2026.10.0-1.bin`, for the ESP8266,
 are built from the same release, each from its device's `esphome.yaml`, on ESPHome's
 [Arduino core for the ESP8266](https://github.com/esphome-libs/arduino-esp8266)
 3.1.2-esphome.3 (GNU Lesser General Public License v2.1 or later) in place of

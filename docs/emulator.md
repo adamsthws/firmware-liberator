@@ -1236,6 +1236,6 @@ kind.
 - **A Linux computer only,** as the Beken emulator's.
 - **Few devices on a flash of their own.** The S26R2's public dump, and a
   device's own where `DONORS` in `tools/espressif/emulator/esp8266/flash.py`
-  names one; FlashDumps' others (the Basic R2, Mini R2, POW R2 and TH) are
+  names one; FlashDumps' others (the Mini R2, POW R2 and TH) are
   not tried yet, and no dump of an S20, an original S26, an S26R1 or an SV
   is published (their 3.8.2 runs on the S26R2's, `flash --device`).

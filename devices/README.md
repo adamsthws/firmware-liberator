@@ -33,6 +33,7 @@ None has been converted for real.
 | [SV](sonoff-sv/README.md) | Readout wanted | As the S20, whose Sonoff firmware it runs: a readout puts the installer beside Sonoff's firmware and restarts into it, shown on the S20's 3.8.2 as published for the S26R1 and SV ([where it stops](sonoff-sv/README.md#where-it-stops)) | A real SV read out, then converted |
 | [S26R2](sonoff-s26r2/README.md) | Readout wanted | As the S20, on its own build of Sonoff's 3.8.2: a readout puts the installer beside Sonoff's firmware and restarts into it, shown on an S26R2's own public flash and its own 3.8.2 ([where it stops](sonoff-s26r2/README.md#where-it-stops)) | A real S26R2 read out, then converted |
 | [Dual R2](sonoff-dualr2/README.md) | Readout wanted | As the S20, on its own build of Sonoff's 3.8.2: a readout puts the installer beside Sonoff's firmware and restarts into it, shown on a real Dual R2's published flash with the 3.8.2 eWeLink offers it ([where it stops](sonoff-dualr2/README.md#where-it-stops)) | A real Dual R2 read out, then converted |
+| [BASICR2](sonoff-basicr2/README.md) | Readout wanted | As the S20, on the S26R2's build of Sonoff's 3.8.2: a readout puts the installer beside Sonoff's firmware and restarts into it, shown on a real BASICR2's published flash with that 3.8.2 ([where it stops](sonoff-basicr2/README.md#where-it-stops)) | A real BASICR2 read out, then converted |
 
 ## Devices listed without a kind
 
@@ -92,7 +93,6 @@ read from a name, or "not known", and a status of **Not supported yet**.
 | [Sonoff 4CH Pro R2](sonoff-4chpror2/README.md) | 4CHPROR2 | ESP8285 |
 | [Sonoff 4CH Pro R3](sonoff-4chpror3/README.md) | 4CHPROR3 | ESP8285 |
 | [Sonoff BASIC2](sonoff-basic2/README.md) | BASIC2 | ESP8285 |
-| [Sonoff BASICR2](sonoff-basicr2/README.md) | BASICR2 | ESP8285 |
 | [Sonoff G1](sonoff-g1/README.md) | G1 | not known |
 | [Sonoff iFan02](sonoff-ifan02/README.md) | IFAN02 | ESP8285 |
 | [Sonoff MINI](sonoff-mini/README.md) | MINI | not known |

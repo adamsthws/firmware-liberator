@@ -92,20 +92,21 @@ class KnownByTests(unittest.TestCase):
 
     def test_the_devices_on_psf_b01_gl_are_told_apart_by_their_product_model(self):
         # Readouts show other devices' firmware calling itself PSF-B01-GL too
-        # (devices/listed.json), and the product 0185 with it: only product
-        # S26R2 says a device is an S26R2.
-        s26r2 = kinds.SONOFF_S26R2
-        self.assertEqual(s26r2.stock_model, "PSF-B01-GL")
-        for product in ("S26R2", "s26r2"):
-            for stock in ("PSF-B01-GL", ""):
-                with self.subTest(product=product, stock=stock):
-                    self.assertIs(kinds.for_account(product, stock, among=kinds.EVERY), s26r2)
-        for other in ("0185", "S26R2X", "", "OTHER"):
+        # (devices/listed.json), and the product 0185 with it: only a kind's
+        # own product model says a device is that kind.
+        on_it = [kind for kind in kinds.EVERY if kind.stock_model == kinds.SONOFF_S26R2.stock_model]
+        self.assertIn(kinds.SONOFF_BASICR2, on_it)
+        for kind in on_it:
+            for product in (kind.example_product_model, kind.example_product_model.lower()):
+                for stock in (kind.stock_model, ""):
+                    with self.subTest(product=product, stock=stock):
+                        self.assertIs(kinds.for_account(product, stock, among=kinds.EVERY), kind)
+            # Not converted yet: no real run takes it.
+            self.assertNotIn(kind, kinds.READY)
+            self.assertIsNone(kinds.for_account(kind.example_product_model, kind.stock_model))
+        for other in ("0185", "S26R2X", "BASICR2X", "BASIC2", "", "OTHER"):
             with self.subTest(other):
                 self.assertIsNone(kinds.for_account(other, "PSF-B01-GL", among=kinds.EVERY))
-        # Not converted yet: no real run takes it.
-        self.assertNotIn(s26r2, kinds.READY)
-        self.assertIsNone(kinds.for_account("S26R2", "PSF-B01-GL"))
 
     def test_the_devices_made_from_another_kind_share_all_but_their_names_with_it(self):
         # Made from another kind (dataclasses.replace): its firmware, layout and
@@ -118,6 +119,8 @@ class KnownByTests(unittest.TestCase):
             (kinds.SONOFF_SV, kinds.SONOFF_S20, {"tasmota_gpio"}),
             # The S26R2's firmware is another build, which calls itself PSF-B01-GL.
             (kinds.SONOFF_S26R2, kinds.SONOFF_S20, {"stock_model"}),
+            # The Basic R2 runs the S26R2's firmware, on the S20's pins too.
+            (kinds.SONOFF_BASICR2, kinds.SONOFF_S20, {"stock_model"}),
             # The Dual R2 is wired as its own module, its header's switches push
             # buttons, on another build of 3.8.2 (PSF-B04-GL).
             (kinds.SONOFF_DUALR2, kinds.SONOFF_S20, {"tasmota_gpio", "stock_model", "push_button_switches"}),

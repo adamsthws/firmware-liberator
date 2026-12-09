@@ -219,7 +219,7 @@ class ReadoutTests(unittest.TestCase):
         # The S26, S26R1 and SV run the S20's PSA-B01-GL, the S26R2 another
         # firmware some others share: eWeLink's product model says which it is.
         for product, kind in (("S26", kinds.SONOFF_S26), ("S26R1", kinds.SONOFF_S26), ("SV", kinds.SONOFF_SV),
-                              ("S26R2", kinds.SONOFF_S26R2)):
+                              ("S26R2", kinds.SONOFF_S26R2), ("BASICR2", kinds.SONOFF_BASICR2)):
             with self.subTest(product):
                 self.events = []
                 start_run(self)

@@ -28,10 +28,10 @@ You start it by pasting one line into a terminal; the front page has the line fo
 - [Sonoff SV](https://firmwareliberator.com/devices/sonoff-sv): Readout wanted. A relay board for low-voltage DC on an ESP8266: model SV, its Sonoff firmware PSA-B01-GL, the S20's.
 - [Sonoff S26R2](https://firmwareliberator.com/devices/sonoff-s26r2): Readout wanted. A smart plug on an ESP8285: model S26R2, its Sonoff firmware PSF-B01-GL.
 - [Sonoff Dual R2](https://firmwareliberator.com/devices/sonoff-dualr2): Readout wanted. A Wi-Fi switch with two relays on an ESP8285: model DUALR2, its Sonoff firmware PSF-B04-GL.
+- [Sonoff BASICR2](https://firmwareliberator.com/devices/sonoff-basicr2): Readout wanted. An inline Wi-Fi switch with one relay on an ESP8285: model BASICR2, its Sonoff firmware PSF-B01-GL, the S26R2's.
 - [Sonoff 4CH Pro R2](https://firmwareliberator.com/devices/sonoff-4chpror2): Not supported yet. A 4-channel Wi-Fi switch; ESPHome's device page for the R2 gives it four relays.
 - [Sonoff 4CH Pro R3](https://firmwareliberator.com/devices/sonoff-4chpror3): Not supported yet. A Wi-Fi switch; SonoffLAN lists the 4CH Pro as a 4-channel device, and the R3 is taken to be one by its name.
 - [Sonoff BASIC2](https://firmwareliberator.com/devices/sonoff-basic2): Not supported yet. A one-channel device that SonoffLAN's device list names Basic2, apart from the BASICR2; how the two differ is not known.
-- [Sonoff BASICR2](https://firmwareliberator.com/devices/sonoff-basicr2): Not supported yet. An inline Wi-Fi switch with one relay and no 433 MHz receiver.
 - [Sonoff G1](https://firmwareliberator.com/devices/sonoff-g1): Not supported yet. A power switch controlled over a GSM/GPRS network.
 - [Sonoff iFan02](https://firmwareliberator.com/devices/sonoff-ifan02): Not supported yet. A fan and light controller.
 - [Sonoff MINI](https://firmwareliberator.com/devices/sonoff-mini): Not supported yet. A small in-wall Wi-Fi switch.

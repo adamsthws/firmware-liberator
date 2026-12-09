@@ -385,7 +385,8 @@ class MainTests(unittest.TestCase):
         fetched = {flash.DONOR.file: donor(), flash.PSA_USER1.file: apps["PSA-B01-GL"],
                    flash.PSF_USER1.file: apps["PSF-B01-GL"], flash.B04_USER1.file: apps["PSF-B04-GL"],
                    flash.DUALR2_DONOR.file: donor(mac=bytes.fromhex("58cf79040506"),
-                                                  factory={**FACTORY, "device_model": "PSF-B04-GL"})}
+                                                  factory={**FACTORY, "device_model": "PSF-B04-GL"}),
+                   flash.BASICR2_DONOR.file: donor(mac=bytes.fromhex("58cf79070809"))}
         for kind in (kind for kind in kinds.EVERY if kind.family == "esp8266"):
             with self.subTest(kind.key), tempfile.TemporaryDirectory() as directory, \
                     mock.patch.object(flash.public_dump, "fetched", side_effect=lambda f: fetched[f.file]), \
@@ -410,6 +411,7 @@ class MainTests(unittest.TestCase):
         # PSF-B01-GL's, the S26R2's and its group's, the app the test flash runs with no device named.
         self.assertEqual(flash.RELEASES["PSF-B01-GL"], flash.Release("3.8.2", flash.PSF_USER1, flash.PSF_USER2))
         self.assertIs(flash.release(kinds.SONOFF_S26R2), flash.RELEASES["PSF-B01-GL"])
+        self.assertIs(flash.release(kinds.SONOFF_BASICR2), flash.RELEASES["PSF-B01-GL"])
 
     def test_a_device_with_a_public_flash_of_its_own_is_built_on_it(self):
         # The Dual R2's own dump (DONORS), its own model's 3.8.2 over its user1.
@@ -429,6 +431,7 @@ class MainTests(unittest.TestCase):
     def test_each_kind_is_built_on_its_own_public_flash_else_the_s26r2s(self):
         from tools.autoflash import kinds
         self.assertIs(flash.donor(kinds.SONOFF_DUALR2), flash.DUALR2_DONOR)
+        self.assertIs(flash.donor(kinds.SONOFF_BASICR2), flash.BASICR2_DONOR)
         self.assertIs(flash.donor(None), flash.DONOR)
         for kind in kinds.EVERY:
             if kind.key not in flash.DONORS:
@@ -529,7 +532,7 @@ class MainTests(unittest.TestCase):
 
     def test_the_pinned_files_are_flashdumps_at_public_dumps_commit(self):
         for published in (flash.DONOR, flash.PSF_USER1, flash.PSF_USER2, flash.PSA_USER1, flash.PSA_USER2,
-                          flash.B04_USER1, flash.B04_USER2, flash.DUALR2_DONOR):
+                          flash.B04_USER1, flash.B04_USER2, flash.DUALR2_DONOR, flash.BASICR2_DONOR):
             self.assertIn(flash.public_dump.COMMIT, published.url)
             self.assertTrue(published.url.endswith(published.file))
             self.assertRegex(published.sha256, r"^[0-9a-f]{64}$")

@@ -16,14 +16,15 @@ and version 3.8.2. FlashDumps publishes that build, `FWSW-0185`, as
 [`flash.py`](../../tools/espressif/emulator/esp8266/flash.py) pin). Both name
 `PSF-B01-GL` alone, the build `FWSW-0185` and `3.8.2`. The app checks only the
 model stored in the device against the names it holds, so the devices whose
-firmware calls itself `PSF-B01-GL` share one release where their offers agree
+firmware calls itself `PSF-B01-GL` can share one release, and they do
 ([the Espressif research](../../docs/espressif-research.md#learning-the-firmware-name)).
 
-No offer to an S26R2 has been compared: the readouts sent in for one held no
-offered file. A readout sent in for a TX1C on `PSF-B01-GL` 3.8.2 held the
-two files eWeLink offered it, and each was byte for byte the published file
-above, the same SHA-256 (compared 8 December 2026). That an S26R2 is
-offered the same is taken from its firmware model and version.
+A readout sent in for a TX1C on `PSF-B01-GL` 3.8.2 held the two files
+eWeLink offered it, and each was byte for byte the published file above,
+the same SHA-256 (compared 8 December 2026). Every device on `PSF-B01-GL`
+that reported an offer to the tool, S26R2s among them, was offered that
+same 3.8.2 (offers compared by their hashes, 9 December 2026): the two
+public files.
 
 ## Its flash
 
@@ -46,7 +47,7 @@ FlashDumps' `eWeLink_Sonoff_Basic_R2_ESP8285_1mb.bin` (SHA-256
 `1f3db721...a320`) is a Basic R2's flash laid out alike: 3.7.6 of the same
 build in user1, user2 erased, `PSF-B01-GL` in its factory record, the same
 flash chip in its seal, and its first sector, boot.bin, byte for byte the
-S26R2's.
+S26R2's ([the Basic R2's research](../sonoff-basicr2/research.md#its-flash)).
 
 No S26R2 has been seen on 3.5.1 in a readout sent in, so the emulator runs
 the dump with the 3.8.2 above in user1, as an update would leave the

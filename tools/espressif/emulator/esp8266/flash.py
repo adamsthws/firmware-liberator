@@ -14,7 +14,7 @@ device's own dump is used where one is public (DONORS); the others' firmware
 is the same build family (3.8.2, another model string). --device KEY writes the app of
 the device KEY (tools/autoflash/kinds.py) into user1, the release published
 for the model its firmware names (RELEASES), on the device's own public
-flash where there is one (DONORS: the Dual R2's); with no --device it is
+flash where there is one (DONORS); with no --device it is
 the S26R2's own. --app USER1 writes that file instead, a Sonoff app linked for
 user1. Either way the factory record then names the model the app names.
 
@@ -173,11 +173,17 @@ B04_USER2 = Published(B04_FILE.format(2), "64db151caca566279af0f340abe0b56d4382f
 DUALR2_DONOR = Published("ESP8285_WS-05H1-aka-Sonoff_Dual_R2.bin",
                          "b9affdf4bf92261f4bca15cf9411c8524e9491915917b4579dcfb30a992c6a14",
                          f"{FLASH_DUMPS}/ESP8285_WS-05H1-aka-Sonoff_Dual_R2.bin")
+# A real BASICR2's whole flash (an ESP8285), on 3.7.6 of the S26R2's build
+# (FWSW-0185): its own stores and radio calibration, its boot.bin byte for
+# byte the S26R2's.
+BASICR2_DONOR = Published("eWeLink_Sonoff_Basic_R2_ESP8285_1mb.bin",
+                          "1f3db7210b9959206f35d1610e20062a00c1b924671db363b881c7744497a320",
+                          f"{FLASH_DUMPS}/eWeLink_Sonoff_Basic_R2_ESP8285_1mb.bin")
 # The flash a kind's test copy is built on, where a dump of its own is
 # public; the S26R2's (DONOR) for every other. The Dual R2's record has no
 # uiid, so the stub's account gives -1 for it (stub_device), where a real
 # account gives eWeLink's number for the kind, which no source seen names.
-DONORS = {"sonoff-dualr2": DUALR2_DONOR}
+DONORS = {"sonoff-dualr2": DUALR2_DONOR, "sonoff-basicr2": BASICR2_DONOR}
 
 
 @dataclass(frozen=True)

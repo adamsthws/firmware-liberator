@@ -35,18 +35,6 @@
     "family": "esp8266",
     "what": "A one-channel device that SonoffLAN's device list names Basic2, apart from the BASICR2; how the two differ is not known."
   },
-  "sonoff-basicr2": {
-    "name": "Sonoff BASICR2",
-    "products": [
-      "BASICR2"
-    ],
-    "firmware_models": [
-      "PSF-B01-GL"
-    ],
-    "chip": "ESP8285",
-    "family": "esp8266",
-    "what": "An inline Wi-Fi switch with one relay and no 433 MHz receiver."
-  },
   "sonoff-g1": {
     "name": "Sonoff G1",
     "products": [
