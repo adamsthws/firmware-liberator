@@ -127,25 +127,35 @@ class FromStockTests(Esp8266TestCase):
             stock.step_identify(ctx)
         self.assertIsNone(ctx.state.input("device_kind"))
 
-    def test_b2_sends_an_s26r2_on_another_firmware_nothing(self):
-        # Product S26R2 finds its kind whatever the firmware calls itself: one
-        # that calls itself an S20's is another firmware, and is sent nothing.
-        ctx = self.context(device_kind=kinds.SONOFF_S26R2.key, stock_version="3.8.2")
-        ctx.account_device = mock.Mock(device_id="1001234abc")
-        device = {**self.DEVICE, "productModel": "S26R2"}
-        ctx.account_devices = lambda: [device]
+    def test_b2_sends_a_kind_named_by_its_product_on_another_firmware_nothing(self):
+        # A kind's product model finds it whatever the firmware calls itself
+        # (kinds.for_account): one on another firmware than its kind's, an
+        # S26R2 or a PS-16 calling itself an S20's say, is sent nothing - nor
+        # a readout, which sends through this step too (readout_esp8266).
+        on_esp8266 = [kind for kind in kinds.EVERY
+                      if kind.family == "esp8266" and kind.product_model_decides and kind.stock_model]
+        self.assertIn(kinds.SONOFF_S26R2, on_esp8266)
+        self.assertIn(kinds.SONOFF_PS16, on_esp8266)
+        for kind in on_esp8266:
+            other = next(model for model in ("PSA-B01-GL", "PSF-B01-GL") if model != kind.stock_model)
+            with self.subTest(kind.key):
+                ctx = self.context(device_kind=kind.key, stock_version="3.8.2")
+                ctx.account_device = mock.Mock(device_id="1001234abc")
+                device = {**self.DEVICE, "productModel": kind.example_product_model, "extra": {"model": other}}
+                ctx.account_devices = lambda device=device: [device]
 
-        def deliver(**kwargs):
-            kwargs["check_device"](device, "PSA-B01-GL")
-            raise AssertionError("sent")
+                def deliver(device=device, other=other, **kwargs):
+                    kwargs["check_device"](device, other)
+                    raise AssertionError("sent")
 
-        with mock.patch.object(helper_steps.firewall, "choose_port", return_value=8088), \
-                mock.patch.object(helper_steps.firewall, "ensure_firewall"), \
-                mock.patch.object(helper_steps.output, "say"), \
-                mock.patch.object(ota_push, "deliver", side_effect=deliver), \
-                self.assertRaisesRegex(helper_steps.EwelinkError, "the device's model is PSA-B01-GL, not the "
-                                                                  "Sonoff S26R2's PSF-B01-GL"):
-            stock.step_push(ctx)
+                with mock.patch.object(helper_steps.firewall, "choose_port", return_value=8088), \
+                        mock.patch.object(helper_steps.firewall, "ensure_firewall"), \
+                        mock.patch.object(helper_steps.output, "say"), \
+                        mock.patch.object(ota_push, "deliver", side_effect=deliver), \
+                        self.assertRaisesRegex(helper_steps.EwelinkError,
+                                               f"the device's model is {other}, not the "
+                                               f"{kind.name}'s {kind.stock_model}"):
+                    stock.step_push(ctx)
 
     def test_b1_turns_down_a_dual_r2_while_its_kind_is_not_ready(self):
         # As the S26R1: the Dual R2's kind is not among the kinds a real run takes.

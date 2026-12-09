@@ -823,6 +823,18 @@ SONOFF_TX1C = replace(SONOFF_S20, key="sonoff-tx1c", name="Sonoff TX 1-gang", sh
 # once it is converted.
 SONOFF_BASIC2 = replace(SONOFF_S20, key="sonoff-basic2", name="Sonoff BASIC2", short="BASIC2",
                         product=re.compile(r"BASIC2"), stock_model="PSF-B01-GL", example_product_model="BASIC2")
+# eWeLink's product model PS-16, a socket switched on and off as one channel
+# (devices/sonoff-ps-16/): reporting PSF-B01-GL 3.7.6, the name the S26R2's
+# firmware, FWSW-0185, calls itself, told apart by its product model alone.
+# No source names its pins: they are inferred, the S20's (button GPIO0, relay
+# GPIO12, LED GPIO13 inverted, GPIO1-3 free), as the kinds on PSF-B01-GL
+# whose pages cite a source for their pins have them, taking the app to fix
+# its pins and a board made to run it to be wired for them; neither is
+# checked, and PS-16 is a name third-party makers use on boards of their
+# own. No source gives it a meter. A readout leaves it on Sonoff's firmware,
+# so the pins matter only once it is converted.
+SONOFF_PS16 = replace(SONOFF_S20, key="sonoff-ps-16", name="Sonoff PS-16", short="PS-16",
+                      product=re.compile(r"PS-16"), stock_model="PSF-B01-GL", example_product_model="PS-16")
 # The Dual R2, an ESP8285 with two relays (devices/sonoff-dualr2/): another
 # build of Sonoff's 3.8.2 (FWSWES-0485), whose firmware calls itself
 # PSF-B04-GL, as the 4CH Pro R2 and R3's, TX2C's and iFan02's do: only
@@ -882,7 +894,8 @@ EVERY = (SONOFF_S60, SONOFF_S61, SONOFF_POW_ELITE, SONOFF_POW_ELITE_20A, SONOFF_
          SONOFF_DUALR2,
          SONOFF_BASICR2,
          SONOFF_TX1C,
-         SONOFF_BASIC2)
+         SONOFF_BASIC2,
+         SONOFF_PS16)
 # Every kind the tool converts.
 READY = tuple(kind for kind in EVERY if kind.ready)
 # Being worked on: not converted yet. For the emulator, this variable has the

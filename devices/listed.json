@@ -71,18 +71,6 @@
     "family": "esp8266",
     "what": "A Wi-Fi switch with a power meter."
   },
-  "sonoff-ps-16": {
-    "name": "Sonoff PS-16",
-    "products": [
-      "PS-16"
-    ],
-    "firmware_models": [
-      "PSF-B01-GL"
-    ],
-    "chip": "ESP8285",
-    "family": "esp8266",
-    "what": "A 16 A Wi-Fi smart plug."
-  },
   "sonoff-rfbridge433": {
     "name": "Sonoff RF Bridge 433",
     "products": [

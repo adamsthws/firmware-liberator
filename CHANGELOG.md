@@ -228,6 +228,13 @@ check.
   inferred from the Sonoff firmware it reports, and matter only once it
   is converted
   ([its page](devices/sonoff-basic2/README.md#where-it-stops)).
+- The Sonoff PS-16 (eWeLink's `PS-16`), a socket, is now **Readout
+  wanted**, read out as the S20 is, eWeLink offering it the S26R2's Sonoff
+  firmware (`PSF-B01-GL`). Shown in the emulator with the 3.8.2 eWeLink
+  offers it, on an S26R2's published flash, and with a 3.7.6 of that build,
+  the version it reports. No source names its pins: they are inferred
+  from the Sonoff firmware it reports, and matter only once it is
+  converted ([its page](devices/sonoff-ps-16/README.md#where-it-stops)).
 - The Sonoff Dual R3 is now **Supported**: two real ones, with the CSE7761
   meter, were converted to ESPHome and reported, one in motor mode, which the
   tool carried across, and another to Tasmota. The go-ahead before a run's

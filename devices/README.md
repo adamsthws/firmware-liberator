@@ -36,6 +36,7 @@ None has been converted for real.
 | [BASICR2](sonoff-basicr2/README.md) | Readout wanted | As the S20, on the S26R2's build of Sonoff's 3.8.2: a readout puts the installer beside Sonoff's firmware and restarts into it, shown on a real BASICR2's published flash with that 3.8.2 ([where it stops](sonoff-basicr2/README.md#where-it-stops)) | A real BASICR2 read out, then converted |
 | [TX 1-gang](sonoff-tx1c/README.md) | Readout wanted | As the S20, on the S26R2's build of Sonoff's 3.8.2: a readout puts the installer beside Sonoff's firmware and restarts into it, shown on the S26R2's published flash with the 3.8.2 eWeLink offers a TX1C ([where it stops](sonoff-tx1c/README.md#where-it-stops)) | A real TX1C read out, then converted |
 | [BASIC2](sonoff-basic2/README.md) | Readout wanted | As the S20, on the S26R2's build of Sonoff's 3.8.2: a readout puts the installer beside Sonoff's firmware and restarts into it, shown on the S26R2's published flash with the 3.8.2 eWeLink offers a BASIC2; its pins are inferred, as no source names its board ([where it stops](sonoff-basic2/README.md#where-it-stops)) | A real BASIC2 read out, then converted |
+| [PS-16](sonoff-ps-16/README.md) | Readout wanted | As the S20, on the S26R2's build of Sonoff's firmware: a readout puts the installer beside Sonoff's firmware and restarts into it, shown on the S26R2's published flash with the 3.8.2 eWeLink offers a PS-16, and with a 3.7.6 of that build, the version it is seen on; its pins are inferred, as no source names them ([where it stops](sonoff-ps-16/README.md#where-it-stops)) | A real PS-16 read out, then converted |
 
 ## Devices listed without a kind
 
@@ -98,7 +99,6 @@ read from a name, or "not known", and a status of **Not supported yet**.
 | [Sonoff iFan02](sonoff-ifan02/README.md) | IFAN02 | ESP8285 |
 | [Sonoff MINI](sonoff-mini/README.md) | MINI | not known |
 | [Sonoff POW](sonoff-pow/README.md) | POW | not known |
-| [Sonoff PS-16](sonoff-ps-16/README.md) | PS-16 | ESP8285 |
 | [Sonoff RF Bridge 433](sonoff-rfbridge433/README.md) | RFBRIDGE433 | ESP8285 |
 | [Sonoff S55](sonoff-s55r1/README.md) | S55R1 | ESP8285 |
 | [Sonoff TH16 R2](sonoff-th16r2/README.md) | TH16R2 | not known |

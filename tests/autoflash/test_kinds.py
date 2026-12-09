@@ -98,6 +98,7 @@ class KnownByTests(unittest.TestCase):
         self.assertIn(kinds.SONOFF_BASICR2, on_it)
         self.assertIn(kinds.SONOFF_TX1C, on_it)
         self.assertIn(kinds.SONOFF_BASIC2, on_it)
+        self.assertIn(kinds.SONOFF_PS16, on_it)
         for kind in on_it:
             for product in (kind.example_product_model, kind.example_product_model.lower()):
                 for stock in (kind.stock_model, ""):
@@ -107,7 +108,7 @@ class KnownByTests(unittest.TestCase):
             self.assertNotIn(kind, kinds.READY)
             self.assertIsNone(kinds.for_account(kind.example_product_model, kind.stock_model))
         for other in ("0185", "S26R2X", "BASICR2X", "BASIC2X", "BASIC", "BASIC_R3", "BASICRF_R3", "BASICR3",
-                      "TX1CX", "TX2C", "", "OTHER"):
+                      "TX1CX", "TX2C", "PS-16X", "PS16", "PS-16-DZ", "PS-16-M", "PS-16-NE", "PS-16-WPE", "", "OTHER"):
             with self.subTest(other):
                 self.assertIsNone(kinds.for_account(other, "PSF-B01-GL", among=kinds.EVERY))
 
@@ -128,6 +129,8 @@ class KnownByTests(unittest.TestCase):
             (kinds.SONOFF_TX1C, kinds.SONOFF_S20, {"stock_model"}),
             # The BASIC2 too: no source names its pins, inferred from the app it reports.
             (kinds.SONOFF_BASIC2, kinds.SONOFF_S20, {"stock_model"}),
+            # The PS-16 too: no source names its pins, inferred from the app it reports.
+            (kinds.SONOFF_PS16, kinds.SONOFF_S20, {"stock_model"}),
             # The Dual R2 is wired as its own module, its header's switches push
             # buttons, on another build of 3.8.2 (PSF-B04-GL).
             (kinds.SONOFF_DUALR2, kinds.SONOFF_S20, {"tasmota_gpio", "stock_model", "push_button_switches"}),
