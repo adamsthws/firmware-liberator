@@ -479,6 +479,12 @@ class EndChecksTests(unittest.TestCase):
         self.assertIn("18.7 s", outcome["notes"]["handshake_slow"])
         self.assertEqual(self.result("False", stub=stub(18.7))["verdict"], "FAIL-CHECKS", "its own failure first")
         self.assertNotIn("handshakes", self.result("True")["notes"])
+        # A suite whose firmware's limit is not known (HANDSHAKES_JUDGED, the ESP8266's) notes them alone.
+        with mock.patch.object(fault_suite, "HANDSHAKES_JUDGED", False):
+            outcome = self.result("True", stub=stub(18.7))
+        self.assertEqual(outcome["verdict"], "PASS")
+        self.assertEqual(outcome["notes"]["handshakes"]["shortest"], 18.7)
+        self.assertNotIn("handshake_slow", outcome["notes"])
 
     def test_handshakes_all_ended_slow_name_the_cause_of_a_device_never_online(self):
         def stub(*lines):
@@ -2167,6 +2173,28 @@ class DoubleCutTests(unittest.TestCase):
                                      during=[("moved", {"what": "download", "percent": 90})],
                                      step="read", ends={"event": "phase", "phase": "back"})
         self.assertFalse(done)
+        injected.assert_not_called()
+
+    def test_a_step_that_moves_no_data_gets_the_second_as_it_goes_on_to_its_own_moment(self):
+        # Seen at unprobed>tasmota:L1:double-deviceoff-1 on the ESP8266: L1
+        # moves no data, and the last transfer before it was B4's backup,
+        # which never moved again - the second never came, NOT-FIRED. A
+        # still step's second is its suite's AGAIN_AT, never that transfer.
+        from unittest import mock
+        first = [("moved", {"what": "backup", "percent": 100}), ("began", {"step": "N1"})]
+        again = {("sonoff>openbeken", "N1", "deviceoff-1"): {"moved": 0, "what": "firmware"}}
+        with mock.patch.object(fault_suite, "AGAIN_AT", again):
+            done, notes, injected = self.cut(first, [("moved", {"what": "firmware", "percent": 5})], step="N1")
+            self.assertTrue(done)
+            self.assertTrue(notes["second_cut"])
+            done, _, injected = self.cut(first, [("moved", {"what": "backup", "percent": 5}),
+                                                 ("done", {"step": "N1"})], step="N1")
+            self.assertFalse(done)
+            injected.assert_not_called()
+        # With none for it, a still step's double is never brought in its run.
+        done, notes, injected = self.cut(first, [("moved", {"what": "backup", "percent": 5})], step="N1")
+        self.assertFalse(done)
+        self.assertNotIn("second_cut", notes)
         injected.assert_not_called()
 
     def test_the_step_over_first_leaves_it_to_the_next_run(self):

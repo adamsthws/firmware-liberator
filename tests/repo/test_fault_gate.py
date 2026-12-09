@@ -13,6 +13,7 @@ from unittest import mock
 from tools.autoflash import kinds
 from tools.beken.emulator import fault_suite as beken
 from tools.espressif.emulator import fault_suite as espressif
+from tools.espressif.emulator.esp8266 import fault_suite as esp8266
 from tools.repo import fault_gate, fault_points
 
 
@@ -107,6 +108,7 @@ class GateTests(unittest.TestCase):
         yield "S61", beken.scenarios, kinds.SONOFF_S61
         with espressif_device(kinds.SONOFF_POW_ELITE):
             yield "POW Elite", espressif.scenarios, kinds.SONOFF_POW_ELITE
+        yield "S20", esp8266.scenarios, kinds.SONOFF_S20
 
     def test_a_small_gate_has_every_route_step_fault_length_and_point_its_list_has(self):
         for name, scenarios, _ in self.suites():
@@ -151,6 +153,10 @@ class GateTests(unittest.TestCase):
     def test_the_gate_has_the_end_of_run_check_with_its_outages_which_a_routine_run_lacks(self):
         for name, scenarios, _ in self.suites():
             if name == "POW Elite":
+                continue
+            if name == "S20":
+                # Its four are not yet (fw-liberator-f41), left out of its list.
+                self.assertEqual(len([i for i in esp8266.NOT_YET if f":{fault_points.END_CHECK_STEP}:" in i]), 4)
                 continue
             end = [sc for sc in scenarios(quick=False) if sc["step"] == fault_points.END_CHECK_STEP]
             self.assertTrue(end)
@@ -244,8 +250,9 @@ class DeclaredTests(unittest.TestCase):
     def test_each_fault_suite_declares_its_gate_and_each_is_found(self):
         found = fault_gate.declared()
         self.assertEqual({family: gate.wide for family, (_, gate) in found.items()},
-                         {"espressif": kinds.SONOFF_S60, "beken": kinds.SONOFF_S61})
+                         {"espressif": kinds.SONOFF_S60, "beken": kinds.SONOFF_S61, "esp8266": kinds.SONOFF_S20})
         self.assertIs(beken.GATE, found["beken"][1])
+        self.assertIs(esp8266.GATE, found["esp8266"][1])
         self.assertIs(espressif.GATE, found["espressif"][1])
 
     def test_a_suite_that_declares_itself_is_found_with_no_edit_here_and_one_that_does_not_is_refused(self):
@@ -268,9 +275,15 @@ class DeclaredTests(unittest.TestCase):
             sys.modules.pop("gatetest_one.emulator.fault_suite", None)
 
     def test_every_family_of_kinds_has_a_suite_that_gates_each_of_its_ready_chips_or_a_reason(self):
-        found = fault_gate.declared()
+        self.assert_every_family_gated(fault_gate.declared())
+
+    def assert_every_family_gated(self, found, sub=True):
+        """Each family of kinds.EVERY gated by its suite: where it has ready
+        kinds, each ready chip by a ready device; where it has none (the
+        ESP8266's, gated in the emulator only), by devices of its own kinds -
+        until one is ready, when the first rule holds it again."""
         for family in sorted({kind.family for kind in kinds.EVERY}):
-            with self.subTest(family):
+            with self.subTest(family) if sub else contextlib.nullcontext():
                 if family in fault_gate.NOT_GATED:
                     # The reason comes off when the suite lands: both stand, one is stale.
                     self.assertNotIn(family, found, f"{family} has a fault suite: {fault_gate.NOT_GATED[family]!r} is stale")
@@ -279,11 +292,24 @@ class DeclaredTests(unittest.TestCase):
                 self.assertIn(family, found)
                 _, gate = found[family]
                 chips = {kind.chip for kind in kinds.READY if kind.family == family}
+                if not chips:
+                    for kind in gate.devices:
+                        self.assertIn(kind, kinds.EVERY)
+                        self.assertEqual(kind.family, family)
+                    continue
                 self.assertEqual({kind.chip for kind in gate.devices}, chips)
                 for kind in gate.devices:
                     self.assertIn(kind, kinds.READY)
                     self.assertEqual(kind.family, family)
         self.assertEqual(set(fault_gate.NOT_GATED) & set(found), set())
+
+    def test_a_family_with_a_ready_kind_is_held_to_ready_gate_devices_again(self):
+        # Made up: an ESP8266 kind ready, the S20 still not - its gate is then refused.
+        import dataclasses
+        ready = dataclasses.replace(kinds.SONOFF_S20, key="sonoff-made-up-ready")
+        with mock.patch.object(kinds, "READY", (*kinds.READY, ready)), \
+                self.assertRaises(AssertionError):
+            self.assert_every_family_gated(fault_gate.declared(), sub=False)
 
     def test_the_samples_are_of_chips_other_than_the_wide_devices_and_each_chip_once(self):
         for family, (_, gate) in fault_gate.declared().items():
@@ -312,6 +338,7 @@ class DeclaredTests(unittest.TestCase):
         self.assertEqual((args, env), (("--kind", kinds.SONOFF_POW_ELITE.key), {}))   # no device's record or copy
         self.assertEqual(beken.GATE.run(kinds.SONOFF_S61), ((), {}))
         self.assertEqual(beken.GATE.run(kinds.SONOFF_BASIC_1GS), ((), {"AUTOFLASH_BEKEN_EMU_FLASH_DEVICE": "sonoff-basic-1gs"}))
+        self.assertEqual(esp8266.GATE.run(kinds.SONOFF_S20), ((), {}))
 
 
 class ListsTests(unittest.TestCase):
@@ -326,10 +353,10 @@ class ListsTests(unittest.TestCase):
 
     def test_each_gate_device_has_a_file_of_the_ids_its_suite_lists(self):
         ran, said, files = self.run_lists()
-        self.assertEqual(sorted(files), ["beken-sonoff-s61.txt", "espressif-sonoff-pow-elite.txt",
-                                         "espressif-sonoff-s60.txt"])
+        self.assertEqual(sorted(files), ["beken-sonoff-s61.txt", "esp8266-sonoff-s20.txt",
+                                         "espressif-sonoff-pow-elite.txt", "espressif-sonoff-s60.txt"])
         self.assertTrue(all(text == "a\nb\nc\n" for text in files.values()))
-        self.assertEqual(len(said), 3)
+        self.assertEqual(len(said), 4)
         commands = [call.args[0] for call in ran.call_args_list]
         self.assertTrue(all(command[-2:] == ["list", "gate"] for command in commands), commands)
         pow_elite = [command for command in commands if "--kind" in command]

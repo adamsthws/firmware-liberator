@@ -398,6 +398,17 @@ class InstanceTests(unittest.TestCase):
         with self.assertRaises(SystemExit), mock.patch("sys.stderr"):
             self.prep("--device", "sonoff-s60")
 
+    def test_an_esp8266_prep_is_of_the_device_given_the_s20_by_default(self):
+        with mock.patch.object(remote_tree, "free", return_value=1), \
+                mock.patch.object(remote_tree, "run", return_value=0) as run:
+            self.assertEqual(remote_tree.main(["host", "prep", "t", "esp8266"]), 0)
+            self.assertEqual(run.call_args.args[2], "AUTOFLASH_ESP8266_EMU_FLASH_DEVICE=sonoff-s20 "
+                             "tools/espressif/emulator/esp8266/fault_suite.py starts --first-instance 1")
+            remote_tree.main(["host", "prep", "t", "esp8266", "--device", "sonoff-s26"])
+            self.assertIn("AUTOFLASH_ESP8266_EMU_FLASH_DEVICE=sonoff-s26 ", run.call_args.args[2])
+            with self.assertRaises(SystemExit), mock.patch("sys.stderr"):
+                remote_tree.main(["host", "prep", "t", "esp8266", "--device", "sonoff-s61"])
+
     def test_each_family_has_a_prep(self):
         for family, command in remote_tree.PREP.items():
             with self.subTest(family=family):

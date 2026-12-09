@@ -105,9 +105,15 @@ class Instance(fault_suite.Instance):
 
     kind = STATS_DEVICE
     CONTAINER_STEM = "autoflash-esp8266-emu"   # as esp8266-emu.sh --instance N names them
+    # The devices fresh from Sonoff's firmware an instance starts from, each
+    # the test flash esp8266-emu.sh flash builds with these options: the
+    # check's one, Sonoff's app in user1 under a boot.bin the probe was run
+    # on. The fault suite has more (esp8266/fault_suite.py), and its saved
+    # starts (place).
+    FRESH: dict[str, tuple[str, ...]] = {"sonoff": ()}
 
-    def __init__(self, n: int):
-        super().__init__(n)
+    def __init__(self, n: int, crew=None):
+        super().__init__(n, crew)
         self.state = EMU / f"state-{n}"
         self.since = 0   # how long the stub's log was as the device last started
         self.env = {key: value for key, value in os.environ.items() if key != "AUTOFLASH_ESP8266_EMU_NETWORK"}
@@ -117,20 +123,34 @@ class Instance(fault_suite.Instance):
         return [str(ESP8266_EMU), "--instance", str(self.n), *args]
 
     def reset(self, start: str) -> None:
-        """The device afresh from this instance's test flash, built anew on
-        its kind's Sonoff app (flash.release) or STOCK_APP_SETTING's, and
-        offered that release at its stub (offer): the only start a check has."""
-        if start != "sonoff":
-            raise ValueError(f"the ESP8266 check starts only from Sonoff's firmware, not {start}")
-        self.stop()
+        """The device as `start`: afresh from this instance's test flash as
+        FRESH builds it, on its kind's Sonoff app (flash.release) or
+        STOCK_APP_SETTING's, and offered that release at its stub (offer) -
+        the only start a check has - or a saved one, as place() puts it. A
+        scenario of its own begins here, as the Beken suite's does: a stop
+        that fails is its first thing (EmulatorStarts.stopped_by_suite)."""
+        self.place(start, dry=True)   # refused before anything is stopped or cleared
+        self.starts = self.new_starts()
+        self.starts.stopped_by_suite(self.stop)
         shutil.rmtree(self.state, ignore_errors=True)
         self._mac = None
-        app = os.environ.get(STOCK_APP_SETTING)
-        self.sh("flash", *(["--app", app] if app else []), timeout=1800, check=True)
-        offer(self.state, flash.release(STATS_DEVICE))
+        if start in self.FRESH:
+            # A start on user2 is the device after Sonoff's own update to its
+            # release (flash.py --user2), so an earlier app does not apply.
+            app = os.environ.get(STOCK_APP_SETTING) if "--user2" not in self.FRESH[start] else None
+            self.sh("flash", *self.FRESH[start], *(["--app", app] if app else []), timeout=1800, check=True)
+            offer(self.state, flash.release(STATS_DEVICE))
+        else:
+            self.place(start)
         (self.state / "work/captures").mkdir(parents=True, exist_ok=True)
         (self.state / "work/captures/tool.env").write_text(ACCOUNT, encoding="utf-8")
-        self.before = set()
+        self.before = {fault_verdicts.filed_as(path) for path in self.all_runs()}
+
+    def place(self, start: str, dry: bool = False) -> None:
+        """A start not FRESH put in the state folder, refused (ValueError)
+        where there is none such - in a check, never; `dry`: only refused."""
+        if start not in self.FRESH:
+            raise ValueError(f"the ESP8266 check starts only from Sonoff's firmware, not {start}")
 
     def mac(self) -> str | None:
         """The chip's MAC, made up for this instance, its flash's too (flash.otp_mac)."""

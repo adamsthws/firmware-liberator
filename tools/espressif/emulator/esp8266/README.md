@@ -317,6 +317,26 @@ the 4CH Pro's, reports the one its factory record names, so the test copy's
 record names the device's model, not the donor's (`with_stores` in
 `flash.py`).
 
+## The fault suite (`fault_suite.py`)
+
+`fault_suite.py` is this emulator's fault suite, run by the Beken suite's
+runner (`tools/beken/emulator/fault_suite.py`), whose `Instance` this one's
+is through `check.py`'s: `check.Instance` takes a batch's workers and
+starts from any test flash its suite names (`FRESH`: `esp8266-emu.sh flash`
+with `--unprobed`, `--user2`, or both) or a saved one (`place`). The suite's
+instances are one chip (`AUTOFLASH_ESP8266_EMU_CHIP`), so a saved device's
+backup, held to its chip, starts on any of them. What it covers and how it
+runs: [docs/testing.md](../../../../docs/testing.md#the-esp8266-fault-suite).
+
+The write table is made from the routes' plan makers and the pinned images'
+sizes. Official Tasmota's files are not in the repository and are fetched by
+a run, so `list` makes its plans from stand-ins of the pinned sizes
+(`stand_in`): an image eboot takes, its bytes nothing, its length all a plan
+reads of it. What the routes write besides their plans was read from
+fault-free runs' flash journals (`--flash-journal`), against each event of
+the run (`events.jsonl`, with the journal's length taken every 0.2 s), and
+each route's run is walked against the table again by `prep` (`walk`).
+
 ## Handling it while it runs
 
 - **`--flash-persist`** keeps what the firmware writes in the flash file
@@ -328,7 +348,9 @@ record names the device's model, not the donor's (`with_stores` in
   cut once done, a program half way, and the run ends with `power cut at
   ...`; a device `esp8266-emu.sh device` runs is started again from its
   flash 5 s later, the boot taken as halted (`[device] halted`), as the
-  power coming back. A fault suite cuts each write of a plan in turn this way.
+  power coming back. The fault suite cuts each write of a conversion this
+  way ([below](#the-fault-suite-fault_suitepy)); the line it reads is
+  bekensim's `[!] power cut at erase 0x0ff000 (change #12502)`.
 - **`esp8266-emu.sh power off|on|cycle`** and **`router off|on
   [PASSWORD]`** write the state's `power` and `router`, which `device.py`
   follows, as `beken-emu.sh`'s do.

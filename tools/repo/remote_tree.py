@@ -7,7 +7,7 @@ nor the only good copy of a device's backup lost.
 
     tools/repo/remote_tree.py HOST send NAME [REF]
     tools/repo/remote_tree.py HOST devices NAME --from DIR MAC...
-    tools/repo/remote_tree.py HOST prep NAME espressif|beken [--device MAC|KEY] [--first-instance N] [--again]
+    tools/repo/remote_tree.py HOST prep NAME espressif|beken|esp8266 [--device MAC|KEY] [--first-instance N] [--again]
     tools/repo/remote_tree.py HOST run NAME [--emulators N --family F] [--detach] -- COMMAND...
     tools/repo/remote_tree.py HOST stop NAME
     tools/repo/remote_tree.py HOST fetch NAME
@@ -89,17 +89,22 @@ REPO = f"{TREES}/.repo.git"
 # stub, needing no eWeLink account, of the device by its MAC; the Beken suite has
 # no account to need, and runs the device by its kind's key, the S61 from its
 # public dump unless another is given, any other from the flash
-# tools/repo/emulator_check.py rebuilds for it there (BEKEN_REBUILT).
+# tools/repo/emulator_check.py rebuilds for it there (BEKEN_REBUILT). The
+# ESP8266 suite's by its kind's key too, the S20 unless another is given, its
+# test flash built from published files.
 PREP = {
     "espressif": "tools/espressif/emulator/fault_suite.py --device {device} --stub-cloud "
                  "--first-instance {first} starts{again}",
     "beken": "AUTOFLASH_BEKEN_EMU_FLASH_DEVICE={device} {flash}"
              "tools/beken/emulator/fault_suite.py starts --first-instance {first}{again}",
+    "esp8266": "AUTOFLASH_ESP8266_EMU_FLASH_DEVICE={device} "
+               "tools/espressif/emulator/esp8266/fault_suite.py starts --first-instance {first}{again}",
 }
+ESP8266_DEVICE = kinds.SONOFF_S20
 BEKEN_PUBLIC_DUMP = kinds.SONOFF_S61
 BEKEN_REBUILT = f"{folders.REBUILT.relative_to(folders.ROOT)}/{{device}}.bin"
 # How many emulators each prep runs at once.
-PREP_EMULATORS = {"espressif": 1, "beken": 1}
+PREP_EMULATORS = {"espressif": 1, "beken": 1, "esp8266": 1}
 
 
 def prep_command(family: str, device: str, first: int, again: bool = False) -> str:
@@ -124,8 +129,9 @@ FETCHED = (
                                         "openbeken-build/", "public-copies/")),
     *(f"--exclude=/{name}/" for name in (scenario_times.KEPT, "saved*", "legacy", "public-dumps", "cache",
                                          "stub-cloud*", "beken/saved", "beken/legacy", "beken/firmwares",
-                                         "beken/rebuilt")),
-    *(rule for state in ("/state*", "/beken/state*")
+                                         "beken/rebuilt", "esp8266/saved", "esp8266/stub-cloud",
+                                         "esp8266/firmwares")),
+    *(rule for state in ("/state*", "/beken/state*", "/esp8266/state*")
       for rule in (f"--include={state}/work/captures/***", f"--exclude={state}/work/*")),
 )
 
@@ -691,8 +697,9 @@ def main(argv: list[str] | None = None) -> int:
     one = commands.add_parser("prep", help="the family's saved starts, made where not ready")
     one.add_argument("name")
     one.add_argument("family", choices=sorted(PREP))
-    one.add_argument("--device", help="espressif: the device's MAC, in the tree's captures/devices; beken: its "
-                                      f"kind's key ({BEKEN_PUBLIC_DUMP.key} by default)")
+    one.add_argument("--device", help="espressif: the device's MAC, in the tree's captures/devices; beken and "
+                                      f"esp8266: its kind's key ({BEKEN_PUBLIC_DUMP.key}, {ESP8266_DEVICE.key} by "
+                                      "default)")
     one.add_argument("--first-instance", type=int, metavar="N",
                      help="the emulator instance it runs on, not the first free one: clear of those another "
                           "session there uses (the suite refuses one in use)")
@@ -732,6 +739,10 @@ def main(argv: list[str] | None = None) -> int:
             args.device = args.device or BEKEN_PUBLIC_DUMP.key
             if getattr(kinds.find(args.device), "family", None) != "beken":
                 parser.error(f"prep beken's --device is a Beken device's kind's key, not {args.device}")
+        if args.family == "esp8266":
+            args.device = args.device or ESP8266_DEVICE.key
+            if getattr(kinds.find(args.device), "family", None) != "esp8266":
+                parser.error(f"prep esp8266's --device is an ESP8266 device's kind's key, not {args.device}")
         first = args.first_instance or free(remote, args.name, args.family, PREP_EMULATORS[args.family])
         return run(remote, args.name, prep_command(args.family, args.device, first, args.again), detach=False)
     elif args.command == "run":

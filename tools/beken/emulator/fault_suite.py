@@ -223,12 +223,25 @@ def suite_of(instance) -> object:
                         what a converted device must end on and check
         identity_problem, board_inputs, inputs_problem, copy_problem,
         CHECK_WAYS      its check (check_way)
+        AGAIN_AT        a double's second moment at a step that moves no
+                        data, by (route, step, arg) (second_cut)
         start_held(instance, sc)
                         why a scenario's start was not what its route means,
                         once its runs are done (NOT-FIRED), or None
         backup_whole(instance)
                         whether the backup a run took is whole, by its
                         family's manifest (backup_held)
+        bricked(instance)
+                        whether the device cannot start, after any fault
+                        (bricked_now: BRICK)
+        cut_of(instance, sc), window_of(sc)
+                        a write cut's (a scenario with a `part`): what it
+                        cuts on the device as it is, and its brick window
+                        (write_cut_scenario)
+        HANDSHAKES_JUDGED
+                        whether the device's TLS handshakes with its stub
+                        are judged (FAIL-HANDSHAKE-SLOW) or only noted
+        report(suite)   `report`: its latest results, and what else it says
         GATE, NAMED_LISTS, suite_roots(), migrate(), WORKERS, RUN_LIMIT,
         __doc__         its gate, `list NAME`'s lists, its folders, the
                         setting of how many emulators a batch runs, how long
@@ -441,8 +454,9 @@ OWN_HANDLING = [("cancel", "continue"), ("cancel", "new"), ("ctrlc", "apart"), (
 # (corrupt, NO-TRAFFIC where none was); a power cut, or an outage, then
 # another as the step's data moves again after it (double: second_cut).
 NETWORK = [("weak", 60), ("corrupt", "once"), ("double", "deviceoff-1"), ("double", "outage-30")]
-# Where Ctrl-C twice can switch to the other firmware (cancel-switch); and
-# what a run says, refusing to switch part way, to start again with --new.
+# Where Ctrl-C twice can switch to the other firmware (cancel-switch, where a
+# route converts from there: fault_verdicts.switch_offered); and what a run
+# says, refusing to switch part way, to start again with --new.
 OTHER = {"openbeken": "esphome", "esphome": "openbeken"}
 SWITCH_REFUSED = "cannot switch to"
 # How long the countdown after one Ctrl-C waits in the emulator, for the
@@ -464,6 +478,9 @@ RUN_LIMIT = 1500       # seconds one run of the tool may take
 # to wait for, a cut armed at once (cut_at).
 IN_EMULATOR_MARGIN = 120
 CUT_AT_LIMIT = 30
+# The device's TLS handshakes with its stub judged against its firmware's 20 s
+# (judged: FAIL-HANDSHAKE-SLOW), as a Beken device's limit is known.
+HANDSHAKES_JUDGED = True
 # The setting that says how many emulators a batch runs at once.
 WORKERS = "AUTOFLASH_BEKEN_EMU_WORKERS"
 # Seconds EARLIER_RELEASE's prep may take (prep_update): its three runs of the tool, and the starts between;
@@ -608,9 +625,9 @@ def scenarios(quick: bool = False) -> list[dict]:
                 # The tool's own handling and the network spoilt (OWN_HANDLING,
                 # NETWORK); and the device at a new address once it is sent, as a
                 # router may give it.
-                target = route.split(">")[1]
+                switch = fault_verdicts.switch_offered(beken, route, step, OTHER)
                 for fault, arg in (OWN_HANDLING + NETWORK + [("readdress", "new")]
-                                   + ([("cancel", "switch")] if target in OTHER else [])):
+                                   + ([("cancel", "switch")] if switch else [])):
                     found.append(dict(id=sid(route, step, fault, arg), route=route, step=step,
                                       fault=fault, arg=arg, at=40))
             if step in TOKEN_STEPS and route.startswith("sonoff>"):
@@ -1890,6 +1907,8 @@ def judged(instance: Instance, sc: dict, outcome: dict, target: str, log: Path, 
     handshakes = fault_verdicts.handshakes(instance.stub_said().decode("utf-8", "replace"))
     if handshakes:
         notes["handshakes"] = handshakes
+    # Noted only, for a suite whose firmware's limit is not known (HANDSHAKES_JUDGED).
+    if handshakes and suite.HANDSHAKES_JUDGED:
         warning, failure = fault_verdicts.handshake_margin(
             handshakes, fault_verdicts.network_stall(sc["fault"], sc["arg"]))
         if warning:
@@ -1944,6 +1963,11 @@ def apply_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: 
     if cut.fired is None:
         return dict(verdict="NOT-FIRED", runs=runs)
     return dict(verdict="PASS" if converted(log) else "FAIL", runs=runs)
+
+
+# A double's second moment at a step that moves no data, by (route, step,
+# arg): none here, as no Beken step a double is tried at is still.
+AGAIN_AT: dict[tuple[str, str, str], dict] = {}
 
 
 def bad_image_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: dict) -> dict:
@@ -2098,7 +2122,17 @@ def second_cut(instance: Instance, run: subprocess.Popen, sc: dict, notes: dict,
     ends first, nothing of it moving again, the next run gets the second at
     the scenario's point. Whether it was brought."""
     back = time.time()
-    marks = [fault_points.moving_again(instance.last_events(), cut_at, back)]
+    suite = suite_of(instance)
+    if "moved" in suite.scenario_point(sc)[0][-1]:
+        mark = fault_points.moving_again(instance.last_events(), cut_at, back)
+    elif (again := suite.AGAIN_AT.get((sc["route"], sc["step"], sc["arg"]))) is not None:
+        # A step that moves no data: its own next work after the first (AGAIN_AT),
+        # never the last transfer before it, another step's (seen: B4's backup
+        # waited for at a still L1, the second never brought).
+        mark = fault_points.again_mark(again, back)
+    else:
+        return False
+    marks = [mark]
     # The step's end looked for from the first fault on: one told as it lasted
     # ends the step too. The mark itself only after it (`after`). The run's
     # end as well, in the order told: the watch's own look for it comes only
@@ -2509,14 +2543,19 @@ def arm_cut(instance: Instance, cut: dict, marks: list, unless: list, run: subpr
     within milliseconds: "armed", "missed" where the mark never came in its
     step (noted: not_reached), or "failed" where the device did not take it
     (noted)."""
+    # Its address chosen as it is armed, from the device's flash there, where its suite says so
+    # (fault_points.chosen_cut).
+    choose = {"choose": cut["choose"]} if cut.get("choose") else {}
     found = instance.in_emulator({"marks": marks, "unless": unless, "since": since, "action": "cut-at",
-                                  "cut": cut["cut"]}, run)
+                                  "cut": cut["cut"], **choose}, run)
     answer = None if found["state"] in ("missed", "stopped") else (
         found.get("armed") or f"error: {found.get('error') or found['state']}")
+    armed = found.get("armed_cut") or cut["cut"]
     if answer is None:
         notes["not_reached"] = f"{fault_points.describe(marks)}, to arm {cut['cut']}"
         return "missed"
     notes["armed"] = answer
+    notes["cut_at"] = armed
     if answer != "ok":
         not_applied(notes, f"the cut armed at {cut['cut']}: {answer}")
         return "failed"
@@ -3484,7 +3523,7 @@ def main(argv: list[str], suite=None) -> int:
         for i in ids:
             print(i)
     elif command == "report":
-        report(**own)
+        suite.report(**own)
     elif command == "status":
         return fault_status.main(argv[1:], suite.scenarios(), suite.suite_roots()[0], "fault_suite.py status")
     elif command == "found":

@@ -155,6 +155,15 @@ def moving_again(events: list[dict], before: float, back: float) -> dict:
     return {"moved": 0, **({"what": what} if what else {}), "after": round(back + 2 * MOVED_POLL, 3)}
 
 
+def again_mark(mark: dict, back: float) -> dict:
+    """`mark`, a double's second moment at a step that moves no data (a
+    suite's AGAIN_AT), told after `back`, when the first fault was over: a
+    moved mark as moving_again waits for one, as a share is told at the
+    next look; an event at once."""
+    from tools.autoflash.output import MOVED_POLL
+    return {**mark, "after": round(back + (2 * MOVED_POLL if "moved" in mark else 0), 3)}
+
+
 # The end-of-run check, as both fault suites name it: a pseudo-step after a
 # route's last step, which the check follows in the same run (end_check).
 END_CHECK_STEP = "end"
@@ -163,7 +172,10 @@ END_CHECK_STEP = "end"
 # share, and ESPHome's web API. A run back to Sonoff's firmware checks through
 # eWeLink, its own wait for the device online at the start.
 END_CHECK_ROUTES = {"espressif": ("tasmota>esphome", "esphome>tasmota"),
-                    "beken": ("openbeken>esphome", "esphome>openbeken")}
+                    "beken": ("openbeken>esphome", "esphome>openbeken"),
+                    # No move between Tasmota and ESPHome is built on an
+                    # ESP8266: their checks at the end of each conversion to them.
+                    "esp8266": ("sonoff>tasmota", "sonoff>esphome")}
 # 30 s outlasts a few tries at a command, 120 s a check's own tries at a
 # switch and a reading (switched_to, read_again), which ride out 30 s on
 # ESPHome's check (seen: a check that never waited passed it); 120 s is the
@@ -353,21 +365,41 @@ def kill(patterns: list) -> None:
 CONTROL_PORT_FILE = "/state/control-port"
 
 
+def chosen_cut(spec: dict) -> str:
+    """`spec["cut"]`, its "{at}" the address `spec["choose"]` says where it
+    has one: an ESP8266's SDK parameter copy that its flag sector's first
+    byte does not name now (0 names the first copy, "copies"), read from the
+    device's flash file ("flash", "flag"), plus "offset" - the copy a
+    selecting write goes to, known only once every write before it is done.
+    OSError where the flash cannot be read."""
+    choose = spec.get("choose")
+    if not choose:
+        return spec["cut"]
+    with open(choose["flash"], "rb") as flash:
+        flash.seek(choose["flag"])
+        first_named = flash.read(1) == b"\x00"
+    at = choose["copies"][1 if first_named else 0] + choose.get("offset", 0)
+    return spec["cut"].replace("{at}", "0x%06x" % at)
+
+
 def cut_at(spec: dict) -> str:
     """A power cut armed at a flash write of a device on bekensim
     (`cut-at KIND:ADDRESS[:N]` on its control port, its FlashStore's: an
     erase cut once done, a program half way, at the Nth change covering
     ADDRESS from now; one armed at a time, a second replacing the first), as
-    `spec["cut"]` says: the port the container's DEVICE_CONTROL_PORT names,
-    else the one its state names (CONTROL_PORT_FILE). Its answer ("ok"
-    where armed), or "error: WHY" where none came."""
+    `spec["cut"]` says, its address chosen now where it is to be
+    (chosen_cut): the port the container's DEVICE_CONTROL_PORT names, else
+    the one its state names (CONTROL_PORT_FILE).
+    Its answer ("ok" where armed), or "error: WHY" where none came; the cut
+    armed is kept in `spec["armed_cut"]`."""
     try:
+        spec["armed_cut"] = chosen_cut(spec)
         port = os.environ.get("DEVICE_CONTROL_PORT")
         if not port:
             with open(CONTROL_PORT_FILE, encoding="utf-8") as named:
                 port = named.read().strip()
         with socket.create_connection(("127.0.0.1", int(port)), timeout=10) as control:
-            control.sendall(("cut-at %s\n" % spec["cut"]).encode("utf-8"))
+            control.sendall(("cut-at %s\n" % spec["armed_cut"]).encode("utf-8"))
             answer = control.makefile("r", encoding="utf-8").readline().strip()
     except (OSError, ValueError) as exc:
         return "error: %s" % exc
@@ -414,7 +446,8 @@ def in_emulator(spec: dict) -> dict:
         if spec.get("flash") and spec.get("action") == "power-off":
             flash_cut = flash_region(spec["flash"], settled=True)
     return {"state": state, "found": watch.found, "serial_at_first": watch.serial_at_first,
-            "serial_at": serial_at, "lag": lag, "flash_first": flash_first, "flash_cut": flash_cut, "armed": armed}
+            "serial_at": serial_at, "lag": lag, "flash_first": flash_first, "flash_cut": flash_cut, "armed": armed,
+            "armed_cut": spec.get("armed_cut")}
 
 
 class Slowed:

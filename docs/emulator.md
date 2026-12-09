@@ -1015,7 +1015,7 @@ each scenario tries, never by hand (`tools/repo/fault_gate.py`):
 ```sh
 tools/repo/fault_gate.py lists DIR [--small]   # DIR/<family>-<kind>.txt for each gate device
 tools/repo/fault_gate.py devices [--small]     # each: its family, kind, which list, how its suite is asked
-tools/espressif/emulator/fault_suite.py list gate [small]    # one suite's own (Beken's likewise; --kind KEY for a classic ESP32)
+tools/espressif/emulator/fault_suite.py list gate [small]    # one suite's own (Beken's and the ESP8266's likewise; --kind KEY for a classic ESP32)
 ```
 
 - **Small** (`small`, every phase): for each gate device a cover of its every
@@ -1035,8 +1035,11 @@ tools/espressif/emulator/fault_suite.py list gate [small]    # one suite's own (
   board. Each family's suite declares its devices (`GATE`), so a new suite
   joins the gate by declaring itself, and `tests/repo/test_fault_gate.py`
   fails for a family of `kinds.py` that has neither a suite whose gate covers
-  each ready chip nor a reason in `fault_gate.NOT_GATED` (the ESP8266's, until its
-  fault suite exists).
+  each ready chip nor a reason in `fault_gate.NOT_GATED`. The ESP8266's wide
+  device is the S20 (`tools/espressif/emulator/esp8266/fault_suite.py`),
+  gated in the emulator only: no ESP8266 kind is a device the tool converts
+  for people yet, and a family with no ready kind is held to gate devices of
+  its own kinds, until one is ready, when the ready rule holds it again.
 
 The first sample of a gate took "two scenarios of each fault", and so left out
 `deviceoff-600` and the end-of-run check's outages (`deviceoff-600` is in
@@ -1226,6 +1229,11 @@ converts the device to Tasmota and back to Sonoff's firmware on one
 emulator, and to ESPHome and back on another, pressing its button on each
 firmware it ends on
 ([how](../tools/espressif/emulator/esp8266/README.md#the-check-checkpy)).
+
+**Its fault suite** (`tools/espressif/emulator/esp8266/fault_suite.py`)
+puts every fault of the Beken suite's in the way of each ESP8266 route and
+cuts the power at each flash write a conversion makes, through bekensim's
+`cut-at` ([testing.md](testing.md#the-esp8266-fault-suite)).
 
 **A readout's copy.** The copy of an ESP8266 device's flash a readout keeps
 (its `flash.bin`) does not start Sonoff's firmware on the device it came

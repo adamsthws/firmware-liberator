@@ -185,6 +185,54 @@ def doubled(arg: str) -> tuple[str, int]:
     return fault, int(length)
 
 
+def switch_offered(family: ModuleType, route: str, step: str, other: dict[str, str],
+                   source: str | None = None) -> bool:
+    """Whether Ctrl-C twice at `step` of `route` (SOURCE>TARGET), then a run to
+    TARGET's other firmware (`other`, a suite's OTHER), can convert
+    (cancel-switch), by the family's routes' own tables (`family`, a routes
+    module): whether they have a route that writes from what the device runs
+    then. Up to its POINT_OF_NO_RETURN, the start's firmware; past it, on a
+    route through the installer (routes.through_installer), the installer,
+    up to the route's first write of its own - one the route to the other
+    firmware from the same start does not take; past that, TARGET's. A
+    family may build no route from either (the ESP8266 none between Tasmota
+    and ESPHome: MOVE_NOT_BUILT, which writes nothing); a device still on
+    the firmware switched to (a move's start)
+    is on it already. `source`: the routes' name for the start, where the suite's
+    differs (the ESP8266's `unprobed`, a device on Sonoff's firmware). Where
+    the routes have no such route or step (a suite's own start or step), as
+    every suite had it: offered."""
+    from tools.autoflash import routes
+    start, target = route.split(">")
+    if target not in other:
+        return False
+    source, switched = source or start, other[target]
+
+    def writes(firmware: str, start: str) -> list[str]:
+        try:
+            return [name for name, _, _ in family.steps_for(firmware, start) if name in family.DESTRUCTIVE_STEPS]
+        except ValueError:
+            return []
+
+    try:
+        names = [name for name, _, _ in family.steps_for(target, source)]
+    except ValueError:
+        return True
+    if step not in names:
+        return True
+    at = names.index(step)
+    own = [name for name in writes(target, source) if name not in writes(switched, source)]
+    if own and at > names.index(own[0]):
+        running = target
+    elif (family.POINT_OF_NO_RETURN in names and at > names.index(family.POINT_OF_NO_RETURN)
+          and routes.through_installer(target, source, family)):
+        running = "installer"
+    else:
+        running = source
+    # Still on the switched-to firmware (a move's start, before it writes): it ends there.
+    return running == switched or bool(writes(switched, running))
+
+
 def advised_to_switch(events: list[dict]) -> bool:
     """Whether a run's events (output.EVENTS) end with advice to switch the
     device off and on: since its last step began - as it stopped, not in a step

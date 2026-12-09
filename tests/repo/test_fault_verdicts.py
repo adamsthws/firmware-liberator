@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 from pathlib import Path
 
@@ -354,6 +355,78 @@ class DoubleTests(unittest.TestCase):
     def test_each_of_a_doubles_faults_is_its_arg(self):
         self.assertEqual(fault_verdicts.doubled("deviceoff-1"), ("deviceoff", 1))
         self.assertEqual(fault_verdicts.doubled("outage-30"), ("outage", 30))
+
+
+class SwitchOfferedTests(unittest.TestCase):
+    """Where a cancel-switch can convert, by a family's routes' own tables."""
+
+    @staticmethod
+    def family(moves, from_installer=True):
+        """A routes module: from Sonoff's firmware, to `a` by R0, P1 (its point
+        of no return), X1 (the installer's, shared) then A1, A2; to `b` by
+        R0, P1, X1 then B1. From the installer each again, where
+        `from_installer`; between `a` and `b` M1, a write where `moves`, else
+        M0, a stop that writes nothing."""
+        def handler(ctx):
+            return {}
+
+        def steps_for(firmware, source="sonoff"):
+            ahead = {"a": ("A1", "A2"), "b": ("B1",)}[firmware]
+            if source == "sonoff":
+                return [(name, "", handler) for name in ("R0", "P1", "X1", *ahead)]
+            if source == "installer" and from_installer:
+                return [(name, "", handler) for name in ("X1", *ahead)]
+            if source in ("a", "b"):
+                return [("M1" if moves else "M0", "", handler)]
+            raise ValueError(f"no route from {source}")
+        return SimpleNamespace(steps_for=steps_for, DESTRUCTIVE_STEPS={"P1", "X1", "A1", "A2", "B1", "M1"},
+                               POINT_OF_NO_RETURN="P1", FIRMWARES={"a": "A", "b": "B"},
+                               OWN_NETWORK_STEPS={handler})
+
+    def offered(self, family, route, steps, **how):
+        return [step for step in steps
+                if fault_verdicts.switch_offered(family, route, step, {"a": "b", "b": "a"}, **how)]
+
+    def test_with_every_route_built_it_is_offered_at_every_step(self):
+        self.assertEqual(self.offered(self.family(moves=True), "sonoff>a", ("P1", "X1", "A1", "A2")),
+                         ["P1", "X1", "A1", "A2"])
+
+    def test_with_no_move_only_up_to_the_routes_first_write_of_its_own(self):
+        self.assertEqual(self.offered(self.family(moves=False), "sonoff>a", ("P1", "X1", "A1", "A2")),
+                         ["P1", "X1", "A1"])
+        self.assertEqual(self.offered(self.family(moves=False), "sonoff>b", ("P1", "X1", "B1")), ["P1", "X1", "B1"])
+
+    def test_with_no_route_from_the_installer_only_up_to_the_point_of_no_return(self):
+        family = self.family(moves=False, from_installer=False)
+        self.assertEqual(self.offered(family, "sonoff>a", ("R0", "P1", "X1", "A1", "A2")), ["R0", "P1"])
+
+    def test_a_suites_start_is_read_as_the_routes_name_it_and_a_target_with_no_other_never(self):
+        family = self.family(moves=False, from_installer=False)
+        self.assertEqual(self.offered(family, "fresh>a", ("P1", "X1"), source="sonoff"), ["P1"])
+        self.assertFalse(fault_verdicts.switch_offered(family, "a>sonoff", "M1", {"a": "b"}))
+        # A move's start is the firmware switched to: before the move writes, the device is on it.
+        self.assertEqual(self.offered(family, "b>a", ("M0",)), ["M0"])
+        # A start or step the routes do not name is offered, as every suite had it.
+        self.assertEqual(self.offered(family, "fresh>a", ("P1", "X1")), ["P1", "X1"])
+        self.assertEqual(self.offered(family, "sonoff>a", ("P1fb",)), ["P1fb"])
+
+    def test_the_real_families_have_it_where_they_build_the_routes(self):
+        from tools.autoflash.routes import beken, esp8266, espressif
+        other = {"tasmota": "esphome", "esphome": "tasmota"}
+        self.assertTrue(fault_verdicts.switch_offered(espressif, "sonoff>tasmota", "F4", other))
+        self.assertTrue(fault_verdicts.switch_offered(espressif, "sonoff>tasmota", "S1", other))
+        self.assertTrue(fault_verdicts.switch_offered(beken, "sonoff>openbeken", "N3",
+                                                      {"openbeken": "esphome", "esphome": "openbeken"}))
+        # On an ESP8266, from the installer to the other firmware up to the
+        # route's first write of its own (W1, I1), and no move between
+        # Tasmota and ESPHome past it (MOVE_NOT_BUILT).
+        self.assertEqual([step for step in ("B2", "N1", "B4", "L1", "W1", "W2", "F4")
+                          if fault_verdicts.switch_offered(esp8266, "sonoff>tasmota", step, other)],
+                         ["B2", "N1", "B4", "L1", "W1"])
+        self.assertEqual([step for step in ("B2", "N1", "B4", "L1", "I1", "I2")
+                          if fault_verdicts.switch_offered(esp8266, "sonoff>esphome", step, other)],
+                         ["B2", "N1", "B4", "L1", "I1"])
+        self.assertFalse(fault_verdicts.switch_offered(esp8266, "tasmota>sonoff", "R1", other))
 
 
 class SwitchingTests(unittest.TestCase):

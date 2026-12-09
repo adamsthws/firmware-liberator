@@ -64,7 +64,7 @@ LIST_LIMIT = 600
 
 # The families no fault suite covers yet, each with why: it comes off this
 # table when its suite declares itself (the test fails while both stand).
-NOT_GATED = {"esp8266": "no fault suite yet; the S20 is not ready"}
+NOT_GATED: dict[str, str] = {}
 
 Scenario = Mapping[str, object]
 

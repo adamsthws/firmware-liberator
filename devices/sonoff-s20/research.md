@@ -171,6 +171,39 @@ What it took to get there, each seen in the emulator that day:
   it presses. What Tasmota is busy with then is not known; nothing in its
   log says.
 
+## The fault suite in the emulator
+
+The S20 is the ESP8266 fault suite's device
+([testing.md](../../docs/testing.md#the-esp8266-fault-suite)), and its wide
+gate device, in the emulator only. On 9 December 2026 the check passed
+again on test machines (both ways, its readout and copy too), and the
+suite's first scenarios showed, each once:
+
+- **The writes a conversion makes**, read from each fault-free run's flash
+  journal: Sonoff's updater writes the installer into the other slot a
+  sector at a time, then its SDK the parameter copy (1,180 bytes) and the
+  flag's first 32 bytes; the installer, starting, writes the flag sector
+  again whole, its first word last, and again before it first writes over
+  what is not its own. The parameter naming user1 at L1, or user2 at W1
+  from `unprobed2`, is Sonoff's own copy from before its update, so only
+  the flag is written. ESPHome takes the installer at X3 gzipped, staging
+  it at 0xC7000-0xFB000, and eboot copies it in from 0x1000; Tasmota stages
+  it at 0xA4000-0xEF000, and eboot copies it from 0x0. The cut table is in
+  [espressif-research.md](../../docs/espressif-research.md#starting-an-app-at-any-link-esp8266).
+- **A power cut at a commit**: L1's flag cut erased or half written left
+  user1 starting, and the same run converted the device.
+- **The brick windows**: sector 0 erased at W1 leaves a flash the emulator's
+  loader refuses; eboot's copy cut as it erases 0x1000 at X3 leaves eboot
+  printing its error over and over. Neither starts anything.
+- **The revive**: L2's staged upload cut and kept off, the run asked for
+  the device to be switched off and on, and converted.
+- **A spoilt installer at B2**: Sonoff's 3.8.2 updater, sent files whose
+  SHA-256 is not the one the update names, fetched them whole, dropped off
+  its Wi-Fi and joined again, still on its own firmware, never switching
+  slots, as its binary reads (a digest compared before the switch). The run
+  found it back on Sonoff's firmware at N1 and sent the installer again,
+  whole, and converted the device, on the way to Tasmota and to ESPHome.
+
 ## Its own 3.8.2 in the emulator
 
 The S20's build checks the device's

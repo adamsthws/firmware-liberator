@@ -393,6 +393,27 @@ class CutAtTests(unittest.TestCase):
             said = fault_points.cut_at({"cut": "erase:0x0"})
         self.assertTrue(said.startswith("error: "), said)
 
+    def test_a_parameter_copy_is_chosen_from_the_flag_as_the_cut_is_armed(self):
+        # An ESP8266's SDK parameters: the copy its flag does not name, read from the flash then.
+        port, heard = self.control_port()
+        with tempfile.TemporaryDirectory() as tmp:
+            flash = Path(tmp, "flash.bin")
+            flash.write_bytes(b"\xff" * 0x100000)
+            run = Run(tmp)
+            found = fault_points.in_emulator({"marks": [], "captures": str(run.captures),
+                                              "stop": str(Path(tmp, "stop")), "action": "cut-at",
+                                              "cut": "program:{at}:1",
+                                              "choose": {"flash": str(flash), "flag": 0xFF000,
+                                                         "copies": [0xFD000, 0xFE000], "offset": 0x800}})
+            self.assertEqual((found["armed"], found["armed_cut"]), ("ok", "program:0x0fd800:1"))
+            self.assertEqual(heard, ["cut-at program:0x0fd800:1"])
+            flash.write_bytes(b"\xff" * 0xFF000 + b"\x00" + b"\xff" * 0xFFF)
+            self.assertEqual(fault_points.chosen_cut({"cut": "erase:{at}:1", "choose": {
+                "flash": str(flash), "flag": 0xFF000, "copies": [0xFD000, 0xFE000]}}), "erase:0x0fe000:1")
+            said = fault_points.cut_at({"cut": "erase:{at}:1",
+                                        "choose": {"flash": str(Path(tmp, "none")), "flag": 0, "copies": [0, 0]}})
+        self.assertTrue(said.startswith("error: "), said)
+
     def test_a_watch_with_no_action_arms_nothing(self):
         with tempfile.TemporaryDirectory() as tmp:
             run = Run(tmp)

@@ -1073,9 +1073,10 @@ def step_applies(step):
 def scenarios(quick=False):
     """Every scenario; `quick`, a routine run's (step_faults, and
     fault_points.end_check_scenarios')."""
-    for route, (_, target, steps) in ROUTES.items():
+    for route, (_, _, steps) in ROUTES.items():
         for step in filter(step_applies, steps):
-            faults = step_faults(step, quick) + ([("cancel", "switch")] if target in OTHER and step != "C3fb" else [])
+            switch = step != "C3fb" and fault_verdicts.switch_offered(espressif_routes, route, step, OTHER)
+            faults = step_faults(step, quick) + ([("cancel", "switch")] if switch else [])
             for fault, arg in faults:
                 yield dict(id=sid(route, step, fault, arg), route=route, step=step, fault=fault, arg=arg, at=40)
             if step in CRITICAL:

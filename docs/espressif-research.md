@@ -2110,6 +2110,110 @@ then started again:
 Until sector 0, boot.bin still starts the app the parameters name, whatever
 is half written at 0x1000: it checks only the image it starts.
 
+The fault suite cuts each write a conversion makes in the same way, each
+sequence of writes once, on the first route that makes it
+([testing.md](testing.md#the-esp8266-fault-suite)): the table below is its
+own, each row a part and its scenario (`ROUTE:STEP<part>`, each kind of cut
+one scenario: `@erased`, `@during`, `@last`). Its addresses come from the
+routes' plans and the pinned images; what the routes write besides - Sonoff's
+updater at B2, the installer's pins of its own link, the run's record, the
+staged uploads and eboot's copies - was read from the flash journals of
+fault-free runs in the emulator (December 2026), each route's walked
+against the table by the suite's `prep`. "What starts" is what the suite's
+runs showed (9 December 2026, one scenario of each kind named); a row "not
+run yet" has not been run.
+
+| Moving | Cut at | What starts | Scenario |
+|---|---|---|---|
+| Sonoff's updater, the installer into user2 | updater-body (during) | not run yet | `sonoff>tasmota:B2updater-body` |
+|  | updater-parameters (during): the SDK programs only its parameters' 1180 bytes, from the copy's first byte, where the cut is | not run yet | `sonoff>tasmota:B2updater-parameters` |
+|  | updater-flag (erased, during) | not run yet | `sonoff>tasmota:B2updater-flag` |
+|  | start_pin-flag (erased, last) | @last (the 4-byte first word, the second change of the flag after the SDK's): PASS | `sonoff>tasmota:B2start_pin-flag` |
+| the run's record, as the installer first answers | record (during) | not run yet | `sonoff>tasmota:N1record` |
+| the installer from user2 to user1 | user1-wifi (during) | not run yet | `sonoff>tasmota:L1user1-wifi` |
+|  | user1_pin-flag (erased, last) | not run yet | `sonoff>tasmota:L1user1_pin-flag` |
+|  | user1-erase (erased) | not run yet | `sonoff>tasmota:L1user1-erase` |
+|  | user1-user1 (during) | not run yet | `sonoff>tasmota:L1user1-user1` |
+|  | user1-user1_head (erased, during) | not run yet | `sonoff>tasmota:L1user1-user1_head` |
+| the parameter naming user1 | user1_start-parameter_flag (erased, during, last) | not run yet | `sonoff>tasmota:L1user1_start-parameter_flag` |
+| the installer from user1 to its high link | high-erase (erased) | not run yet | `sonoff>tasmota:L1high-erase` |
+|  | high-high (during) | not run yet | `sonoff>tasmota:L1high-high` |
+|  | high-high_head (erased, during) | not run yet | `sonoff>tasmota:L1high-high_head` |
+| the probe's parameter | high_start-parameters (during) | not run yet | `sonoff>tasmota:L1high_start-parameters` |
+|  | high_start-parameter_flag (erased, during, last) | @erased (the erased flag names the copy before) and @during (the sector half written, its first word not yet): user1, the installer, and the run converted: PASS | `sonoff>tasmota:L1high_start-parameter_flag` |
+| Tasmota from the high link | tasmota_pin-parameters (during) | not run yet | `sonoff>tasmota:W1tasmota_pin-parameters` |
+|  | tasmota_pin-flag (erased, last) | not run yet | `sonoff>tasmota:W1tasmota_pin-flag` |
+|  | tasmota-erase (erased) | not run yet | `sonoff>tasmota:W1tasmota-erase` |
+|  | tasmota-tasmota (during) | not run yet | `sonoff>tasmota:W1tasmota-tasmota` |
+|  | tasmota-settings (during) | not run yet | `sonoff>tasmota:W1tasmota-settings` |
+|  | tasmota-tasmota_head (erased, during) | not run yet | `sonoff>tasmota:W1tasmota-tasmota_head` |
+|  | tasmota-eboot (erased, during, last), in the sector 0 from its erase to its first bytes window | @erased: nothing - bekensim's loader refuses the flash (`invalid ESP image magic`): EXPECTED-BRICK | `sonoff>tasmota:W1tasmota-eboot` |
+| ESPHome from the high link | esphome_pin-parameters (during) | not run yet | `sonoff>esphome:I1esphome_pin-parameters` |
+|  | esphome_pin-flag (erased, last) | not run yet | `sonoff>esphome:I1esphome_pin-flag` |
+|  | esphome-erase (erased) | not run yet | `sonoff>esphome:I1esphome-erase` |
+|  | esphome-esphome (during) | not run yet | `sonoff>esphome:I1esphome-esphome` |
+|  | esphome-settings (during) | not run yet | `sonoff>esphome:I1esphome-settings` |
+|  | esphome-esphome_head (erased, during) | not run yet | `sonoff>esphome:I1esphome-esphome_head` |
+|  | esphome-eboot (erased, during, last), in the sector 0 from its erase to its first bytes window | not run yet | `sonoff>esphome:I1esphome-eboot` |
+| Tasmota lite from user2 | tasmota_pin-flag (erased, last) | not run yet | `unprobed>tasmota:W1tasmota_pin-flag` |
+|  | tasmota-erase (erased) | not run yet | `unprobed>tasmota:W1tasmota-erase` |
+|  | tasmota-tasmota (during) | not run yet | `unprobed>tasmota:W1tasmota-tasmota` |
+|  | tasmota-settings (during) | not run yet | `unprobed>tasmota:W1tasmota-settings` |
+|  | tasmota-tasmota_head (erased, during) | not run yet | `unprobed>tasmota:W1tasmota-tasmota_head` |
+|  | tasmota-eboot (erased, during, last), in the sector 0 from its erase to its first bytes window | not run yet | `unprobed>tasmota:W1tasmota-eboot` |
+| lite updating itself to the full build | stage (during) | @during: lite again; the run sent the full build again, which did not join the Wi-Fi at first; converted by the next run: PASS | `unprobed>tasmota:W2stage` |
+|  | copy-sector0 (erased, during), in the eboot's copy of a staged update window | not run yet | `unprobed>tasmota:W2copy-sector0` |
+|  | copy-app (during), in the eboot's copy of a staged update window | not run yet | `unprobed>tasmota:W2copy-app` |
+|  | copy-last (during), in the eboot's copy of a staged update window | not run yet | `unprobed>tasmota:W2copy-last` |
+| ESPHome from user2 | esphome_pin-flag (erased, last) | not run yet | `unprobed>esphome:I1esphome_pin-flag` |
+|  | esphome-erase (erased) | not run yet | `unprobed>esphome:I1esphome-erase` |
+|  | esphome-esphome (during) | not run yet | `unprobed>esphome:I1esphome-esphome` |
+|  | esphome-settings (during) | not run yet | `unprobed>esphome:I1esphome-settings` |
+|  | esphome-esphome_head (erased, during) | not run yet | `unprobed>esphome:I1esphome-esphome_head` |
+|  | esphome-eboot (erased, during, last), in the sector 0 from its erase to its first bytes window | not run yet | `unprobed>esphome:I1esphome-eboot` |
+| Tasmota taking the installer as its update | stage (during) | @during: Tasmota again, the installer sent again: PASS; kept off (`deviceoff-600`), the run asked for the switch and converted in that run: PASS | `tasmota>sonoff:L2stage` |
+|  | copy-sector0 (erased, during), in the eboot's copy of a staged update window | not run yet | `tasmota>sonoff:L2copy-sector0` |
+|  | copy-app (during), in the eboot's copy of a staged update window | not run yet | `tasmota>sonoff:L2copy-app` |
+|  | copy-last (during), in the eboot's copy of a staged update window | not run yet | `tasmota>sonoff:L2copy-last` |
+| back to Sonoff's: the installer to user2, boot.bin back | user2-wifi (during) | not run yet | `tasmota>sonoff:R1user2-wifi` |
+|  | user2-erase (erased) | not run yet | `tasmota>sonoff:R1user2-erase` |
+|  | user2-user2 (during) | not run yet | `tasmota>sonoff:R1user2-user2` |
+|  | user2-user2_head (erased, during) | not run yet | `tasmota>sonoff:R1user2-user2_head` |
+|  | user2_start-parameters (during) | not run yet | `tasmota>sonoff:R1user2_start-parameters` |
+|  | user2_start-parameter_flag (erased, during, last) | not run yet | `tasmota>sonoff:R1user2_start-parameter_flag` |
+|  | boot_bin-boot_bin (erased, during, last), in the sector 0 from its erase to its first bytes window | not run yet | `tasmota>sonoff:R1boot_bin-boot_bin` |
+| back to Sonoff's: the backup, its parameter | sonoff-erase (erased) | not run yet | `tasmota>sonoff:R1sonoff-erase` |
+|  | sonoff-backup (during) | not run yet | `tasmota>sonoff:R1sonoff-backup` |
+|  | sonoff-sonoff_head (erased, during) | not run yet | `tasmota>sonoff:R1sonoff-sonoff_head` |
+|  | sonoff_start-parameters (during) | not run yet | `tasmota>sonoff:R1sonoff_start-parameters` |
+|  | sonoff_start-parameter_flag (erased, during, last) | not run yet | `tasmota>sonoff:R1sonoff_start-parameter_flag` |
+| ESPHome taking the installer as its update | stage (during) | not run yet | `esphome>sonoff:X3stage` |
+|  | copy-app (erased, during), in the eboot's copy of a staged update window | @erased: nothing - eboot, its copy's command gone, prints its error over and over: EXPECTED-BRICK | `esphome>sonoff:X3copy-app` |
+|  | copy-last (during), in the eboot's copy of a staged update window | not run yet | `esphome>sonoff:X3copy-last` |
+| Sonoff's updater, the installer into user1 (Sonoff's firmware in user2) | updater-body (during) | not run yet | `sonoff2>tasmota:B2updater-body` |
+|  | updater-parameters (during) | not run yet | `sonoff2>tasmota:B2updater-parameters` |
+|  | updater-flag (erased, during) | @erased: PASS | `sonoff2>tasmota:B2updater-flag` |
+|  | start_pin-flag (erased, last) | not run yet | `sonoff2>tasmota:B2start_pin-flag` |
+| the installer from user1 to its high link, over Sonoff's firmware in user2 | high-wifi (during) | not run yet | `sonoff2>tasmota:L1high-wifi` |
+|  | high_pin-flag (erased, last) | not run yet | `sonoff2>tasmota:L1high_pin-flag` |
+|  | high-erase (erased) | not run yet | `sonoff2>tasmota:L1high-erase` |
+|  | high-high (during) | not run yet | `sonoff2>tasmota:L1high-high` |
+|  | high-high_head (erased, during) | not run yet | `sonoff2>tasmota:L1high-high_head` |
+| the probe's parameter, the flag the other way | high_start-parameters (during) | not run yet | `sonoff2>tasmota:L1high_start-parameters` |
+|  | high_start-parameter_flag (erased, during, last) | not run yet | `sonoff2>tasmota:L1high_start-parameter_flag` |
+| the installer from user1 into user2 (option A) | user2-wifi (during) | not run yet | `unprobed2>tasmota:W1user2-wifi` |
+|  | user2_pin-flag (erased, last) | not run yet | `unprobed2>tasmota:W1user2_pin-flag` |
+|  | user2-erase (erased) | not run yet | `unprobed2>tasmota:W1user2-erase` |
+|  | user2-user2 (during) | not run yet | `unprobed2>tasmota:W1user2-user2` |
+|  | user2-user2_head (erased, during) | not run yet | `unprobed2>tasmota:W1user2-user2_head` |
+|  | user2_start-parameter_flag (erased, during, last) | not run yet | `unprobed2>tasmota:W1user2_start-parameter_flag` |
+| back to Sonoff's in user2, in one stage | sonoff-erase (erased) | not run yet | `tasmota2>sonoff:R1sonoff-erase` |
+|  | sonoff-backup (during) | not run yet | `tasmota2>sonoff:R1sonoff-backup` |
+|  | sonoff-sonoff_head (erased, during) | not run yet | `tasmota2>sonoff:R1sonoff-sonoff_head` |
+|  | sonoff_start-parameters (during) | not run yet | `tasmota2>sonoff:R1sonoff_start-parameters` |
+|  | sonoff_start-parameter_flag (erased, during, last) | not run yet | `tasmota2>sonoff:R1sonoff_start-parameter_flag` |
+|  | boot_bin-boot_bin (erased, during, last), in the sector 0 from its erase to its first bytes window | not run yet | `tasmota2>sonoff:R1boot_bin-boot_bin` |
+
 ### Back to Sonoff's firmware from where a stopped run left the installer (ESP8266)
 
 A conversion stopped in or after L1, W1 or I1 leaves the installer running

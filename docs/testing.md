@@ -446,9 +446,10 @@ As the Beken emulator's: the computer is the same, its env file the copy's
 side. The device the setting names, given to both of the first two commands,
 decides the Sonoff app the first writes over the test flash's, the one
 published for its model, and the product its account at the stub names
-([why](emulator.md#using-it-esp8266)). There is no ESP8266 fault suite yet;
-its check, `tools/repo/emulator_check.py DEVICE`, runs the Beken suite's
-`check` on it (`tools/espressif/emulator/esp8266/check.py`), its logs in
+([why](emulator.md#using-it-esp8266)). Its fault suite is
+[below](#the-esp8266-fault-suite); its check, `tools/repo/emulator_check.py
+DEVICE`, runs the Beken suite's `check` on it
+(`tools/espressif/emulator/esp8266/check.py`), its logs in
 `captures/emulation/device-check/DEVICE/`, every device's app, the S20's
 too, from published files.
 
@@ -2450,6 +2451,214 @@ about the firmware and the emulator:
   slightly behind the emulated device's time
   ([the emulator's README](../tools/beken/emulator/README.md)).
 
+### The ESP8266 fault suite
+
+`tools/espressif/emulator/esp8266/fault_suite.py` puts the Beken suite's
+faults in the way of every ESP8266 route, on emulated S20s
+(`esp8266-emu.sh`, [its README](../tools/espressif/emulator/esp8266/README.md)),
+and cuts the power at each flash write a conversion makes. It runs through
+the Beken suite's runner ([above](#the-beken-fault-suite)): the module holds
+only the ESP8266's tables - routes, steps, starts, the write table, the
+brick windows, its gate - and what it judges otherwise. Its command line is
+the Beken suite's, less `prep-update` and `list openbeken`.
+
+#### What it covers (ESP8266)
+
+**Directions.** From Sonoff's firmware to Tasmota and to ESPHome, and each
+back to Sonoff's firmware (`ROUTES`). No move between Tasmota and ESPHome
+is built on an ESP8266, so none is tried. Besides the test flash every
+scenario starts from (`sonoff`: Sonoff's app in user1, boot.bin one the
+probe was run on), three starts have a premise of their own, each built
+fresh (`FRESH`, `esp8266-emu.sh flash`'s `--unprobed` and `--user2`):
+`unprobed`, whose boot.bin the probe has not seen, so the run goes by option
+A and, to Tasmota, by way of lite (W2); and `sonoff2` and `unprobed2`, with
+Sonoff's firmware in user2 as after its own update. A run from one that did
+not go as the start means (`start_held`: option A, lite, the installer never
+moved into user1, R1 writing Sonoff's firmware back into user2) is
+NOT-FIRED, whatever else it did. The routes from those starts other than
+`unprobed` carry write cuts alone (`CUT_ROUTES`).
+
+**Faults.** At every step of each route, the Beken suite's core faults; at
+each step that writes (`routes/esp8266`'s `DESTRUCTIVE_STEPS`), its timing,
+handling and network faults, `readdress-new` (but at F4, the last step,
+after which nothing asks the router again: `READDRESS_NOT_AT`) and, on the routes to
+Tasmota or ESPHome, `cancel-switch` at B2, L1, and W1 or I1: past B2 the
+device runs the installer, from which a run begun anew goes on to either
+firmware (`routes/esp8266`'s `installer` source), and past W1 or I1 the
+firmware it went to, with no move built between Tasmota and ESPHome
+(`fault_verdicts.switch_offered`, from the routes' own tables, as for every
+family); `token-login` at B2,
+`diskfull-once` at B4, `ownnet-given` at N1, the end-of-run check's outages
+at the end of each conversion to Tasmota and to ESPHome
+(`fault_points.END_CHECK_ROUTES`), and a bad image at B2, W1, I1 and R1
+(`BAD_IMAGE_STEPS`). The steps that move no
+data are faulted as they begin (`STILL_STEPS`, and `STILL_ON` by route: W2
+on the direct route, L1 by option A); a double's second fault there comes
+as the step goes on to its own next work (`AGAIN_AT`: F4's template, sent
+by commands; L1's installer sent again once a power cut put Sonoff's
+firmware back), never as the transfer before it moves again, and where a
+step has none the double is left out, with why (`DOUBLE_NOT_AT`: W2 on the
+direct route only waits for Tasmota to answer; L1 by option A, after an
+outage, only reads where the installer runs and keeps the record). A readout of a fresh device, sent to
+the API beside the emulator, is the one readout scenario; the check reads
+out a device and starts its kept copy too. Not here, each with its reason
+beside `BAD_IMAGE_STEPS` in the module: a bad image at X3, L2 and W2;
+`badimage-restart`, stale records and the update routes, which are the Beken
+bootloader's, record's and an earlier release's; the shared families
+fw-liberator-yvi is for; faults inside a readout (fw-liberator-5z2); and
+ESPHome's own network at I2, not seen on the emulated ESP8266 yet. Six
+scenarios that cannot pass yet are left out of the list until their issues
+are fixed, each naming its issue (`NOT_YET`, by id): the end-of-run check's
+outages, all four, and `sonoff>tasmota:F4:outage-5` (fw-liberator-f41: in
+the emulator, a Tasmota or ESPHome joined and running never joins the Wi-Fi
+again once the access point was off), and `tasmota>sonoff:L2:corrupt-once`
+(fw-liberator-0cj: Tasmota on an ESP8266 takes an upload spoilt on its way,
+and eboot copies it).
+
+**A power cut at each write** (the write table, `sequences` and
+`ROUTE_WRITES`). Every write a fault-free conversion makes is a part of a
+sequence: the routes' own plans, made by their own makers
+(`helper.link_plan`, `link_start_plan`, `tasmota.tasmota_plan`,
+`esphome.esphome_plan`, `sonoff.restore_plan`, `boot_bin_plan`) with the
+pinned images and the test flash's layout, and what the routes write
+besides: Sonoff's updater at B2, the installer's pins of its own link, the
+run's record, the staged uploads of L2, W2 and X3 and eboot's copies of
+them. No address is typed. Each part is cut where its outcome can differ:
+erased (`@erased`: bekensim's `erase:ADDRESS:N`, the sector all 0xFF),
+half written (`@during`: `program:ADDRESS:N`, a sector's middle, or the
+start of a write that is one short program), and a sector written whole
+with its first bytes last - sector 0, the flag - at those bytes (`@last`).
+A part that decides nothing by itself (a body, a Wi-Fi sector, settings, a
+parameter copy, a clear) has one cut. Each sequence is cut once, on the
+first route that makes it, so the installer's links are cut on the way to
+Tasmota and not again to ESPHome. Ids are
+`ROUTE:STEP<part>@KIND:deviceoff-5`, the part named as its event names it
+(`sonoff>tasmota:L1user1_start-parameter_flag@erased:deviceoff-5`); the
+address goes in the result's notes (`cut_at`), never the id.
+
+A cut is armed inside the emulator as its write's own event comes, or as
+its step begins for a write with none (the updater's, the record's, the
+staged uploads and eboot's copies), counting the changes at the same
+address before it in the step (`cut_of`, `n_of`). A parameter copy's address
+is chosen as the cut is armed, from the device's flag then
+(`fault_points.chosen_cut`): the copy the flag does not name, at its first
+byte, which every write of it covers - Sonoff's SDK programs only its
+parameters' 1180 bytes there. Where it
+landed, MISTIMED, NOT-FIRED, the revive and EXPECTED-BRICK are the runner's
+([above](#the-beken-fault-suite)).
+
+**The brick windows** (`WINDOWS`): sector 0 from its erase to its first
+bytes (eboot over boot.bin at W1 and I1, boot.bin back over eboot at R1),
+and eboot's copy of a staged update (L2, W2, X3), its command in RTC
+memory. A device that cannot start after a cut there (`bricked`: its
+flash refused, or no loader's or firmware's line over its next boots since
+it last lost its power) is EXPECTED-BRICK; one
+that converts passes, noted "in the window, recovered", which says the
+window is smaller than the table has it. A device that never lost its power
+is never judged bricked, but for one whose flash its loader refuses
+(`invalid ESP image magic`): a software brick, its own firmware having
+written a sector 0 that cannot start. The supervisor's `bekensim refused
+how it was started` alone is not one: it says so of any option bekensim
+refuses. `report` lists each window's cuts
+with their verdicts, their spans, and the cuts beside them
+(`window_report`).
+
+**After each commit**, the new firmware about to start: the power cut as its
+restart begins (`AFTER_COMMIT`, `...:L1@high-restart:deviceoff-5`).
+
+**The revive**: the staged uploads at L2 and W2 cut and kept off
+(`deviceoff-600`) until the run asks for the device to be switched off and
+on.
+
+**The table held to what is written.** `prep` runs each route once with no
+fault, keeps its run's flash journal (`suite/journals/`) and walks it
+against the table (`walk`): each change must be of the part being written,
+or of the next in order (past one that may not come: the helper writes only
+what is not right yet), or what the firmware then running writes of its own
+(`OWN_WRITES`: Sonoff's stores and SDK parameters, Tasmota's settings,
+ESPHome's preferences, the installer's record and Wi-Fi sector), and every
+part must come. Where one does not, `prep` stops naming the change or the
+part: the table is stale there. A saved start whose routes' kept journals
+the table no longer holds is not ready (`start_problem`), so `starts
+--check` and a batch say so too. A write cut from a fresh device begins from
+no saved start, so a batch with one needs the start whose prep walks its
+route (`walked_by`) all the same: no cut runs against a stale table.
+
+**Its handshakes** with the stub are noted, never judged
+(`HANDSHAKES_JUDGED`): the Beken suite's margin is its firmware's 20 s,
+and what an ESP8266's firmware allows is not known.
+
+#### Running it (ESP8266)
+
+```sh
+tools/espressif/emulator/esp8266/fault_suite.py prep        # the saved starts, each route's journal walked
+tools/espressif/emulator/esp8266/fault_suite.py list quick > esp8266.txt
+AUTOFLASH_ESP8266_EMU_WORKERS=4 tools/espressif/emulator/esp8266/fault_suite.py batch esp8266.txt --first-instance 61
+tools/espressif/emulator/esp8266/fault_suite.py report
+```
+
+`prep` (and a batch's making) saves `tasmota`, `esphome` and `tasmota2` (on
+Tasmota from Sonoff's firmware in user2) in
+`captures/emulation/esp8266/saved/`, each with the backup its run took,
+which the way back writes; every other start is built fresh for each
+scenario. Its instances are one chip (`AUTOFLASH_ESP8266_EMU_CHIP`, `CHIP`),
+so a saved device, its backup held to its chip, starts on any of them. On
+another machine, `tools/repo/remote_tree.py HOST prep NAME esp8266` makes
+the starts in a tree. Results are in `captures/emulation/esp8266/suite/`
+(`AUTOFLASH_ESP8266_EMU_SUITE_DIR`), laid out as the Beken suite's; a write
+cut keeps the device's `flash.journal` beside its log.
+
+#### What runs have shown (ESP8266)
+
+The first scenarios of its new kinds, each once, on test machines (9
+December 2026), before the whole list ran (11 December 2026).
+
+- **`prep`**: every route run with no fault, each run's journal walked:
+  the table held for all nine once it had what the first walks named - the
+  installer's pins (the flag alone from user2, a parameter copy too from the
+  high link, none once W1 had moved it into user2 itself), the parameter a
+  move to user1 or user2 needs being Sonoff's own copy already (only the
+  flag written), the run's record at W1 only where B4 kept none, the
+  installer under eboot running from its e9 image's sectors alone, its
+  Wi-Fi sector past them cleared as it restarts, and ESPHome taking the
+  installer compressed (staged at 0xC7000-0xFB000, eboot copying it in from
+  0x1000, where Tasmota's copy starts at 0x0).
+- **Arming in time**: L1's probe flag cut erased and half written, each
+  armed in the emulator at its own event, landed in it (`power cut at erase
+  0x0ff000`, `program 0x0ff800`); the device started user1 again 5 s later
+  by itself, and the same run converted it. The installer's pin at B2, the
+  second change of the flag after the SDK's, landed at its first word.
+- **Brick windows**: W1's sector 0 cut erased left a flash bekensim's loader
+  refuses (`invalid ESP image magic`), its supervisor stopping with it;
+  X3's eboot copy cut as it erased 0x1000 left eboot printing its error
+  over and over. Both EXPECTED-BRICK.
+- **Staged uploads**: L2's cut half way through Tasmota's staging of the
+  installer passed, and so did the revive: kept off, the run asked for the
+  switch, and converted in that run. W2's, lite's staging of the full
+  build, passed on the second run (below).
+- **Sonoff's firmware in user2**: B2's flag cut erased passed from
+  `sonoff2`, and `prep` converted `sonoff2` to Tasmota and back.
+- **A spoilt installer at B2** (`sonoff>tasmota:B2:badimage-once`,
+  `sonoff>esphome:B2:badimage-once`): Sonoff's 3.8.2 updater fetched both
+  spoilt files whole, then dropped off its Wi-Fi and joined again on its own
+  firmware, never switching slots; N1 found it back there about 90 s later
+  and had B2 send the installer again, whole, which it took ("reboot to
+  use2"), and both runs converted. Both PASS.
+
+#### Still open (ESP8266)
+
+- **The whole list** ran on 11 December 2026 (above), the gate's lists in
+  it. What was put right after it was run again on its own, not the whole
+  list again: every scenario has passed since, or ended as its list
+  expects, but the six now in `NOT_YET`, those dropped as they cannot apply,
+  and flakes, which passed when run again.
+- **W2's cut** (`unprobed>tasmota:W2stage@during`): after lite took the
+  full build again, the full Tasmota did not join the Wi-Fi, and the run
+  stopped as the emulator's computer did not join its own network
+  (ESP_E38E00) in 15 minutes; the next run found it on the Wi-Fi and
+  converted. Whether a person's computer would have joined, and why the
+  full build did not join at first, is not known yet.
+
 ### Attended runs
 
 The fault suites run the tool unattended, never seeing its questions. The
@@ -2618,9 +2827,10 @@ On an ESP8266 the option takes W1, I1 and R1, each write refused by the
 installer as an S60's is, and B2, whose two files are served spoilt while
 the update names the good files' SHA-256: Sonoff's 3.8.2 updater, as read
 from its binary, checks the slot it wrote against that digest and stays on
-Sonoff's firmware on a mismatch, and the run then sends the installer again
-from N1, as it does when a device goes back to Sonoff's firmware
-(`installer.resend_if_gone_back`).
+Sonoff's firmware on a mismatch - as seen in the ESP8266 emulator, where it
+fetched them whole and stayed on Sonoff's firmware - and the run then sends
+the installer again from N1, as it does when a device goes back to Sonoff's
+firmware (`installer.resend_if_gone_back`).
 And `--simulate-lost-restart STEP` sends the installer no restart at STEP
 once it has written its last, the run going on as after an answer lost
 (`helper_steps.restart_helper`): the installer runs on past a write no stop
