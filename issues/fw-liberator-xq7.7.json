@@ -12,9 +12,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "Built as c56d6a8e3 (s55-readout): SONOFF_S55R1, pins SOURCED from Blakadder's sonoff_S55 template (30d9c9b1; also Tasmota TEMPLATES.md v16.0.0; two ESPHome configs on the HA forum, thread 137081): button GPIO0, relay GPIO12, LED GPIO13 inverted, GPIO1/3/4 free (GPIO4 free where the S20 frees GPIO2, so its own tasmota_gpio). No source names S55R1: the link to the S55 rests on the name. Checks on 3.8.2 (default copy) and on FlashDumps' Touch EUC1 3.5.0 user1 (the earliest public PSF-B01-GL app; not 3.5.1): ten of ten each. No 3.3.0 app is public. Suite OK. Found: update_firmware.py inputs exits 1 on main 769824d08 for ten images and both helpers (not caused by this).",
+      "timestamp": "2026-12-09T16:15:43Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "S55R1: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-09T15:25:50Z"
+  "updated_at": "2026-12-09T16:15:43Z"
 }
