@@ -1657,9 +1657,12 @@ def beken_esphome_doc_texts(device: str, old: dict[str, Any], new: dict[str, Any
     """artifacts/README.md, NOTICES.md, the device's esphome.md and the changelog
     for a Beken device's new ESPHome image."""
     readme = with_row(ARTIFACTS_README.read_text(encoding="utf-8"), old, new)
-    readme = substituted(readme, rf"built with ESPHome {re.escape(old['esphome'])} on LibreTiny {re.escape(old['libretiny'])}",
-                         f"built with ESPHome {new['esphome']} on LibreTiny {new['libretiny']}",
-                         "the ESPHome release that builds the image, in artifacts/README.md")
+    # The Beken section's one release sentence is the S61's: another device's
+    # update leaves it, as --every-device runs that after the S61's has moved it.
+    if device == "sonoff-s61":
+        readme = substituted(readme, rf"built with ESPHome {re.escape(old['esphome'])} on LibreTiny {re.escape(old['libretiny'])}",
+                             f"built with ESPHome {new['esphome']} on LibreTiny {new['libretiny']}",
+                             "the ESPHome release that builds the image, in artifacts/README.md")
     texts = {ARTIFACTS_README: readme}
     notices = NOTICES.read_text(encoding="utf-8")
     start = notices.find(f"`{old['file']}`")

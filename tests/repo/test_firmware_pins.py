@@ -590,6 +590,23 @@ class BekenESPHomeDocTests(unittest.TestCase):
         self.assertIn("update_firmware.py esphome 2099.1.0 --device sonoff-s61", page)
         self.assertIn("ESPHome for the Sonoff S61 moved to [2099.1.0]", " ".join(self.texts[uf.CHANGELOG].split()))
 
+    def test_another_device_after_the_s61s_leaves_its_release_sentence(self):
+        # --every-device updates the S61 first: the Basic Gen5's update after it
+        # looked for the old release in the S61's sentence and stopped.
+        import tempfile
+        from unittest import mock
+        old = uf.load_pins()["beken"]["sonoff-basic-1gs"]["esphome"]
+        new = {"file": "artifacts/esphome-sonoff-basic-1gs-2099.1.0-1.rbl", "version": "2099.1.0-1",
+               "esphome": "2099.1.0", "libretiny": "9.9.9", "sha256": "0" * 64}
+        with tempfile.TemporaryDirectory() as folder:
+            readme = Path(folder, "README.md")
+            readme.write_text(self.texts[uf.ARTIFACTS_README], encoding="utf-8")
+            with mock.patch.object(uf, "ARTIFACTS_README", readme), \
+                    mock.patch.object(uf, "released", return_value=True):
+                text = uf.beken_esphome_doc_texts("sonoff-basic-1gs", old, new, changelog=False)[0][readme]
+        self.assertIn("| `esphome-sonoff-basic-1gs-2099.1.0-1.rbl` |", text)
+        self.assertIn("built with ESPHome 2099.1.0 on LibreTiny 9.9.9", text)
+
     def test_the_notices_change_the_s61s_paragraph_and_not_the_s60s(self):
         notices = self.texts[uf.NOTICES]
         self.assertIn(f"`{self.new['file']}` is built with ESPHome 2099.1.0 and\nLibreTiny 9.9.9", notices)
