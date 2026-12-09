@@ -956,12 +956,12 @@ official firmware - and in what is counted on when going back is chosen
   its power-on choice), as seen in the emulator; one with two relays, as
   the Dual R2's, two words more for each, worked out the same way rather
   than seen. The record ends at 0x200, and the tool refuses one that would
-  reach into the most any kind's ESPHome takes (`ESPHOME_OWN`, from
-  `ESPHOME_SAVED_ENTITIES`; what is left is `ESPHOME_ROOM`).
-  `tests/repo/test_esp8266_identity_room.py` counts the entities each
-  kind's config saves. ESPHome's factory reset, a build without
-  `restore_from_flash` (64 words), or one saving more entities
-  replaces it.
+  reach into what that device's kind's ESPHome takes (`esphome_own`, from
+  the kind's `esphome_saved_entities` in `tools/autoflash/kinds.py`; what is
+  left is `esphome_room`). `tests/repo/test_esp8266_identity_room.py` holds
+  each kind's count to the entities its config saves. ESPHome's factory
+  reset, a build without `restore_from_flash` (64 words), or one saving
+  more entities than its kind's count replaces it.
 
 A5, on the way back with no backup, reads Rule3 through Tasmota: only the
 rule Tasmota runs on, as an ESP8266's Tasmota has no Berry to read its flash

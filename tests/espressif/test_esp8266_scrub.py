@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 from tests.espressif.emulator.esp8266.test_flash import APP, donor
+from tests.espressif.test_esp8266_identity import S20_SAVED_ENTITIES
 from tests.espressif.test_esp8266_image import ea_image
 from tests.espressif.test_esp8266_stores import KEY
 from tools.autoflash import anonymise, helper_protocol, names, run_record
@@ -248,7 +249,7 @@ class ScrubTests(unittest.TestCase):
         found = sonoff_identity.from_factory(factory)
         kept = bytearray(self.before)
         if form == "esphome":
-            sectors = {esp8266_identity.SETTINGS_AT: esp8266_identity.esphome_settings(found)}
+            sectors = {esp8266_identity.SETTINGS_AT: esp8266_identity.esphome_settings(found, S20_SAVED_ENTITIES)}
         else:
             sectors = {at: esp8266_identity.tasmota_rule(bytes(stores.SECTOR), found)
                        for at in (esp8266_identity.SETTINGS_AT, 0xF4000)}
@@ -487,7 +488,7 @@ class MadeUpTests(unittest.TestCase):
         factory = {"device_model": "PSA-B01-GL", "deviceid": IDENTITY.deviceid, "factory_apikey": IDENTITY.apikey,
                    "sta_mac": IDENTITY.mac, "sap_mac": IDENTITY.mac, "uiid": "6", "offset": -123, "gain": 1.2345}
         flash = bytearray(device())
-        sector = esp8266_identity.esphome_settings(sonoff_identity.from_factory(factory))
+        sector = esp8266_identity.esphome_settings(sonoff_identity.from_factory(factory), S20_SAVED_ENTITIES)
         flash[esp8266_identity.SETTINGS_AT:esp8266_identity.SETTINGS_AT + stores.SECTOR] = sector
         out, _ = scrub.scrub(bytes(flash), macs=[IDENTITY.mac])
         again = [found for found in sonoff_identity.whole_records(out) if found.where.start >= 0xF4000]

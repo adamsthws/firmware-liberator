@@ -216,6 +216,11 @@ class Kind:
     # firmware has them: a template holds no switch's mode, so Tasmota is
     # given it after the template (tasmota_settings).
     push_button_switches: bool = False
+    # How many entities its ESPHome saves to its preferences, each relay's
+    # state and power-on choice: on an ESP8266 the Sonoff identity is kept in
+    # the room past them (esp8266_identity.esphome_room).
+    # tests/repo/test_esp8266_identity_room.py counts them in its config.
+    esphome_saved_entities: int = 2
 
     @property
     def status(self) -> Status:
@@ -860,7 +865,7 @@ SONOFF_S55R1 = replace(SONOFF_S20, key="sonoff-s55r1", name="Sonoff S55", short=
 SONOFF_DUALR2 = replace(SONOFF_S20, key="sonoff-dualr2", name="Sonoff Dual R2", short="DUALR2",
                         product=re.compile(r"DUALR2"), stock_model="PSF-B04-GL", example_product_model="DUALR2",
                         tasmota_gpio=(160, 1, 0, 1, 0, 225, 161, 32, 224, 320, 0, 0, 0, 0),
-                        push_button_switches=True)
+                        push_button_switches=True, esphome_saved_entities=4)
 # The TX series two-gang touch wall switch, eWeLink's product model TX2C
 # (devices/sonoff-tx2c/): reporting PSF-B04-GL 3.8.0, the name the Dual R2's
 # firmware, FWSWES-0485, calls itself, told apart by its product model
@@ -872,7 +877,8 @@ SONOFF_DUALR2 = replace(SONOFF_S20, key="sonoff-dualr2", name="Sonoff Dual R2", 
 # model TX2C: that it is the TX two-gang they describe is read from its name.
 SONOFF_TX2C = replace(SONOFF_S20, key="sonoff-tx2c", name="Sonoff TX 2-gang", short="TX2C",
                       product=re.compile(r"TX2C"), stock_model="PSF-B04-GL", example_product_model="TX2C",
-                      tasmota_gpio=(32, 1, 1, 1, 0, 225, 33, 0, 224, 320, 0, 0, 0, 0))
+                      tasmota_gpio=(32, 1, 1, 1, 0, 225, 33, 0, 224, 320, 0, 0, 0, 0),
+                      esphome_saved_entities=4)
 
 
 def _sonoff_m5(gang: int, gpio: tuple[int, ...]) -> Kind:

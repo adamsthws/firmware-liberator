@@ -5,6 +5,7 @@ from its high link, or from user2 where L1 left it in its slot (option A),
 the Wi-Fi in it, eboot last (I1). Against the ESP8266 helper's stand-in of
 test_helper.py, with a made-up image built as Arduino's elf2bin builds one:
 no firmware is here."""
+import dataclasses
 import re
 import unittest
 from unittest import mock
@@ -15,10 +16,10 @@ from tests.autoflash.routes.esp8266.test_tasmota import TasmotaTestCase
 from tests.autoflash.test_imprint import placeholder_payload
 from tests.espressif.test_esp8266_identity import IDENTITY
 from tests.espressif.test_esp8266_image import elf2bin
-from tools.autoflash import errors, failures, imprint, plans, run_record
+from tools.autoflash import errors, failures, imprint, kinds, plans, run_record
 from tools.autoflash.routes.esp8266 import esphome, helper
 from tools.autoflash.routes.espressif import images as espressif_images
-from tools.espressif import esp8266_identity
+from tools.espressif import esp8266_identity, sonoff_identity
 from tests.espressif.test_esp8266_stores import SETTINGS
 
 SECTOR = plans.SECTOR
@@ -93,13 +94,29 @@ class WriteTests(EsphomeTestCase):
         # written before the app's head, the device's Sonoff identity at the
         # end of the words ESPHome keeps, kept from the backup.
         self.assertLess(order.index(esp8266_identity.SETTINGS_AT), order.index(0x1000))
-        self.assertEqual(self.written(esp8266_identity.SETTINGS_AT, SECTOR), esp8266_identity.esphome_settings(IDENTITY))
+        self.assertEqual(self.written(esp8266_identity.SETTINGS_AT, SECTOR), esp8266_identity.esphome_settings(
+            IDENTITY, kinds.of_run(self.ctx.state).esphome_saved_entities))
         self.assertEqual((result["identity_kept"], result["identity_from"]),
                          (True, "its Sonoff backup on this computer"))
         self.assertEqual(self.written(HIGH, 2), b"\xea\x04", "the installer untouched")
         self.assertEqual(run_record.latest(self.written(RECORD_AT, run_record.SIZE))[2].status, run_record.COMPLETE)
         self.assertEqual(result["size"], len(IMAGE))
         self.assertEqual(self.ctx.state.input(esphome.ROOM), {"route": "high", "room": HIGH - len(plans.padded(IMAGE))})
+
+    def test_an_identity_past_the_room_its_kinds_esphome_leaves_is_refused_nothing_written(self):
+        # The room is the run's kind's: one whose ESPHome saved more entities
+        # would leave the made-up S20's record too little.
+        self.on(HIGH, "high")
+        record = len(sonoff_identity.to_record(IDENTITY))
+        more = next(n for n in range(100) if esp8266_identity.esphome_room(n) < record)
+        crowded = dataclasses.replace(kinds.of_run(self.ctx.state), esphome_saved_entities=more)
+        writes = len(self.device.writes)
+        with mock.patch.object(esphome.kinds, "of_run", return_value=crowded), \
+                self.assertRaisesRegex(errors.Abort, f"cannot be written: the identity, {record} bytes, does not fit") \
+                as stopped:
+            esphome.step_write(self.ctx)
+        self.assertEqual(failures.class_of(stopped.exception), "preparation")
+        self.assertEqual(len(self.device.writes), writes)
 
     def test_done_again_once_esphome_answers_it_writes_nothing(self):
         self.on(HIGH, "high")

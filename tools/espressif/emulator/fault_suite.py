@@ -5070,6 +5070,9 @@ OFF_THE_PATH = {
     "push_button_switches": "settings F4 gives after the template, by commands seen taken and given again "
                             "where not (give_kind_settings): an ESP8266 kind's alone so far, which this suite "
                             "does not run",
+    "esphome_saved_entities": "the room an ESP8266 kind's Sonoff identity has in ESPHome's preferences "
+                              "(esp8266_identity.esphome_room): an ESP8266 kind's alone, which this suite "
+                              "does not run",
 }
 
 

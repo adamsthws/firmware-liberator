@@ -20,8 +20,8 @@ below it (docs/espressif-research.md, "Keeping the identity on an
 ESP8266"): in Tasmota's, as text (sonoff_identity.to_text) in its Rule3,
 which Tasmota keeps whole through its updates and settings saves; in
 ESPHome's, as its bytes, ending where the bytes its preferences keep end
-(ESPHOME_BYTES), which ESPHome loads and writes back whole and this
-project's ESPHome never reaches (ESPHOME_OWN). Either way it is found by
+(ESPHOME_BYTES), which ESPHome loads and writes back whole and the
+device's ESPHome from this project never reaches (esphome_own). Either way it is found by
 what it says it is, wherever it is (find). Where it is kept is written and
 read by one function each: tasmota_rule and tasmota_command,
 esphome_settings; find.
@@ -70,15 +70,23 @@ ESPHOME_BYTES = 512
 # Wi-Fi's two records of 26 words, then a value word and a checksum word for
 # each entity it saves, each relay's state and its power-on choice. The S20's
 # (devices/sonoff-s20/esphome.yaml) saves two, 56 words, 224 bytes, as seen
-# in the emulator (docs/espressif-research.md); the Dual R2's, with two
-# relays, four. ESPHOME_SAVED_ENTITIES is the most any kind's saves, which
-# tests/repo/test_esp8266_identity_room.py counts in each config, so the
-# record never reaches into any kind's.
+# in the emulator (docs/espressif-research.md). How many each kind's saves
+# is its Kind's esphome_saved_entities, which
+# tests/repo/test_esp8266_identity_room.py counts in its config, so the
+# record never reaches into that kind's.
 ESPHOME_WIFI_WORDS = 2 * 26
-ESPHOME_SAVED_ENTITIES = 4
-ESPHOME_OWN = 4 * (ESPHOME_WIFI_WORDS + 2 * ESPHOME_SAVED_ENTITIES)
-# The room the record has in ESPHome's preferences, past ESPHome's own.
-ESPHOME_ROOM = ESPHOME_BYTES - ESPHOME_OWN
+
+
+def esphome_own(saved_entities: int) -> int:
+    """The bytes of its preferences an ESPHome that saves `saved_entities`
+    takes, from the first."""
+    return 4 * (ESPHOME_WIFI_WORDS + 2 * saved_entities)
+
+
+def esphome_room(saved_entities: int) -> int:
+    """The room the record has in the preferences of an ESPHome that saves
+    `saved_entities`, past ESPHome's own."""
+    return ESPHOME_BYTES - esphome_own(saved_entities)
 
 
 def from_stores(flash: bytes, *apps: bytes) -> Identity | None:
@@ -137,14 +145,16 @@ def find(data: bytes, chips: frozenset[int] = frozenset()) -> Identity | None:
     return found[0] if found else None
 
 
-def esphome_settings(identity: Identity) -> bytes:
+def esphome_settings(identity: Identity, saved_entities: int) -> bytes:
     """ESPHome's preferences sector as the tool writes it with ESPHome:
     erased, but for the record's bytes ending where the bytes ESPHome keeps
     end (ESPHOME_BYTES), which it then loads and writes back with its own;
-    IdentityError where it would reach into ESPHome's own (ESPHOME_ROOM)."""
+    IdentityError where it would reach into the own of an ESPHome that saves
+    `saved_entities`, the device's kind's (esphome_room)."""
     kept = to_record(identity)
-    if len(kept) > ESPHOME_ROOM:
-        raise IdentityError(f"the identity, {len(kept)} bytes, does not fit the {ESPHOME_ROOM} ESPHome's "
+    room = esphome_room(saved_entities)
+    if len(kept) > room:
+        raise IdentityError(f"the identity, {len(kept)} bytes, does not fit the {room} ESPHome's "
                             "preferences leave")
     sector = bytearray(b"\xff" * stores.SECTOR)
     sector[ESPHOME_BYTES - len(kept):ESPHOME_BYTES] = kept

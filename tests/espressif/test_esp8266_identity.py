@@ -7,7 +7,7 @@ import struct
 import unittest
 
 from tests.espressif.test_esp8266_stores import KEY
-from tools.autoflash import tasmota_settings
+from tools.autoflash import kinds, tasmota_settings
 from tools.espressif import esp8266_identity, esp8266_image, esp8266_stores, sonoff_identity
 from tools.espressif.sonoff_identity import IdentityError
 
@@ -15,6 +15,8 @@ FACTORY = {"device_model": "PSA-B01-GL", "deviceid": "10000ab001", "factory_apik
            "00000000-1111-2222-3333-444444444444", "sta_mac": "12:34:56:ab:cd:ef", "sap_mac": "12:34:56:ab:cd:ef",
            "uiid": "6"}
 IDENTITY = sonoff_identity.from_factory(FACTORY)
+# The entities the made-up device's ESPHome saves: an S20's, as its model.
+S20_SAVED_ENTITIES = kinds.SONOFF_S20.esphome_saved_entities
 
 
 def sonoff_app(model: str = FACTORY["device_model"], key: bytes = KEY) -> bytes:
@@ -56,24 +58,30 @@ class FindTests(unittest.TestCase):
 
 class KeptTests(unittest.TestCase):
     def test_in_esphome_its_preferences_end_with_the_records_bytes_the_rest_erased(self):
-        sector = esp8266_identity.esphome_settings(IDENTITY)
+        sector = esp8266_identity.esphome_settings(IDENTITY, S20_SAVED_ENTITIES)
         kept = sonoff_identity.to_record(IDENTITY)
         end = esp8266_identity.ESPHOME_BYTES
-        # 128 words; ESPHome's own the most a kind's takes: the Dual R2's 60, the S20's 56 as seen.
-        self.assertEqual((end, esp8266_identity.ESPHOME_OWN), (512, 240))
+        own = esp8266_identity.esphome_own(S20_SAVED_ENTITIES)
+        # 128 words; ESPHome's own the S20's 56, as seen, and two words more for each entity saved.
+        self.assertEqual((end, own), (512, 224))
+        self.assertEqual([esp8266_identity.esphome_room(n) for n in (2, 4, 8)], [288, 272, 240])
         self.assertEqual(len(sector), esp8266_stores.SECTOR)
         self.assertEqual(sector[end - len(kept):end], kept)
         self.assertEqual(set(sector[:end - len(kept)]), {0xFF})
         self.assertEqual(set(sector[end:]), {0xFF})
         # ESPHome's own preferences take its words from the first: room left for them.
-        self.assertGreaterEqual(end - len(kept), esp8266_identity.ESPHOME_OWN)
+        self.assertGreaterEqual(end - len(kept), own)
 
     def test_a_record_that_would_reach_into_esphomes_own_preferences_is_refused(self):
         long = sonoff_identity.from_factory({**FACTORY, "extra": "x" * 62})
         self.assertEqual(len(sonoff_identity.to_record(long)), 300)
-        self.assertGreater(300, esp8266_identity.ESPHOME_ROOM)
-        with self.assertRaisesRegex(IdentityError, f"does not fit the {esp8266_identity.ESPHOME_ROOM}"):
-            esp8266_identity.esphome_settings(long)
+        room = esp8266_identity.esphome_room(S20_SAVED_ENTITIES)
+        self.assertGreater(300, room)
+        with self.assertRaisesRegex(IdentityError, f"does not fit the {room}"):
+            esp8266_identity.esphome_settings(long, S20_SAVED_ENTITIES)
+        # The room is the kind's: one saving fewer entities leaves more.
+        roomier = next(n for n in range(S20_SAVED_ENTITIES, -1, -1) if esp8266_identity.esphome_room(n) >= 300)
+        self.assertEqual(esp8266_identity.find(esp8266_identity.esphome_settings(long, roomier)), long)
         tasmota_settings.with_crc(esp8266_identity.tasmota_rule(bytes(4096), long))   # within Tasmota's rule
 
     def test_in_tasmota_it_is_rule3s_text_the_rest_of_its_settings_as_they_were(self):
@@ -89,8 +97,9 @@ class KeptTests(unittest.TestCase):
         # docs/espressif-research.md and technical-details.md give these.
         record = sonoff_identity.to_record(IDENTITY)
         self.assertEqual((len(record), len(esp8266_identity.tasmota_text(IDENTITY)),
-                          esp8266_identity.ESPHOME_OWN, esp8266_identity.ESPHOME_ROOM - len(record)),
-                         (227, 312, 240, 45))
+                          esp8266_identity.esphome_own(S20_SAVED_ENTITIES),
+                          esp8266_identity.esphome_room(S20_SAVED_ENTITIES) - len(record)),
+                         (227, 312, 224, 61))
 
     def test_rule3_has_room_to_spare_and_one_too_long_for_it_is_refused(self):
         self.assertLess(len(esp8266_identity.tasmota_text(IDENTITY)), esp8266_identity.TASMOTA_RULE_SIZE * 2 // 3)

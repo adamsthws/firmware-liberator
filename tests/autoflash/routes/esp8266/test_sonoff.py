@@ -11,7 +11,7 @@ from unittest import mock
 
 from tests.autoflash.routes.esp8266.test_helper import LAYOUT, RECORD_AT, Esp8266HelperTestCase, boot_bin
 from tests.autoflash.routes.esp8266.test_stock import MAC
-from tests.espressif.test_esp8266_identity import FACTORY, sonoff_app
+from tests.espressif.test_esp8266_identity import FACTORY, S20_SAVED_ENTITIES, sonoff_app
 from tests.espressif.test_esp8266_stores import KEY, app
 from tools.autoflash import errors, failures, handover, helper_protocol, join, plans, records
 from tools.autoflash.device import DeviceError, UploadRefused
@@ -336,7 +336,7 @@ class RebuiltTests(NoBackupTestCase):
         self.assertEqual(self.ctx.state.data["captures"]["R1.identity"], "kept")
 
     def test_from_the_identity_kept_at_the_top_of_esphomes_preferences(self):
-        self.back_from_kept(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY)))
+        self.back_from_kept(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY), S20_SAVED_ENTITIES))
 
     def test_from_the_identity_kept_in_tasmotas_rule3_whichever_copy_of_its_settings(self):
         self.back_from_kept(esp8266_identity.tasmota_rule(bytes(SECTOR), sonoff_identity.from_factory(FACTORY)),
@@ -349,7 +349,7 @@ class RebuiltTests(NoBackupTestCase):
         self.assertEqual(self.ctx.state.data["captures"]["R1.identity"], "account")
 
     def test_kept_but_not_in_the_account_it_goes_back_to_be_paired_again(self):
-        self.keep(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY)))
+        self.keep(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY), S20_SAVED_ENTITIES))
         self.record = None
         with mock.patch.object(sonoff.output, "tell") as told:
             sonoff.step_sonoff_back(self.ctx)
@@ -365,7 +365,7 @@ class RebuiltTests(NoBackupTestCase):
 
     def test_two_kept_identities_that_differ_write_nothing(self):
         other = sonoff_identity.from_factory({**FACTORY, "deviceid": "10000ab002"})
-        self.keep(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY)))
+        self.keep(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY), S20_SAVED_ENTITIES))
         self.keep(esp8266_identity.tasmota_rule(bytes(SECTOR), other), esp8266_identity.SETTINGS_AT - SECTOR)
         writes = len(self.device.writes)
         with self.assertRaisesRegex(errors.NothingWritten, "more than one Sonoff identity"):
@@ -394,7 +394,7 @@ class RebuiltTests(NoBackupTestCase):
         for kept in (False, True):   # the account's key is looked up even with the identity kept
             with self.subTest(kept=kept):
                 if kept:
-                    self.keep(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY)))
+                    self.keep(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY), S20_SAVED_ENTITIES))
                 self.record = UNREACHABLE
                 writes = len(self.device.writes)
                 with self.assertRaisesRegex(errors.Transient, "eWeLink could not be reached.*runs the installer"):

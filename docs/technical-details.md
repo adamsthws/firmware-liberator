@@ -525,8 +525,9 @@ as JSON, 227 bytes in all for the tests' made-up S20. On Tasmota it is the
 text of Rule3, which `Rule3` shows: `SonoffID:` then the record in base64,
 312 of the 511 characters a rule holds. On ESPHome it is the record's own bytes at the end
 of the 512 bytes ESPHome keeps its preferences in, at 0xFB000 (written
-afresh as the tool installs ESPHome), past what ESPHome's own take on the
-device that saves the most (`ESPHOME_OWN` in `tools/espressif/esp8266_identity.py`). Either
+afresh as the tool installs ESPHome), past what that device's ESPHome takes
+for its own (`esphome_own` in `tools/espressif/esp8266_identity.py`, from the
+entities its kind's ESPHome saves). Either
 way it is found by what it says it is, in any copy of the settings from
 0xF4000 to 0xFB000.
 

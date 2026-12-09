@@ -173,7 +173,8 @@ def step_write(ctx: Context) -> dict[str, Any]:
     found, kept = helper.identity_kept(ctx, installer)
     try:
         written = imprint.imprint(image, *helper.joined_wifi(ctx, installer, info))
-        settings = None if found is None else esp8266_identity.esphome_settings(found)
+        settings = None if found is None else esp8266_identity.esphome_settings(
+            found, kinds.of_run(ctx.state).esphome_saved_entities)
         plan = plans.esp8266_eboot_image("esphome", "ESPHome", written, settings, esp8266_identity.SETTINGS_AT,
                                          running, facts(info)[2], flash_size=helper.layout_of(ctx).size)
     except (imprint.ImprintError, plans.PlanError, esp8266_identity.IdentityError) as exc:

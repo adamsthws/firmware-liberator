@@ -159,11 +159,14 @@ class KnownByTests(unittest.TestCase):
             # Blakadder's Sonoff S55 template, GPIO1, 3 and 4 free.
             (kinds.SONOFF_S55R1, kinds.SONOFF_S20, {"stock_model", "tasmota_gpio"}),
             # The Dual R2 is wired as its own module, its header's switches push
-            # buttons, on another build of 3.8.2 (PSF-B04-GL).
-            (kinds.SONOFF_DUALR2, kinds.SONOFF_S20, {"tasmota_gpio", "stock_model", "push_button_switches"}),
+            # buttons, on another build of 3.8.2 (PSF-B04-GL); its ESPHome
+            # saves two relays' entities.
+            (kinds.SONOFF_DUALR2, kinds.SONOFF_S20,
+             {"tasmota_gpio", "stock_model", "push_button_switches", "esphome_saved_entities"}),
             # The TX two-gang, on the Dual R2's firmware (PSF-B04-GL), wired as
-            # Blakadder's TX two-gang templates: its touch panels buttons.
-            (kinds.SONOFF_TX2C, kinds.SONOFF_S20, {"tasmota_gpio", "stock_model"}),
+            # Blakadder's TX two-gang templates: its touch panels buttons, its
+            # ESPHome saving two relays' entities.
+            (kinds.SONOFF_TX2C, kinds.SONOFF_S20, {"tasmota_gpio", "stock_model", "esphome_saved_entities"}),
         )
         for kind, base, own in made_from:
             with self.subTest(kind.key):
