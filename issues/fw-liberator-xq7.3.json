@@ -12,9 +12,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "Built (2308b5221): kind from the S20 on PSF-B01-GL, the S20's pins (Blakadder 30d9c9b1, Tasmota 16.0.0 SONOFF_BASIC, ESPHome page a0dbbccd), test copy on FlashDumps' own Basic R2 dump via DONORS with the published 3.8.2, ESPHome 2026.10.0-1 (DOUT). emulator_check sonoff-basicr2 all five ways pass incl. kept copy and identity; suite 7819 OK. Held offers (by fingerprint): every PSF-B01-GL device reported (S26R2, BASIC2, PS-16, G1, BASICR2 on 3.5.1/3.7.6, S55R1, TX1C) got the same 3.8.2 offer, whose files the TX1C's readout shows are the two public ones. Open: real Basic R2s on 3.5.1/3.7.6 — how the installer goes onto those versions is untried (emulator runs 3.8.2 only); update_firmware.py esphome with no version builds the latest ESPHome while esphome.md pages tell people to run it so.",
+      "timestamp": "2026-12-09T11:08:57Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "BASICR2: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-09T10:38:29Z"
+  "updated_at": "2026-12-09T11:08:57Z"
 }
