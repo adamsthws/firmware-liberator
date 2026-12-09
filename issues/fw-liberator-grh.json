@@ -36,11 +36,15 @@
     {
       "text": "2026-12-09: started, now that fw-liberator-c0n (b9b812696) and fw-liberator-uab (83f360b1c) are on main. Plan stage first.",
       "timestamp": "2026-12-09T09:45:50Z"
+    },
+    {
+      "text": "2026-12-09: plan attached (grh-plan.md). New ESP8266 suite module running through the Beken suite's runner; reuses EXPECTED-BRICK; gate test needs a not-ready family allowed; ~580 scenarios. Open questions put to the maintainer before building.",
+      "timestamp": "2026-12-09T09:59:01Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-09T09:45:50Z"
+  "updated_at": "2026-12-09T09:59:01Z"
 }
