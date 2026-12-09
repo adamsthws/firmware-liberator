@@ -146,7 +146,8 @@ ESPHOME_SWITCH_MODES = {PUSH_BUTTONS: "Push-buttons", HOLD_TO_RUN: "Hold to run"
 # a motor whose outputs are reversed has them swapped in its template. Its
 # switches 1 and 2 are swapped there too, for wall switches swapped.
 TASMOTA_RELAY1, TASMOTA_RELAY2 = 224, 225
-TASMOTA_SWITCH1, TASMOTA_SWITCH2 = 160, 161
+TASMOTA_SWITCH1 = kinds.TASMOTA_SWITCH1
+TASMOTA_SWITCH2 = TASMOTA_SWITCH1 + 1
 # How long Tasmota is given to have taken the commands, asked again meanwhile:
 # it runs a Backlog a command each 200 ms, and each round asks it a dozen
 # settings. With three emulators at once, a rule's setup took 12 s, and

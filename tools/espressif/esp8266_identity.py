@@ -66,14 +66,16 @@ TASMOTA_RULE_NAME = f"Rule{TASMOTA_RULE}"   # as its commands name it
 # setup and sync), each preference given the next words in the order it is
 # made. The record ends where they end.
 ESPHOME_BYTES = 512
-# What this project's S20 ESPHome (devices/sonoff-s20/esphome.yaml) takes of
-# them, from the first: its Wi-Fi's two records of 26 words, then a value
-# word and a checksum word for each entity it saves (its relay's state and
-# its power-on choice: ESPHOME_SAVED_ENTITIES, which
-# tests/repo/test_esp8266_identity_room.py counts in its config). 56 words,
-# 224 bytes, as seen in the emulator (docs/espressif-research.md).
+# What this project's ESP8266 ESPHome takes of them, from the first: its
+# Wi-Fi's two records of 26 words, then a value word and a checksum word for
+# each entity it saves, each relay's state and its power-on choice. The S20's
+# (devices/sonoff-s20/esphome.yaml) saves two, 56 words, 224 bytes, as seen
+# in the emulator (docs/espressif-research.md); the Dual R2's, with two
+# relays, four. ESPHOME_SAVED_ENTITIES is the most any kind's saves, which
+# tests/repo/test_esp8266_identity_room.py counts in each config, so the
+# record never reaches into any kind's.
 ESPHOME_WIFI_WORDS = 2 * 26
-ESPHOME_SAVED_ENTITIES = 2
+ESPHOME_SAVED_ENTITIES = 4
 ESPHOME_OWN = 4 * (ESPHOME_WIFI_WORDS + 2 * ESPHOME_SAVED_ENTITIES)
 # The room the record has in ESPHome's preferences, past ESPHome's own.
 ESPHOME_ROOM = ESPHOME_BYTES - ESPHOME_OWN

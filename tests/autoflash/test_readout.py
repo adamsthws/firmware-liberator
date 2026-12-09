@@ -1637,6 +1637,23 @@ class ChooseTests(unittest.TestCase):
                 for reader in readers.values():
                     reader.answers.assert_not_called()
 
+    def test_of_the_devices_on_the_dual_r2s_firmware_only_the_dual_r2_is_read_out_whole_as_its_kind(self):
+        # Its PSF-B04-GL is the 4CH Pro R2's and R3's, TX2C's and iFan02's
+        # too: only the product model DUALR2 makes a device the Dual R2's kind.
+        from tools.autoflash import kinds
+        kind, name = kinds.SONOFF_DUALR2, SimpleNamespace(name=kinds.SONOFF_DUALR2.wrapper_model)
+        device = record("DUALR2", kind.stock_model)
+        self.assertIs(readout.kind_of(device), kind)
+        self.assertTrue(readout.reads_out(device))
+        self.assertTrue(readout.whole_readout(kind, name))
+        with mock.patch.dict(kinds.STATUSES, {kind.key: kinds.Status.NOT_SUPPORTED}):
+            self.assertFalse(readout.reads_out(device))
+        for product in ("4CHPROR3", "TX2C", "OTHER"):
+            with self.subTest(product):
+                other = record(product, kind.stock_model)
+                self.assertIsNone(readout.kind_of(other))
+                self.assertFalse(readout.reads_out(other))
+
     def test_every_one_is_every_device_in_the_account(self):
         from tools.autoflash import kinds
         s60 = record("S60TPG", kinds.SONOFF_S60.stock_model)

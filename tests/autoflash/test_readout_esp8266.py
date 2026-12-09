@@ -229,6 +229,16 @@ class ReadoutTests(unittest.TestCase):
                 self.assertEqual(self.events, ["sent", "found", "read", "kept", "back"])
                 self.assertEqual(self.ctx.state.input("device_kind"), kind.key)
 
+    def test_a_dual_r2_is_read_in_full_as_its_own_kind(self):
+        # Its firmware's model, PSF-B04-GL, is other devices' too: its product model says it is a Dual R2.
+        kind = kinds.SONOFF_DUALR2
+        start_run(self)
+        asked = account.Asked("3.8.2", kind.stock_model, "DUALR2", [], {}, "1000abcdef")
+        with mock.patch.object(account, "ask_account", return_value=asked):
+            self.assertEqual(self.run_it(self.reading(), record("DUALR2", kind.stock_model)), "done")
+        self.assertEqual(self.events, ["sent", "found", "read", "kept", "back"])
+        self.assertEqual(self.ctx.state.input("device_kind"), kind.key)
+
     def test_one_no_kind_names_is_not_read(self):
         # A product no kind names, on the S20's firmware name, would be another device: refused, nothing sent.
         asked = account.Asked("3.8.2", S20.stock_model, "OTHER", [], {}, "1000abcdef")

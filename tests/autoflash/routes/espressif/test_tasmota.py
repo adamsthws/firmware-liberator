@@ -550,6 +550,8 @@ class MotorSetUpTests(unittest.TestCase):
                               device=None)
         with mock.patch.object(tasmota, "configure_tasmota",
                                side_effect=lambda ctx: order.append("template") or {"template": "applied"}), \
+                mock.patch.object(tasmota, "give_kind_settings",
+                                  side_effect=lambda ctx: order.append("settings") or {}), \
                 mock.patch.object(tasmota.motor, "set_up_tasmota",
                                   side_effect=lambda ctx: order.append("motor") or {"motor": "set up"}), \
                 mock.patch.object(tasmota, "calibrate_tasmota_meter",
@@ -561,7 +563,7 @@ class MotorSetUpTests(unittest.TestCase):
 
     def test_after_the_template_and_before_the_meter(self):
         order, result = self.configure("sonoff")
-        self.assertEqual(order, ["template", "motor", "meter", "scan"])
+        self.assertEqual(order, ["template", "settings", "motor", "meter", "scan"])
         self.assertEqual(result["motor"], "set up")
         self.assertIs(result["scan_at_start"], True)
 
@@ -572,8 +574,72 @@ class MotorSetUpTests(unittest.TestCase):
     def test_a_tasmota_in_use_keeps_its_owners_scan_setting(self):
         # As it keeps SetOption127 (WIFI_AWAKE).
         order, result = self.configure("untemplated")
-        self.assertEqual(order, ["template", "motor", "meter"])
+        self.assertEqual(order, ["template", "settings", "motor", "meter"])
         self.assertNotIn("scan_at_start", result)
+
+
+class KindSettingsTests(unittest.TestCase):
+    """F4 gives a kind's settings beyond its template (Kind.tasmota_settings),
+    and sees them taken: the Dual R2's header as push buttons."""
+
+    def device(self, modes):
+        """A Tasmota answering SwitchMode1 and SwitchMode2 with `modes`, which
+        its Backlog sets."""
+        from unittest import mock
+        modes = dict(modes)
+        sent = []
+
+        def command(text, timeout=None):
+            sent.append(text)
+            if text.startswith("Backlog "):
+                for setting in text[len("Backlog "):].split("; "):
+                    name, value = setting.split(" ")
+                    modes[name] = int(value)
+                return {}
+            return {text: modes.get(text, 0)}
+        return mock.Mock(command=mock.Mock(side_effect=command)), sent
+
+    def run_it(self, kind, device):
+        from types import SimpleNamespace
+        from unittest import mock
+        ctx = SimpleNamespace(state=None, device=device)
+        with mock.patch.object(tasmota.kinds, "of_run", return_value=kind), \
+                mock.patch.object(tasmota, "SETTINGS_LOOK", 0.0):
+            return tasmota.give_kind_settings(ctx)
+
+    def test_the_dual_r2s_header_is_set_to_push_buttons_and_seen_set(self):
+        kind = tasmota.kinds.SONOFF_DUALR2
+        self.assertEqual(kind.tasmota_settings(), ("SwitchMode1 3", "SwitchMode2 3"))
+        device, sent = self.device({"SwitchMode1": 0, "SwitchMode2": 0})
+        self.assertEqual(self.run_it(kind, device), {"kind_settings": "set"})
+        self.assertIn("Backlog SwitchMode1 3; SwitchMode2 3", sent)
+        self.assertEqual(sent[-2:], ["SwitchMode1", "SwitchMode2"])   # read back after
+
+    def test_one_that_has_only_some_of_them_is_given_them_all(self):
+        device, sent = self.device({"SwitchMode1": 3, "SwitchMode2": 0})
+        self.assertEqual(self.run_it(tasmota.kinds.SONOFF_DUALR2, device), {"kind_settings": "set"})
+        self.assertIn("Backlog SwitchMode1 3; SwitchMode2 3", sent)
+
+    def test_one_that_has_them_already_is_left_as_it_is(self):
+        device, sent = self.device({"SwitchMode1": 3, "SwitchMode2": 3})
+        self.assertEqual(self.run_it(tasmota.kinds.SONOFF_DUALR2, device), {"kind_settings": "in place"})
+        self.assertFalse(any(text.startswith("Backlog") for text in sent))
+
+    def test_one_that_does_not_take_them_stops_the_step_safe_to_do_again(self):
+        from unittest import mock
+        device = mock.Mock(command=mock.Mock(return_value={"SwitchMode1": 0}))
+        with mock.patch.object(tasmota, "SETTINGS_TAKE", 0.0), \
+                self.assertRaisesRegex(tasmota.Abort, "did not take the device's settings.*safe to do this step again"):
+            self.run_it(tasmota.kinds.SONOFF_DUALR2, device)
+
+    def test_a_kind_with_none_is_sent_nothing(self):
+        from unittest import mock
+        device = mock.Mock()
+        for kind in (k for k in tasmota.kinds.EVERY if not k.push_button_switches):
+            with self.subTest(kind.key):
+                self.assertEqual(kind.tasmota_settings(), ())
+                self.assertEqual(self.run_it(kind, device), {})
+        device.command.assert_not_called()
 
 
 class TasmotaScanTestCase(unittest.TestCase):

@@ -443,6 +443,21 @@
         "size": 453312,
         "sha256": "459b8a0bb7a46d39366a498be5c4b6c547e63fb8eb8798c390c07c4c26bea560"
       }
+    },
+    "sonoff-dualr2": {
+      "esphome": {
+        "file": "artifacts/esphome-sonoff-dualr2-imprintable-2026.10.0-1.bin",
+        "config": "devices/sonoff-dualr2/esphome.yaml",
+        "version": "2026.10.0-1",
+        "esphome": "2026.10.0",
+        "arduino": "3.1.2-esphome.3",
+        "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
+        "inputs_sha256": "288bf19e525c71bf0f0127bcd87617488a3cd61f03e4341debee619e7bbc26f5",
+        "built": "2026-12-09 01:37:30 +0000",
+        "earlier_builds": [],
+        "size": 455808,
+        "sha256": "2fe342f40c64c8cb7854102b1a0a1b021af8324d9185e168605c37eefa0d1bbc"
+      }
     }
   },
   "beken": {

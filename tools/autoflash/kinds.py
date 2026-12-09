@@ -99,6 +99,11 @@ MOTOR_ESPHOME = "esphome-motor"
 # adopts: each kind's esphome.yaml, and a motor's esphome-motor.yaml.
 ESPHOME_CONFIGS = "devices/*/esphome*.yaml"
 
+# Tasmota's code for Switch1 in a template (Switch1 to Switch8 follow), and its
+# SwitchMode 3, PUSHBUTTON: the relay switched once as the switch is pressed,
+# not again as it is let go (support_switch_v4.ino).
+TASMOTA_SWITCH1, TASMOTA_PUSH_BUTTON = 160, 3
+
 STATUS_FILE = Path(__file__).resolve().parents[2] / "devices" / "status.json"
 STATUSES = {key: Status(value) for key, value in json.loads(STATUS_FILE.read_text(encoding="utf-8")).items()}
 
@@ -206,6 +211,11 @@ class Kind:
     # frame_params tools/espressif/sonoff_identity.py keeps and rebuilds: it
     # goes back to Sonoff's firmware from its backup alone.
     ais_sdk: bool = False
+    # Whether the pins its Tasmota template gives as wall switches (Switch1
+    # on) are push buttons, each press switching its relay once, as Sonoff's
+    # firmware has them: a template holds no switch's mode, so Tasmota is
+    # given it after the template (tasmota_settings).
+    push_button_switches: bool = False
 
     @property
     def status(self) -> Status:
@@ -270,6 +280,16 @@ class Kind:
         """Its Tasmota template, as the Template command takes it."""
         return json.dumps({"NAME": self.display_name, "GPIO": list(self.tasmota_gpio),
                            "FLAG": 0, "BASE": 1}, separators=(",", ":"))
+
+    def tasmota_settings(self) -> tuple[str, ...]:
+        """What Tasmota is set to beyond its template, as commands of one
+        setting each: for push_button_switches, each switch's SwitchMode
+        TASMOTA_PUSH_BUTTON. None for most kinds."""
+        if not self.push_button_switches:
+            return ()
+        switches = sorted(code - TASMOTA_SWITCH1 for code in self.tasmota_gpio
+                          if TASMOTA_SWITCH1 <= code < TASMOTA_SWITCH1 + 8)
+        return tuple(f"SwitchMode{n + 1} {TASMOTA_PUSH_BUTTON}" for n in switches)
 
     def names_its_tasmota(self, template_name: str | None) -> bool:
         """Whether a Tasmota's template, by its name, is the one the tool gives
@@ -775,6 +795,21 @@ SONOFF_SV = replace(SONOFF_S20, key="sonoff-sv", name="Sonoff SV", short="SV", p
 # (inverted), GPIO1-3 free.
 SONOFF_S26R2 = replace(SONOFF_S20, key="sonoff-s26r2", name="Sonoff S26R2", short="S26R2",
                        product=re.compile(r"S26R2"), stock_model="PSF-B01-GL", example_product_model="S26R2")
+# The Dual R2, an ESP8285 with two relays (devices/sonoff-dualr2/): another
+# build of Sonoff's 3.8.2 (FWSWES-0485), whose firmware calls itself
+# PSF-B04-GL, as the 4CH Pro R2 and R3's, TX2C's and iFan02's do: only
+# eWeLink's product model, DUALR2, says it is a Dual R2. Wired as Tasmota's
+# own Sonoff Dual R2 module (tasmota_template.h), as Blakadder's template and
+# ESPHome's page have it: the case's button GPIO10, relays GPIO12 and GPIO5,
+# LED GPIO13 (inverted), GPIO1 and 3 free. The header's GPIO0 and GPIO9 are
+# relay 1's and relay 2's buttons on Sonoff's firmware, which Tasmota's
+# module leaves free: here Switch1 and Switch2, push buttons
+# (push_button_switches), as a template cannot give relay 1 a second button
+# (Tasmota reads one pin for each).
+SONOFF_DUALR2 = replace(SONOFF_S20, key="sonoff-dualr2", name="Sonoff Dual R2", short="DUALR2",
+                        product=re.compile(r"DUALR2"), stock_model="PSF-B04-GL", example_product_model="DUALR2",
+                        tasmota_gpio=(160, 1, 0, 1, 0, 225, 161, 32, 224, 320, 0, 0, 0, 0),
+                        push_button_switches=True)
 
 
 def _sonoff_m5(gang: int, gpio: tuple[int, ...]) -> Kind:
@@ -815,7 +850,8 @@ SONOFF_M5_3C = _sonoff_m5(3, (33, 0, 0, 0, 32, 576, 0, 0, 0, 0, 0, 34, 0, 0, 0, 
 EVERY = (SONOFF_S60, SONOFF_S61, SONOFF_POW_ELITE, SONOFF_POW_ELITE_20A, SONOFF_POWR316, SONOFF_POWCT,
          SONOFF_TH_ELITE, SONOFF_TH_ELITE_16A, SONOFF_DUALR3, SONOFF_BASIC_1GS, SONOFF_WS01, SONOFF_NSPANEL,
          SONOFF_BASICR4, SONOFF_MINIR4, SONOFF_M5_1C, SONOFF_M5_2C, SONOFF_M5_3C, SONOFF_S20, SONOFF_S26, SONOFF_SV,
-         SONOFF_S26R2)
+         SONOFF_S26R2,
+         SONOFF_DUALR2)
 # Every kind the tool converts.
 READY = tuple(kind for kind in EVERY if kind.ready)
 # Being worked on: not converted yet. For the emulator, this variable has the

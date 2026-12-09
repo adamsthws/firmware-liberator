@@ -100,6 +100,11 @@ devices'. Nothing of Sonoff's or of the donor's is in this repository:
   says an S20's is: `boot_v1.7` at `0x0`, user1 at `0x1000`, the stores from
   `0x78000`, the CoolKit CA at `0x7F000`, RF calibration, PHY data and the
   SDK's parameters at the top. It ran 3.5.1 from user1, waiting to be paired.
+  A device with a public flash of its own is built on that instead
+  (`DONORS` in `flash.py`): the Dual R2 on a real Dual R2's (an ESP8285),
+  laid out the same, its boot.bin the S26R2's, on 3.4.1 and not paired, its
+  factory record with no `uiid`, which `--stub-device` gives as -1
+  ([the Dual R2's build](../../../../docs/espressif-research.md#the-dual-r2s-build)).
 - **The app** in its user1 slot is Sonoff's 3.8.2 for its model
   (`PSF-B01-GL`), from FlashDumps' published update files, the rest of the
   slot erased: the S26R2's own, which `--device sonoff-s26r2` writes too.
@@ -107,9 +112,10 @@ devices'. Nothing of Sonoff's or of the donor's is in this repository:
   `esp8266-emu.sh flash`) writes the 3.8.2 published for that device's model
   there (`RELEASES` in `flash.py`): for the S20 that is the file
   FlashDumps publishes as the S26R1's and SV's, byte for byte the one eWeLink
-  offers an S20. `--app USER1` (`esp8266-emu.sh flash --app`) writes a file
-  of yours. Either way the factory record names the model that app names
-  (`PSA-B01-GL`).
+  offers an S20, and for the Dual R2 the one FlashDumps publishes as its own
+  (`PSF-B04-GL`), which eWeLink offers it. `--app USER1` (`esp8266-emu.sh
+  flash --app`) writes a file of yours. Either way the factory record names
+  the model that app names.
 - **Its stores** are read and written as the firmware does
   (`tools/espressif/esp8266_stores.py`, shared with the tool side),
   under the key the app carries, found in it.
@@ -159,6 +165,7 @@ On the patches as they are now (26 November 2026):
 | The S20's 3.8.2 on the test flash, put through the readout's scrub (`esp8266_scrub.py`) | byte for byte on the instance's chip: restarts after `factory?` over and over, its chip seal naming another chip; on a chip with the made-up MAC (`run --otp-mac`): starts once and puts its Wi-Fi up as that MAC; made the instance's device (`flash --readout`): starts on the instance's chip (8 and 9 December 2026) |
 | The S20's, the S26's and the SV's emulator checks, with the readout's kept copy started on the chip it is sealed for (`copy_problem`) | each check run whole (9 December 2026), the S20 on its own 3.8.2: the readout way, the Tasmota way and the ESPHome way each passing (10 results, none failing), the kept copy starting once and reaching `mode : sta` as the made-up MAC, the exit status 0; with the scrub's seal made to keep the device's word the step failed (`the kept copy starts on no chip`), and with that test left out, on its restarting twice (`the kept copy restarted 2 times as Sonoff's firmware started`) |
 | The S26R2's own 3.8.2 on its own public flash, its account naming product `S26R2`: its emulator check (`emulator_check.py sonoff-s26r2`) | run whole (9 December 2026), its exit status 0: the device read out first, then converted to Tasmota and back on one emulator and to ESPHome and back on another, each way passing, its button switching its relay on every firmware it ends on; the readout way as it ran ([S26R2](../../../../devices/sonoff-s26r2/research.md#in-the-emulator)) |
+| The Dual R2's own 3.8.2 (`PSF-B04-GL`) on a real Dual R2's public flash (`DONORS`), its account naming product `DUALR2`: its emulator check (`emulator_check.py sonoff-dualr2`) | run whole (9 December 2026), exit status 0: read out first, then converted to Tasmota and back on one emulator and to ESPHome and back on another, each way passing, relay 1 switched on every firmware it ends on, on Sonoff's firmware from GPIO0, as its 3.8.2 follows a 4CH's buttons ([how it went](../../../../devices/sonoff-dualr2/research.md#in-the-emulator)) |
 | This project's helper 5.0.0, sent the S26R2 as `esp8266-emu.sh upgrade` sends an update (`helper_check.py`) | starts from user2, joins the home Wi-Fi 3.8.2 saved; with the router off raises its own network after its window, tries the home network again only once the station has left it, a whole retry period's time later and more, and joins it with the router back, surveying its one access point once for that try (1 December 2026) |
 
 The emulated CPU runs about 11 million instructions a second on one core of
@@ -192,9 +199,15 @@ judged by the names the device asked its router for and the networks it put
 out, as every suite judges them (`Instance.name_problems`), and by its
 end-of-run checks. After each run the device is switched off and on, on
 what the run left (Sonoff's firmware after a readout), and its button
-(GPIO0) pressed twice, each press to switch its relay: on Tasmota and
-ESPHome read from their pages, on Sonoff's firmware from the relay's pin
-(GPIO12) on the control port (`outputs`). Between Tasmota and ESPHome no
+(its template's Button1, GPIO0 on the S20) pressed twice, each press to
+switch its relay: on Tasmota and ESPHome read from their pages, on Sonoff's
+firmware from the relay's pin (GPIO12) on the control port (`outputs`). On
+Tasmota and ESPHome each push button on a switch's pin
+(`Kind.push_button_switches`: the Dual R2's header) is pressed twice too,
+each press to switch its own relay once. On
+Sonoff's firmware the button pressed is the one it switches relay 1 from
+(`SONOFF_BUTTON` in `check.py`): on the Dual R2, the header's GPIO0, as its
+3.8.2 follows a 4CH's buttons. Between Tasmota and ESPHome no
 move is built on the ESP8266, so no way takes one.
 
 The device runs the 3.8.2 published for its model (`flash.py --device`),

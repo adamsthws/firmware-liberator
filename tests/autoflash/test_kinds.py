@@ -79,6 +79,17 @@ class KnownByTests(unittest.TestCase):
             with self.subTest(other):
                 self.assertIsNone(kinds.for_account(other, "PSA-B01-GL", among=kinds.EVERY))
 
+    def test_of_the_devices_whose_firmware_calls_itself_a_dual_r2s_only_the_dual_r2_is_its_kind(self):
+        # The 4CH Pro R2 and R3, TX2C and iFan02 carry PSF-B04-GL too.
+        for product in ("DUALR2", "dualr2"):
+            with self.subTest(product):
+                self.assertIs(kinds.for_account(product, "PSF-B04-GL", among=kinds.EVERY), kinds.SONOFF_DUALR2)
+                self.assertIs(kinds.for_account(product, "", among=kinds.EVERY), kinds.SONOFF_DUALR2)
+        for other in ("4CHPROR2", "4CHPROR3", "TX2C", "IFAN02", "DUALR2X", "", "OTHER"):
+            with self.subTest(other):
+                self.assertIsNone(kinds.for_account(other, "PSF-B04-GL", among=kinds.EVERY))
+        self.assertNotIn(kinds.SONOFF_DUALR2, kinds.READY)
+
     def test_the_devices_on_psf_b01_gl_are_told_apart_by_their_product_model(self):
         # Readouts show other devices' firmware calling itself PSF-B01-GL too
         # (devices/listed.json), and the product 0185 with it: only product
@@ -107,6 +118,9 @@ class KnownByTests(unittest.TestCase):
             (kinds.SONOFF_SV, kinds.SONOFF_S20, {"tasmota_gpio"}),
             # The S26R2's firmware is another build, which calls itself PSF-B01-GL.
             (kinds.SONOFF_S26R2, kinds.SONOFF_S20, {"stock_model"}),
+            # The Dual R2 is wired as its own module, its header's switches push
+            # buttons, on another build of 3.8.2 (PSF-B04-GL).
+            (kinds.SONOFF_DUALR2, kinds.SONOFF_S20, {"tasmota_gpio", "stock_model", "push_button_switches"}),
         )
         for kind, base, own in made_from:
             with self.subTest(kind.key):

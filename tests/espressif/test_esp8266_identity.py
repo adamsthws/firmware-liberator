@@ -59,7 +59,8 @@ class KeptTests(unittest.TestCase):
         sector = esp8266_identity.esphome_settings(IDENTITY)
         kept = sonoff_identity.to_record(IDENTITY)
         end = esp8266_identity.ESPHOME_BYTES
-        self.assertEqual((end, esp8266_identity.ESPHOME_OWN), (512, 224))   # 128 words; 56 seen ESPHome's own
+        # 128 words; ESPHome's own the most a kind's takes: the Dual R2's 60, the S20's 56 as seen.
+        self.assertEqual((end, esp8266_identity.ESPHOME_OWN), (512, 240))
         self.assertEqual(len(sector), esp8266_stores.SECTOR)
         self.assertEqual(sector[end - len(kept):end], kept)
         self.assertEqual(set(sector[:end - len(kept)]), {0xFF})
@@ -71,7 +72,7 @@ class KeptTests(unittest.TestCase):
         long = sonoff_identity.from_factory({**FACTORY, "extra": "x" * 62})
         self.assertEqual(len(sonoff_identity.to_record(long)), 300)
         self.assertGreater(300, esp8266_identity.ESPHOME_ROOM)
-        with self.assertRaisesRegex(IdentityError, "does not fit the 288"):
+        with self.assertRaisesRegex(IdentityError, f"does not fit the {esp8266_identity.ESPHOME_ROOM}"):
             esp8266_identity.esphome_settings(long)
         tasmota_settings.with_crc(esp8266_identity.tasmota_rule(bytes(4096), long))   # within Tasmota's rule
 
@@ -89,7 +90,7 @@ class KeptTests(unittest.TestCase):
         record = sonoff_identity.to_record(IDENTITY)
         self.assertEqual((len(record), len(esp8266_identity.tasmota_text(IDENTITY)),
                           esp8266_identity.ESPHOME_OWN, esp8266_identity.ESPHOME_ROOM - len(record)),
-                         (227, 312, 224, 61))
+                         (227, 312, 240, 45))
 
     def test_rule3_has_room_to_spare_and_one_too_long_for_it_is_refused(self):
         self.assertLess(len(esp8266_identity.tasmota_text(IDENTITY)), esp8266_identity.TASMOTA_RULE_SIZE * 2 // 3)
@@ -151,6 +152,14 @@ class StoresTests(unittest.TestCase):
                          {"staSsid": "home-wifi", "staPwd": "made-up-password", "distorHost": "disp.example.test",
                           "distorPort": 443, "userApikey": "made-up-account-key",
                           "lanPwd": FACTORY["factory_apikey"], "sapSsid": "ITEAD-10000ab001", "sapSsidLen": 16})
+
+    def test_a_factory_record_with_no_uiid_is_the_devices_identity(self):
+        # A Dual R2's, written on 3.4.1, holds none: the device's own record still.
+        no_uiid = {key: value for key, value in FACTORY.items() if key != "uiid"}
+        flash = bytearray(b"\xff" * 0x100000)
+        for at in esp8266_stores.FACTORY:
+            flash[at:at + esp8266_stores.SECTOR] = esp8266_stores.written(no_uiid, KEY)
+        self.assertEqual(esp8266_identity.from_stores(bytes(flash), sonoff_app()).factory, no_uiid)
 
     def test_no_factory_record_is_no_identity(self):
         self.assertIsNone(esp8266_identity.from_stores(b"\xff" * 0x100000, sonoff_app()))

@@ -149,7 +149,16 @@ class Esp8266RecordTests(unittest.TestCase):
                                          *sonoff_identity.from_nvs(sonoff_nvs()).items))
         self.assertIsNone(sonoff_identity.from_record(sonoff_identity.to_record(both)))
         with self.assertRaisesRegex(sonoff_identity.IdentityError, "lacks"):
-            sonoff_identity.from_factory({**FACTORY, "uiid": 6})
+            sonoff_identity.from_factory({**FACTORY, "deviceid": 10000})
+
+    def test_a_record_with_no_uiid_is_kept_as_the_device_has_it(self):
+        # A Dual R2's, written on 3.4.1: 3.8.2 takes -1 for the field missing.
+        no_uiid = {key: value for key, value in FACTORY.items() if key != "uiid"}
+        identity = sonoff_identity.from_factory(no_uiid)
+        self.assertEqual(identity.factory, no_uiid)
+        self.assertEqual(sonoff_identity.from_record(sonoff_identity.to_record(identity)), identity)
+        self.assertEqual(sonoff_identity.from_text(sonoff_identity.to_text(identity)[9:]),
+                         sonoff_identity.to_record(identity))
 
     def test_a_json_entry_in_a_version_1_record_is_none(self):
         body = json.dumps([["factory", "content", "json", FACTORY]], separators=(",", ":")).encode()

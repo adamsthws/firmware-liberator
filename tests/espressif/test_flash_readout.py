@@ -62,7 +62,7 @@ class QueryDeviceTests(unittest.TestCase):
         # These kinds are only among those where the emulator's tooling looks
         # (EVERY): a device with their firmware name and another product is none.
         own = (("S20", kinds.SONOFF_S20), ("S26R1", kinds.SONOFF_S26), ("SV", kinds.SONOFF_SV),
-               ("S26R2", kinds.SONOFF_S26R2))
+               ("S26R2", kinds.SONOFF_S26R2), ("DUALR2", kinds.SONOFF_DUALR2))
         with mock.patch.object(kinds, "ALL", kinds.EVERY):
             for product, kind in own:
                 with self.subTest(product):

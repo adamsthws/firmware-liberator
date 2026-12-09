@@ -147,6 +147,18 @@ class FromStockTests(Esp8266TestCase):
                                                                   "Sonoff S26R2's PSF-B01-GL"):
             stock.step_push(ctx)
 
+    def test_b1_turns_down_a_dual_r2_while_its_kind_is_not_ready(self):
+        # As the S26R1: the Dual R2's kind is not among the kinds a real run takes.
+        kind = kinds.SONOFF_DUALR2
+        self.assertFalse(kind.ready)
+        ctx = self.context(device_kind=None)
+        ctx.account_devices = lambda: [{**self.DEVICE, "productModel": "DUALR2", "extra": {"model": kind.stock_model}}]
+        records.remember_device(MAC, ewelink_id="1001234abc")
+        with mock.patch.object(kinds, "ALL", kinds.READY), mock.patch.object(stock.prompts, "section"), \
+                self.assertRaisesRegex(errors.Abort, f"{kind.stock_model}, which this tool does not convert yet"):
+            stock.step_identify(ctx)
+        self.assertIsNone(ctx.state.input("device_kind"))
+
     def test_b2_offers_each_app_slot_its_own_link_through_ewelink(self):
         ctx = self.context(stock_version="3.8.2")
         ctx.account_device = mock.Mock(device_id="1001234abc")

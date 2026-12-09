@@ -10,7 +10,7 @@ emulator's.
 The device KEY (tools/autoflash/kinds.py, an ESP8266 one; the S20 when not
 given), on the Sonoff app published for its model (flash.py --device,
 RELEASES), written into the S26R2's flash the emulator builds from files
-others publish; the S20 on the user1 file AUTOFLASH_ESP8266_EMU_APP names (APP_SETTING), the same app as an eWeLink
+others publish, or the device's own where one is public (flash.DONORS); the S20 on the user1 file AUTOFLASH_ESP8266_EMU_APP names (APP_SETTING), the same app as an eWeLink
 offer to an S20 gives it, without which its check stops before anything
 starts (NO_APP). Its account at the stub names its product as eWeLink names
 it (AUTOFLASH_ESP8266_EMU_FLASH_DEVICE), and the stub offers it that
@@ -23,7 +23,8 @@ and the networks it put out, as every suite judges them
 (Instance.name_problems), and by its end-of-run checks, then the device started again on what the run
 left and its button pressed, which must switch its relay each time - read
 from Tasmota or ESPHome as the Beken check reads them, and on Sonoff's
-firmware, which has no page, from the relay's pin (relay_problem). The two
+firmware, which has no page, from the relay's pin, pressing the button it
+switches relay 1 from (relay_problem, SONOFF_BUTTON). The two
 ways run side by side, on the emulators numbered, else on two free ones,
 claimed while they run. Between Tasmota and ESPHome no move is built on the
 ESP8266 (tools/autoflash/routes/esp8266/__init__.py), so no way takes one.
@@ -170,6 +171,22 @@ def relay_pin(kind: kinds.Kind) -> int:
     return next(gpio for gpio, code in zip(board.TEMPLATE_GPIOS[kind.chip], kind.tasmota_gpio) if code == board.RELAY1)
 
 
+# The button Sonoff's firmware switches relay 1 from, by the model the
+# firmware calls itself (Kind.stock_model, as RELEASES), where it is not the
+# template's Button1. PSF-B04-GL's 3.8.2 (FWSWES-0485) is one four-channel
+# build for every device on that model: GPIO0, 9, 10 and 14 switch GPIO12,
+# 5, 4 and 15, whatever the device. So on a Dual R2 the case's button
+# (GPIO10, Tasmota's Button1) drives GPIO4, where Tasmota's map has no relay,
+# and the header's GPIO0 relay 1 (docs/espressif-research.md, "The Dual R2's build").
+SONOFF_BUTTON = {"PSF-B04-GL": 0}
+
+
+def sonoff_button(kind: kinds.Kind) -> int:
+    """The GPIO of the button Sonoff's firmware switches `kind`'s relay 1
+    from (SONOFF_BUTTON), its template's Button1 where it names none."""
+    return SONOFF_BUTTON.get(kind.stock_model, board_inputs(kind)["buttons"][0])
+
+
 # How long Sonoff's firmware is given to show a press on its relay's pin, and
 # how often the pin is read meanwhile (s).
 RELAY_FOLLOWS_WITHIN, RELAY_LOOK_EVERY = 6.0, 0.25
@@ -178,10 +195,10 @@ PRESS_HELD = 0.3
 
 
 def relay_problem(instance: Instance) -> str | None:
-    """What is wrong with how Sonoff's firmware follows the device's button:
-    two presses, each of which must change its relay's pin, read on
+    """What is wrong with how Sonoff's firmware follows the device's button
+    (sonoff_button): two presses, each of which must change its relay's pin, read on
     bekensim's control port (outputs); None if nothing."""
-    pin, button = relay_pin(STATS_DEVICE), board_inputs(STATS_DEVICE)["buttons"][0]
+    pin, button = relay_pin(STATS_DEVICE), sonoff_button(STATS_DEVICE)
     buttons = state_board.buttons(instance.state)
 
     def relay() -> bool | None:

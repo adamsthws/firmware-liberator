@@ -45,6 +45,10 @@ What was found out about one device is kept with its files, in its
 - [Sonoff S26R2](../devices/sonoff-s26r2/research.md): its own Sonoff
   firmware, the one its group shares, its public flash, and its check in the
   ESP8266 emulator.
+- [Sonoff Dual R2](../devices/sonoff-dualr2/research.md): its Sonoff
+  firmware, shared with the 4CH Pro and others, a real one's published
+  flash, which pins Sonoff's firmware switches from, and its readout in the
+  ESP8266 emulator.
 
 The emulators most of it was found with are described in
 [emulator.md](emulator.md) and

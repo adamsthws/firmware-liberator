@@ -177,7 +177,8 @@
     "sonoff-s20": "Sonoff S20",
     "sonoff-s26": "Sonoff S26",
     "sonoff-sv": "Sonoff SV",
-    "sonoff-s26r2": "Sonoff S26R2"
+    "sonoff-s26r2": "Sonoff S26R2",
+    "sonoff-dualr2": "Sonoff Dual R2"
   },
   "convertedKinds": [
     "sonoff-s60",
@@ -213,14 +214,14 @@
       "S20",
       "S26(R1)?",
       "SV",
-      "S26R2"
+      "S26R2",
+      "DUALR2"
     ],
     "names": [
       "4CHPROR2",
       "4CHPROR3",
       "BASIC2",
       "BASICR2",
-      "DUALR2",
       "G1",
       "IFAN02",
       "MINI",
@@ -386,6 +387,7 @@
           "sonoff-s26",
           "sonoff-sv",
           "sonoff-s26r2",
+          "sonoff-dualr2",
           null
         ]
       },
@@ -836,6 +838,7 @@
         "sonoff-s26",
         "sonoff-sv",
         "sonoff-s26r2",
+        "sonoff-dualr2",
         null
       ]
     },

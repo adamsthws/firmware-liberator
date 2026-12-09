@@ -86,7 +86,7 @@ LOAD = Load()
 # Tasmota's GPIO codes (AGPIO(GPIO_x) = x * 32 + index), as the kinds' templates
 # give each pin's use.
 BUTTON1 = 32                        # Button1 .. Button8: 32 .. 39
-SWITCH1 = 160                       # Switch1 .. Switch8: 160 .. 167
+SWITCH1 = kinds.TASMOTA_SWITCH1    # Switch1 .. Switch8: 160 .. 167
 RELAY1 = 224                        # Relay1 .. Relay8: 224 .. 231
 CSE7766_RX = 3104                   # the chip's TX, a UART RX of the SoC
 CSE7761_TX, CSE7761_RX = 7296, 7328  # CSE7761_RX + 1 is the POWCT's
@@ -200,12 +200,16 @@ class Wiring:
 
 def inputs(kind: kinds.Kind) -> dict[str, tuple[int, ...]]:
     """The GPIOs of `kind`'s buttons and of its wall switches, in their
-    template's order (Button1 first), from its Tasmota template."""
+    template's order (Button1 first), from its Tasmota template; its
+    switches under "pushed" instead where they are push buttons
+    (Kind.push_button_switches), each press switching its relay once."""
     pins: dict[int, int] = {}
     for gpio, code in zip(TEMPLATE_GPIOS.get(kind.chip, ()), kind.tasmota_gpio):
         pins.setdefault(code, gpio)
-    return {name: tuple(pins[first + n] for n in range(8) if first + n in pins)
-            for name, first in (("buttons", BUTTON1), ("switches", SWITCH1))}
+    found = {name: tuple(pins[first + n] for n in range(8) if first + n in pins)
+             for name, first in (("buttons", BUTTON1), ("switches", SWITCH1))}
+    pushed = found["switches"] if kind.push_button_switches else ()
+    return {**found, "switches": () if pushed else found["switches"], "pushed": pushed}
 
 
 # --- the meter chips ----------------------------------------------------------

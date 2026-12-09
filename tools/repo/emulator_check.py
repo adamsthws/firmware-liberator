@@ -21,7 +21,8 @@ for every device the tool converts, so a new one has it by being added.
         (rebuilt_flash): one whose file is not published, by hand, from your
         copy named in AUTOFLASH_BEKEN_EMU_OFFICIAL (OFFICIAL_FILES), as list
         leaves it out. An ESP8266 device runs the Sonoff app published for
-        its model on an S26R2's public dump, read out first, then each final
+        its model on an S26R2's public dump, or its own where one is public
+        (flash.DONORS), read out first, then each final
         firmware installed and taken back to Sonoff's; the S20's check takes
         its app from AUTOFLASH_ESP8266_EMU_APP
         (tools/espressif/emulator/esp8266/check.py). On the firmware each
@@ -530,6 +531,12 @@ BETWEEN_PRESSES = 1.5
 # starts at 4 s (SetOption32). A press Tasmota misses says its LoadAvg
 # (tasmota_load), how long its loops take.
 HELD = {"openbeken": 0.3, "tasmota": 0.3}
+# How long after a push button is let go its relay is read again, to see the
+# release switched nothing (s): well past Tasmota's switch debounce
+# (SwitchDebounce, 50 ms) and a loop, and ESPHome's 10 ms filter. A switch
+# that toggles on each change shows the press's toggle at once and undoes it
+# only after its debounce.
+PUSH_SETTLES = 1.0
 # How long a wall switch pressed as a push-button is held before it is let go
 # (s): long enough to see that the motor waits for it to be let go.
 SWITCH_HELD = 1.0
@@ -623,24 +630,32 @@ class Device:
         """What is wrong with how the device's relays follow its inputs; None
         if nothing: its first button pressed toggles the first relay, each
         press; each wall switch toggles its own relay each time it changes,
-        closed and opened again (the Dual R3's S1 and S2)."""
+        closed and opened again (the Dual R3's S1 and S2); each switch that is
+        a push button ("pushed": the Dual R2's header) toggles its own relay
+        each press, once: as it is pressed, and still so PUSH_SETTLES after
+        it is let go."""
         steps = [(pin, 1, "press") for pin in pins["buttons"][:1]] * 2
         steps += [(pin, n, how) for n, pin in enumerate(pins["switches"], 1) for how in ("close", "open")]
+        steps += [(pin, n, "push") for n, pin in enumerate(pins.get("pushed", ()), 1) for _ in range(2)]
         for pin, relay, how in steps:
             what = {"press": "its button pressed", "close": f"wall switch {relay} closed",
-                    "open": f"wall switch {relay} opened"}[how]
+                    "open": f"wall switch {relay} opened", "push": f"push button {relay} pressed"}[how]
             before = self.relay_becomes(relay)
             if before is None:
                 return f"relay {relay} could not be read before {what}"
-            if how == "press":
+            if how in ("press", "push"):
                 self.press(buttons, pin)
             else:
                 {"close": buttons.hold, "open": buttons.release}[how](pin)
             after = self.relay_becomes(relay, not before)
             if after is None or after == before:
                 found = "could not be read" if after is None else f"stayed {'on' if before else 'off'}"
-                load = self.tasmota_load() if how == "press" and after == before else ""
+                load = self.tasmota_load() if how in ("press", "push") and after == before else ""
                 return f"relay {relay} {found} with {what} (GPIO{pin}){load}"
+            if how == "push":
+                time.sleep(PUSH_SETTLES)
+                if self.relay(relay) != after:
+                    return f"relay {relay} switched back as push button {relay} was let go (GPIO{pin})"
             time.sleep(BETWEEN_PRESSES)
         return None
 

@@ -62,8 +62,11 @@ class WaysTests(unittest.TestCase):
                              fault_verdicts.meter_demand(kind, "tasmota"), kind.key)
 
     def test_its_button_and_relay_are_its_templates(self):
-        self.assertEqual(check.board_inputs(kinds.SONOFF_S20), {"buttons": (0,), "switches": ()})
+        self.assertEqual(check.board_inputs(kinds.SONOFF_S20), {"buttons": (0,), "switches": (), "pushed": ()})
         self.assertEqual(check.relay_pin(kinds.SONOFF_S20), 12)
+        # The Dual R2's case button, not its header's (GPIO0 and GPIO9, left free); its first relay.
+        self.assertEqual(check.board_inputs(kinds.SONOFF_DUALR2), {"buttons": (10,), "switches": (), "pushed": (0, 9)})
+        self.assertEqual(check.relay_pin(kinds.SONOFF_DUALR2), 12)
 
 
 class InstanceTests(unittest.TestCase):
@@ -145,6 +148,19 @@ class RelayTests(unittest.TestCase):
     def test_a_press_that_does_not_fails(self):
         self.assertEqual(self.relay(["0x0"] * 20), "relay 1 stayed off with its button pressed (GPIO0)")
 
+    def test_sonoffs_firmware_is_pressed_where_it_switches_relay_1(self):
+        # PSF-B04-GL's 3.8.2 drives a 4CH's pins: relay 1 from the header's
+        # GPIO0, not the case's button (Tasmota's Button1); the S20's from its
+        # template's Button1.
+        self.assertEqual(check.sonoff_button(kinds.SONOFF_DUALR2), 0)
+        self.assertNotEqual(check.board_inputs(kinds.SONOFF_DUALR2)["buttons"][0], 0)
+        self.assertEqual(check.sonoff_button(kinds.SONOFF_S20), check.board_inputs(kinds.SONOFF_S20)["buttons"][0])
+        with mock.patch.object(check, "STATS_DEVICE", kinds.SONOFF_DUALR2), \
+                mock.patch.object(check.state_board, "buttons") as buttons:
+            buttons.return_value.press.side_effect = lambda pin, held: None
+            self.assertEqual(self.relay(["0x0"] * 20), "relay 1 stayed off with its button pressed (GPIO0)")
+        self.assertEqual({call.args[0] for call in buttons.return_value.press.call_args_list}, {0})
+
     def test_tasmota_and_esphome_are_judged_as_the_beken_check_judges_them(self):
         instance = check.Instance(4)
         with mock.patch.object(check.fault_suite, "inputs_problem", return_value=None) as judged, \
@@ -154,7 +170,7 @@ class RelayTests(unittest.TestCase):
             settled.assert_not_called()
             self.assertIsNone(check.inputs_problem(instance, "tasmota"))
             settled.assert_called_once_with("192.0.2.53")
-        self.assertEqual(judged.call_args_list, [mock.call(instance, firmware, {"buttons": (0,), "switches": ()})
+        self.assertEqual(judged.call_args_list, [mock.call(instance, firmware, {"buttons": (0,), "switches": (), "pushed": ()})
                                                  for firmware in ("esphome", "tasmota")])
 
     def test_tasmota_is_pressed_once_its_loops_are_short(self):
@@ -290,7 +306,7 @@ class DeviceTests(unittest.TestCase):
 
     def test_its_flash_is_built_on_its_own_app_and_offered_it(self):
         other = dataclasses.replace(kinds.SONOFF_S20, key="sonoff-other")
-        for kind, app in ((kinds.SONOFF_S20, ["--app", "/apps/user1.bin"]), (other, [])):
+        for kind, app in ((kinds.SONOFF_S20, ["--app", "/apps/user1.bin"]), (other, []), (kinds.SONOFF_DUALR2, [])):
             with self.subTest(kind.key), tempfile.TemporaryDirectory() as tmp, \
                     mock.patch.object(check, "STATS_DEVICE", kind), \
                     mock.patch.dict(os.environ, {check.APP_SETTING: "/apps/user1.bin"}), \

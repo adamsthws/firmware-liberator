@@ -36,11 +36,14 @@ def text_with_includes(path: Path) -> str:
 class RoomTests(unittest.TestCase):
     def test_each_esp8266_kinds_esphome_saves_no_more_entities_than_the_record_leaves_room_for(self):
         self.assertGreater(len(CONFIGS), 1)
+        counts = {}
         for config in CONFIGS:
-            found = SAVES.findall(text_with_includes(config))
-            self.assertEqual(len(found), esp8266_identity.ESPHOME_SAVED_ENTITIES,
-                             f"{config.relative_to(ROOT)} saves {len(found)} entities: change "
-                             "ESPHOME_SAVED_ENTITIES, and check the identity still fits (ESPHOME_ROOM)")
+            counts[config] = len(SAVES.findall(text_with_includes(config)))
+            self.assertLessEqual(counts[config], esp8266_identity.ESPHOME_SAVED_ENTITIES,
+                                 f"{config.relative_to(ROOT)} saves {counts[config]} entities: change "
+                                 "ESPHOME_SAVED_ENTITIES, and check the identity still fits (ESPHOME_ROOM)")
+        # The most a kind's saves, so the room is not left smaller than it need be.
+        self.assertEqual(max(counts.values()), esp8266_identity.ESPHOME_SAVED_ENTITIES, counts)
 
     def test_a_factory_record_fits_the_room_left(self):
         self.assertLessEqual(len(sonoff_identity.to_record(IDENTITY)), esp8266_identity.ESPHOME_ROOM)

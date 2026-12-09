@@ -620,13 +620,15 @@ def signal_leaving(ctx: Context, size: Callable[[], int]) -> int | None:
 
 
 def step_configure(ctx: Context) -> dict[str, Any]:
-    """F3/F4 - Wi-Fi, settings persistence and the device's template; then a
-    device that drives a motor set up for it, the meter calibrated, which
+    """F3/F4 - Wi-Fi, settings persistence and the device's template, and
+    what its kind sets beyond it (give_kind_settings); then a device that
+    drives a motor set up for it, the meter calibrated, which
     the template's reset put back to the chip's own, and, where its own scan
     finds the network, set to join the strongest access point as it starts.
     A Tasmota in use given its template keeps that setting as its owner
     chose, as it does WIFI_AWAKE."""
     result = configure_tasmota(ctx)
+    result.update(give_kind_settings(ctx))
     result.update(motor.set_up_tasmota(ctx))
     result["meter"] = calibrate_tasmota_meter(ctx)
     if runs.run_source(ctx.state) != "untemplated":
@@ -767,6 +769,50 @@ def give_template(device: device.Device, template: str, hostname: str | None, *,
     device.wait_reachable(timeout=120)
     if not template_in_place(device, template, hostname):
         raise Abort("the device did not keep its template and settings; it is safe to do this step again")
+
+
+# How long Tasmota is given to show its kind's own settings taken, asked
+# every SETTINGS_LOOK seconds meanwhile (give_kind_settings).
+SETTINGS_TAKE, SETTINGS_LOOK = 30.0, 1.0
+
+
+def kind_settings_in_force(device: device.Device, settings: tuple[str, ...]) -> bool:
+    """Whether a Tasmota has each of `settings` (Kind.tasmota_settings, each
+    a command and its value), as it answers each command asked alone."""
+    try:
+        for setting in settings:
+            name, value = setting.split(" ", 1)
+            answer = device.command(name, timeout=SLOW_COMMAND)
+            if not isinstance(answer, dict) or str(answer.get(name)) != value:
+                return False
+    except (DeviceError, OSError):
+        return False
+    return True
+
+
+def give_kind_settings(ctx: Context) -> dict[str, Any]:
+    """What the device's kind sets in Tasmota beyond its template
+    (Kind.tasmota_settings: the Dual R2's header as push buttons), once the
+    template is in place, and seen taken; a Tasmota that has them already
+    left as it is. Nothing for a kind with none. F4 alone gives them, after
+    its reset: a run on a device kept on Tasmota leaves them as they are, so
+    a person's own (a wall switch's SwitchMode 0, say) stays; Tasmota's own
+    update keeps them, as it keeps its other settings."""
+    settings = kinds.of_run(ctx.state).tasmota_settings()
+    if not settings:
+        return {}
+    device = ctx.device
+    if kind_settings_in_force(device, settings):
+        return {"kind_settings": "in place"}
+    device.command("Backlog " + "; ".join(settings), timeout=SLOW_COMMAND)
+    started = time.monotonic()
+    while not kind_settings_in_force(device, settings):
+        if time.monotonic() - started > SETTINGS_TAKE:
+            raise Abort(f"Tasmota did not take the device's settings ({', '.join(settings)}); it is safe to do this "
+                        "step again")
+        time.sleep(SETTINGS_LOOK)
+    output.log_only(f"    Set beyond the template: {', '.join(settings)}.")
+    return {"kind_settings": "set"}
 
 
 def back_after_reset(ctx: Context, booted: str | None, uptime: int | None, asked: float) -> None:

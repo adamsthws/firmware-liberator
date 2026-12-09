@@ -89,7 +89,7 @@ def inputs(kind: str) -> dict[str, tuple[int, ...]]:
     the Espressif board.py's inputs() gives them; none for a kind with no
     board here."""
     wiring = WIRING.get(kind)
-    return {"buttons": wiring.buttons if wiring else (), "switches": ()}
+    return {"buttons": wiring.buttons if wiring else (), "switches": (), "pushed": ()}
 
 
 def spec(kind: str, load: Load = LOAD) -> dict | None:

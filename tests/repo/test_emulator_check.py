@@ -450,7 +450,7 @@ class MotorCheckTests(unittest.TestCase):
 
         def checked(instance, saved, firmware, stub, log, wanted, then=None, pins=None):
             calls.append((instance, firmware, wanted, then))
-            self.assertEqual(pins, {"buttons": (0,), "switches": (32, 33)})   # pressed too
+            self.assertEqual(pins, {"buttons": (0,), "switches": (32, 33), "pushed": ()})   # pressed too
         copy = SimpleNamespace(mac="12:34:56:ab:cd:ef", settings='{"deviceMode":2}')
         with mock.patch.object(public_dump, "make"), mock.patch.object(public_dump, "recipe", return_value=copy), \
                 mock.patch.object(public_devices, "run", return_value=(True, "Converted")), \
@@ -901,6 +901,37 @@ class InputsCheckTests(unittest.TestCase):
                       self.problem("esphome", Board(lambda pin, held: swapped[pin] if held or pin else None), dualr3))
         self.assertIn("wall switch 1 opened (GPIO32)",
                       self.problem("esphome", Board(lambda pin, held: wired[pin] if held else None), dualr3))
+
+    def test_each_push_button_toggles_its_own_relay_once_each_press(self):
+        # The Dual R2's header: Tasmota's SwitchMode 3, ESPHome's on_press.
+        dualr2 = {"buttons": (10,), "switches": (), "pushed": (0, 9)}
+        wired = {10: 1, 0: 1, 9: 2}
+        for firmware in ("tasmota", "esphome"):
+            with self.subTest(firmware):
+                self.assertIsNone(self.problem(firmware, Board(lambda pin, held: wired[pin] if held else None),
+                                               dualr2))
+        # One that toggles as it is let go too (a switch's SwitchMode 0) ends each press as it began.
+        self.assertEqual(self.problem("tasmota", Board(lambda pin, held: wired[pin] if held or pin != 10 else None),
+                                      dualr2), "relay 1 stayed off with push button 1 pressed (GPIO0)")
+        swapped = {10: 1, 0: 2, 9: 1}
+        self.assertIn("push button 1 pressed (GPIO0)",
+                      self.problem("esphome", Board(lambda pin, held: swapped[pin] if held else None), dualr2))
+
+    def test_a_push_button_whose_release_switches_its_relay_back_after_its_debounce_fails(self):
+        # Tasmota's SwitchMode 0: the press's toggle shows at once, the
+        # release's only after its debounce, when the check waits.
+        dualr2 = {"buttons": (10,), "switches": (), "pushed": (0, 9)}
+        wired, later = {10: 1, 0: 1, 9: 2}, []
+        board = Board(lambda pin, held: wired[pin] if held else later.append(wired[pin]) if pin != 10 else None)
+
+        def sleep(seconds):
+            while later:
+                relay = later.pop()
+                board.relays[relay - 1] = not board.relays[relay - 1]
+        # One time module: its sleep is the buttons' too.
+        with mock.patch.object(check.time, "sleep", side_effect=sleep):
+            found = self.device("tasmota", board).inputs_problem(board.buttons, dualr2)
+        self.assertEqual(found, "relay 1 switched back as push button 1 was let go (GPIO0)")
 
     def test_a_relay_that_cannot_be_read_fails(self):
         device = check.Device("127.0.0.1:8081", "tasmota")

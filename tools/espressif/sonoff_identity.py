@@ -84,9 +84,13 @@ WIFI_FIELDS = ("ssid", "passwd")
 FRAME = ("frame_params", "content")
 # An ESP8266's identity: Sonoff's factory record (esp8266_stores.FACTORY),
 # whose fields the firmware needs are FACTORY_NEEDS, each a string - the
-# device's id and key, as its eWeLink record has them, its model and kind.
+# device's id and key, as its eWeLink record has them, and its model. Not
+# its uiid, which records written before the firmware kept one lack (a Dual
+# R2's from 3.4.1), and for which 3.8.2 takes -1 where it is missing
+# (docs/espressif-research.md, "The Dual R2's build"): the record is kept as
+# the device has it.
 FACTORY = ("factory", "content")
-FACTORY_NEEDS = ("deviceid", "factory_apikey", "device_model", "uiid")
+FACTORY_NEEDS = ("deviceid", "factory_apikey", "device_model")
 # The record as text (to_text), where it is kept in text (Tasmota's Rule3):
 # TEXT_PREFIX, then the record in URL-safe base64 without its padding - no
 # space, '+' or '=', which a command line could take for something else.
@@ -189,7 +193,7 @@ def from_factory(factory: object) -> Identity:
     field the firmware needs (FACTORY_NEEDS)."""
     if not isinstance(factory, dict) or not all(isinstance(factory.get(key), str) and factory[key]
                                                 for key in FACTORY_NEEDS):
-        raise IdentityError("the factory record lacks the device's id, key, model or kind")
+        raise IdentityError("the factory record lacks the device's id, key or model")
     return Identity((nvs_image.Item(*FACTORY, JSON_KIND, json.dumps(factory, separators=(",", ":")).encode()),))
 
 

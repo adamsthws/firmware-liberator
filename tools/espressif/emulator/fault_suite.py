@@ -5067,6 +5067,9 @@ OFF_THE_PATH = {
     "sonoff_started": "the suite's alone: where it sees Sonoff's firmware start (boots, a readout's back)",
     "sonoff_name_prefix": "the suites' judging of its names alone (fault_verdicts.name_problems): the tool "
                           "finds no device by its Sonoff firmware's name",
+    "push_button_switches": "settings F4 gives after the template, by commands seen taken and given again "
+                            "where not (give_kind_settings): an ESP8266 kind's alone so far, which this suite "
+                            "does not run",
 }
 
 

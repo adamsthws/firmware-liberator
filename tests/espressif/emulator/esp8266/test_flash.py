@@ -32,9 +32,10 @@ SETTINGS = {"staSsid": "donor-net", "staPwd": "donor-password", "sapSsid": f"ITE
             "distorHost": "", "distorPort": 0, "lanPwd": DONOR_LAN, "otaFlag": 1, "userApikey": ""}
 
 
-def donor(mac: bytes = DONOR_MAC, live: int = 0) -> bytes:
+def donor(mac: bytes = DONOR_MAC, live: int = 0, factory: dict = FACTORY) -> bytes:
     """A 1 MB flash with the SDK parameters where NONOS SDK 2.2 keeps them,
-    the live copy chosen by `live` (0 the first)."""
+    the live copy chosen by `live` (0 the first), its factory record
+    `factory`."""
     out = bytearray(b"\xff" * flash.FLASH_SIZE)
     out[0:4] = b"\xe9\x03\x03\x20"                       # boot.bin's header
     out[flash.USER1:flash.USER1 + 8] = b"\xea\x04\x00\x01" + b"old!"   # the donor's own app
@@ -42,7 +43,7 @@ def donor(mac: bytes = DONOR_MAC, live: int = 0) -> bytes:
     for at in stores.SETTINGS:
         out[at:at + stores.SECTOR] = stores.written(SETTINGS, KEY)
     for at in stores.FACTORY:
-        out[at:at + stores.SECTOR] = stores.written(FACTORY, KEY)
+        out[at:at + stores.SECTOR] = stores.written(factory, KEY)
     for at in esp8266_boot.layout(out).params:
         out[at + esp8266_boot.PARAMS_STATION_MAC:at + esp8266_boot.PARAMS_STATION_MAC + 6] = mac
         name = f"ESP_{mac[3:].hex().upper()}\0".encode()
@@ -142,6 +143,13 @@ class BuiltTests(unittest.TestCase):
                          {"deviceid": made_up.deviceid, "apikey": flash.account_key(made_up),
                           "devicekey": made_up.apikey, "model": "PSF-B01-GL", "uiid": 1, "staMac": made_up.mac,
                           "name": "ESP8266 (stub)"})
+
+    def test_a_factory_record_with_no_uiid_is_read_as_the_firmware_reads_it(self):
+        # The Dual R2's public flash, written on 3.4.1, holds none: -1, what
+        # 3.8.2 itself takes for the field missing.
+        no_uiid = {k: v for k, v in FACTORY.items() if k != "uiid"}
+        self.assertEqual(flash.stub_device(flash.built(donor(factory=no_uiid), APP))["uiid"], -1)
+        self.assertEqual(flash.stub_device(flash.built(donor(factory={**FACTORY, "uiid": 7}), APP))["uiid"], 7)
 
     def test_a_flash_with_no_sonoff_app_has_no_record_and_says_so(self):
         for slot in (b"\xff" * 16, b"\xe9" + APP[1:], APP):       # erased, another app, no key
@@ -368,19 +376,23 @@ class MainTests(unittest.TestCase):
 
     def test_it_writes_the_app_published_for_the_device_asked_for(self):
         # Each kind's own model's (RELEASES): the S26's and SV's the S20's 3.8.2,
-        # the S26R2's its own, the app written with no --device.
+        # the S26R2's its own, the app written with no --device; the Dual R2's
+        # on its own flash (DONORS).
         import tempfile
         from tools.autoflash import kinds
-        apps = {"PSA-B01-GL": APP + b"PSA-B01-GL\0\0ITA-GZ1-GL\0\0", "PSF-B01-GL": APP + b"PSF-B01-GL\0\0"}
+        apps = {"PSA-B01-GL": APP + b"PSA-B01-GL\0\0ITA-GZ1-GL\0\0", "PSF-B01-GL": APP + b"PSF-B01-GL\0\0",
+                "PSF-B04-GL": APP + b"PSF-B04-GL\0\0"}
         fetched = {flash.DONOR.file: donor(), flash.PSA_USER1.file: apps["PSA-B01-GL"],
-                   flash.PSF_USER1.file: apps["PSF-B01-GL"]}
+                   flash.PSF_USER1.file: apps["PSF-B01-GL"], flash.B04_USER1.file: apps["PSF-B04-GL"],
+                   flash.DUALR2_DONOR.file: donor(mac=bytes.fromhex("58cf79040506"),
+                                                  factory={**FACTORY, "device_model": "PSF-B04-GL"})}
         for kind in (kind for kind in kinds.EVERY if kind.family == "esp8266"):
             with self.subTest(kind.key), tempfile.TemporaryDirectory() as directory, \
                     mock.patch.object(flash.public_dump, "fetched", side_effect=lambda f: fetched[f.file]), \
                     mock.patch("sys.stdout"):
                 out = Path(directory) / "flash.bin"
                 self.assertEqual(flash.main(["--device", kind.key, str(out)]), 0)
-                self.assertEqual(out.read_bytes(), flash.built(donor(), apps[kind.stock_model]))
+                self.assertEqual(out.read_bytes(), flash.built(fetched[flash.donor(kind).file], apps[kind.stock_model]))
                 self.assertEqual(flash.stub_device(out.read_bytes())["model"], kind.stock_model)
                 if kind is kinds.SONOFF_S26R2:
                     own = Path(directory) / "own.bin"
@@ -398,6 +410,35 @@ class MainTests(unittest.TestCase):
         # PSF-B01-GL's, the S26R2's and its group's, the app the test flash runs with no device named.
         self.assertEqual(flash.RELEASES["PSF-B01-GL"], flash.Release("3.8.2", flash.PSF_USER1, flash.PSF_USER2))
         self.assertIs(flash.release(kinds.SONOFF_S26R2), flash.RELEASES["PSF-B01-GL"])
+
+    def test_a_device_with_a_public_flash_of_its_own_is_built_on_it(self):
+        # The Dual R2's own dump (DONORS), its own model's 3.8.2 over its user1.
+        import tempfile
+        from tools.autoflash import kinds
+        b04 = APP + b"PSF-B04-GL\0\0"
+        own = donor(mac=bytes.fromhex("58cf79040506"), factory={**FACTORY, "device_model": "PSF-B04-GL"})
+        fetched = {flash.DUALR2_DONOR.file: own, flash.B04_USER1.file: b04}
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(flash.public_dump, "fetched", side_effect=lambda f: fetched[f.file]), \
+                mock.patch("sys.stdout"):
+            out = Path(directory) / "flash.bin"
+            self.assertEqual(flash.main(["--device", kinds.SONOFF_DUALR2.key, str(out)]), 0)
+            self.assertEqual(out.read_bytes(), flash.built(own, b04))
+            self.assertEqual(flash.stub_device(out.read_bytes())["model"], "PSF-B04-GL")
+
+    def test_each_kind_is_built_on_its_own_public_flash_else_the_s26r2s(self):
+        from tools.autoflash import kinds
+        self.assertIs(flash.donor(kinds.SONOFF_DUALR2), flash.DUALR2_DONOR)
+        self.assertIs(flash.donor(None), flash.DONOR)
+        for kind in kinds.EVERY:
+            if kind.key not in flash.DONORS:
+                with self.subTest(kind.key):
+                    self.assertIs(flash.donor(kind), flash.DONOR)
+
+    def test_the_dual_r2s_release_is_its_own_models(self):
+        from tools.autoflash import kinds
+        self.assertEqual(flash.release(kinds.SONOFF_DUALR2),
+                         flash.Release("3.8.2", flash.B04_USER1, flash.B04_USER2))
 
     def test_a_device_with_no_app_published_for_its_model_is_refused(self):
         from tools.autoflash import kinds
@@ -487,7 +528,8 @@ class MainTests(unittest.TestCase):
             self.assertIn("flash.py [--instance N] [--device KEY] [--app USER1] --trust-ca CA [OUT]", err)
 
     def test_the_pinned_files_are_flashdumps_at_public_dumps_commit(self):
-        for published in (flash.DONOR, flash.PSF_USER1, flash.PSF_USER2, flash.PSA_USER1, flash.PSA_USER2):
+        for published in (flash.DONOR, flash.PSF_USER1, flash.PSF_USER2, flash.PSA_USER1, flash.PSA_USER2,
+                          flash.B04_USER1, flash.B04_USER2, flash.DUALR2_DONOR):
             self.assertIn(flash.public_dump.COMMIT, published.url)
             self.assertTrue(published.url.endswith(published.file))
             self.assertRegex(published.sha256, r"^[0-9a-f]{64}$")

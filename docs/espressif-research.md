@@ -951,13 +951,15 @@ official firmware - and in what is counted on when going back is chosen
   defaults. ESPHome reads all 128 words as it starts and writes all of
   them back at each save (`preferences.cpp` lines 161 and 217), each
   preference taking the next words in the order it is made; this
-  project's ESPHome takes 224 bytes, 56 words (two Wi-Fi records of 26, and
-  a value word and a checksum word each for its relay's state and its
-  power-on choice: `ESPHOME_OWN`), and the record ends at 0x200, 61 of the
-  288 bytes left spare for the tests' made-up S20. The tool refuses a record
-  that would reach into ESPHome's own (`ESPHOME_ROOM`), and
-  `tests/repo/test_esp8266_identity_room.py` counts the entities the S20's
-  config saves. ESPHome's factory reset, a build without
+  project's ESPHome for the S20 takes 224 bytes, 56 words (two Wi-Fi records
+  of 26, and a value word and a checksum word each for its relay's state and
+  its power-on choice), as seen in the emulator; one with two relays, as
+  the Dual R2's, two words more for each, worked out the same way rather
+  than seen. The record ends at 0x200, and the tool refuses one that would
+  reach into the most any kind's ESPHome takes (`ESPHOME_OWN`, from
+  `ESPHOME_SAVED_ENTITIES`; what is left is `ESPHOME_ROOM`).
+  `tests/repo/test_esp8266_identity_room.py` counts the entities each
+  kind's config saves. ESPHome's factory reset, a build without
   `restore_from_flash` (64 words), or one saving more entities
   replaces it.
 
@@ -1483,9 +1485,9 @@ the SV on the S20's `PSA-B01-GL`, with product model `S26`, `S26R1` and `SV`
 where real S20s' carry `S20`: only the product model tells them apart. The app
 checks the model stored in the device against the names it holds
 (`ERROR FORMAT:fields device_model no match`), so the build to give a device
-is its own model's: the ESP8266 emulator's S26R2 runs the S26R2's, and its
+is its own model's: the ESP8266 emulator's S26R2 runs the S26R2's, its
 S20, S26 and SV the S20's (`flash.py --device`), its factory record naming
-`PSA-B01-GL`.
+`PSA-B01-GL`, and its Dual R2 the Dual R2's ([below](#the-dual-r2s-build)).
 
 The S20's build is public. FlashDumps publishes it, at the commit
 `public_dump.COMMIT` pins, as `SONOFF_S26R1-SV_(FWSW-01)_ESP8266_v3.8.2_user1.bin`
@@ -1515,6 +1517,62 @@ is a Basic R2's whole flash on 3.7.6 of `FWSW-0185`, and its
 3.5.0, names `PSF-B01-GL` too. FlashDumps' `Sonoff_S26.bin` itself is on
 3.5.1, waiting to be paired
 ([the S26R2's research](../devices/sonoff-s26r2/research.md#its-flash)).
+
+### The Dual R2's build
+
+Another build of 3.8.2, `FWSWES-0485`, serves a group of devices whose
+firmware calls itself `PSF-B04-GL`: the Dual R2 (product model `DUALR2`),
+the 4CH Pro R2 and R3, the TX2C and, going by its firmware model, the iFan02.
+FlashDumps publishes it, at the commit `public_dump.COMMIT` pins, as
+`SONOFF_Dual-R2-TwoGang_(FWSWES-0485)_ESP8266_v3.8.2_user1.bin` and
+`..._user2.bin` (456,884 bytes each, `B04_USER1` and `B04_USER2` in
+[`flash.py`](../tools/espressif/emulator/esp8266/flash.py)): each names
+`PSF-B04-GL` alone, and holds the same `ca-17727.cer` and the stores' key
+the S20's does. Offers reported to the tool show eWeLink offering a real
+Dual R2 on `PSF-B04-GL` exactly these two files, and the 4CH Pro R2 and R3
+and TX2C on that model the same 3.8.2 offer; none was reported for an
+iFan02.
+
+One build serves them all, and it has served them all before: a real Dual
+R2's whole flash is public (`IoT/ESP8266/ESP8285_WS-05H1-aka-Sonoff_Dual_R2.bin`,
+`DUALR2_DONOR`), on 3.4.1, and its user1 is byte for byte the file FlashDumps
+publishes as the 4CH Pro's 3.4.1
+(`eWeLink_Sonoff-4CH-Pro_(FWSWES-0485)_ESP8266_v3.4.1_user1.bin`). That
+flash, read on 9 December 2026:
+
+- its boot.bin is the S26R2 dump's, byte for byte (`e9 03 03 20`: DOUT, a
+  1 MB map 2), with the same sectors in use;
+- its [chip seal](#the-chip-seal-esp8266) is bound to a flash chip with
+  JEDEC id `5E 32 14` (1 MB), as the S26R2 dump's is;
+- its factory record names `PSF-B04-GL` and holds **no `uiid`**, a field
+  newer records hold; its settings hold a Wi-Fi name but no account
+  (`userApikey`): it was not paired;
+- its user2 is erased.
+
+A third public flash, `IoT/ESP8266/Sonoff-2gang-RF-WS-EU-2C.bin`, a 2-gang
+wall switch on 3.5.1, also names `PSF-B04-GL` and `FWSWES-0485`, its
+factory `uiid` -1, its seal bound to flash id `51 40 14`. Which product it
+is has not been settled.
+
+The 3.8.2 holds no STM32 or other second chip's strings, as Tasmota's page
+says the Dual R2 has none: both relays are driven by the ESP8285.
+
+It is a fixed four-channel build, whatever the device, read from the
+firmware (its disassembly, [below](#tools-and-methods)) and seen in the
+emulator. As it starts it makes GPIO4, 5, 12, 13 and 15 outputs with
+nothing read first that could tell one device from another (user1's
+`0x40233297` to `0x40233338`), and it reports four outlets to eWeLink
+(`0x40230bbb`). It reads its factory record's `uiid`, taking -1 where the
+field is missing (`0x4023684c`), and never writes it; the `uiid` plays no
+part in the pins. On the Dual R2's own flash in the ESP8266 emulator (9
+December 2026) each of four buttons switched one output, as Blakadder's
+template for the 4CH Pro has them: GPIO0 GPIO12, GPIO9 GPIO5, GPIO10 GPIO4
+and GPIO14 GPIO15; the same with a `uiid` of 2 written into its factory
+record. So on a Dual R2, whose relays are on GPIO12 and GPIO5, the header's
+two button pins are relay 1's and relay 2's buttons, and the case's button
+(GPIO10) drives GPIO4, where Tasmota's map of the Dual R2 has no relay
+([the Dual R2's research](../devices/sonoff-dualr2/research.md#which-pins-sonoffs-firmware-switches)).
+None of this has been seen on a real Dual R2.
 
 ### The chip seal (ESP8266)
 
@@ -2056,6 +2114,13 @@ ESP32 says revision 0.0. A real chip's answer has not been seen.
   description (the first segment's start) gives the ESP-IDF version.
   PlatformIO's toolchain (`~/.platformio/packages/toolchain-riscv32-esp`) has
   both tools.
+- **Reading an ESP8266 app's code**, as the Dual R2's 3.8.2 was: split the
+  `ea` image into its IROM part, loaded at `0x40201010` for user1, and the
+  `e9` image after it, whose segments `esp8266_image.parse` reads; then
+  disassemble each as raw bytes with an Xtensa objdump at its load address
+  (`objdump -D -b binary -m xtensa --adjust-vma=0x40201010`, from
+  PlatformIO's `toolchain-xtensa-esp-elf`). A pin's set-up writes its
+  IO_MUX register (`0x600008xx`), then `gpio_output_set` with its bit.
 - **Watching a running emulated device** with gdb, not restarting it
   ([the emulator's README](../tools/espressif/emulator/README.md#debugging)).
 - **Finding why an ESP8266 firmware loops at start**, as the

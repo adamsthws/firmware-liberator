@@ -24,7 +24,7 @@ class WiringTests(unittest.TestCase):
 
     def test_and_its_esphome_configs(self):
         config = (ROOT / "devices/sonoff-s61/esphome.yaml").read_text(encoding="utf-8")
-        self.assertEqual(board.inputs("sonoff-s61"), {"buttons": (9,), "switches": ()})
+        self.assertEqual(board.inputs("sonoff-s61"), {"buttons": (9,), "switches": (), "pushed": ()})
         self.assertIsNotNone(re.search(rf"id: button_1\n(?:.*\n){{0,3}}\s+number: P{S61.buttons[0]}\n", config), "button")
         self.assertIn(f"cf_pin: P{S61.cf}\n", config)
         self.assertIn(f"cf1_pin: P{S61.cf1}\n", config)
@@ -56,7 +56,7 @@ class WiringTests(unittest.TestCase):
         config = (ROOT / "devices/sonoff-basic-1gs/esphome.yaml").read_text(encoding="utf-8")
         self.assertIsNotNone(re.search(rf"id: button_2\n(?:.*\n){{0,3}}\s+number: P{gs.low[0]}\n", config),
                              "its second button")
-        self.assertEqual(board.inputs("sonoff-basic-1gs"), {"buttons": (6,), "switches": ()})
+        self.assertEqual(board.inputs("sonoff-basic-1gs"), {"buttons": (6,), "switches": (), "pushed": ()})
         self.assertIsNotNone(re.search(rf"id: button_1\n(?:.*\n){{0,3}}\s+number: P{gs.buttons[0]}\n", config),
                              "button")
         self.assertIsNotNone(re.search(rf"id: relay\n(?:.*\n){{0,3}}\s+pin: P{gs.relay}\n", config), "relay")
@@ -69,7 +69,7 @@ class WiringTests(unittest.TestCase):
         self.assertEqual((pins["Relay"], pins["Button_ToggleAll"], pins["BL0937_CF"], pins["BL0937_CF1"],
                           pins["BL0937_SEL"]), (ws01.relay, ws01.buttons[0], ws01.cf, ws01.cf1, ws01.sel))
         config = (ROOT / "devices/sonoff-ws01tpf-e/esphome.yaml").read_text(encoding="utf-8")
-        self.assertEqual(board.inputs("sonoff-ws01tpf-e"), {"buttons": (9,), "switches": ()})
+        self.assertEqual(board.inputs("sonoff-ws01tpf-e"), {"buttons": (9,), "switches": (), "pushed": ()})
         self.assertIsNotNone(re.search(rf"id: button_1\n(?:.*\n){{0,3}}\s+number: P{ws01.buttons[0]}\n", config),
                              "button")
         self.assertIn(f"cf_pin: P{ws01.cf}\n", config)
@@ -78,7 +78,7 @@ class WiringTests(unittest.TestCase):
         self.assertIsNotNone(re.search(rf"id: relay\n(?:.*\n){{0,3}}\s+pin: P{ws01.relay}\n", config), "relay")
 
     def test_a_kind_with_no_board_here_has_no_inputs(self):
-        self.assertEqual(board.inputs("sonoff-s60"), {"buttons": (), "switches": ()})
+        self.assertEqual(board.inputs("sonoff-s60"), {"buttons": (), "switches": (), "pushed": ()})
 
 
 class BoardFileTests(unittest.TestCase):

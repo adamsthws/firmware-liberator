@@ -9,12 +9,13 @@ N) is a Sonoff S26R2's whole 1 MB flash as it would be on 3.8.2: a public dump
 of a real S26R2 (its boot.bin, its stores, its radio calibration, its SDK
 parameters), which ran 3.5.1, with the 3.8.2 app for its model written over
 its user1 slot. Both come from FlashDumps, pinned by hash, the same
-repository and commit public_dump.py's ESP32 dumps come from. No dump of
-another ESP8266 device this tool knows is public; their firmware is the same
-build family (3.8.2, another model string). --device KEY writes the app of
+repository and commit public_dump.py's ESP32 dumps come from. Another
+device's own dump is used where one is public (DONORS); the others' firmware
+is the same build family (3.8.2, another model string). --device KEY writes the app of
 the device KEY (tools/autoflash/kinds.py) into user1, the release published
-for the model its firmware names (RELEASES); with no --device it is the
-S26R2's own. --app USER1 writes that file instead, a Sonoff app linked for
+for the model its firmware names (RELEASES), on the device's own public
+flash where there is one (DONORS: the Dual R2's); with no --device it is
+the S26R2's own. --app USER1 writes that file instead, a Sonoff app linked for
 user1. Either way the factory record then names the model the app names.
 
 The donor is a stranger's device, so what identifies it is made up before
@@ -157,6 +158,26 @@ PSA_USER1 = Published(PSA_FILE.format(1), "2e6e185b74bb1653fff3c3d79b5125bf9198e
                       f"{public_dump.OTA_FIRMWARE}/{PSA_FILE.format(1)}")
 PSA_USER2 = Published(PSA_FILE.format(2), "7014205935ab8f4e1c75263ee0d9e384684402daa35a1a54fc65395110c00d9c",
                       f"{public_dump.OTA_FIRMWARE}/{PSA_FILE.format(2)}")
+# Sonoff's 3.8.2 for the Dual R2 (FWSWES-0485), whose firmware calls itself
+# PSF-B04-GL, as FlashDumps publishes it: the two files eWeLink offers a Dual
+# R2, and the 4CH Pro R2 and R3 and TX2C on that model (offers reported to the
+# tool, docs/espressif-research.md "The Dual R2's build").
+B04_FILE = "SONOFF_Dual-R2-TwoGang_(FWSWES-0485)_ESP8266_v3.8.2_user{}.bin"
+B04_USER1 = Published(B04_FILE.format(1), "5efdd3b3bb8f864ca143bf9970229d765a2e13476eca6c4df7ccd1e5a11b285c",
+                      f"{public_dump.OTA_FIRMWARE}/{B04_FILE.format(1)}")
+B04_USER2 = Published(B04_FILE.format(2), "64db151caca566279af0f340abe0b56d4382f52d62c81359bc1e132a59bb32ce",
+                      f"{public_dump.OTA_FIRMWARE}/{B04_FILE.format(2)}")
+# A real Dual R2's whole flash (an ESP8285), on 3.4.1, the file Sonoff then
+# published for the 4CH Pro: its own stores and radio calibration, its boot.bin
+# the S26R2's. Its factory record holds no uiid (stub_device).
+DUALR2_DONOR = Published("ESP8285_WS-05H1-aka-Sonoff_Dual_R2.bin",
+                         "b9affdf4bf92261f4bca15cf9411c8524e9491915917b4579dcfb30a992c6a14",
+                         f"{FLASH_DUMPS}/ESP8285_WS-05H1-aka-Sonoff_Dual_R2.bin")
+# The flash a kind's test copy is built on, where a dump of its own is
+# public; the S26R2's (DONOR) for every other. The Dual R2's record has no
+# uiid, so the stub's account gives -1 for it (stub_device), where a real
+# account gives eWeLink's number for the kind, which no source seen names.
+DONORS = {"sonoff-dualr2": DUALR2_DONOR}
 
 
 @dataclass(frozen=True)
@@ -173,7 +194,8 @@ class Release:
 # what flash.py --device KEY writes into user1, and what the ESP8266 check
 # offers the device at its stub, as eWeLink offers it its own firmware.
 RELEASES = {"PSA-B01-GL": Release("3.8.2", PSA_USER1, PSA_USER2),
-            "PSF-B01-GL": Release("3.8.2", PSF_USER1, PSF_USER2)}
+            "PSF-B01-GL": Release("3.8.2", PSF_USER1, PSF_USER2),
+            "PSF-B04-GL": Release("3.8.2", B04_USER1, B04_USER2)}
 
 
 def release(kind: kinds.Kind) -> Release:
@@ -181,6 +203,12 @@ def release(kind: kinds.Kind) -> Release:
     if kind.stock_model not in RELEASES:
         raise SystemExit(f"{kind.key}: no Sonoff firmware published for its model, {kind.stock_model or 'none'}")
     return RELEASES[kind.stock_model]
+
+
+def donor(kind: kinds.Kind | None) -> Published:
+    """The flash `kind`'s test copy is built on (DONORS); the S26R2's for
+    none."""
+    return DONORS.get(kind.key, DONOR) if kind else DONOR
 
 
 @dataclass(frozen=True)
@@ -358,7 +386,10 @@ class NoSonoffApp(Exception):
 def stub_device(flash: bytes) -> dict:
     """The device's record at the local stub, as eWeLink's account holds it,
     from the stores of the 3.8.2 in its user1 slot: its id, its account's
-    key, its own (the LAN key), its model and MAC. NoSonoffApp if the slot
+    key, its own (the LAN key), its model and MAC, and its uiid: where its
+    factory record has none, as one written before the firmware kept it
+    (the Dual R2's, on 3.4.1), -1, what 3.8.2 itself takes for the field
+    missing. NoSonoffApp if the slot
     holds no app, or its stores none of its records, that this reads."""
     app = flash[USER1:USER1 + SLOT_LIMIT]
     try:
@@ -369,7 +400,7 @@ def stub_device(flash: bytes) -> dict:
         raise NoSonoffApp(f"no Sonoff app with its stores in user1: {e}") from e
     return {"deviceid": factory["deviceid"], "apikey": settings["userApikey"],
             "devicekey": factory["factory_apikey"], "model": factory["device_model"],
-            "uiid": factory["uiid"], "staMac": factory["sta_mac"], "name": "ESP8266 (stub)"}
+            "uiid": factory.get("uiid", -1), "staMac": factory["sta_mac"], "name": "ESP8266 (stub)"}
 
 
 def nobodys(value: str) -> bool:
@@ -547,7 +578,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         app = Path(given["--app"]).read_bytes() if "--app" in given else \
             public_dump.fetched(release(kind).user1 if kind else PSF_USER1)
-        flash = built(public_dump.fetched(DONOR), app, made_up(instance), ca_pem=ca_pem)
+        flash = built(public_dump.fetched(donor(kind)), app, made_up(instance), ca_pem=ca_pem)
     out = Path(rest[0]) if rest else instance_out(instance)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(flash)

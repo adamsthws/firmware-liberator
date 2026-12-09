@@ -47,18 +47,6 @@
     "family": "esp8266",
     "what": "An inline Wi-Fi switch with one relay and no 433 MHz receiver."
   },
-  "sonoff-dualr2": {
-    "name": "Sonoff Dual R2",
-    "products": [
-      "DUALR2"
-    ],
-    "firmware_models": [
-      "PSF-B04-GL"
-    ],
-    "chip": "ESP8285",
-    "family": "esp8266",
-    "what": "A Wi-Fi switch with, going by its name, 2 channels."
-  },
   "sonoff-g1": {
     "name": "Sonoff G1",
     "products": [

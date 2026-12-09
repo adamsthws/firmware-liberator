@@ -427,8 +427,11 @@ class ButtonTests(unittest.TestCase):
     """Buttons and wall switches pressed while the firmware runs (emulator_buttons)."""
 
     def test_each_kinds_inputs_from_its_template(self):
-        self.assertEqual(board.inputs(S60), {"buttons": (9,), "switches": ()})
-        self.assertEqual(board.inputs(DUALR3), {"buttons": (0,), "switches": (32, 33)})
+        self.assertEqual(board.inputs(S60), {"buttons": (9,), "switches": (), "pushed": ()})
+        self.assertEqual(board.inputs(DUALR3), {"buttons": (0,), "switches": (32, 33), "pushed": ()})
+        # The Dual R2's header: switches in its template, push buttons (push_button_switches).
+        from tools.autoflash import kinds
+        self.assertEqual(board.inputs(kinds.SONOFF_DUALR2), {"buttons": (10,), "switches": (), "pushed": (0, 9)})
 
     def board(self, chip, kind, held=""):
         folder = tempfile.TemporaryDirectory()
