@@ -20,11 +20,15 @@
     {
       "text": "Round 2 review: one bug, fixed (8d17524d9): the Beken cloud stub found kinds with for_account, which turns down a kind its product model decides, so it presented the Orb Socket as an S61 with no offer; now cloud_stub.kind_of by firmware model, with tests. Proof on 8d17524d9: the tool converted Sonoff\u003eOpenBeken and Sonoff\u003eESPHome (exit 0) but the check failed both on the DHCP name: Sonoff's 1.0.4 on the Orb Socket asks as sonoffws01-\u003cMAC hex\u003e, not wlan0 as the S61's, which names.py alone knows for Beken. Fixer making the Sonoff name per kind.",
       "timestamp": "2026-12-09T00:53:10Z"
+    },
+    {
+      "text": "Proved on s60vm2 at fb3999883: emulator_check sonoff-ws01tpf-e passes all four ways with button and meter; by hand Sonoff\u003eOpenBeken\u003eSonoff and Sonoff\u003eESPHome\u003eSonoff both converted; --simulate-unknown-table stopped at stage 4 with nothing written; full suite 7773 OK. Sonoff name per kind (Kind.sonoff_name_prefix, sonoffws01-\u003cmac hex\u003e, format string in 1.0.4). Landed as Testers wanted: main de230c683.",
+      "timestamp": "2026-12-09T01:18:48Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "WS01TPF-E: Readout wanted, on the Beken route",
   "type": "task",
-  "updated_at": "2026-12-09T00:53:10Z"
+  "updated_at": "2026-12-09T01:18:48Z"
 }
