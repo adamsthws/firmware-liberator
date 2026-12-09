@@ -195,16 +195,31 @@ class MailTests(unittest.TestCase):
         code, out = mail_run(delivered(delivered=400, deliveryFailed=7),
                              suppressed(("hard_bounce", "2026-11-09T20:00:00Z")))
         self.assertEqual(code, 0, out)
-        self.assertIn("400 emails delivered, 7 bounced", out)
-        self.assertIn("1 for a hard bounce, 0 for a complaint", out)
+        self.assertIn("400 emails delivered, 7 deliveries failed or deferred, 1 bounced for good", out)
+        self.assertIn("Complaints in 2 days: 0", out)
 
-    def test_bounces_past_two_percent_fail(self):
-        code, out = mail_run(delivered(delivered=200, deliveryFailed=8))
+    def test_hard_bounces_past_two_percent_fail(self):
+        code, out = mail_run(delivered(delivered=100, deliveryFailed=3), suppressed(
+            ("hard_bounce", "2026-11-04T08:00:00Z"), ("hard_bounce", "2026-11-09T08:00:00Z"),
+            ("hard_bounce", "2026-11-09T09:00:00Z")))
         self.assertEqual(code, 1)
-        self.assertIn("8 of 208 emails in 7 days bounced (3.8%), past 2%", out)
+        self.assertIn("3 of 103 emails in 7 days bounced for good (2.9%), past 2%", out)
+
+    def test_deferrals_retried_are_no_bounce(self):
+        # Email Service's analytics count a delivery the receiving server
+        # deferred as failed, each time it is tried again: its bounce rate,
+        # 1.35% when they made 8%, counts only the hard bounces it suppresses.
+        code, out = mail_run(delivered(delivered=80, deliveryFailed=7),
+                             suppressed(("hard_bounce", "2026-11-07T08:00:00Z")))
+        self.assertEqual(code, 0, out)
+
+    def test_hard_bounces_older_than_the_days_are_not_counted(self):
+        code, _ = mail_run(delivered(delivered=20), suppressed(
+            ("hard_bounce", "2026-11-01T08:00:00Z"), ("hard_bounce", "2026-11-01T09:00:00Z")))
+        self.assertEqual(code, 0)
 
     def test_one_mistyped_address_among_few_emails_does_not_fail(self):
-        self.assertEqual(mail_run(delivered(delivered=3, deliveryFailed=4))[0], 0)
+        self.assertEqual(mail_run(delivered(delivered=3), suppressed(("hard_bounce", "2026-11-09T08:00:00Z")))[0], 0)
 
     def test_any_recent_complaint_fails_and_one_older_does_not(self):
         code, out = mail_run(delivered(delivered=10), suppressed(("complaint", "2026-11-09T08:00:00Z")))

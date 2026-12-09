@@ -330,7 +330,10 @@ When it fails:
 
 1. Look at the dashboard's Email Sending activity log, which has each bounce
    and its reason, and the suppression list, which names the address. The job
-   prints counts only, as CI's log is public.
+   prints counts only, as CI's log is public. It counts as bounces only the
+   hard bounces Email Service suppressed, as its own bounce rate does: a
+   delivery the receiving server deferred is logged as failed each time it is
+   tried again (Retrying), and is no bounce.
 2. Many bounces at once from mistyped or made-up addresses mean someone is
    giving them: lower `NOTIFY_SENDER_DAILY` or `NOTIFY_DAILY` until it stops.
 3. Nothing more for an address that bounced for good or complained:

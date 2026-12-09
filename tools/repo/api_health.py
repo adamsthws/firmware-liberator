@@ -24,12 +24,14 @@ analytics give is said in full.
 
 `mail` reads what came of the emails the API Worker sends (website/api/mail.js
 counts only what happens as it sends): from Email Service's analytics, how
-many of the last MAIL_DAYS' were delivered and how many bounced; from the
-account's suppression list, the addresses added since COMPLAINT_DAYS ago for
-a spam complaint or a hard bounce. It fails when the bounces pass
-BOUNCE_WARN, Cloudflare's own mark for a sender's good standing (once there
-are MIN_BOUNCES, so one mistyped address among few emails does not), or on
-any complaint: Email Service pauses an account's sending for poor
+many of the last MAIL_DAYS' were delivered and how many failed; from the
+account's suppression list, the addresses added for a hard bounce in those
+days and for a spam complaint since COMPLAINT_DAYS ago. It fails when the hard
+bounces pass BOUNCE_WARN, Cloudflare's own mark for a sender's good standing
+(once there are MIN_BOUNCES, so one mistyped address among few emails does
+not), or on any complaint. A failed delivery is no bounce: the analytics count
+each one a receiving server deferred and Email Service tried again, which its
+own bounce rate does not. Email Service pauses an account's sending for poor
 reputation. Counts only, as CI's log is public: never an address. With
 CLOUDFLARE_SETTINGS_CHECK_TOKEN, CI's, which needs the zone's Analytics Read
 and the account's Email Sending Read.
@@ -118,7 +120,7 @@ FREE = {"DeleteObject", "DeleteBucket", "AbortMultipartUpload"}
 MAIL_DAYS = 7
 COMPLAINT_DAYS = 2
 BOUNCE_WARN = 0.02
-MIN_BOUNCES = 5
+MIN_BOUNCES = 2
 SUPPRESSIONS_PAGE = 1000
 
 
@@ -367,7 +369,7 @@ query Mail($zone: string!, $start: Date!, $end: Date!) {
 
 
 def delivery(data: dict[str, Any]) -> dict[str, int]:
-    """The emails' count by status (delivered, deliveryFailed - a bounce - ...)."""
+    """The emails' count by status (delivered, deliveryFailed - a bounce or a deferral retried - ...)."""
     zones = data["viewer"]["zones"]
     if not zones:
         raise HealthError("the token sees no zone analytics: give it the zone's Analytics: Read")
@@ -396,18 +398,21 @@ def mail(now: dt.datetime) -> dict[str, int]:
     today = now.date()
     counts = delivery(graphql(MAIL_QUERY, {"zone": zones[0]["id"], "end": today.isoformat(),
                                            "start": (today - dt.timedelta(days=MAIL_DAYS)).isoformat()}))
-    since = (now - dt.timedelta(days=COMPLAINT_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    added = [row for row in suppressions(zones[0]["account"]["id"]) if str(row.get("created_at") or "") >= since]
-    return {"delivered": counts.get("delivered", 0), "bounced": counts.get("deliveryFailed", 0),
-            "complaints": sum(row.get("reason") == "complaint" for row in added),
-            "hard bounces suppressed": sum(row.get("reason") == "hard_bounce" for row in added)}
+    def since(days: int) -> str:
+        return (now - dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    listed = suppressions(zones[0]["account"]["id"])
+    return {"delivered": counts.get("delivered", 0), "failed": counts.get("deliveryFailed", 0),
+            "bounced": sum(row.get("reason") == "hard_bounce" and str(row.get("created_at") or "") >= since(MAIL_DAYS)
+                           for row in listed),
+            "complaints": sum(row.get("reason") == "complaint" and str(row.get("created_at") or "") >= since(COMPLAINT_DAYS)
+                              for row in listed)}
 
 
 def mail_problems(measures: dict[str, int]) -> list[str]:
     problems = []
     tried = measures["delivered"] + measures["bounced"]
     if measures["bounced"] >= MIN_BOUNCES and measures["bounced"] >= BOUNCE_WARN * tried:
-        problems.append(f"{measures['bounced']} of {tried} emails in {MAIL_DAYS} days bounced "
+        problems.append(f"{measures['bounced']} of {tried} emails in {MAIL_DAYS} days bounced for good "
                         f"({measures['bounced'] / tried:.1%}), past {BOUNCE_WARN:.0%}: .github/readouts.md says what to do")
     if measures["complaints"]:
         problems.append(f"{measures['complaints']} marked as spam in {COMPLAINT_DAYS} days: "
@@ -441,9 +446,9 @@ def main(argv: list[str] | None = None, now: dt.datetime | None = None) -> int:
             good = f"{API_URL} answers as deployed from this commit's website/api/ ({tree})."
         elif args == ["mail"]:
             measures = mail(now)
-            print(f"  In {MAIL_DAYS} days: {measures['delivered']:,} emails delivered, {measures['bounced']:,} bounced")
-            print(f"  Suppressed in {COMPLAINT_DAYS} days: {measures['hard bounces suppressed']:,} for a hard bounce, "
-                  f"{measures['complaints']:,} for a complaint")
+            print(f"  In {MAIL_DAYS} days: {measures['delivered']:,} emails delivered, {measures['failed']:,} "
+                  f"deliveries failed or deferred, {measures['bounced']:,} bounced for good")
+            print(f"  Complaints in {COMPLAINT_DAYS} days: {measures['complaints']:,}")
             problems = mail_problems(measures)
             good = "The API's emails bounce rarely, and drew no complaint."
         else:
