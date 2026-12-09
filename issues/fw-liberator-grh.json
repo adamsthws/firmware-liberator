@@ -48,11 +48,15 @@
     {
       "text": "2026-12-09: plan revised for the decisions (re-attached grh-plan.md): writes table from the routes' plans and LAYOUTS, checked against each fault-free run's flash.journal; erase:/program: cut kinds on commit sectors; brick windows judged EXPECTED-BRICK with their size reported; one cut per distinct write sequence; three user2 starts; seven commits, i1t.1 first. Estimates: full ~700 scenarios (~120 emulator-hours), quick ~570, gate small ~90.",
       "timestamp": "2026-12-09T10:15:06Z"
+    },
+    {
+      "text": "2026-12-09 maintainer's decisions on the revised plan: the attended ESP8266 engine is built inside grh (all 37 attended situations get ESP8266 cells, no family-wide reason). Follow-ups opened: fw-liberator-tem (bad images at L2/W2), fw-liberator-yvi (the seven shared fault families on the ESP8266). If Sonoff's firmware will not start from user2 in the emulator, the three user2 starts and their cuts move to their own issue (approved) rather than blocking grh. Plan being revised again for the attended engine.",
+      "timestamp": "2026-12-09T10:22:59Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-09T10:15:06Z"
+  "updated_at": "2026-12-09T10:22:59Z"
 }
