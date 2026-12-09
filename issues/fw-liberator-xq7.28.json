@@ -4,6 +4,7 @@
     "fw-liberator-xq7.26"
   ],
   "blocks": [],
+  "closed_at": "2026-12-09T01:18:48Z",
   "created": "2026-12-08T21:07:36Z",
   "description": "Its 1.0.4 update boots and comes online on a flash rebuilt from the public S61 dump (research: fw-liberator-xq7.24). A metering plug (bl0937b). Steps: pin its update file (public_copies.py, once a public copy exists, or as the readout holds it), a kind (BK7238, product WS01TPF-E, firmware model SN-BK7238-WS01-01) with status readout-wanted, a readout run in bekensim that leaves it on its Sonoff firmware, its page. Done when: its status is readout-wanted, proven in the emulator, with tests.",
   "id": "fw-liberator-xq7.28",
@@ -27,7 +28,7 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "WS01TPF-E: Readout wanted, on the Beken route",
   "type": "task",
   "updated_at": "2026-12-09T01:18:48Z"
