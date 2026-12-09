@@ -10,9 +10,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "Lead from uab (inferred, not proven): on the ESP8266 'factory?' is only the last line printed; the loop came from the chip-binding check run straight after it. The M5's symptom differs (both CPUs idle, no restart), so not the same mechanism, but the method carries over: trace from the 'factory?' print (--trace-pc, disassembly) to what the firmware reads next, and suspect anything tying the donor's stores to the chip (eFuse MAC, flash id, a missing factory partition) before pins or model numbers.",
+      "timestamp": "2026-12-09T00:54:02Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "Know what the M5 waits for after `factory?`, so its route can go on",
   "type": "research",
-  "updated_at": "2026-12-08T20:26:08Z"
+  "updated_at": "2026-12-09T00:54:02Z"
 }
