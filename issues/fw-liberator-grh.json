@@ -89,11 +89,15 @@
     {
       "text": "2026-12-09: fix round 1 done, tip 7dc70661b (14 signed, on main c0049a9e9). All 12 findings fixed: a cut leaving the device bricked ends BRICK/EXPECTED-BRICK/MISTIMED wherever it landed (end_if_bricked after every cut, once the cut's watch settles); keep_cut_off/end_if_bricked/finish share one deadline (start + RUN_LIMIT); check.fresh_flash shared by reset and the attended engine, a failed build ends 125; walked_by keeps the journal walk in fresh-start-only batches; 'suite' arming removed; coverage notes name fw-liberator-yvi. Extra pre-existing bug, own commit: the Beken attended engine ignored a failed fresh device start (now 125). Tests shown failing on the old tip. Unit 8011 OK. Review round 2 next.",
       "timestamp": "2026-12-09T17:19:51Z"
+    },
+    {
+      "text": "2026-12-09: review round 2 (Opus) on 7dc70661b: no bugs; round-1 fixes hold. 3 should-fix: a brick in a non-cut scenario (timed deviceoff, double, end-check) is never judged BRICK (Espressif judges it everywhere); a start that did not hold demotes only PASS to NOT-FIRED, so an EXPECTED-BRICK on a via-lite route that went direct counts as done; the ESP8266 attended engine ignores a failed fresh device start (S61's returns 125). 3 nits (KEEP_OFF comment wrong, unused prep(suite=) chain, OWN_NETWORK_SETTLE can overrun its deadline ~70 s). Findings attached (grh-review-2.md). Fix round 2 next.",
+      "timestamp": "2026-12-09T17:31:13Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-09T17:19:51Z"
+  "updated_at": "2026-12-09T17:31:13Z"
 }
