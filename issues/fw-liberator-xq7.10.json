@@ -30,11 +30,15 @@
     {
       "text": "Review fixed (879dab022 kind, 20f23ca49 'ESP8266 check: a conversion must keep the device's Sonoff identity', on main b06fb836c): uiid out of FACTORY_NEEDS; check.identity_problem fails a way whose report says identity_kept false or nothing (Beken's returns None); SONOFF_BUTTON keyed by firmware model; stale figures replaced by ESPHOME_OWN/ESPHOME_ROOM/DONORS; ESPHome gives header GPIO0→relay 1, GPIO9→relay 2, case GPIO10→relay 1 (rebuilt 2fe342f4…). emulator_check sonoff-dualr2 all five ways pass with identity_kept true; sonoff-s26 also passes the new identity judgement. Open: Tasmota cannot give two pins one button index (Pin() takes the first GPIO_KEY1), so its template still leaves the header free; options (a) Switch1/Switch2 on GPIO0/GPIO9 + SwitchMode 3 set by the tool, as motor.py already sets SwitchMode for the Dual R3; (b) Button1/2/3 with the case button on a relay that does not exist; (c) as now. Asking the user.",
       "timestamp": "2026-12-09T02:09:29Z"
+    },
+    {
+      "text": "User's decision: option (a). Tasmota template: GPIO0 Switch1, GPIO9 Switch2, GPIO10 Button1; the tool sets SwitchMode1 3 and SwitchMode2 3 after installing (as motor.py sets SwitchMode for the Dual R3), so Tasmota behaves as ESPHome and Sonoff's firmware.",
+      "timestamp": "2026-12-09T09:34:56Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "DUALR2: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-09T02:09:29Z"
+  "updated_at": "2026-12-09T09:34:56Z"
 }
