@@ -40,11 +40,15 @@
     {
       "text": "2026-12-09: plan attached (grh-plan.md). New ESP8266 suite module running through the Beken suite's runner; reuses EXPECTED-BRICK; gate test needs a not-ready family allowed; ~580 scenarios. Open questions put to the maintainer before building.",
       "timestamp": "2026-12-09T09:59:01Z"
+    },
+    {
+      "text": "2026-12-09 maintainer's decisions: (1) cut at every write now (each boot-parameter sector write and flag flip, the clear of 0x1000, app blocks, the first sector at 0x1000, sector 0's erase and pages, same on the way back), with the brick window judged EXPECTED-BRICK and measured; (2) fw-liberator-i1t.1 folded in as the first commit; (3) the S20 may be the ESP8266's gate device though no ESP8266 kind is ready (emulator only); (4) esp8266 joins suite_coverage.FAMILIES in this change. Defaults kept: the shared generator over the ESP8266's tables with list quick for routine runs; readout faults stay with fw-liberator-5z2. Plan being revised.",
+      "timestamp": "2026-12-09T10:03:58Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-09T09:59:01Z"
+  "updated_at": "2026-12-09T10:03:58Z"
 }
