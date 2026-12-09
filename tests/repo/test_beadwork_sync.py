@@ -332,6 +332,34 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(self.box.remote_tip(), self.box.tip(self.a))
         self.box.git(self.box.remote, "merge-base", "--is-ancestor", theirs, BRANCH)
 
+    def made_again(self):
+        """The remote's branch made again from A's tip, with no commit in
+        common with the one before (a history rewritten); B, a clone synced
+        before it."""
+        self.box.create(self.a, "one")
+        self.box.sync(self.a)
+        b = self.box.checkout("b")
+        self.assertEqual(self.box.sync(b).returncode, 0)
+        again = self.box.git(self.a, "commit-tree", "-m", "made again", f"{BRANCH}^{{tree}}")
+        self.box.git(self.a, "push", "-q", "--force", "origin", f"{again}:refs/heads/{BRANCH}")
+        return b, again
+
+    def test_a_remote_made_again_is_moved_on_to_where_nothing_is_lost(self):
+        b, again = self.made_again()
+        done = self.box.sync(b)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("made again", done.stdout)
+        self.assertEqual((self.box.tip(b), self.box.remote_tip()), (again, again))
+
+    def test_a_remote_made_again_is_not_merged_with_changes_it_may_lack(self):
+        b, again = self.made_again()
+        self.box.create(b, "from b")
+        mine = self.box.tip(b)
+        done = self.box.sync(b)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn(f"git update-ref refs/heads/{BRANCH} {again} {mine}", done.stdout)
+        self.assertEqual((self.box.tip(b), self.box.remote_tip()), (mine, again))
+
     def assert_blocked(self, done, remote_before, where=None):
         where = where or self.a
         self.assertNotEqual(done.returncode, 0)

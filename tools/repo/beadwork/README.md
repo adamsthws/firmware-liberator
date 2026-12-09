@@ -241,6 +241,11 @@ how) and, where the two differ:
 - **both have moved on**: runs bw's own sync to merge the two, or replay your
   changes on the remote's, with a `git` on its PATH that refuses to push
   (`no-push/git`), then scans and pushes the result itself.
+- **the remote's was made again** (its history rewritten, with no commit in
+  common with yours): moves your branch on to it where yours has nothing
+  beyond the remote's as last fetched; else changes nothing and says how to
+  put yours to the remote's, as bw's merge would replay every commit of yours
+  on it.
 
 bw makes every commit as `beadwork <beadwork@localhost>`, unsigned. So before
 it scans, the sync makes the commits it is about to push again as yours: by

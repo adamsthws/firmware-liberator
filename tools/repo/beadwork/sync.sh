@@ -306,6 +306,7 @@ attempt() {
         send ""
         return
     fi
+    seen=$(git rev-parse -q --verify "$tracking")   # the remote's, as last fetched
     git fetch -q --no-auto-maintenance "$remote" "+refs/heads/$BRANCH:$tracking" || return 1
     theirs=$(git rev-parse "$tracking")
     if [ "$sha" = "$theirs" ]; then
@@ -317,6 +318,23 @@ attempt() {
         sha=$theirs
         echo "fast-forwarded to $remote's"
         return 0
+    fi
+    if [ -z "$(git merge-base "$sha" "$theirs")" ]; then
+        # No commit in common: the remote's branch was made again, its history
+        # rewritten, and bw's merge would replay every commit of this one on
+        # it. Moved on to it where this one holds nothing it did not.
+        if [ "$sha" = "$seen" ]; then
+            git update-ref -m "bw sync: made again" "refs/heads/$BRANCH" "$theirs" "$sha" || return 1
+            sha=$theirs
+            echo "moved on to $remote's, made again"
+            return 0
+        fi
+        echo "bw sync: $remote's branch was made again, with no commit in common with yours, and yours has"
+        echo "changes it may not have:"
+        echo "  git log --format=%s ${seen:+$seen..}$sha"
+        echo "Make those again after putting your branch to $remote's, which drops them:"
+        echo "  git update-ref refs/heads/$BRANCH $theirs $sha"
+        return 1
     fi
     if ! git merge-base --is-ancestor "$theirs" "$sha"; then
         # Both have moved on: bw merges the two, or replays this branch's
