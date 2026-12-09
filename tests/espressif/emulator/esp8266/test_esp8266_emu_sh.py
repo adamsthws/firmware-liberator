@@ -335,6 +335,14 @@ class Esp8266EmuTests(unittest.TestCase):
         done = self.emu("flash", "--app", str(self.inside / "none.bin"))
         self.assertEqual(done.returncode, 2)
         self.assertIn("--app needs a Sonoff app's file", done.stderr)
+        # A readout's copy: its own app, whatever device is asked for.
+        done = self.emu("--instance", "2", "flash", "--readout", str(self.flash))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.runs()[-1], f"python3 -I {SCRIPT.parent}/flash.py --instance 2 --readout {self.flash} "
+                                          f"--trust-ca {ca}/ca.crt {ca.parent}/flash-2.bin")
+        done = self.emu("flash", "--readout", str(self.inside / "none.bin"))
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("--readout needs a readout's copy of the flash", done.stderr)
 
     def test_upgrade_offers_the_files_and_sends_the_command(self):
         one, two = self.inside / "one.bin", self.inside / "two.bin"
@@ -359,6 +367,8 @@ class Esp8266EmuTests(unittest.TestCase):
         done = self.emu()
         self.assertEqual(done.returncode, 2)
         self.assertIn("esp8266-emu.sh run [FLASH] [ARGS...]", done.stdout)
+        self.assertIn("esp8266-emu.sh flash --readout COPY [OUT]", done.stdout)
+        self.assertIn("flash.py --sealed-for COPY", done.stdout)   # the chip a copy starts on as it is
 
 
 @unittest.skipIf(shutil.which("bash") is None or shutil.which("git") is None, "no bash or git")

@@ -529,12 +529,25 @@ WHOLE_FLASH = {"espressif": 0x400000, "beken": 0x400000,
 CHECKS_OWN_HASH = ("espressif", "esp8266")
 
 
+def readout_files(data: bytes) -> dict[str, bytes]:
+    """Each file a readout.tar holds, by name, in its order; tarfile.TarError
+    or OSError where it is not a tar."""
+    with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+        return {member.name: tar.extractfile(member).read() for member in tar.getmembers() if member.isfile()}
+
+
+def readout_flash(files: dict[str, bytes]) -> bytes:
+    """The flash a readout keeps, of its files (readout_files): its
+    flash.bin.xz, decompressed. KeyError where it has none, lzma.LZMAError
+    where that is not xz."""
+    return lzma.decompress(files["flash.bin.xz"])
+
+
 def readout_problems(data: bytes, family: str) -> list[str]:
     """What a readout.tar lacks of a whole readout of a `family` device, as
     docs/readouts.md lists it, unsent from an unattended run: [] for none."""
     try:
-        with tarfile.open(fileobj=io.BytesIO(data)) as tar:
-            files = {member.name: tar.extractfile(member).read() for member in tar.getmembers() if member.isfile()}
+        files = readout_files(data)
     except (tarfile.TarError, OSError) as exc:
         return [f"not a tar: {exc}"]
     problems = [f"no {name}" for name in READOUT_FILES[family] if name not in files]
@@ -559,7 +572,7 @@ def readout_problems(data: bytes, family: str) -> list[str]:
     if family in CHECKS_OWN_HASH and flash.get("matches_device") is not True:
         problems.append("the flash read does not match the device's own hash")
     try:
-        size = len(lzma.decompress(files["flash.bin.xz"])) if "flash.bin.xz" in files else None
+        size = len(readout_flash(files)) if "flash.bin.xz" in files else None
     except lzma.LZMAError:
         return problems + ["flash.bin.xz is not xz"]
     if size is not None and (size != WHOLE_FLASH[family] or flash.get("size") != size):

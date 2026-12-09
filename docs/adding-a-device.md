@@ -103,7 +103,10 @@ or [beken-research.md](beken-research.md).
   [FlashDumps](https://github.com/openshwprojects/FlashDumps) has several, and
   an owner's [readout](readouts.md) is one. A dump has the device's real
   partition table, settings and factory data, so what you test is what the
-  device has.
+  device has. An ESP8266 device's readout starts Sonoff's firmware in the
+  ESP8266 emulator once made a device there (`esp8266-emu.sh flash
+  --readout`), as its seal names a chip of its own
+  ([why](emulator.md#using-it-esp8266)).
 - **Failing that, eWeLink's public update file for it.** It runs on another
   device's flash (a *donor*), which tests the firmware but not the device's own
   layout. Some firmware will not get far this way: see

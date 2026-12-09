@@ -4,9 +4,14 @@ the chip id XOR the flash chip's JEDEC id. Sonoff's firmware on the S20 spins
 at start where it does not match the chip it runs on, so a backup goes back
 only onto the chip it was read from.
 
-The emulator's flash builder makes the seal for its emulated chip
+Which flash chip a seal was made with is read one way (flash_id): its word
+XOR the chip id, a JEDEC id whose capacity byte is the flash's size. The
+emulator's flash builder makes the seal again for its emulated chip
 (tools/espressif/emulator/esp8266/flash.py, chip_sealed), and a readout's
-scrub for a made-up one (esp8266_scrub.py), each with with_word.
+scrub for the made-up MAC's chip with the device's own flash chip
+(esp8266_scrub.py), each with with_word: a scrubbed copy is sealed for a
+chip that is no real device's, so it starts Sonoff's firmware on that chip
+alone (flash.py sealed_for says which).
 """
 
 from __future__ import annotations
@@ -24,6 +29,18 @@ def chip_id(mac: str) -> int:
     """The chip id an ESP8266 reports (system_get_chip_id): its OTP MAC's last
     three bytes, the MAC as 12:34:56:ab:cd:ef."""
     return int.from_bytes(bytes.fromhex(mac.replace(":", "").replace("-", ""))[3:6], "big")
+
+
+def flash_id(sector: bytes, chip: int, size: int) -> int | None:
+    """The flash chip's JEDEC id the seal sector holds for chip id `chip`,
+    on a flash of `size` bytes; None where the word holds none for it - it
+    is 0 or erased, or what it holds with `chip` is no flash chip of that
+    size (its capacity byte, the third, is not log2 of `size`)."""
+    value = word(sector)
+    if value in (0, 0xFFFFFFFF):
+        return None
+    found = value ^ chip
+    return found if found >> 16 == (size - 1).bit_length() else None
 
 
 def binds(sector: bytes, chip: int, flash: int) -> bool:

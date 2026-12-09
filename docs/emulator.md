@@ -1149,6 +1149,7 @@ tools/espressif/emulator/esp8266/esp8266-emu.sh --instance 2 flash    # a second
 tools/espressif/emulator/esp8266/esp8266-emu.sh --instance 2 device   # it beside the first
 tools/espressif/emulator/esp8266/esp8266-emu.sh flash --app captures/s20-user1.bin   # another model's Sonoff app (an S20's 3.8.2) in place of the S26R2's
 tools/espressif/emulator/esp8266/esp8266-emu.sh run          # a flash booted on no network, its serial log on your terminal
+tools/espressif/emulator/esp8266/esp8266-emu.sh --instance 2 flash --readout captures/flash.bin   # a readout's copy made instance 2's device
 tools/espressif/emulator/esp8266/esp8266-emu.sh test         # the emulator's own unit tests
 tools/espressif/emulator/esp8266/esp8266-emu.sh stop
 ```
@@ -1201,10 +1202,22 @@ does both, the S20's still taking its app from `AUTOFLASH_ESP8266_EMU_APP`
 AUTOFLASH_ESP8266_EMU_APP=captures/s20-user1.bin .venv/bin/python -I tools/repo/emulator_check.py sonoff-s20
 ```
 
-It reads the device out and converts it to Tasmota and back to Sonoff's
-firmware on one emulator, and to ESPHome and back on another, pressing its
-button on each firmware it ends on
+It reads the device out, starts the copy that readout kept as it is, and
+converts the device to Tasmota and back to Sonoff's firmware on one
+emulator, and to ESPHome and back on another, pressing its button on each
+firmware it ends on
 ([how](../tools/espressif/emulator/esp8266/README.md#the-check-checkpy)).
+
+**A readout's copy.** The copy of an ESP8266 device's flash a readout keeps
+(its `flash.bin`) does not start Sonoff's firmware on the device it came
+from, nor on an instance's chip as it is: the scrub seals it for the
+made-up MAC's chip, as the
+[chip seal](espressif-research.md#the-chip-seal-esp8266) explains.
+`esp8266-emu.sh flash --readout COPY` makes it an instance's device, as the
+test flash is, keeping its own Sonoff app; `flash.py --sealed-for COPY`
+says which chip it starts on as it is, and `esp8266-emu.sh run COPY
+--otp-mac MAC` boots it on that chip, which works for a copy read in the
+emulator, whose flash chip is the emulated one.
 
 **Its Wi-Fi's security.** `esp8266-emu.sh --wifi-security KIND device` has
 the home access point advertise `mixed` (WPA2 and WPA3, which the device

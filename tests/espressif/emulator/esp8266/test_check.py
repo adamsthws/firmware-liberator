@@ -3,7 +3,11 @@ check (check_way), given the ESP8266 emulator's device."""
 
 import dataclasses
 import io
+import lzma
 import os
+import shutil
+import subprocess
+import tarfile
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -170,6 +174,99 @@ class RelayTests(unittest.TestCase):
             check.tasmota_settled("192.0.2.53")
         answers.assert_called_once_with(check.ANSWERS_WITHIN)
         asked.assert_not_called()
+
+
+def readout_tar(flash_bin: bytes) -> bytes:
+    """A readout.tar keeping `flash_bin` as a readout keeps it."""
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w") as tar:
+        for name, data in (("manifest.json", b"{}"), ("flash.bin.xz", lzma.compress(flash_bin))):
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return out.getvalue()
+
+
+# Sonoff's 3.8.2 starting on the S20 as the emulator shows it, cut short:
+# once on the chip its seal names, and over and over on another.
+LOADER = "SPI Flash Size & Map: 8Mbit(512KB+512KB)\njump to run user1 @ 1000\n\nSDK ver: 2.2.0(e563851)\n"
+STARTED = LOADER + "factory?\nfactory?\nfactory?\nmode : sta(12:34:56:ab:cd:ef) + softAP(16:34:56:ab:cd:ef)\nscandone\n"
+LOOPED = (LOADER + "factory?\nfactory?\nfactory?\n") * 3
+
+
+class CopyTests(unittest.TestCase):
+    """The readout's kept copy started as it is (copy_problem): a scrubbed
+    copy of the test flash, as a readout in the emulator keeps it."""
+
+    @classmethod
+    def setUpClass(cls):
+        from tests.espressif.emulator.esp8266.test_flash import APP, donor
+        from tools.espressif import esp8266_scrub
+        cls.copy = esp8266_scrub.scrub(flash.built(donor(), APP, flash.made_up(4)))[0]
+
+    def setUp(self):
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder)
+        self.emu, self.kept = folder, folder / "readout.tar"
+        self.instance = check.Instance(4)
+
+    def started(self, copy: bytes, serial: str = STARTED, status: int = 0, kept: bool = True):
+        if kept:
+            self.kept.write_bytes(readout_tar(copy))
+        seen = {}
+
+        def run(command, **kwargs):
+            seen.update(command=command, env=kwargs["env"], there=Path(command[-3]).is_file())
+            if status is None:
+                raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+            return subprocess.CompletedProcess(command, status, serial, "bekensim said why")
+        with mock.patch.object(check, "EMU", self.emu), \
+                mock.patch.object(check.fault_suite, "kept_readout", return_value=self.kept if kept else None), \
+                mock.patch.object(check.subprocess, "run", side_effect=run), \
+                mock.patch.object(self.instance, "stop") as stopped:
+            problem = check.copy_problem(self.instance)
+        self.assertEqual(list(self.emu.glob("readout-copy-*")), [], "the copy is deleted")
+        return problem, seen, stopped
+
+    def test_it_boots_on_the_chip_its_seal_names_and_starts_once(self):
+        problem, seen, _ = self.started(self.copy)
+        self.assertIsNone(problem)
+        self.assertEqual(seen["command"], [str(check.ESP8266_EMU), "--instance", "4", "run",
+                                           str(self.emu / "readout-copy-4.bin"), "--otp-mac", "12:34:56:ab:cd:ef"])
+        self.assertTrue(seen["there"], "the copy is written before it runs")
+        self.assertEqual(seen["env"]["EMU_MAX_INSNS"], str(check.COPY_INSNS))
+
+    def test_restarts_or_no_wifi_or_another_slot_fail(self):
+        for serial, said in ((LOOPED, "restarted 2 times as Sonoff's firmware started (its chip seal?)"),
+                             (LOADER + "factory?\n", "never put its Wi-Fi up as 12:34:56:ab:cd:ef"),
+                             (STARTED.replace("sta(12:34:56:ab:cd:ef)", "sta(12:34:56:e3:8e:04)"),
+                              "never put its Wi-Fi up as 12:34:56:ab:cd:ef"),
+                             (STARTED.replace("user1 @ 1000", "user2 @ 81000"), "started user2, not Sonoff's app"),
+                             ("", "boot.bin started no app")):
+            with self.subTest(said=said):
+                self.assertIn(said, self.started(self.copy, serial)[0])
+
+    def test_a_copy_sealed_for_another_chip_is_never_booted(self):
+        from tools.espressif import esp8266_seal
+        for word, said in ((esp8266_seal.chip_id("12:34:56:ab:cd:ef") ^ 0x144051,
+                            "sealed for 12:34:56:ab:cd:ef with flash chip 0x144051, not 12:34:56:ab:cd:ef with "
+                            "the emulated one (0x1440ef)"),
+                           (0, "starts on no chip: its chip seal holds no flash chip's id")):
+            other = bytearray(self.copy)
+            other[esp8266_seal.AT:esp8266_seal.AT + 0x1000] = esp8266_seal.with_word(
+                self.copy[esp8266_seal.AT:esp8266_seal.AT + 0x1000], word)
+            with self.subTest(said=said):
+                problem, seen, _ = self.started(bytes(other))
+                self.assertIn(said, problem)
+                self.assertEqual(seen, {})
+
+    def test_a_run_that_fails_or_never_ends_or_no_readout_kept(self):
+        problem, _, _ = self.started(self.copy, status=125)
+        self.assertEqual(problem, "the kept copy's run ended with exit status 125: bekensim said why")
+        problem, _, stopped = self.started(self.copy, status=None)
+        self.assertIn("had not ended after", problem)
+        stopped.assert_called_once_with()
+        self.assertEqual(self.started(self.copy, kept=False)[0], "no readout kept to start")
 
 
 class DeviceTests(unittest.TestCase):

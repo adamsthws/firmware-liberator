@@ -29,6 +29,9 @@ ACCOUNT = emulator_flash.account_key(IDENTITY)
 # A stale copy of the settings, marked gone, from a network before.
 OLD_SSID, OLD_PASSWORD = "older-network", "older-made-up-password"
 FLASH_ID = emulator_flash.EMULATED_FLASH_ID
+# Another 1 MB flash chip's JEDEC id, as a real device's seal may hold: not
+# the emulated flash's.
+OTHER_FLASH_ID = 0x144051
 
 
 def device() -> bytes:
@@ -169,6 +172,51 @@ class ScrubTests(unittest.TestCase):
         user2 = esp8266_boot.layout(self.before).user2
         for at, size in ((0, 0x1000), (esp8266_boot.USER1, len(APP)), (user2, len(ea_image()))):
             self.assertEqual(self.after[at:at + size], self.before[at:at + size])
+
+    def test_the_copy_is_sealed_for_the_chip_it_names_throughout(self):
+        # What Sonoff's firmware reads as it starts names one chip, the
+        # made-up MAC's with the device's flash chip: the copy starts there.
+        made = bytes.fromhex(scrub.MADE_UP_MAC.replace(":", ""))
+        self.assertEqual(emulator_flash.sealed_for(self.after), (made, FLASH_ID))
+        for at in esp8266_boot.layout(self.after).params:
+            self.assertEqual(self.after[at + esp8266_boot.PARAMS_STATION_MAC:at + esp8266_boot.PARAMS_STATION_MAC + 6],
+                             made)
+        for at in stores.FACTORY:
+            self.assertEqual(stores.read(self.after[at:at + stores.SECTOR], KEY)["sta_mac"], scrub.MADE_UP_MAC)
+
+    def test_the_copy_is_made_an_emulated_device(self):
+        # A real device's copy keeps its own flash chip in its seal, which the
+        # emulator's is not: made a device, it is sealed for the instance's chip.
+        real = bytearray(self.after)
+        real[esp8266_seal.AT:esp8266_seal.AT + 0x1000] = esp8266_seal.with_word(
+            self.after[esp8266_seal.AT:esp8266_seal.AT + 0x1000], esp8266_seal.chip_id(scrub.MADE_UP_MAC) ^ OTHER_FLASH_ID)
+        self.assertEqual(emulator_flash.sealed_for(bytes(real))[1], OTHER_FLASH_ID)
+        # The made-up MAC as text where the scrub left it, in the factory record's own case: nobody's.
+        text = bytearray(self.after)
+        text[0x7A300:0x7A300 + len(scrub.MADE_UP_MAC)] = scrub.MADE_UP_MAC.encode()
+        for copy in (self.after, bytes(real), bytes(text)):
+            with self.subTest(flash_id=emulator_flash.sealed_for(copy)[1]):
+                device = emulator_flash.from_readout(copy, emulator_flash.made_up(8))
+                self.assertEqual(emulator_flash.sealed_for(device), (emulator_flash.made_up_mac(8), FLASH_ID))
+                self.assertEqual(emulator_flash.stub_device(device)["staMac"], emulator_flash.made_up(8).mac)
+                app = emulator_flash.readout_app(copy)   # its own, whole
+                self.assertEqual(app, copy[esp8266_boot.USER1:esp8266_boot.USER1 + len(app)])
+                self.assertEqual(device[esp8266_boot.USER1:esp8266_boot.USER1 + len(app)], app)
+                user2 = esp8266_boot.layout(copy).user2
+                self.assertEqual(device[user2:user2 + len(ea_image())], copy[user2:user2 + len(ea_image())])
+
+    def test_a_copy_sealed_for_no_chip_or_with_no_sonoff_app_is_not_made_a_device(self):
+        zeroed = bytearray(self.after)
+        zeroed[esp8266_seal.AT:esp8266_seal.AT + 0x1000] = esp8266_seal.with_word(
+            self.after[esp8266_seal.AT:esp8266_seal.AT + 0x1000], 0)
+        with self.assertRaisesRegex(ValueError, "chip seal holds no flash chip's id for its MAC, 12:34:56:ab:cd:ef"):
+            emulator_flash.sealed_for(bytes(zeroed))
+        with self.assertRaisesRegex(SystemExit, "sealed for no chip"):
+            emulator_flash.from_readout(bytes(zeroed))
+        converted = bytearray(self.after)
+        converted[esp8266_boot.USER1:esp8266_boot.USER1 + len(APP)] = b"\xff" * len(APP)
+        with self.assertRaisesRegex(SystemExit, "holds no Sonoff app in user1"):
+            emulator_flash.from_readout(bytes(converted))
 
     def test_a_seal_that_does_not_decode_has_its_word_zeroed(self):
         odd = bytearray(self.before)

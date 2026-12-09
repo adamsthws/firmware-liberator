@@ -42,6 +42,25 @@ makes it the local stub's device instead (tools/ewelink/stub_cloud): it
 trusts CA, an RSA one of make_ca.py's, in place of eWeLink's, and dials the
 stub's dispatch name (make_ca.DISP_HOST).
 
+    python3 tools/espressif/emulator/esp8266/flash.py [--instance N] --readout COPY [--trust-ca CA] [OUT]
+
+makes a readout's copy (a readout.tar's flash.bin, esp8266_scrub.py's) the
+device in place of the donor (from_readout): its own Sonoff app kept in
+user1, and its MAC, chip seal and stores made instance N's as the donor's
+are. The copy is sealed for a chip of its own - the made-up MAC's, with the
+device's flash chip - which is not the instance's: Sonoff's firmware starts
+on it only made so. The rest of its flash, its user2 slot and boot choice,
+stays as the copy holds it. --app and --device are not given with it.
+
+    python3 tools/espressif/emulator/esp8266/flash.py --sealed-for FLASH
+
+prints the chip a Sonoff flash starts on (sealed_for): first the MAC the
+chip's OTP must hold (esp8266-emu.sh run FLASH --otp-mac MAC), then the
+JEDEC id of the flash chip its seal was made with, which must be the
+emulated flash's (EMULATED_FLASH_ID) for it to start in the emulator as it
+is: a copy read in the emulator does, one read from a real device starts
+only made a device (--readout). It exits 1 for a flash sealed for no chip.
+
     python3 tools/espressif/emulator/esp8266/flash.py --home-wifi
 
 prints that home Wi-Fi, its name and password a line each, for the
@@ -76,7 +95,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT))
 
-from tools.autoflash import kinds, names, records  # noqa: E402
+from tools.autoflash import anonymise, kinds, names, records  # noqa: E402
 from tools.espressif.emulator import public_dump, rewrite_nvs  # noqa: E402
 from tools.espressif import esp8266_boot, esp8266_image, esp8266_seal, esp8266_stores as stores  # noqa: E402
 
@@ -207,8 +226,7 @@ def chip_sealed(flash: bytes, old: bytes, mac: bytes) -> bytes:
     (MAC `old`) and its flash, a 1 MB one's (0x14xxxx): the rest of the
     sector, filler, kept."""
     seal = flash[esp8266_seal.AT:esp8266_seal.AT + stores.SECTOR]
-    word = esp8266_seal.word(seal)
-    if word >> 24 or (word ^ esp8266_seal.chip_id(old.hex())) >> 16 != EMULATED_FLASH_ID >> 16:
+    if esp8266_seal.flash_id(seal, esp8266_seal.chip_id(old.hex()), len(flash)) is None:
         raise SystemExit("the donor's chip seal is not where flash.py expects it: not anonymised")
     sealed = esp8266_seal.with_word(seal, esp8266_seal.chip_id(mac.hex()) ^ EMULATED_FLASH_ID)
     return flash[:esp8266_seal.AT] + sealed + flash[esp8266_seal.AT + stores.SECTOR:]
@@ -219,15 +237,50 @@ def app_models(app: bytes) -> list[str]:
     return [found.decode() for found in MODEL.findall(app)]
 
 
-def donor_mac(flash: bytes) -> bytes:
-    """The donor's MAC, read from its SDK parameters, and checked against the
-    access point's name the SDK made from it."""
+def params_mac(flash: bytes) -> bytes | None:
+    """The station MAC the flash's live SDK parameters hold, checked against
+    the access point's name the SDK made from it; None where they hold none so."""
     at = esp8266_boot.live_params(flash)
     mac = flash[at + esp8266_boot.PARAMS_STATION_MAC:at + esp8266_boot.PARAMS_STATION_MAC + 6]
     name = AP_SSID.match(flash, at + esp8266_boot.PARAMS_AP_SSID)
     if mac[0] & 1 or not name or bytes.fromhex(name.group(1).decode()) != mac[3:]:
+        return None
+    return mac
+
+
+def donor_mac(flash: bytes) -> bytes:
+    """The donor's MAC, from its SDK parameters (params_mac)."""
+    mac = params_mac(flash)
+    if mac is None:
         raise SystemExit("the donor's SDK parameters are not where flash.py expects them: not anonymised")
     return mac
+
+
+def sealed_for(flash: bytes) -> tuple[bytes, int]:
+    """The chip a Sonoff flash starts on, as its app checks at start
+    (docs/espressif-research.md, "The chip seal (ESP8266)"): the MAC its SDK
+    parameters hold (params_mac), which the chip's OTP must hold too, and the
+    JEDEC id of the flash chip its seal was made with for that MAC
+    (esp8266_seal.flash_id). ValueError where it is sealed for no such chip:
+    Sonoff's firmware on it starts on none."""
+    if len(flash) != FLASH_SIZE:
+        raise ValueError(f"{len(flash)} bytes, not a 1 MB flash")
+    try:
+        mac = params_mac(flash)
+    except ValueError as e:
+        raise ValueError(f"no SDK parameters: {e}") from e
+    if mac is None:
+        raise ValueError("its SDK parameters hold no MAC with the access point's name made from it")
+    found = esp8266_seal.flash_id(flash[esp8266_seal.AT:esp8266_seal.AT + stores.SECTOR],
+                                  esp8266_seal.chip_id(mac.hex()), len(flash))
+    if found is None:
+        raise ValueError(f"its chip seal holds no flash chip's id for its MAC, {mac_text(mac)}")
+    return mac, found
+
+
+def mac_text(mac: bytes) -> str:
+    """`mac` as 12:34:56:ab:cd:ef."""
+    return mac.hex(":")
 
 
 def default_network(mac: bytes) -> bytes:
@@ -314,12 +367,21 @@ def stub_device(flash: bytes) -> dict:
             "uiid": factory["uiid"], "staMac": factory["sta_mac"], "name": "ESP8266 (stub)"}
 
 
+def nobodys(value: str) -> bool:
+    """Whether a value of the donor's stores is nobody's: one a readout's
+    scrub made up (anonymise.made_up, and MADE_UP_MAC and its soft AP's), so
+    the copies of it the scrub left elsewhere in a readout's copy name no one."""
+    made = anonymise.mac_bytes(anonymise.MADE_UP_MAC)
+    return value == anonymise.made_up(value) or anonymise.mac_bytes(value) in (made, bytes([made[0] | 2]) + made[1:])
+
+
 def with_stores(flash: bytes, app: bytes, identity: Identity,
                 dispatch: tuple[str, int] = rewrite_nvs.DISPATCH) -> bytes:
     """The donor's stores with its identity made up, the home Wi-Fi and the
     `dispatch` address in its settings: both copies of each, as the firmware
     writes them. Its factory record names a model the app names, the first,
-    where it names others."""
+    where it names others. Refused where a copy of a value it replaced is
+    left anywhere in the flash, but one that is nobody's (nobodys)."""
     key = stores.find_key(app, stores.current(flash, stores.SETTINGS))
     settings = stores.read(stores.current(flash, stores.SETTINGS), key)
     factory = stores.read(stores.current(flash, stores.FACTORY), key)
@@ -348,6 +410,8 @@ def with_stores(flash: bytes, app: bytes, identity: Identity,
     for at in stores.FACTORY:
         out[at:at + stores.SECTOR] = stores.written(factory, key)
     for old in replaced:
+        if nobodys(old):
+            continue
         if old.encode() in out or old.encode().hex().encode() in out:
             raise SystemExit("a copy of the donor's identity is left in the flash: not written")
     return bytes(out)
@@ -356,7 +420,9 @@ def with_stores(flash: bytes, app: bytes, identity: Identity,
 def built(donor: bytes, user1: bytes, identity: Identity | None = None, ca_pem: bytes | None = None) -> bytes:
     """The donor's flash with `user1` in its user1 slot, the rest of the slot
     erased, its identity made up and its home Wi-Fi the emulator's; with
-    `ca_pem`, the stub's device, trusting that CA."""
+    `ca_pem`, the stub's device, trusting that CA. The rest of the flash is
+    the donor's: what its user2 slot holds, and which slot its boot
+    parameter starts."""
     identity = identity or made_up()
     dispatch = rewrite_nvs.DISPATCH
     if ca_pem is not None:
@@ -372,6 +438,34 @@ def built(donor: bytes, user1: bytes, identity: Identity | None = None, ca_pem: 
         flash[CA_SECTOR:CA_SECTOR + stores.SECTOR] = ca_sector(user1)
     return with_stores(anonymised(bytes(flash), bytes.fromhex(identity.mac.replace(":", ""))), user1, identity,
                        dispatch)
+
+
+def readout_app(copy: bytes) -> bytes:
+    """The Sonoff app a readout's copy holds in its user1 slot, whole, its
+    stores read under its key (stub_device): what --readout keeps. Refused
+    where there is none: a copy read on user2, or of a device converted."""
+    try:
+        stub_device(copy)
+        return copy[USER1:USER1 + esp8266_image.ea_size(copy, USER1)]
+    except (NoSonoffApp, ValueError) as e:
+        raise SystemExit(f"the readout's copy holds no Sonoff app in user1 to start ({e})") from e
+
+
+def from_readout(copy: bytes, identity: Identity | None = None, ca_pem: bytes | None = None) -> bytes:
+    """A readout's copy (esp8266_scrub.py's, a readout.tar's flash.bin)
+    made a device of emulator instance N, as built makes the public donor
+    one: its own Sonoff app kept (readout_app), its MAC, its chip seal and
+    its stores made the instance's, on the emulator's Wi-Fi. Its seal names
+    the made-up MAC's chip and the device's own flash chip, which the
+    emulator's flash is not unless the copy was read in the emulator: so it
+    starts there only made again so. Refused where it is sealed for no chip
+    (sealed_for)."""
+    try:
+        sealed_for(copy)
+    except ValueError as e:
+        raise SystemExit(f"the readout's copy is sealed for no chip ({e}): Sonoff's firmware on it starts on none") \
+            from e
+    return built(copy, readout_app(copy), identity, ca_pem)
 
 
 def options(args: list[str], names: tuple[str, ...]) -> tuple[dict[str, str], list[str]] | None:
@@ -423,23 +517,33 @@ def main(argv: list[str] | None = None) -> int:
                 device["productModel"] = kind.example_product_model
             print(json.dumps(device))
             return 0
-    parsed = options(args, ("--instance", "--device", "--app", "--trust-ca"))
+    if len(args) == 2 and args[0] == "--sealed-for" and not args[1].startswith("-"):
+        try:
+            mac, flash_id = sealed_for(Path(args[1]).read_bytes())
+        except (OSError, ValueError) as e:
+            print(f"{args[1]}: {e}", file=sys.stderr)
+            return 1
+        print(f"{mac_text(mac)}\n0x{flash_id:06x}")
+        return 0
+    parsed = options(args, ("--instance", "--device", "--app", "--readout", "--trust-ca"))
     # What is left is OUT alone. An option there is a mistake, never the name
-    # of the flash to write.
+    # of the flash to write. A readout's copy keeps its own app: no other is given.
     kind = kinds.find(parsed[0].get("--device")) if parsed else None
     if not parsed or len(parsed[1]) > 1 or instance_of(parsed[0]) is None \
-            or ("--device" in parsed[0] and kind is None):
+            or ("--device" in parsed[0] and kind is None) \
+            or ("--readout" in parsed[0] and ("--app" in parsed[0] or "--device" in parsed[0])):
         print(__doc__, file=sys.stderr)
         return 2
     given, rest = parsed
     instance = instance_of(given)
     ca_pem = Path(given["--trust-ca"]).read_bytes() if "--trust-ca" in given else None
-    if "--app" in given:
-        app = Path(given["--app"]).read_bytes()
+    if "--readout" in given:
+        flash = from_readout(Path(given["--readout"]).read_bytes(), made_up(instance), ca_pem)
     else:
-        app = public_dump.fetched(release(kind).user1 if kind else STOCK_USER1)
+        app = Path(given["--app"]).read_bytes() if "--app" in given else \
+            public_dump.fetched(release(kind).user1 if kind else STOCK_USER1)
+        flash = built(public_dump.fetched(DONOR), app, made_up(instance), ca_pem=ca_pem)
     out = Path(rest[0]) if rest else instance_out(instance)
-    flash = built(public_dump.fetched(DONOR), app, made_up(instance), ca_pem=ca_pem)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(flash)
     print(out)

@@ -123,6 +123,16 @@ devices'. Nothing of Sonoff's or of the donor's is in this repository:
 - **It starts as a device paired and online would:** its settings name the
   emulator's home Wi-Fi, an account (`flash.account_key`), and a dispatch
   address, not the donor's network, and not none.
+- **A readout's copy** can be the device in place of the donor
+  (`flash.py --readout COPY`, `esp8266-emu.sh flash --readout COPY`): its own
+  Sonoff app kept in user1, its MAC, chip seal and stores made the
+  instance's as the donor's are, the rest of its flash - its user2 slot, its
+  boot choice - as the copy holds it. Its scrub sealed it for the made-up
+  MAC's chip with the device's own flash chip, so as it is it starts only on
+  a chip whose OTP holds that MAC, and only where its flash chip is
+  bekensim's, as a copy read in the emulator's is: `flash.py --sealed-for
+  COPY` says which chip, and `esp8266-emu.sh run COPY --otp-mac MAC` boots it
+  on that chip ([why](../../../../docs/espressif-research.md#the-chip-seal-esp8266)).
 - **It trusts the stub** (`--trust-ca`, as `esp8266-emu.sh flash` builds it):
   the stub's CA in place of eWeLink's, in the app's CA slot and the
   firmware's copy at `0x7F000`, the app sealed again, and the stub's dispatch
@@ -145,6 +155,8 @@ On the patches as they are now (26 November 2026):
 | An ESP8266_RTOS_SDK v3.4 HTTP server, on bekensim's built-in network | answers `GET /hello` with `200 OK` |
 | The S20's own 3.8.2, its emulator check (`emulator_check.py sonoff-s20`, a computer on its Wi-Fi running the tool) | converted to ESPHome and back to Sonoff's, and to Tasmota and back, each at its first run, its button switching its relay on every firmware it ends on (2 December 2026); run whole again with the device read out first, each way passing, its exit status 0 (8 December 2026) |
 | The S26's and the SV's 3.8.2, the S20's as FlashDumps publishes it for the S26R1 and SV, their account naming product `S26` or `SV`: their emulator checks (`emulator_check.py sonoff-s26`, `sonoff-sv`) | each check run whole (8 December 2026): the device read out first, then converted to Tasmota and back on one emulator and to ESPHome and back on another, as the S20's, each way passing, its button switching its relay on every firmware it ends on; the readout way as it ran ([S26](../../../../devices/sonoff-s26/research.md#in-the-emulator), [SV](../../../../devices/sonoff-sv/research.md#in-the-emulator)) |
+| The S20's 3.8.2 on the test flash, put through the readout's scrub (`esp8266_scrub.py`) | byte for byte on the instance's chip: restarts after `factory?` over and over, its chip seal naming another chip; on a chip with the made-up MAC (`run --otp-mac`): starts once and puts its Wi-Fi up as that MAC; made the instance's device (`flash --readout`): starts on the instance's chip (8 and 9 December 2026) |
+| The S20's, the S26's and the SV's emulator checks, with the readout's kept copy started on the chip it is sealed for (`copy_problem`) | each check run whole (9 December 2026), the S20 on its own 3.8.2: the readout way, the Tasmota way and the ESPHome way each passing (10 results, none failing), the kept copy starting once and reaching `mode : sta` as the made-up MAC, the exit status 0; with the scrub's seal made to keep the device's word the step failed (`the kept copy starts on no chip`), and with that test left out, on its restarting twice (`the kept copy restarted 2 times as Sonoff's firmware started`) |
 | This project's helper 5.0.0, sent the S26R2 as `esp8266-emu.sh upgrade` sends an update (`helper_check.py`) | starts from user2, joins the home Wi-Fi 3.8.2 saved; with the router off raises its own network after its window, tries the home network again only once the station has left it, a whole retry period's time later and more, and joins it with the router back, surveying its one access point once for that try (1 December 2026) |
 
 The emulated CPU runs about 11 million instructions a second on one core of
@@ -165,7 +177,14 @@ must end with no failure, the readout it kept be whole, as
 device's own), and recorded as the kind the device is, and the device come
 back online on Sonoff's firmware by itself: its own WebSocket at the stub
 (the stub's `role: device` line), never the app's one the run opens there to
-send the installer. Then each way (`CHECK_WAYS`)
+send the installer. With the device then off, the copy that readout kept
+(its `flash.bin`, as the scrub left it) is started as it is
+(`copy_problem`): sealed for the made-up MAC's chip and the emulated flash
+(`flash.sealed_for`), it is booted on that chip on the device's own
+emulator (`run --otp-mac`, `COPY_INSNS` long), and must start Sonoff's app
+in user1 once and put its Wi-Fi up as that MAC; restarting there is the
+scrub's seal gone wrong. Only this family's check has the step: only
+Sonoff's ESP8266 firmware binds its flash to its chip. Then each way (`CHECK_WAYS`)
 converts the device from Sonoff's firmware, then back to Sonoff's, each run
 judged by the names the device asked its router for and the networks it put
 out, as every suite judges them (`Instance.name_problems`), and by its
@@ -246,6 +265,10 @@ starts: they hold Sonoff's app.
   `--gpio-input`) and lets a button go to high, as the board's resistor
   does; `esp8266-emu.sh run` has no such board, so a press there is `gpio 0
   0` then `gpio 0 1`.
+- **Its flash answers one JEDEC id**, a 1 MB Winbond's
+  (`flash.EMULATED_FLASH_ID`), so a copy read from a real device, whose chip
+  seal holds its own flash chip's, has its seal made again
+  (`flash --readout`) before Sonoff's firmware starts on it here.
 - **The donor's own network** (its `sapSsid`) is raised only in pairing
   mode, which the test flash does not start in.
 - **No update file of ours is built here yet.** The RTOS station above was

@@ -1643,10 +1643,11 @@ class CheckTests(unittest.TestCase):
         self.assertEqual({call.kwargs["device"] for call in recorded.call_args_list}, {"sonoff-s20"})
         self.assertIn("PASS  tasmota>sonoff, its button: each press switched its relay", out.getvalue())
 
-    def readout_way(self, kept, read_as, exit_status=0, online=True):
+    def readout_way(self, kept, read_as, exit_status=0, online=True, copy=None):
         """check_way's readout of the ESP8266 emulator's S20: readout_problems
         finding `kept`, the run recording the kind `read_as` and ending with
-        `exit_status`, the device then `online` on Sonoff's firmware or not."""
+        `exit_status`, the device then `online` on Sonoff's firmware or not,
+        and its suite's copy_problem `copy` (none found wrong by default)."""
         import io
         import types
         from contextlib import redirect_stdout
@@ -1664,7 +1665,7 @@ class CheckTests(unittest.TestCase):
                 Instance=mock.Mock(return_value=device), OUT=Path(tmp), STATS_DEVICE=kinds.SONOFF_S20,
                 meter_demand=mock.Mock(return_value=None),
                 board_inputs=lambda kind: {"buttons": (0,), "switches": ()},
-                inputs_problem=mock.Mock(return_value=None))
+                inputs_problem=mock.Mock(return_value=None), copy_problem=copy or mock.Mock(return_value=None))
             status = fault_suite.check_way(5, ("sonoff>readout",), suite=suite)
             self.assertEqual(device.tool.call_args_list,
                              [mock.call("readout", Path(tmp, "check-sonoff-readout.log"), new=True)])
@@ -1682,6 +1683,21 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(device.start.call_args_list, [mock.call("sonoff")] * 2)
         suite.inputs_problem.assert_called_once_with(device, "sonoff")
         self.assertEqual(said, "PASS  sonoff>readout\nPASS  sonoff>readout, its button: each press switched its relay\n")
+
+    def test_a_readout_ways_kept_copy_is_judged_with_the_device_off(self):
+        # The ESP8266's (check.py copy_problem): between the device's stop and its start again.
+        self.assertIsNone(fault_suite.copy_problem(mock.Mock()), "a Beken copy is not bound to its chip")
+        seen = []   # how often the device was stopped and started as its copy ran
+        copy = mock.Mock(side_effect=lambda device: seen.append((device.stop.call_count, device.start.call_count)))
+        status, said, device, _ = self.readout_way([], "sonoff-s20", copy=copy)
+        self.assertEqual(status, 0, said)
+        copy.assert_called_once_with(device)
+        self.assertEqual(seen, [(1, 1)])
+        self.assertNotIn("its kept copy", said)   # nothing wrong with it
+        status, said, device, _ = self.readout_way([], "sonoff-s20", copy=mock.Mock(return_value="it looped"))
+        self.assertEqual(status, 1)
+        self.assertTrue(said.endswith("FAIL  sonoff>readout, its kept copy: it looped\n"), said)
+        device.start.assert_called_once_with("sonoff")   # not again
 
     def test_a_readout_way_fails_on_a_readout_lacking_kept_none_or_read_as_another_device(self):
         for kept, read_as, why in ((["no info.txt"], "sonoff-s20", "no info.txt"),

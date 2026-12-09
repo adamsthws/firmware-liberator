@@ -404,6 +404,32 @@ class MainTests(unittest.TestCase):
             with mock.patch("sys.stderr"):
                 self.assertEqual(flash.main(["--trust-ca"]), 2)
 
+    def test_it_makes_a_readouts_copy_an_instances_device_fetching_nothing(self):
+        from tools.espressif import esp8266_scrub
+        copy = esp8266_scrub.scrub(flash.built(donor(), APP, flash.made_up(7)))[0]
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(flash.public_dump, "fetched", side_effect=AssertionError("fetched")), \
+                mock.patch("sys.stdout"):
+            path, out = Path(directory) / "copy.bin", Path(directory) / "device.bin"
+            path.write_bytes(copy)
+            self.assertEqual(flash.main(["--instance", "3", "--readout", str(path), str(out)]), 0)
+            self.assertEqual(out.read_bytes(), flash.from_readout(copy, flash.made_up(3)))
+            self.assertEqual(flash.sealed_for(out.read_bytes()), (flash.made_up_mac(3), flash.EMULATED_FLASH_ID))
+
+    def test_it_says_which_chip_a_flash_is_sealed_for(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch("builtins.print") as printed:
+            path = Path(directory) / "flash.bin"
+            path.write_bytes(flash.built(donor(), APP, flash.made_up(5)))
+            self.assertEqual(flash.main(["--sealed-for", str(path)]), 0)
+            printed.assert_called_once_with(f"{flash.made_up(5).mac}\n0x{flash.EMULATED_FLASH_ID:06x}")
+            zeroed = bytearray(path.read_bytes())
+            zeroed[esp8266_seal.AT:esp8266_seal.AT + stores.SECTOR] = b"\xff" * stores.SECTOR
+            path.write_bytes(bytes(zeroed))
+            self.assertEqual(flash.main(["--sealed-for", str(path)]), 1)
+            self.assertIn("its chip seal holds no flash chip's id for its MAC", printed.call_args.args[0])
+            self.assertEqual(flash.main(["--sealed-for", str(Path(directory) / "none.bin")]), 1)
+            self.assertIn("none.bin: [Errno 2]", printed.call_args.args[0])
+
     def main_writing_nothing(self, args: list[str]) -> tuple[int, str, str]:
         """flash.main(args) in an empty folder, nothing fetched: its exit
         status and what it printed, once it is shown to have written nothing."""
@@ -436,7 +462,8 @@ class MainTests(unittest.TestCase):
                      ["--instance"], ["--instance", "x"], ["--instance", "256"], ["--instance", "1", "--instance", "2"],
                      ["--app"], ["--app", "--instance", "1"], ["--stub-device", "f.bin", "--instance"],
                      ["--device"], ["--device", "no-such-device"],
-                     ["--stub-device", "f.bin", "x"]):
+                     ["--stub-device", "f.bin", "x"], ["--readout"], ["--sealed-for"], ["--sealed-for", "f.bin", "x"],
+                     ["--readout", "c.bin", "--app", "a.bin"], ["--readout", "c.bin", "--device", "sonoff-s20"]):
             status, _, err = self.main_writing_nothing(args)
             self.assertEqual(status, 2, args)
             self.assertIn("flash.py [--instance N] [--device KEY] [--app USER1] --trust-ca CA [OUT]", err)

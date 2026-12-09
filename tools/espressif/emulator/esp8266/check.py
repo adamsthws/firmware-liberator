@@ -16,7 +16,8 @@ offer to an S20 gives it, without which its check stops before anything
 starts (NO_APP). Its account at the stub names its product as eWeLink names
 it (AUTOFLASH_ESP8266_EMU_FLASH_DEVICE), and the stub offers it that
 release as eWeLink offers a device its own firmware (offer). The first way
-reads the device out (fault_suite.readout_way_problems), then each
+reads the device out (fault_suite.readout_way_problems) and starts
+the copy it kept as it is (copy_problem), then each
 (CHECK_WAYS) converts it from Sonoff's firmware with no fault, then back
 to Sonoff's: each run judged by the names the device asked its router for
 and the networks it put out, as every suite judges them
@@ -35,7 +36,9 @@ AUTOFLASH_ESP8266_EMU_SUITE_DIR names (emulator_check.py's device-check/).
 from __future__ import annotations
 
 import os
+import re
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -43,7 +46,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT))
 
-from tools.autoflash import kinds, records  # noqa: E402
+from tools.autoflash import anonymise, kinds, records  # noqa: E402
 from tools.beken.emulator import board as state_board, fault_suite  # noqa: E402  (the device's state folder's buttons)
 from tools.espressif.emulator import board, public_dump  # noqa: E402
 from tools.espressif.emulator.esp8266 import flash  # noqa: E402
@@ -242,6 +245,75 @@ def inputs_problem(instance: Instance, firmware: str) -> str | None:
     if firmware == "tasmota" and address:
         tasmota_settled(address)
     return fault_suite.inputs_problem(instance, firmware, board_inputs(STATS_DEVICE))
+
+
+# How long the readout's kept copy runs (bekensim's EMU_MAX_INSNS): Sonoff's
+# 3.8.2 put its Wi-Fi up within 300 million instructions of power-on, and
+# one on a chip its seal does not name restarted every 250 million or so,
+# its watchdog ending the seal's spin (seen in the emulator, December 2026),
+# so this shows either. Under a few minutes on any computer the emulator runs
+# on; COPY_RUN_LIMIT, in seconds, ends one that has not ended by then.
+COPY_INSNS, COPY_RUN_LIMIT = 600_000_000, 900
+# What the copy's serial output says: boot.bin starting an app slot, once
+# for each start; and the SDK, as Sonoff's firmware puts its Wi-Fi up, its
+# station's MAC (mode : sta(12:34:56:ab:cd:ef) ...): the chip's.
+SLOT_STARTED = re.compile(r"jump to run user(\d)")
+WIFI_UP = "mode : sta({mac})"
+
+
+def copy_judged(serial: str, mac: str) -> str | None:
+    """What is wrong with how the kept copy started, by its serial output:
+    boot.bin must start user1 - Sonoff's app - once, and the app put its
+    Wi-Fi up with `mac`, the chip's. None if nothing."""
+    slots = SLOT_STARTED.findall(serial)
+    if not slots:
+        return "boot.bin started no app"
+    if set(slots) != {"1"}:
+        return f"boot.bin started user{slots[-1]}, not Sonoff's app in user1"
+    if len(slots) > 1:
+        return f"the kept copy restarted {len(slots) - 1} times as Sonoff's firmware started (its chip seal?)"
+    if WIFI_UP.format(mac=mac) not in serial:
+        return f"Sonoff's firmware on the kept copy never put its Wi-Fi up as {mac}"
+    return None
+
+
+def copy_problem(instance: Instance) -> str | None:
+    """What is wrong with the readout's kept copy (fault_suite.kept_readout's
+    flash.bin, esp8266_scrub.py's) started as it is, on the chip it is sealed
+    for, while the device is off (fault_suite.check_way): the chip it is
+    sealed for must be the made-up MAC's with the emulated flash
+    (flash.sealed_for), and it is booted on that chip on the device's own
+    emulator (esp8266-emu.sh run COPY --otp-mac MAC) and judged by its serial
+    output (copy_judged); None if nothing. This family's own: only Sonoff's
+    ESP8266 firmware binds its flash to its chip, so only an ESP8266 copy,
+    whose scrub makes that seal again, can fail to start so. The copy is
+    deleted after, whatever happened."""
+    kept = fault_suite.kept_readout(instance)
+    if kept is None:
+        return "no readout kept to start"
+    copy = EMU / f"readout-copy-{instance.n}.bin"   # under this checkout, as esp8266-emu.sh run takes it
+    try:
+        copy.write_bytes(fault_verdicts.readout_flash(fault_verdicts.readout_files(kept.read_bytes())))
+        try:
+            mac, flash_id = flash.sealed_for(copy.read_bytes())
+        except ValueError as e:
+            return f"the kept copy starts on no chip: {e}"
+        made = anonymise.mac_bytes(anonymise.MADE_UP_MAC)
+        if (mac, flash_id) != (made, flash.EMULATED_FLASH_ID):
+            return (f"the kept copy is sealed for {flash.mac_text(mac)} with flash chip 0x{flash_id:06x}, not "
+                    f"{anonymise.MADE_UP_MAC} with the emulated one (0x{flash.EMULATED_FLASH_ID:06x})")
+        try:
+            run = subprocess.run(instance.command("run", str(copy), "--otp-mac", anonymise.MADE_UP_MAC),
+                                 env={**instance.env, "EMU_MAX_INSNS": str(COPY_INSNS)}, capture_output=True,
+                                 text=True, errors="replace", timeout=COPY_RUN_LIMIT)
+        except subprocess.TimeoutExpired:
+            instance.stop()   # its container, by its name: the device's, started again next
+            return f"the kept copy's run had not ended after {COPY_RUN_LIMIT} s"
+        if run.returncode:
+            return f"the kept copy's run ended with exit status {run.returncode}: {run.stderr.strip()[-200:]}"
+        return copy_judged(run.stdout, anonymise.MADE_UP_MAC)
+    finally:
+        copy.unlink(missing_ok=True)
 
 
 def check(instances: list[int]) -> int:

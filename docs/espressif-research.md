@@ -1517,7 +1517,45 @@ So an S20's flash runs only on its own chip and flash chip: written to
 another module, a backup of it does not start Sonoff's 3.8.2 until the seal
 is made again for that chip. The emulator's flash builder makes the seal for
 the emulated chip (its OTP MAC) and bekensim's flash (`0x1440EF`), as
-`flash.py`'s `chip_sealed`.
+`flash.py`'s `chip_sealed`. `factory?` is only the last line printed before
+the check: it checks nothing itself.
+
+**A readout's copy is sealed for a chip of its own.** The scrub
+(`tools/espressif/esp8266_scrub.py`) makes the seal again for the made-up MAC
+with the device's own flash chip, and gives the SDK's parameters and the
+factory record the same MAC, so everything Sonoff's firmware reads as it
+starts names one chip, and it is no real one. A seal still made for the
+device's chip would give the device's MAC away, since the chip id is half of
+it. So the copy cannot start on the device it came from, unlike an ESP32's,
+whose firmware binds nothing to its chip. Seen in the ESP8266 emulator on 8
+December 2026, the S20's 3.8.2 on the S26R2's public flash put through the
+scrub:
+
+- on the emulated chip of the instance the flash was built for, it restarted
+  after `factory?` over and over - boot.bin started it three times in 600
+  million instructions (seen again 9 December) - never reaching its Wi-Fi;
+  `--trace-pc 0x402307fe` showed it at the seal's spin;
+- byte for byte on a chip whose OTP holds the made-up MAC, it started once,
+  put its Wi-Fi up as that MAC (`mode : sta(...)`) and scanned for its
+  network: the SDK took its parameters with the MAC changed;
+- with the seal made for the same MAC but another 1 MB flash chip's id, it
+  restarted over and over again;
+- made a device of an emulator instance again (`flash.py --readout`, which
+  remakes the seal for the instance's chip and bekensim's flash), it started
+  on that instance's chip.
+
+The emulator check starts the copy a readout kept on the chip it is sealed
+for, as the first of these runs did. Seen on 9 December 2026, the S20's, the
+S26's and the SV's whole checks each passed with that step, the kept copy
+starting once and putting its Wi-Fi up as the made-up MAC. With the scrub's
+seal made to keep the device's word, the step failed: the copy sealed for no
+chip, and, with that test taken out so the copy was started, restarted twice
+as Sonoff's firmware started.
+
+A copy read in the emulator holds bekensim's flash id, so it starts there as
+it is; one read from a real device holds its own flash chip's, which
+bekensim does not answer, so it starts in the emulator only made a device
+([the emulator's README](../tools/espressif/emulator/esp8266/README.md)).
 
 An ESP8266 device keeps its settings and its factory record as JSON, each in
 a sector of its own, twice: the settings (`staSsid`, `staPwd`, the dispatch
@@ -1996,6 +2034,12 @@ ESP32 says revision 0.0. A real chip's answer has not been seen.
   both tools.
 - **Watching a running emulated device** with gdb, not restarting it
   ([the emulator's README](../tools/espressif/emulator/README.md#debugging)).
+- **Finding why an ESP8266 firmware loops at start**, as the
+  [chip seal](#the-chip-seal-esp8266) was found: boot it in the ESP8266
+  emulator with `EMU_MAX_INSNS` set, find the last thing it prints,
+  disassemble from there to what it reads next, and give that address to
+  bekensim's `--trace-pc` (`esp8266-emu.sh run FLASH --trace-pc 0x402307fe`),
+  which says when the firmware gets there.
 
 ## Questions still open
 

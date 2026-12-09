@@ -2141,15 +2141,29 @@ def api_problems(instance: Instance, log: Path) -> list[str] | None:
     return [f"{verdict}: {why}" for verdict, why in problems]
 
 
+def kept_readout(instance: Instance) -> Path | None:
+    """The newest readout.tar this scenario's runs kept, or None."""
+    kept = [path.parent / READOUT for path in instance.runs() if (path.parent / READOUT).is_file()]
+    return kept[-1] if kept else None
+
+
 def readout_problems(instance: Instance) -> list[str] | None:
-    """What the newest readout.tar this scenario's runs kept lacks
-    (fault_verdicts.readout_problems), judged as its device's family's
+    """What the newest readout.tar this scenario's runs kept (kept_readout)
+    lacks (fault_verdicts.readout_problems), judged as its device's family's
     (Instance.kind: a Beken one's, or another emulator's device on bekensim,
     an ESP8266's), or None when none kept one."""
-    kept = [path.parent / READOUT for path in instance.runs() if (path.parent / READOUT).is_file()]
-    if not kept:
+    kept = kept_readout(instance)
+    if kept is None:
         return None
-    return fault_verdicts.readout_problems(kept[-1].read_bytes(), instance.kind.family)
+    return fault_verdicts.readout_problems(kept.read_bytes(), instance.kind.family)
+
+
+def copy_problem(instance: Instance) -> str | None:
+    """What is wrong with the readout's kept copy, judged with the device
+    off (check_way): nothing for a Beken device. Only Sonoff's ESP8266
+    firmware is known to bind its flash to its chip, so only an ESP8266
+    copy is started to be judged (tools/espressif/emulator/esp8266/check.py)."""
+    return None
 
 
 def settle(instance: Instance, since: int, wait: float = 120) -> None:
@@ -2639,9 +2653,10 @@ def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
     Instance (whose name_problems judges the names by its kind), OUT (where
     its logs go), STATS_DEVICE (its kind), meter_demand, board_inputs and
     inputs_problem (tools/espressif/emulator/esp8266/check.py, the
-    ESP8266's). What a run is given and how it is judged stay this module's,
-    for every suite alike: RUN_LIMIT, RECOVERY_RUNS, converted and
-    fault_verdicts."""
+    ESP8266's), and copy_problem, which judges the readout's kept copy
+    with the device off.
+    What a run is given and how it is judged stay this module's, for every
+    suite alike: RUN_LIMIT, RECOVERY_RUNS, converted and fault_verdicts."""
     suite = suite or sys.modules[__name__]
     instance = suite.Instance(n)
     suite.OUT.mkdir(parents=True, exist_ok=True)
@@ -2682,6 +2697,12 @@ def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
             ends_on = "sonoff" if target == "readout" else target
             instance.starts.starting()   # its own restart, as the scenarios' are
             instance.stop()
+            if target == "readout":
+                # The readout's copy, judged while the device is off: its emulator is free for it.
+                problem = suite.copy_problem(instance)
+                if problem:
+                    print(f"FAIL  {route}, its kept copy: {problem}", flush=True)
+                    return 1
             if not instance.start(ends_on):
                 print(f"FAIL  {route}: the device did not start again on {ends_on}", flush=True)
                 return 1

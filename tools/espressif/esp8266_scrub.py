@@ -2,9 +2,15 @@
 before it leaves the computer (tools/autoflash/readout_esp8266.py), as
 scrub.py does for an ESP32's and tools/beken/scrub.py for a Beken's: its Wi-Fi
 network's name and password, its eWeLink identity and its MACs, replaced by
-made-up values of the same shape, so the copy keeps the device's layout and
-can be made an emulated device as a public dump is
-(tools/espressif/emulator/esp8266/flash.py).
+made-up values of the same shape, so the copy keeps the device's layout.
+Unlike an ESP32's, the copy does not start on the device it came from: its
+Sonoff firmware checks a chip seal as it starts (below), which the scrub
+makes for the made-up MAC's chip, so it starts on a chip whose OTP holds
+that MAC and whose flash chip is the device's - in the emulator, as it is
+where it was read there, else made an emulated device of an instance
+(tools/espressif/emulator/esp8266/flash.py --readout, which makes the seal
+again for the instance's chip). Seen in the emulator
+(docs/espressif-research.md, "The chip seal (ESP8266)").
 
 What Sonoff's 3.8.2 keeps (docs/espressif-research.md, the update path and
 the chip seal):
@@ -25,11 +31,14 @@ the chip seal):
   length, the station's BSSID made up and its PMK zeroed.
 - **The chip seal** at 0xF8000 (esp8266_seal.py), which holds the chip id -
   the MAC's last three bytes - XOR the flash chip's JEDEC id. Made again for
-  the made-up MAC with the same flash id, so the copy keeps which flash chip
-  the device has and is sealed as any device's is; a seal that does not
-  decode so (its flash id not a chip of this flash's size) has its word
-  zeroed, as it would only give the chip id away. The rest of its sector is
-  the factory's filler, kept: it names nothing.
+  the made-up MAC with the same flash id (esp8266_seal.flash_id), so the
+  copy keeps which flash chip the device has and is sealed as any device's
+  is, for the one chip its SDK parameters and factory record now name. Kept
+  as it was, it would give the MAC's own half away: so the copy no longer
+  starts on its device's chip. A seal that does not decode so (its flash id
+  not a chip of this flash's size) has its word zeroed, as it would only
+  give the chip id away, and the copy then starts on no chip. The rest of
+  its sector is the factory's filler, kept: it names nothing.
 - **The helper's tail** (routes/esp8266/images.py, RECORD_AT to TAIL_END):
   the run's record - the device's MAC as its SHA-256 - and the Wi-Fi sector,
   from a conversion before, erased: Sonoff's firmware keeps nothing there.
@@ -538,11 +547,10 @@ def _seal(flash: bytes, out: bytearray, taken: Taken) -> int:
     word = esp8266_seal.word(sector)
     if word in (0, 0xFFFFFFFF):
         return 0
-    capacity = (len(flash) - 1).bit_length()   # a JEDEC id's capacity byte: log2 of the size
     new = 0
     for old, made in taken.macs.items():
-        flash_id = word ^ int.from_bytes(old[3:], "big")
-        if flash_id >> 16 == capacity:
+        flash_id = esp8266_seal.flash_id(sector, int.from_bytes(old[3:], "big"), len(flash))
+        if flash_id is not None:
             new = int.from_bytes(made[3:], "big") ^ flash_id
             break
     out[esp8266_seal.AT:esp8266_seal.AT + SECTOR] = esp8266_seal.with_word(sector, new)

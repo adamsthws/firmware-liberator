@@ -22,6 +22,13 @@
 #                     (flash.py --device: the S20's, S26's and SV's 3.8.2);
 #                     --app USER1: that file, a Sonoff app linked for user1.
 #                     Its factory record names the model the app names
+#   esp8266-emu.sh flash --readout COPY [OUT]
+#                     a readout's copy of a device's flash (a readout.tar's
+#                     flash.bin) made this instance's device in place of the
+#                     S26R2 (flash.py --readout): its own Sonoff app kept, its
+#                     MAC, chip seal and stores made this instance's, as the
+#                     test flash's are. A copy is sealed for a chip of its own,
+#                     so Sonoff's firmware on it starts on no instance's chip as it is
 #   esp8266-emu.sh device [FLASH]
 #                     a device on a home Wi-Fi of its own, the Docker network
 #                     autoflash-esp8266-emu, until stopped: its radio bridged
@@ -75,7 +82,10 @@
 #                     boot FLASH (default this instance's test flash, a path under this
 #                     checkout) from its loader, on no network, until it stops
 #                     or is stopped: bekensim FLASH -chip ESP8266 --with-boot
-#                     --only-uart ARGS (bekensim --help in the image lists them)
+#                     --only-uart ARGS (bekensim --help in the image lists them).
+#                     The chip is this instance's (its OTP MAC); a later
+#                     --otp-mac MAC in ARGS gives another: a readout's copy
+#                     starts as it is on the chip flash.py --sealed-for COPY names
 #   esp8266-emu.sh test [SUITES...]
 #                     the fork's own unit tests (all, or those suites), under the
 #                     patches; the published firmware some read fetched first,
@@ -208,17 +218,22 @@ case "$command" in
     flash)
         # On this computer, as the Beken emulator's dump is fetched: the
         # image has no network.
-        app=()
-        if [ "${1:-}" = --app ]; then
-            [ $# -ge 2 ] && [ -f "$2" ] || { echo "--app needs a Sonoff app's file, linked for user1" >&2; exit 2; }
-            app=(--app "$2"); shift 2
-        fi
+        # What goes in user1: the device's app (its kind's, or --app's), or a
+        # readout's copy's own, the copy then the flash in place of the donor's.
+        app=(${AUTOFLASH_ESP8266_EMU_FLASH_DEVICE:+--device "$AUTOFLASH_ESP8266_EMU_FLASH_DEVICE"})
+        case "${1:-}" in
+            --app)
+                [ $# -ge 2 ] && [ -f "$2" ] || { echo "--app needs a Sonoff app's file, linked for user1" >&2; exit 2; }
+                app=(${app[@]+"${app[@]}"} --app "$2"); shift 2 ;;
+            --readout)
+                [ $# -ge 2 ] && [ -f "$2" ] || { echo "--readout needs a readout's copy of the flash (its flash.bin)" >&2; exit 2; }
+                app=(--readout "$2"); shift 2 ;;
+        esac
         [ $# -le 1 ] || usage
         in_checkout "${1:-$FLASH}" >/dev/null
         make_stub_ca "$STUB_CA" --rsa
-        python3 -I "$HERE/flash.py" --instance "${instance:-0}" \
-            ${AUTOFLASH_ESP8266_EMU_FLASH_DEVICE:+--device "$AUTOFLASH_ESP8266_EMU_FLASH_DEVICE"} \
-            ${app[@]+"${app[@]}"} --trust-ca "$STUB_CA/ca.crt" "${1:-$FLASH}" ;;
+        python3 -I "$HERE/flash.py" --instance "${instance:-0}" ${app[@]+"${app[@]}"} \
+            --trust-ca "$STUB_CA/ca.crt" "${1:-$FLASH}" ;;
     device)
         [ $# -le 1 ] || usage
         from=${1:-$FLASH}
