@@ -73,11 +73,15 @@
     {
       "text": "2026-12-09: build round A done, tip f065c5f6d (9 signed commits: i1t.1; outdated fix; bad-image hooks; plan makers and spans; test flash variants incl. user2 and one chip; runner takes a suite; cut at a flash write as a fault point; a bricked device's run ends (shared-runner bug found in the emulator); the suite and its gate). Lists: 724 full, 588 quick, 653 gate, 84 gate small, 139 write cuts. Unit 7952 OK at the tip. Shown in the emulator: cut arming in time (L1 flag PASS), EXPECTED-BRICK at W1 eboot and X3 copy, revive PASS, user2 start PASS (Sonoff 3.8.2 starts from user2, so nothing moves out), unprobed W2 PASS on its second run. Open: after a W2 cut the full Tasmota once did not join Wi-Fi (cause unknown, in docs/testing.md Still open). Found on main: the Beken list order varies run to run (a set at BAD_IMAGE_STEPS). Round B next: attended engine and coverage.",
       "timestamp": "2026-12-09T14:03:44Z"
+    },
+    {
+      "text": "2026-12-09: build round B done, tip d0b156454 (13 signed commits). Added: Beken lists the same in every run (fix, first; the small gate had picked different scenarios run to run); bad images limited to W1/I1/R1 (SPOILT_WRITES); shared bekensim attended engine (S61 48/48 PASS through it); ESP8266 attended engine, 44 S20 scenarios all PASS once; esp8266 in suite_coverage. B2 spoilt image shown: Sonoff 3.8.2 fetched it, rejoined on its own firmware without switching slots, N1 then B2 resent and it converted. Tool bug fixed (own commit): W2 took the SDK's momentary ESP_E38E00 at start for Tasmota's own network; now waits OWN_NETWORK_SETTLE 60 s (likely round A's W2-cut Wi-Fi note). Cells NOT_YET needing a home: ESP8266 stale records (the way back keeps the run record), fallback at I2 (ESPHome's own network seen on the emulated ESP8266). Unit 7991 OK at tip. Main moved 11 commits; conflicts in esp8266/check.py and README.md: rebase next, then review.",
+      "timestamp": "2026-12-09T16:18:11Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-09T14:03:44Z"
+  "updated_at": "2026-12-09T16:18:11Z"
 }
