@@ -61,6 +61,10 @@
     {
       "text": "2026-12-09: plan round 3 re-attached: the attended ESP8266 engine (commit 8 a shared tools/repo/attended_bekensim.py the Beken engine is made of; commit 9 the ESP8266 engine, its 44 S20 scenarios, esp8266 in suite_coverage.FAMILIES). 33 of 37 attended situations tried on the ESP8266; repartitioned, sudo-asked-again, wifi-typed NOT_IN; update NOT_YET. Found: routes.settle_route may call an S20 on an older official Tasmota 'outdated' though routes/esp8266 has no outdated route (to confirm by test; fixed in grh in its own commit as a found bug).",
       "timestamp": "2026-12-09T10:33:27Z"
+    },
+    {
+      "text": "2026-12-09: follow-ups opened with the maintainer's approval: fw-liberator-jve (ESP8266 update route; the attended 'update' cell's NOT_YET names it), fw-liberator-5aj (no-backup way back's fault scenarios). The outdated mis-call is fixed inside grh in its own commit. Plan final; building next.",
+      "timestamp": "2026-12-09T10:44:53Z"
     }
   ],
   "priority": 2,
