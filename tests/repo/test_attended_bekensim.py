@@ -121,10 +121,33 @@ class RunTests(EngineTestCase):
         given = json.loads((self.tmp / "state-61/work/captures/answers-given.json").read_text(encoding="utf-8"))
         self.assertEqual(given, [{"when": "x", "type": "y"}], "the judge's keys are not the recorder's")
 
-    def test_a_device_that_never_came_up_is_said_and_the_run_judged_on_what_it_does(self):
-        self.engine(came_up=False).run(61, {"answers": [], "start": "on-made-up"}, self.folder, None, {})
-        self.assertIn("HARNESS: the device did not come up", (self.folder / "harness.log").read_text(encoding="utf-8"))
-        self.assertIn("computer", self.calls[-1][0])
+    def test_a_device_that_never_came_up_is_the_harnesss_and_runs_nothing(self):
+        # An ESP8266's device script returns as its container starts: only up() says it came online.
+        for start in ("fresh", "on-made-up"):
+            with self.subTest(start):
+                self.calls.clear(), self.stopped.clear()
+                engine = self.engine(came_up=False)
+                code = engine.run(61, {"answers": [], "start": start, "again": {"answers": []}}, self.folder, None, {})
+                self.assertEqual(code, (125, None))
+                self.assertNotIn("prepare", [did[0] for did in engine.did])
+                self.assertNotIn("computer", [word for command, _ in self.calls for word in command])
+                self.assertEqual(self.stopped[-1], ("made-up-emu-61", "made-up-emu-61-api"), "stopped, again or not")
+                self.assertIn("HARNESS: the device did not come up",
+                              (self.folder / "harness.log").read_text(encoding="utf-8"))
+
+    def test_a_saved_start_whose_device_script_failed_is_the_harnesss_and_runs_nothing(self):
+        failing = mock.patch.object(attended_bekensim.subprocess, "call",
+                                    side_effect=lambda command, **how: self.calls.append((command, how["env"])) or 1)
+        engine = self.engine()
+        with failing:
+            code = engine.run(61, {"answers": [], "start": "on-made-up", "again": {"answers": []}}, self.folder,
+                              None, {})
+        self.assertEqual(code, (125, None))
+        self.assertEqual(engine.did, [], "never waited for, nor made ready")
+        self.assertEqual([command for command, _ in self.calls], [["made-up-emu.sh", "--instance", "61", "device"]])
+        self.assertEqual(self.stopped[-1], ("made-up-emu-61", "made-up-emu-61-api"))
+        self.assertIn("HARNESS: the saved device on-made-up could not be started (exit 1)",
+                      (self.folder / "harness.log").read_text(encoding="utf-8"))
 
     def test_a_prep_that_cannot_be_done_runs_no_tool_and_stops_the_device(self):
         engine = self.engine(prepared=False)

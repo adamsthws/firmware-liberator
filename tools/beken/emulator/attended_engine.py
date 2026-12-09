@@ -46,9 +46,9 @@ class Engine(attended_bekensim.Bekensim):
 
     def fresh(self, n: int, start: str, log: IO[str], environment: dict[str, str]) -> bool:
         """Afresh from the dump: beken-emu.sh --fresh device, which returns once
-        the device is in its account."""
-        self.call(n, log, environment, "--fresh", "device")
-        return True
+        the device is in its account, and fails where it never got there or
+        stopped: no run is then made at it."""
+        return self.call(n, log, environment, "--fresh", "device") == 0
 
     def up(self, n: int, scenario: dict[str, Any]) -> bool:
         """A device started from a saved state, or one a `prep` is for, waited

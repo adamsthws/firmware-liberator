@@ -40,7 +40,7 @@ class RunTests(unittest.TestCase):
 
     def test_the_device_is_left_running_only_for_an_again(self):
         stopped = []
-        with mock.patch.object(attended_bekensim.subprocess, "call"), \
+        with mock.patch.object(attended_bekensim.subprocess, "call", return_value=0), \
                 mock.patch.object(engine.ENGINE, "computer", return_value=(0, Path("r"))), \
                 mock.patch.object(engine.ENGINE, "stop", stopped.append), \
                 tempfile.TemporaryDirectory() as folder:
@@ -48,6 +48,33 @@ class RunTests(unittest.TestCase):
             self.assertEqual(stopped, [])
             engine.run(61, {"answers": []}, Path(folder), None, {})
             self.assertEqual(stopped, [61])
+
+    def test_a_fresh_device_that_never_reached_its_account_is_the_harnesss_and_no_run_is_made(self):
+        # beken-emu.sh device fails where the device stopped, or never reached its stub in 10 minutes.
+        stopped = []
+        with mock.patch.object(attended_bekensim.subprocess, "call", return_value=1), \
+                mock.patch.object(engine.ENGINE, "computer") as computer, \
+                mock.patch.object(engine.ENGINE, "stop", stopped.append), \
+                tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(engine.run(61, {"answers": []}, Path(folder), None, {}), (125, None))
+        computer.assert_not_called()
+        self.assertEqual(stopped, [61])
+
+    def test_a_saved_device_that_failed_to_start_or_never_came_up_is_the_harnesss_and_no_run_is_made(self):
+        for status, up in ((1, True), (0, False)):
+            stopped = []
+            with self.subTest(status=status, up=up), tempfile.TemporaryDirectory() as folder, \
+                    mock.patch.object(engine.ENGINE, "state", return_value=Path(folder, "state")), \
+                    mock.patch.object(attended_bekensim.subprocess, "call", return_value=status), \
+                    mock.patch.object(engine.ENGINE, "place"), \
+                    mock.patch.object(engine, "ready", return_value=up) as ready, \
+                    mock.patch.object(engine.ENGINE, "computer") as computer, \
+                    mock.patch.object(engine.ENGINE, "stop", stopped.append):
+                scenario = {"answers": [], "start": "openbeken", "again": {"answers": []}}
+                self.assertEqual(engine.run(61, scenario, Path(folder), None, {}), (125, None))
+                computer.assert_not_called()
+                self.assertEqual(ready.called, not status, "a device whose start failed is not waited for")
+                self.assertEqual(stopped[-1], 61, "stopped, though an again was to follow")
 
     def test_an_apis_removal_that_fails_before_an_again_still_stops_the_device(self):
         stopped = []

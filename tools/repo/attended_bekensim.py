@@ -108,7 +108,10 @@ class Bekensim:
         the computer on its Wi-Fi (SCRIPT computer), its eWeLink sign-in
         typed. The device is left running for a scenario's `again`
         (run_again). The device's own start takes the run's `environment`
-        too: its stub lists an `account`'s other devices (SCRIPT device)."""
+        too: its stub lists an `account`'s other devices (SCRIPT device).
+        A device that could not be started, or never came up, is the
+        harness's (125), the emulator stopped and no tool run at it: what the
+        tool did there would be charged to it."""
         at, start = self.state(n), scenario.get("start", "fresh")
         with common.harness_log(folder) as log:
             if start in self.FRESH:
@@ -120,9 +123,15 @@ class Bekensim:
                 self.stop(n)
                 folders.clear(at)
                 self.place(start, at)
-                self.call(n, log, environment, "device")
+                status = self.call(n, log, environment, "device")
+                if status:
+                    log.write(f"HARNESS: the saved device {start} could not be started (exit {status})\n")
+                    self.stop(n)
+                    return 125, None
             if not self.up(n, scenario):
-                log.write("HARNESS: the device did not come up on its network within 5 minutes\n")
+                log.write("HARNESS: the device did not come up on its network\n")
+                self.stop(n)
+                return 125, None
             if not self.prepare(n, scenario, log):
                 self.stop(n)
                 return 125, None

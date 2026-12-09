@@ -89,6 +89,17 @@ class FreshTests(EngineTestCase):
         attended_common.run_logged.assert_not_called()
         self.assertIn("stop", [step[0] for step in self.did][2:], "the device stopped after")
 
+    def test_a_device_that_never_came_online_is_the_harnesss_and_no_run_is_made(self):
+        # esp8266-emu.sh device returns as its container starts: up() alone says the S20 came online.
+        for start in ("fresh", "tasmota"):
+            with self.subTest(start), mock.patch.object(engine.ENGINE, "place"), \
+                    mock.patch.object(engine.ENGINE, "up", return_value=False):
+                self.did.clear()
+                result = engine.run(61, {"answers": [], "start": start, "again": {"answers": []}}, self.tmp, None, {})
+                self.assertEqual(result, (125, None))
+                attended_common.run_logged.assert_not_called()
+                self.assertEqual(self.did[-1][0], "stop", "the device stopped after")
+
     def test_every_start_and_run_is_on_the_suites_one_chip_and_device(self):
         self.run_it({"start": "fresh"})
         for command, env in [step for step in self.did if isinstance(step[0], list)]:
