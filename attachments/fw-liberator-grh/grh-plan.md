@@ -1,8 +1,10 @@
 # Plan: fw-liberator-grh - the ESP8266 fault suite on the shared machinery, counted by the gate
 
-Second round, revised for the maintainer's decisions of 2026-12-09: a cut at
+Third round, revised for the maintainer's decisions of 2026-12-09: a cut at
 every write now, fw-liberator-i1t.1 as the first commit, the S20 as the gate
-device though not ready, and `esp8266` in `suite_coverage.FAMILIES`.
+device though not ready, `esp8266` in `suite_coverage.FAMILIES`, and **the
+attended suite's ESP8266 engine built in this change** (section 9): each of
+the 37 attended situations has an ESP8266 cell, or its own reason.
 
 Read against main at 0bfb98d3c. Nothing here was run on an emulator, a test
 machine or a device: every statement about behaviour is from the code, the
@@ -29,11 +31,16 @@ build must confirm it. Sizes and times are estimates until `list` and
 - The gate: `GATE = fault_gate.Declared(family="esp8266", wide=kinds.SONOFF_S20, ...)`,
   `NOT_GATED` emptied in the same commit, and the READY rule changed by one
   branch (section 7).
-- `suite_coverage.FAMILIES` gains `esp8266` in the same commit as the suite:
-  every fault situation has an ESP8266 cell or a reason (section 8).
-- Size: about 700 scenarios in the full list (580 before the write cuts),
-  about 570 in `list quick`, about 90 in `list gate small`; the one full run
-  about 120 emulator-hours (section 10).
+- **The attended engine** (section 9): the Beken engine's running of a
+  scenario becomes one engine for a device on bekensim, which the S61's and
+  the ESP8266's engines each give their emulator; 44 S20 scenarios; 33 of the
+  37 situations tried on the ESP8266, 4 not, each for its own reason.
+- `suite_coverage.FAMILIES` gains `esp8266` in the last commit, with the
+  attended engine: every situation of both suites has an ESP8266 cell or a
+  reason (sections 8 and 9).
+- Size: about 700 fault scenarios in the full list, about 570 in
+  `list quick`, about 90 in `list gate small`, and 44 attended scenarios;
+  the done-when runs about 127 emulator-hours (section 11).
 
 ## 2. What the code says that the plan rests on
 
@@ -83,13 +90,28 @@ build must confirm it. Sizes and times are estimates until `list` and
     already builds on FlashDumps' file, pinned by SHA-256 (section 6).
 11. **Saved starts do not travel between instances today**: each instance's
     chip has its own OTP MAC, and the way back holds the backup to the chip
-    (`sonoff.seal_refusal`). Section 9 fixes this.
+    (`sonoff.seal_refusal`). Section 10 fixes this.
 12. **Bad images**: B2 applies (Sonoff's updater checks the digest) but the
     tool has no hook; the installer's writes (W1, I1, R1) apply but the
     ESP8266 routes build their `Helper` without `as_sent`; X3 does not
-    apply (ESPHome takes a spoilt installer); L2 and W2 are unproven.
+    apply (ESPHome takes a spoilt installer); L2 and W2 are unproven
+    (fw-liberator-tem).
 13. **Only Tasmota has a restart to ask for** (`resend.Taker.restart`), so
     the revive is at L2 and W2.
+14. **The ESP8266 emulator's computer, API and switches are the Beken
+    emulator's**: `esp8266-emu.sh computer` runs the same `computer.sh` in
+    the same image, set up by the same `emulated_computer`
+    (`tools/repo/emulator-room.sh`: the API beside the device, the power and
+    router switches, the station's joins, the report's hold). So an attended
+    run is started the same way on both (section 9).
+15. **What the ESP8266 emulator's script lacks beside the Beken one's**: its
+    `device` does not take the account's other devices
+    (`AUTOFLASH_EMU_STUB_OTHERS`), though its stub reads the same
+    `stub-others.json` (`tools/repo/device-net.sh`); and it returns as the
+    device starts, not once it is in the account.
+16. **The attended suite holds its engines to `suite_coverage.FAMILIES`**
+    (`test_attended_suite.py`: the two sets equal), so the family joins the
+    coverage and gets its engine in one commit.
 
 ## 3. Design: the runner and the shared pieces
 
@@ -416,11 +438,13 @@ its cell in section 8:
 - **Bad image at X3**: ESPHome on an ESP8266 takes a spoilt installer; not a
   scenario the tool can pass. Bytes spoilt in transit are `corrupt-once`.
 - **Bad image at L2 and W2**: what Tasmota checks of an upload on an
-  ESP8266 is not known. Research first.
-- **`badimage-restart`, `stale`, `apply`, `outdated>` routes**: Beken's
-  bootloader and record, or an earlier release.
-- **`safemode-ten`, `ownbuild-replaced`, `crash-then-elsewhere`**: the
-  shared bodies name Beken ports and records.
+  ESP8266 is not known: fw-liberator-tem.
+- **`blips`, `lossy-phase`, `seven-times`, `safemode-ten`,
+  `ownbuild-replaced`, `ownnet-cut`, `ownnet-dropupload`**:
+  fw-liberator-yvi.
+- **`badimage-restart`, `stale`, `apply`, `outdated>` routes,
+  `crash-then-elsewhere`**: Beken's bootloader and record, or an earlier
+  release.
 - **Faults inside a readout, and the boot-choice scenario**:
   fw-liberator-5z2.
 
@@ -479,7 +503,9 @@ its cell in section 8:
 model: a situation two families of three can have is narrowed to its
 command and the third family ruled out in `NOT_IN`.
 `fault_coverage.suites()` gains the ESP8266 suite's scenarios. A write cut
-is a `deviceoff`, so it adds no situation.
+is a `deviceoff`, so it adds no situation. This section is the fault
+suites' cells; the attended suite's are in section 9. Both land in the last
+commit (finding 16).
 
 **Every reason that narrows to `espressif` is read again**, since the
 narrowing now rules the ESP8266 out without a word. `TASMOTA` ("only the
@@ -494,10 +520,11 @@ S60 runs Tasmota") is no longer true and is reworded for the ESP32.
 | `none-unattended` | readout only | tried |
 | `none-alike`, `none-enough`, `none-first-stage`, `none-many`, `none-mixed` | readout only | NOT_YET: 5z2 |
 | `legacy` | NOT_IN: no release has converted an ESP8266, so no earlier run exists to take up | conversion only |
-| `ownnet-cut`, `ownnet-dropupload` | NOT_YET (as Beken's) | conversion only |
-| `safemode-ten`, `ownbuild-replaced` | NOT_YET: the shared bodies name Beken's ports | conversion only |
-| `blips`, `lossy-phase` | widened to `("conversion",)`, Beken ruled out in NOT_IN with today's reason; ESP8266 NOT_YET: its helper writes blocks the same way | - |
-| `seven-times` | widened the same way; NOT_YET: Tasmota on an ESP8266 counts power cycles too | - |
+| `badimage-once` at L2 and W2 | the situation is tried (B2, W1, I1, R1); these two steps are fw-liberator-tem's, said beside the table | - |
+| `ownnet-cut`, `ownnet-dropupload` | NOT_YET: fw-liberator-yvi | conversion only |
+| `safemode-ten`, `ownbuild-replaced` | NOT_YET: fw-liberator-yvi | conversion only |
+| `blips`, `lossy-phase` | widened to `("conversion",)`, Beken ruled out in NOT_IN with today's reason; ESP8266 NOT_YET: fw-liberator-yvi | - |
+| `seven-times` | widened the same way; NOT_YET: fw-liberator-yvi | - |
 | `notemplate-generic` | to verify what F4 sets on an S20: NOT_YET, or the reason reworded | - |
 | `recordfail-once` | to verify against L1's `keep_record`: NOT_YET, or the reason reworded | - |
 | `bootloop-fallback`, `lostapp-factory`, `lostapp-switched`, `ownnet-restart` | stays `espressif`: Tasmota's safeboot, an ESP32's; reason reworded | - |
@@ -506,28 +533,220 @@ S60 runs Tasmota") is no longer true and is reworded for the ESP32.
 | `stale-complete`, `stale-running` | stays `beken` if no later ESP8266 helper reads an earlier run's record at `images.RECORD_AT` (to verify; else widened and NOT_YET) | - |
 
 `NOT_YET` has no reason field: each group of ESP8266 cells there gets a
-comment naming the issue that fills it, as its entries have today. The
-follow-ups are in section 13.
-
-**The attended suite** has no ESP8266 engine
-(`tools/espressif/emulator/esp8266/` has no `attended_engine.py`), so none
-of its 37 situations can have an ESP8266 cell in this change. Proposed:
-`suite_coverage.Suite` gains `no_engine: dict[family, why]`;
-`attended_suite.SUITE` names `esp8266` there with the reason and the
-follow-up issue; `gaps` leaves that family's cells out; a test fails once
-`attended_suite.ENGINES` has the family while `no_engine` still names it,
-and where the reason is empty. One reason for the family, not 60 cells
-listed one by one. This is the one open question (section 14).
+comment naming the issue that fills it (fw-liberator-5z2, fw-liberator-yvi),
+as its entries have today.
 
 Tests: `test_suite_coverage.py`'s `cells_for()` is six cells; its made-up
-suite gains an ESP8266 case; the `no_engine` rule.
+suite gains an ESP8266 case.
 
-## 9. Saved starts
+## 9. The attended engine
+
+The attended suite (`tools/repo/attended_suite.py`) is one harness and an
+engine a family. The harness owns the scenarios' format, the answers, the
+judging and the batch; an engine owns how its emulator starts a device and
+runs the tool on it. The ESP8266 gets the third engine, as thin as the
+emulators allow: finding 14 says the ESP8266 emulator's computer, API and
+switches are the Beken emulator's own.
+
+### 9.1 One engine for a device on bekensim (commit 8)
+
+`tools/repo/attended_bekensim.py`: the Beken engine's `run`, `run_again`,
+`computer`, `stop`, `state`, `device`, `product` and `saved_start`, moved
+there as they are, with what names the emulator made a parameter. It
+imports `attended_common` alone, as an engine does.
+
+- An engine is made of: the family's fault suite (for its `Instance`:
+  the script's command, the containers' stem, the state folder, the lease;
+  its `STATS_DEVICE`; its `saved()`), and three functions of the family's
+  own: `fresh` (a new device started), `up` (the device waited for) and
+  `prepare` (its `prep` actions).
+- What is then the same for both, in one place:
+  - a saved start: the emulator stopped, its state cleared, the saved
+    device copied in, `device` started;
+  - the tool run on the computer on the device's Wi-Fi:
+    `SCRIPT --instance N [--no-api] computer tools/repo/unattended_run.py
+    --size ... --timeout ... --attended --answers ... --save ...
+    [--command readout] -- [--new] ARGS`, the answers copied into the
+    state's `work/captures/`;
+  - `again`: no `--new`, the device as the run left it, the API beside it
+    removed first only where `api_enough` differs;
+  - the device and its API stopped by name (`STEM-N`, `STEM-N-api`), after
+    a run with no `again`, after the `again`, and where a `prep` fails;
+  - `API_KEPT_BETWEEN_RUNS = True`, `NEEDS_DEVICE = False`.
+- `tools/beken/emulator/attended_engine.py` keeps what is an S61's: its
+  scenarios' folder, `OWN_KEYS` (`home_wifi`), `KEY_VARIABLES`, `PREPS`
+  and `prepare` (`openbeken password`), its `fresh` (`beken-emu.sh --fresh
+  device`, which returns once the device is in the account) and its `up`
+  (the stub's CA made and a lease, asked only of a saved start or before a
+  `prep`, as now). The names the harness asks of an engine stay the
+  module's own, bound from the engine it makes, so `ENGINES` still holds
+  modules and `test_every_engine_offers_what_the_harness_asks_of_one`
+  holds as it is.
+- No change in what an S61's scenario runs: the same commands, in the same
+  order.
+
+### 9.2 The ESP8266 engine: what is its own (commit 9)
+
+`tools/espressif/emulator/esp8266/attended_engine.py`, its scenarios in
+`tools/espressif/emulator/esp8266/attended/`, registered as `"esp8266"` in
+`ENGINES`. About 80 lines, all of them one of these:
+
+| Its own | Why it differs from the S61's |
+|---|---|
+| `fresh`: the instance's test flash built (`esp8266-emu.sh flash`), the device's Sonoff release offered at its stub (`check.offer`), then `device` | an S61 starts from one published dump; an ESP8266 test flash is built for its instance's chip, and its stub must offer the firmware the tool asks eWeLink for. This is the fault suite's `Instance.reset("sonoff")`, called, not copied |
+| `up`: always waited for, on Sonoff's firmware until it is online at its stub (`Instance.online`), on Tasmota or ESPHome until it answers (`Instance.ready`) | `esp8266-emu.sh device` returns as the device starts (finding 15) |
+| the suite's one chip (section 10) on every instance it starts | a saved device's backup is sealed for its chip; the fault suite sets it, and the engine starts its devices through that suite's `Instance`, so it is set once |
+| `start: "tasmota-nobackup"`: the saved `tasmota` with the backup of its Sonoff firmware taken out of the copy | the two `back-to-sonoff-refused` scenarios need a device with no backup on the computer; the Espressif suite saves such a start, and here it is derived from the saved one at no run's cost. A test copy's backup, never an original |
+| `PREPS`: `tasmota password` (Tasmota's `WebPassword` set at the device's lease, then seen refusing without it, as the S61's `openbeken password` is) | an S20 runs Tasmota; see 9.3 for the action's name |
+| `OWN_KEYS`: none | its home Wi-Fi's name is in its test flash (`public_dump.HOME_WIFI`), not a setting |
+| `device()`: the ESP8266 suite's `STATS_DEVICE` (the S20) | - |
+
+Not its own, though it looks so: the Wi-Fi name and password a scenario
+types are the scenario's answers (the emulator's made-up home Wi-Fi), held
+to `public_dump.HOME_WIFI` by a unit test.
+
+### 9.3 What changes outside the engine
+
+- **`esp8266-emu.sh device` takes `AUTOFLASH_EMU_STUB_OTHERS`**:
+  `beken-emu.sh`'s `stub_others` moves to `tools/repo/emulator-room.sh`
+  and both scripts call it. Needed by the readouts of every device and of
+  one chosen from the account. Neither file is among those an image's tag
+  hashes.
+- **A `prep` two families do.** `attended_suite.prep_actions` refuses one
+  claimed by two engines; `tasmota password` is now an S60's and an S20's.
+  The rule becomes: a `prep` is its engines' alone, refused where every
+  family claims it (then it is no engine's own), each engine saying why
+  the families without it have none ("no Beken device runs Tasmota"). The
+  same for `OWN_KEYS`, through the one function both use (`_each_ones`).
+  The Espressif engine's reasons that say "only an S60 runs Tasmota" are
+  reworded.
+- **Where an engine is.** The test holds an engine to
+  `tools.<family>.emulator.attended_engine`; the ESP8266's emulator is
+  `tools/espressif/emulator/esp8266/`. The rule becomes: an engine is the
+  `attended_engine` beside its family's fault suite (the module whose
+  `GATE` names the family), which holds for all three.
+- **The harness's words**: "both families", "an S60's or an S61's" in
+  `attended_suite.py`'s docstring, `--device`'s help and
+  `docs/testing.md` become three. `run_environment`, `readout_verdicts`,
+  `stage_of`, `run_all` and the stats take a family by name already
+  (`routes.FAMILIES`, `emulator_instances.PREFIX`,
+  `fault_verdicts.readout_problems` each have `esp8266`): no change, to be
+  confirmed by the first run.
+- **`attended_suite.SUITE` gains a `not_yet`** (it has none today), for
+  the one cell of 9.4 that waits on the tool.
+
+### 9.4 The 37 situations on the ESP8266
+
+33 are tried, 4 are not. C is the conversion cell, R the readout cell; a
+dash is a cell the situation never has (its `NOT_EVERYWHERE` command).
+
+| Situation | ESP8266 | The S20's scenario, and how it runs |
+|---|---|---|
+| `accepted` | R | every readout sent to the API beside the emulator |
+| `address-typed` | C | `s20-address-typed`: from the saved `tasmota`, told it is on Sonoff's firmware, an address typed twice, quit |
+| `answer-retyped` | C, R | `s20-address-typed`, `s20-declined-at-go-ahead`, `s20-tasmota-password-to-sonoff`; `s20-readout-every-device-chosen`, `s20-readout-stray-keys` |
+| `back-to-sonoff` | C | `s20-tasmota-password-to-sonoff` (L2, R1, R2), `s20-stopped-then-carried-on`, the two refused ones |
+| `back-to-sonoff-refused` | C | `s20-no-identity-nothing-written` (`--simulate-no-identity`), `s20-sonoff-unavailable-nothing-written` (`--simulate-no-sonoff-firmware`), both from `tasmota-nobackup`: stopped before anything is written. **Widened**: today's reason says the two switches act on the S60's route alone, but the ESP8266 routes read both |
+| `chosen-from-the-account` | R | `s20-readout-one-device-chosen`, `s20-readout-every-device-chosen` (`account`) |
+| `ctrl-c-at-report`, `ctrl-c-twice-at-report` | C, R | from the saved `esphome` back to Sonoff's firmware (X3, R1, R2), `hold_report`; and a readout |
+| `ctrl-c-carried-on` | C, R | Ctrl-C as R1 writes, carried on at the countdown; and in a readout |
+| `declined-at-go-ahead` | C, R | `s20-declined-at-go-ahead`, `s20-readout-declined` |
+| `device-password` | C | `s20-tasmota-password-to-sonoff`: `prep` `tasmota password`, typed wrongly first |
+| `device-switched-off` | C, R | `s20-device-off-and-on`: off as W1 writes Tasmota, on when the run asks; `s20-readout-device-off-and-on` |
+| `every-device` | R | `s20-readout-every-device` (`--all`), `-chosen` |
+| `failed-then-tried-again` | C, R | `s20-esphome-failed-then-tried-again` (`--simulate-bad-image I1:9`, the hook of commit 2); `s20-readout-not-sent-read-again` |
+| `from-converted` | C, R | every scenario from `tasmota` or `esphome`; `s20-readout-of-converted` |
+| `from-sonoff` | C, R | `s20-to-tasmota`, `s20-to-tasmota-by-lite` (start `unprobed`, the via-lite route's screen), the ESPHome ones; the readouts |
+| `helper-page` | C, R | `s20-to-esphome-wifi-on-its-page`: the router off as the backup begins, the installer's own network joined, its page filled in; `s20-readout-wifi-on-its-page` (an ESP8266 is read out through the helper, so it has the page; only the S61's readout has none) |
+| `home-wifi-changed`, `own-network` | C | `s20-to-esphome-own-network`: `router: "on NEW-PASSWORD"` as I2 begins, ESPHome's own network joined, the new details given. **Widened**: today's reason says only the Beken emulator's router can change the password; the ESP8266's is the same router. The Espressif cell goes to `NOT_IN` with that reason |
+| `own-network-joined-early` | C | `s20-to-esphome-joined-early`, as the S61's |
+| `image-refused` | C | `s20-esphome-failed-then-tried-again` |
+| `kept-as-it-is` | C | `s20-tasmota-as-it-is-then-another`. **Widened**: an S20 runs Tasmota, and the choice is every family's (`routes.settle_route`). The Beken cell goes to `NOT_IN`: no Beken device runs Tasmota |
+| `narrow-window` | C, R | `s20-device-off-and-on`, `s20-stray-keys` (80 wide); `s20-readout-stray-keys` |
+| `not-needed` | R | `s20-readout-then-not-needed` (`api_enough`) |
+| `not-sent` | R | `s20-readout-not-sent`, `-read-again` (`api_down`) |
+| `own-offer-first` | R | `s20-readout-after-own-offer` (`api_links`: the stub's offer of the S20's release, fetched from the stub's plain port) |
+| `short-window` | C, R | `s20-short-window`, `s20-readout-short-window` |
+| `stopped-at-question-closed`, `-ctrl-c`, `-term` | C, R | three and three, as the others' |
+| `stopped-then-run-again` | C, R | `s20-stopped-then-carried-on`: Ctrl-C as L2 uploads the installer, `q` at the countdown, the `again` offered it back and carried on; `s20-readout-stopped-then-run-again` |
+| `stray-keys` | C, R | `s20-stray-keys`, `s20-readout-stray-keys` |
+| `what-next-another` | C, R | `s20-tasmota-as-it-is-then-another`, `s20-readout-what-next-another` |
+| `repartitioned` | **not**: stays `("conversion", "espressif")` | Tasmota's Partition Wizard resizes an ESP32's partition table; an ESP8266 has no table to resize. Reason reworded (it says "only an S60 runs Tasmota") |
+| `sudo-asked-again` | **not**: stays `("espressif",)` | the ESP8266 emulator's computer is the Beken emulator's image, which has no sudo. Reason reworded to name both |
+| `wifi-typed` | **not**: stays `("conversion", "espressif")` | the situation is the Wi-Fi typed in place of read off the device; `context.wifi` reads it off an ESP32 alone, so an ESP8266's, as an S61's, is typed in every run and `--wifi` changes nothing. Reason reworded to name both |
+| `update` | **not yet**: C in `NOT_YET` | the tool has no update for an ESP8266 device: `routes/esp8266` has no `"outdated"` source and no update steps. Not the suite's to fill until the tool has it (section 15) |
+
+**One situation more, the ESP8266's alone**: `move-not-built`,
+`("conversion", "esp8266")`: `s20-move-not-built`, from the saved
+`tasmota`, ESPHome chosen, stopped at M0 with nothing written and the way
+round said. No suite tries it today, and it is what a person with a
+converted S20 meets first. 38 situations then.
+
+**Reasons held to the code.** Each reason above that rests on a fact of
+the code has a unit test of that fact, so the reason cannot outlive it:
+`"outdated"` is not in the ESP8266's `SOURCES`; `context.wifi` reads the
+details off the `espressif` family alone; the bekensim image installs no
+sudo; the ESP8266's `sonoff.py` reads both simulate switches.
+
+Also reworded, as it names two emulators: `address-typed`'s reason ("which
+neither emulator can arrange").
+
+### 9.5 The scenarios
+
+44, named `s20-...` as the S61's are `s61-...`:
+
+- 23 conversions: `to-tasmota`, `to-tasmota-by-lite`,
+  `to-esphome-wifi-on-its-page`, `to-esphome-own-network`,
+  `to-esphome-joined-early`, `esphome-failed-then-tried-again`,
+  `device-off-and-on`, `declined-at-go-ahead`, `stray-keys`,
+  `short-window`, `stopped-at-question-closed`, `-ctrl-c`, `-term`,
+  `ctrl-c-at-report`, `ctrl-c-carried-on`, `ctrl-c-twice-at-report`,
+  `stopped-then-carried-on`, `tasmota-password-to-sonoff`,
+  `no-identity-nothing-written`, `sonoff-unavailable-nothing-written`,
+  `address-typed`, `tasmota-as-it-is-then-another`, `move-not-built`.
+- 21 readouts, the Espressif engine's 22 less `readout-sudo-forgets`:
+  `readout-after-own-offer`, `-ctrl-c-at-report`,
+  `-ctrl-c-carried-on`, `-ctrl-c-twice-at-report`, `-declined`,
+  `-device-off-and-on`, `-every-device`, `-every-device-chosen`,
+  `-not-sent`, `-not-sent-read-again`, `-of-converted`,
+  `-one-device-chosen`, `-short-window`, `-stopped-at-question-closed`,
+  `-ctrl-c`, `-term`, `-stopped-then-run-again`, `-stray-keys`,
+  `-then-not-needed`, `-what-next-another`, `-wifi-on-its-page`.
+- Each is the S60's or S61's scenario of that name, with the S20's stages
+  named by step (`{stage:W1}`), its firmware choices as an ESP8266's menu
+  numbers them, and its starts `fresh`, `unprobed`, `tasmota`, `esphome` or
+  `tasmota-nobackup`. Between Tasmota and ESPHome no move is built, so what
+  the S60's scenarios do on a move from Tasmota to ESPHome is done here on
+  the way back to Sonoff's firmware.
+- Written from the code, corrected from the first runs (proof 8): what an
+  attended S20 run asks, where, was never recorded.
+
+### 9.6 What it rests on, to verify in the first runs
+
+- The Wi-Fi details are asked wherever an ESP8266 step needs them
+  (`ctx.wifi`: seen in the way back's L2, X3 and R1; the routes from
+  Sonoff's firmware write them into ESPHome at I1 and set them at F4), as
+  nothing gives them in advance to an attended run.
+- L2's upload carries Tasmota's web password once it is typed.
+- The helper's own page on an ESP8266 has the form `page_form.fill` fills
+  in, at `setup_network.SETUP_HOST`.
+- This project's ESPHome on the emulated ESP8266 raises its own network
+  with the home Wi-Fi's password changed (`ap:` and `captive_portal:` are
+  in the shared ESPHome config; Tasmota lite's and the helper's own
+  networks are seen on bekensim, ESPHome's not yet).
+- The API beside the emulator takes an ESP8266 readout, and an offer's
+  links for the S20's release.
+- What `Tasmota, as it is` does on a device with no meter.
+
+## 10. Saved starts
 
 - **Starts**: `STARTS = {"tasmota": "prep", "esphome": "prep", "tasmota2":
   "prep"}`. `prep` converts a fresh device for each and saves it with the
   captures its run left (the backup the way back needs). `sonoff`,
-  `sonoff2`, `unprobed`, `unprobed2` are built fresh each scenario.
+  `sonoff2`, `unprobed`, `unprobed2` are built fresh each scenario. The
+  attended scenarios start from `tasmota` and `esphome` too (section 9), so
+  they need this suite's `prep` on the machine first, as an S61's need the
+  Beken suite's.
 - **Recipes** (`saved_starts.write_recipe`): the pinned Tasmota version, this
   checkout's ESPHome version, the installer's pin, the Sonoff release
   (`flash.release`), the slot Sonoff's app is in.
@@ -548,14 +767,16 @@ suite gains an ESP8266 case; the `no_engine` rule.
   network, stub and state. Identifiers stay the made-up ones `flash.py`
   makes (12:34:56:ab:cd:ef in every example).
 
-## 10. Size, machines and run time
+## 11. Size, machines and run time
 
 | List | Scenarios | Emulator-hours |
 |---|---|---|
-| full | about 700 (580 before; 110 write cuts, 8 after-commit) | about 120 |
-| `list quick` | about 570 (510 before; 60 cuts) | about 95 |
-| `list gate` (wide) | about 600 | about 100 |
-| `list gate small` | about 90 | about 14 |
+| fault suite, full | about 700 (110 write cuts, 8 after-commit) | about 120 |
+| fault suite, `list quick` | about 570 (60 cuts) | about 95 |
+| fault suite, `list gate` (wide) | about 600 | about 100 |
+| fault suite, `list gate small` | about 90 | about 14 |
+| attended, the S20's | 44 | about 7 |
+| **the done-when runs** (fault full, attended once) | **about 745** | **about 127** |
 
 - A write cut costs about 9 minutes (a conversion to the cut, the restart,
   the rest); a cut on the way back about 10, from its saved start; an
@@ -564,6 +785,13 @@ suite gains an ESP8266 case; the `no_engine` rule.
 - The one full run (the done-when): about 5 hours on 24 emulators, about 10
   on 12. Plus `prep` once a tree (three saved starts and three journal
   runs, about 45 minutes on 3 emulators) and the Beken small gate twice.
+- The attended scenarios: a conversion about 12 minutes, a readout about 8,
+  the ones that stop at a question or before anything is written 2 to 5, the
+  own-network ones up to 25: about 7 emulator-hours, a little over an hour
+  on 6 emulators, bounded below by the longest scenario. Beside them the
+  S61's 48 attended scenarios once on the branch (the engine they run
+  through is the shared one after commit 8; their time is
+  `scenario_times`'), and about 10 runs for the breaks of section 13.
 - What keeps it sane: each sequence cut once, not once a route (without
   that, about 190 cuts); one sector of a multi-sector part; one kind where
   the kinds cannot differ; `list quick` with commits and window edges only;
@@ -577,7 +805,7 @@ suite gains an ESP8266 case; the `no_engine` rule.
 - `RUN_LIMIT` (1500 s) is the Beken suite's. To verify on the first
   via-lite run; it is a suite value if not enough.
 
-## 11. Commits, in order
+## 12. Commits, in order
 
 Each is whole, with its tests, and tested alone in a throwaway detached
 worktree.
@@ -608,17 +836,34 @@ worktree.
    user2, one chip for several instances** (`flash.py`, `esp8266-emu.sh`).
    Tested: `test_flash.py`, `test_esp8266_emu_sh.py`; by hand in the proof,
    two instances on one chip, each online at its own stub.
-7. **The ESP8266 fault suite, its gate and its coverage**: the module, the
-   write table, `GATE`, `NOT_GATED` emptied, the READY rule,
-   `END_CHECK_ROUTES`, `remote_tree`, `suite_coverage` and
-   `fault_coverage`, the docs (`docs/testing.md` "The ESP8266 fault suite"
+7. **The ESP8266 fault suite and its gate**: the module, the write table,
+   `GATE`, `NOT_GATED` emptied, the READY rule, `END_CHECK_ROUTES`,
+   `remote_tree`, the docs (`docs/testing.md` "The ESP8266 fault suite"
    with the other suites' sub-sections; `docs/emulator.md`; the READMEs;
    the research table with its scenarios, window sizes and what the proof
-   found; `devices/sonoff-s20/research.md`). What the proof finds is folded
+   found; `devices/sonoff-s20/research.md`). Not yet in
+   `suite_coverage`: that takes the family's attended engine in the same
+   commit (finding 16), so it is commit 9. What the proof finds is folded
    into this commit before it lands; a bug it finds in the tool is its own
    commit before this one.
+8. **The attended suite's engine for a device on bekensim, shared** (9.1):
+   `tools/repo/attended_bekensim.py`, and the Beken engine made of it. No
+   change in what an S61's scenario runs. Tested: the Beken engine's tests
+   unchanged where they test what it does, new ones for the shared engine
+   with a made-up emulator; the S61's attended scenarios once on the branch
+   (proof 7).
+9. **The ESP8266 attended engine, its scenarios, and `esp8266` in the
+   suites' coverage** (9.2 to 9.6, section 8): the engine and its 44
+   scenarios, `ENGINES`, `esp8266-emu.sh device` taking the account's other
+   devices, the `prep` two families do, `suite_coverage.FAMILIES`, both
+   suites' cells and reworded reasons, `fault_coverage.suites()`, the docs
+   ("Attended runs" in `docs/testing.md`: three engines, where the
+   ESP8266's is, what its scenarios start from; `docs/emulator.md`; the
+   ESP8266 emulator's README). Tested: unit tests; the 44 scenarios in one
+   run (proof 8). A bug in the tool an attended run finds is its own commit
+   before this one.
 
-## 12. Tests
+## 13. Tests
 
 ### Unit tests
 
@@ -644,8 +889,30 @@ worktree.
 - `tests/repo/test_fault_points.py`: the `cut-at` action; the ESP8266's
   end-check routes.
 - `tests/repo/test_fault_gate.py`: section 7; `part` is no variant.
-- `tests/repo/test_suite_coverage.py`, `test_fault_coverage.py`,
-  `test_attended_suite.py`: section 8.
+- `tests/repo/test_suite_coverage.py`, `test_fault_coverage.py`: section 8.
+- `tests/repo/test_attended_bekensim.py` (new): the shared engine with a
+  made-up emulator: a fresh start, a saved one, a derived one; the run's
+  environment reaches the device's start and the computer's; the device
+  waited for before the tool runs, and the run not started (125) where it
+  never comes up or a `prep` cannot be done; `again` on the device as left,
+  the API started again only where `api_enough` differs; the emulator
+  stopped after, whatever happened.
+- `tests/beken/emulator/test_attended_engine.py`: unchanged where it holds
+  what an S61's run does; the commands it expects are the same.
+- `tests/espressif/emulator/esp8266/test_attended_engine.py` (new): the
+  fresh start builds the instance's flash and offers the release before the
+  device starts; `tasmota-nobackup` is the saved `tasmota` less its backup,
+  and refused where no backup was there to take out; the `tasmota password`
+  prep; the suite's one chip set on every instance; the Wi-Fi the scenarios
+  type is `public_dump.HOME_WIFI`.
+- `tests/repo/test_attended_suite.py`: three engines, each beside its
+  family's fault suite; a `prep` two families do is theirs alone and a
+  third family's scenario naming it is refused; the scenario files' own
+  tests run over the S20's as over the others' (they loop over `ENGINES`:
+  keys, answers the tool can ask, stages by step); the cells of section 9.4
+  and one test for each reason that rests on the code (9.4).
+- `tests/espressif/emulator/esp8266/test_esp8266_emu_sh.py`: `device` takes
+  `AUTOFLASH_EMU_STUB_OTHERS`, and clears an earlier start's.
 - `tests/espressif/test_esp8266_tasmota.py`, the routes' tests: the spans
   agree with `upload_room`, `update_room`; each plan maker gives the plan
   its step gave before.
@@ -671,6 +938,13 @@ worktree.
    window sizes, and `status`.
 6. **The gate lists**: `fault_gate.py lists DIR` and `--small` name the
    S20's, and `list gate small` run once.
+7. **The S61's attended scenarios unchanged** (after commit 8): all 48 once
+   on the branch, each PASS, or its verdict the one main gives.
+8. **The S20's attended scenarios**: first one of each kind of start and
+   answer (a fresh conversion, a way back from each saved start, a readout,
+   the page, the own network, the account's devices: about 8), from which
+   the scenarios' answers and expected lines are corrected; then all 44 in
+   one run, each PASS (the done-when's attended part).
 
 ### Each new kind of check shown to fail
 
@@ -693,8 +967,16 @@ scenario each unless said:
 | Kept copy | shown for 83f360b1c; once more through this suite's readout scenario with the seal broken | FAIL-READOUT |
 | Gate | the `esp8266` entry put back in `NOT_GATED`; a made-up ready ESP8266 kind | the unit tests fail |
 | Coverage | an ESP8266 NOT_YET cell taken out; the research table's row taken out | the unit tests fail |
+| Attended: the device waited for | the engine's wait made to return at once | HARNESS or FAIL-RESULT on a fresh scenario (the tool finds no device online), never PASS |
+| Attended: the `tasmota password` prep | the prep made to set nothing | the prep fails (it must see Tasmota refuse without the password): exit 125, no run |
+| Attended: the password typed | the prep left out of the scenario | FAIL-UNUSED (the password never asked for) |
+| Attended: `tasmota-nobackup` | the backup left in | FAIL-RESULT (the run goes on to write) |
+| Attended: the account's other devices | `esp8266-emu.sh device` made not to copy them | FAIL-UNUSED on the every-device scenario (no menu of devices) |
+| Attended: the own network | the router's password left unchanged | FAIL-UNUSED (never asked to join) |
+| Attended: the image refused | the `as_sent` hook of commit 2 taken out | FAIL-UNUSED (no "What next" to try again from) |
+| Attended coverage | an S20 scenario's `covers` emptied; `"outdated"` added to the ESP8266's `SOURCES` | the unit tests fail, naming the cell or the reason |
 
-## 13. Risks
+## 14. Risks
 
 - **Arming comes too late** for a write that follows its mark at once (a
   flag after a parameter copy). Never a false pass: NOT-FIRED or MISTIMED.
@@ -717,7 +999,8 @@ scenario each unless said:
 - **The user2 starts** rest on a flash built with the user2 file and the
   parameter naming user2, never run yet. Shown early (proof 3). If Sonoff's
   firmware will not start so, the three user2 routes (about 30 cuts) leave
-  this change for an issue of their own, their research rows named there.
+  this change for an issue of their own, their research rows named there
+  (approved by the maintainer).
 - **The refactor moves a Beken verdict.** Kept small by defaulting to the
   Beken module and by the unit tests passing unchanged; shown by the small
   gate on both sides.
@@ -731,22 +1014,63 @@ scenario each unless said:
   verdict on them, saying why, as the Espressif suite does.
 - **`STILL_STEPS` guessed wrong** gives NOT-REACHED, which the first pass
   shows.
-- **Size**: about 120 emulator-hours on shared machines for the done-when
-  run, and a small gate half as large again as Beken's.
+- **Size**: about 127 emulator-hours on shared machines for the done-when
+  runs, and a small gate half as large again as Beken's.
+- **An attended run asks what was never seen asked on an ESP8266.** No
+  attended run of an S20 exists, so the scenarios' answers are written from
+  the code and corrected from the first runs (proof 8): a question with no
+  answer is FAIL-UNANSWERED, an answer never asked for FAIL-UNUSED, so a
+  wrong guess cannot pass.
+- **ESPHome's own network on the emulated ESP8266** is not seen yet
+  (Tasmota lite's and the helper's are). If bekensim does not carry it, the
+  three own-network cells go to NOT_YET with an issue for the emulator, and
+  their two scenarios leave this change.
+- **The attended readouts meet what fw-liberator-5z2 is for** (a readout
+  stopped or cut part way on an ESP8266, the boot choice). A small bug is
+  its own commit; one that is 5z2's work moves that scenario's cell to
+  NOT_YET naming 5z2, said to the session.
+- **`Tasmota, as it is` on an S20** has no meter to check; what the run
+  then does and reports is not read through. If it is wrong, that is a bug
+  in the tool, fixed in its own commit, or an issue where it is not small.
+- **The Beken engine's refactor changes an S61's run.** Kept small: the
+  shared engine is the Beken engine's code with its emulator's script,
+  names and start as parameters; shown by its tests and proof 7.
 
-## 14. For the session and the maintainer
+## 15. For the session and the maintainer
 
-Follow-up issues the session files or links (none is built here): the
-attended suite's ESP8266 engine; bad images at L2 and W2 (what Tasmota
-checks); `blips` and `lossy-phase`, `seven-times`, `safemode-ten`,
-`ownbuild-replaced`, `ownnet-cut` and `ownnet-dropupload` on the ESP8266;
-readout faults stay fw-liberator-5z2.
+Follow-up issues, none built here:
+
+- **fw-liberator-tem**: bad images at L2 and W2.
+- **fw-liberator-yvi**: `blips`, `lossy-phase`, `seven-times`,
+  `safemode-ten`, `ownbuild-replaced`, `ownnet-cut`, `ownnet-dropupload` on
+  the ESP8266; their cells are NOT_YET naming it.
+- **fw-liberator-5z2**: faults inside a readout, the boot choice.
+- **The user2 starts**, only if Sonoff's firmware will not start from user2
+  in the emulator: an issue of their own (approved).
+
+For the session to file, found while planning:
+
+- **The way back with no backup on the computer** (Sonoff's firmware as
+  eWeLink offers it and the identity the device kept: `sonoff.official_app`)
+  writes another image than the backup's, and has no fault scenario and no
+  write cut here: the suite's starts all carry their backup. The attended
+  scenarios meet only its two refusals. A new issue: a `tasmota-nobackup`
+  start in the fault suite, its way back and its cuts.
 
 One question for the maintainer:
 
-- **The attended suite's ESP8266 cells.** It has no ESP8266 engine, so no
-  attended situation can be tried there in this change. Recommended: one
-  stated reason for the family (`no_engine`, section 8), a test that fails
-  when an engine appears while the reason stands, and a follow-up issue for
-  the engine. The alternative is building the attended engine inside this
-  change, which is a second piece of work as large as the first.
+- **An ESP8266 device on an earlier release.** As read, and to be
+  confirmed by a unit test before anything else: `routes.settle_route`
+  calls a converted device `outdated` whenever `update.outdated` says so,
+  and `update.tasmota_release` takes an ESP8266's official Tasmota
+  (`release-tasmota`) for one of the tool's; but `routes/esp8266` has no
+  `outdated` source, so `steps_for` would raise ("no route from outdated")
+  on an S20 running an official Tasmota older than the pinned one. No
+  released version converts an ESP8266, so nobody meets it yet.
+  Recommended: in this change, one small commit of its own so a family
+  with no update route never calls a device outdated (the device is then
+  offered what any converted one is), with its unit test; and a new issue
+  for the update itself on an ESP8266, which the attended `update` cell
+  names in `NOT_YET`. The alternative is to build the ESP8266 update here,
+  which is a route of its own (on 1 MB, Tasmota's own update goes by way
+  of a smaller build) and not this issue's work.
