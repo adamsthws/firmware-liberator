@@ -101,11 +101,15 @@
     {
       "text": "2026-12-09: review round 3 (Opus) on 3026c2ca9: 1 bug (cancel-switch at W2/F4 on the ESP8266 asks for a Tasmota-\u003eESPHome move it has none of, so 3 scenarios always FAIL), 2 should-fix (attended engine still runs the tool when a saved start's device or up() fails; keep-off cut arming's docker exec has no deadline), 4 nits. Beken/Espressif verdicts confirmed unchanged; revive never judged bricked; NOT-FIRED demotion correct. Findings attached (grh-review-3.md). Fix round 3 next.",
       "timestamp": "2026-12-09T18:24:03Z"
+    },
+    {
+      "text": "2026-12-09: fix round 3 done, tip 7bb556214 (14 signed). Cancel-switch offered only where a writing route leads from what the device runs at that step to the other firmware (fault_verdicts.switch_offered, shared by all three suites; Beken and Espressif lists byte-identical); on the ESP8266 only B2 keeps it (W1 cancel-switch failed in the emulator: 'no route from installer'; B2 both PASS). Lists now 713 full / 577 quick / 642 gate / 84 gate small. Attended: a failed saved-start device or up() ends 125 in both engines. in_emulator has its own deadline (IN_EMULATOR_MARGIN). REFUSED only 'invalid ESP image magic'. Incremental serial look. Flaky test in this branch fixed (test_context left a password in the log scrubber). Gap found: routes/esp8266 SOURCES has no 'installer' (Espressif and Beken have one), so a run stopped past B2 and started again gets 'no route from installer'; the cancel-new scenarios past B2 likely can never pass. Asking the maintainer.",
+      "timestamp": "2026-12-09T19:10:01Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-09T18:24:03Z"
+  "updated_at": "2026-12-09T19:10:01Z"
 }
