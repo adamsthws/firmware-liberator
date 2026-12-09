@@ -225,7 +225,7 @@ check.
   as the S20 is, eWeLink offering it the S26R2's Sonoff firmware
   (`PSF-B01-GL`). Shown in the emulator with the 3.8.2 eWeLink offers it, on
   an S26R2's published flash. No source names its board: its pins are
-  inferred from the Sonoff firmware it is offered, and matter only once it
+  inferred from the Sonoff firmware it reports, and matter only once it
   is converted
   ([its page](devices/sonoff-basic2/README.md#where-it-stops)).
 - The Sonoff Dual R3 is now **Supported**: two real ones, with the CSE7761

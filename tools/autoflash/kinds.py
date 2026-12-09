@@ -813,13 +813,14 @@ SONOFF_BASICR2 = replace(SONOFF_S20, key="sonoff-basicr2", name="Sonoff BASICR2"
 SONOFF_TX1C = replace(SONOFF_S20, key="sonoff-tx1c", name="Sonoff TX 1-gang", short="TX1C",
                       product=re.compile(r"TX1C"), stock_model="PSF-B01-GL", example_product_model="TX1C")
 # eWeLink's product model BASIC2, an ESP8285 (devices/sonoff-basic2/):
-# reporting PSF-B01-GL 3.8.2 and offered the S26R2's firmware, FWSW-0185
-# calling itself PSF-B01-GL, told apart by its product model alone. No
-# source names its board or its pins: they are inferred, the S20's (button
-# GPIO0, relay GPIO12, LED GPIO13 inverted, GPIO1-3 free), from its being
-# offered the same Sonoff app as the other kinds on PSF-B01-GL, whose pages
-# cite sources for their pins. A readout leaves it on Sonoff's firmware, so they matter
-# only once it is converted.
+# reporting PSF-B01-GL 3.8.2, the name the S26R2's firmware, FWSW-0185,
+# calls itself, told apart by its product model alone. No source names its
+# board or its pins: they are inferred, the S20's (button GPIO0, relay
+# GPIO12, LED GPIO13 inverted, GPIO1-3 free), as the kinds on PSF-B01-GL
+# whose pages cite a source for their pins have them, taking the app to fix
+# its pins and a board made to run it to be wired for them; neither is
+# checked. A readout leaves it on Sonoff's firmware, so they matter only
+# once it is converted.
 SONOFF_BASIC2 = replace(SONOFF_S20, key="sonoff-basic2", name="Sonoff BASIC2", short="BASIC2",
                         product=re.compile(r"BASIC2"), stock_model="PSF-B01-GL", example_product_model="BASIC2")
 # The Dual R2, an ESP8285 with two relays (devices/sonoff-dualr2/): another

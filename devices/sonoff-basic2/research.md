@@ -46,20 +46,29 @@ own build, which a TX1C's readout showed byte for byte
 ([the S26R2's research](../sonoff-s26r2/research.md#its-sonoff-firmware)).
 The BASIC2's readout gives its model name, its version and the fingerprint
 of the file it was offered; no app was read off it, so that it runs that
-build is taken from its being offered it.
+build is taken from its model name and version, which are that build's.
+The offer adds nothing to them: eWeLink offers firmware by model name, and
+offers the same file to the G1, a switch Itead says reaches eWeLink over
+GPRS ([espressif-research.md](../../docs/espressif-research.md#learning-the-firmware-name)).
 
 ## Its pins, inferred
 
-The tool gives it the S20's pins, as the other devices offered this same
-file have them - the other kinds in
-[`tools/autoflash/kinds.py`](../../tools/autoflash/kinds.py) whose
-`stock_model` is `PSF-B01-GL`, each one's page citing the sources of its
-pins: button GPIO0, relay GPIO12, LED GPIO13 inverted, GPIO1 to GPIO3 free.
-That is an inference from the same file being offered it, taken to drive
-the same pins on every board it is offered to, not something a source about
-the BASIC2 says. The model name `PSF-B01-GL` alone would not carry it:
-other boards report it too, the G1 among them. SonoffLAN giving `Basic2`
-UIID 1, as it does the `BASICR2` and `S26R2`, is in keeping with it. A
+The tool gives it the S20's pins: button GPIO0, relay GPIO12, LED GPIO13
+inverted, GPIO1 to GPIO3 free. No source about the BASIC2 names them; they
+are inferred, from these and no more:
+
+1. eWeLink's record of it gives the firmware model `PSF-B01-GL` and the
+   version 3.8.2: the name Sonoff's app `FWSW-0185` calls itself, against
+   which it checks the model stored in the device. That ties the device to
+   that app, not to a board.
+2. The kinds on `PSF-B01-GL` whose pages cite a source for their pins (the
+   kinds are in [`tools/autoflash/kinds.py`](../../tools/autoflash/kinds.py))
+   all have the S20's.
+3. The inference assumes the app fixes its pins in the build, and that a board made to
+   run it is wired for them. Neither has been checked.
+
+SonoffLAN giving `Basic2` UIID 1, as it does the `BASICR2` and `S26R2`, is
+the one hint about the BASIC2 itself, and it is in keeping with them. A
 readout leaves the device on Sonoff's firmware, so the pins matter only
 once it is converted.
 

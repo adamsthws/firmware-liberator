@@ -126,7 +126,7 @@ class KnownByTests(unittest.TestCase):
             (kinds.SONOFF_BASICR2, kinds.SONOFF_S20, {"stock_model"}),
             # The TX one-gang too, its touch panel on the S20's button pin.
             (kinds.SONOFF_TX1C, kinds.SONOFF_S20, {"stock_model"}),
-            # The BASIC2 too: no source names its pins, inferred from that same app.
+            # The BASIC2 too: no source names its pins, inferred from the app it reports.
             (kinds.SONOFF_BASIC2, kinds.SONOFF_S20, {"stock_model"}),
             # The Dual R2 is wired as its own module, its header's switches push
             # buttons, on another build of 3.8.2 (PSF-B04-GL).

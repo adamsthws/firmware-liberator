@@ -15,7 +15,7 @@ with this device's own template and ESPHome. No real one has been converted,
 and of a real one only a first stage has been sent in.
 
 **No source names its board or its pins.** The pins the tool gives it are
-inferred from the Sonoff firmware eWeLink offers it ([how](#the-device)). A
+inferred from the Sonoff firmware it reports ([how](#the-device)). A
 readout leaves it on Sonoff's firmware, so they matter only once it is
 converted; a real one's readout, or a photo of its board, is what would
 settle them.
@@ -66,22 +66,25 @@ FlashDumps have no BASIC2 (searched 9 December 2026). Whether it is the
 | Status LED | GPIO13, inverted, inferred |
 | Button | GPIO0, inferred |
 
-Pins from no source about the BASIC2: they are inferred. A BASIC2 reports
-`PSF-B01-GL` 3.8.2, and eWeLink offers it the very file it offers the
-S26R2: Sonoff's app `FWSW-0185`, which calls itself `PSF-B01-GL`
-([research](research.md#its-sonoff-firmware)). The model name alone would
-not tie it to the S26R2's build, as other boards report it too, the G1
-among them; the same file offered does. SonoffLAN's list agrees as far as
-it goes, giving `Basic2` UIID 1, its one-channel switch, as it does the
-`BASICR2` and `S26R2`. The other devices that file is offered to - the
-other kinds in [`tools/autoflash/kinds.py`](../../tools/autoflash/kinds.py)
-whose `stock_model` is `PSF-B01-GL`, each one's page citing the sources of
-its pins - have the S20's: button GPIO0, relay GPIO12, LED GPIO13 inverted,
-GPIO1 to GPIO3 free. The app is taken to drive the same pins on every
-board it is offered to, so the tool's Tasmota template and ESPHome give the
-BASIC2 those. If a real one's board differs, Tasmota or ESPHome would start
-on it with its relay or button on the wrong pin; its Sonoff firmware, and a
-readout, are not affected.
+Pins from no source about the BASIC2: they are inferred. eWeLink's record
+of a BASIC2 gives the firmware model `PSF-B01-GL` and the version 3.8.2:
+the name Sonoff's app `FWSW-0185` calls itself, against which it checks
+the model stored in the device ([research](research.md#its-sonoff-firmware)). That ties the device to that
+app, not to a board. That eWeLink offers it that app's 3.8.2 adds nothing:
+eWeLink offers firmware by model name, and offers the same file to the
+[G1](../sonoff-g1/README.md#the-device), a switch Itead says reaches eWeLink
+over GPRS. The kinds on
+`PSF-B01-GL` whose pages cite a source for their pins (the kinds are in
+[`tools/autoflash/kinds.py`](../../tools/autoflash/kinds.py)) all have the
+S20's: button GPIO0, relay GPIO12, LED GPIO13 inverted, GPIO1 to GPIO3
+free. So the tool's Tasmota template and ESPHome give the BASIC2 those.
+That assumes the app fixes its pins in the build, and that a board made to
+run it is wired for them; neither has been checked. The one hint about the
+BASIC2 itself is SonoffLAN's list, which gives `Basic2` UIID 1, its
+one-channel switch, as it does the `BASICR2` and `S26R2`. If a real one's
+board differs, Tasmota or ESPHome would start on it with its relay or
+button on the wrong pin; its Sonoff firmware, and a readout, are not
+affected.
 
 ## Files
 
