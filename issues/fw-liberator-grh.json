@@ -77,11 +77,15 @@
     {
       "text": "2026-12-09: build round B done, tip d0b156454 (13 signed commits). Added: Beken lists the same in every run (fix, first; the small gate had picked different scenarios run to run); bad images limited to W1/I1/R1 (SPOILT_WRITES); shared bekensim attended engine (S61 48/48 PASS through it); ESP8266 attended engine, 44 S20 scenarios all PASS once; esp8266 in suite_coverage. B2 spoilt image shown: Sonoff 3.8.2 fetched it, rejoined on its own firmware without switching slots, N1 then B2 resent and it converted. Tool bug fixed (own commit): W2 took the SDK's momentary ESP_E38E00 at start for Tasmota's own network; now waits OWN_NETWORK_SETTLE 60 s (likely round A's W2-cut Wi-Fi note). Cells NOT_YET needing a home: ESP8266 stale records (the way back keeps the run record), fallback at I2 (ESPHome's own network seen on the emulated ESP8266). Unit 7991 OK at tip. Main moved 11 commits; conflicts in esp8266/check.py and README.md: rebase next, then review.",
       "timestamp": "2026-12-09T16:18:11Z"
+    },
+    {
+      "text": "2026-12-09: rebased onto main 769824d08, tip fabb90608 (13 signed). Conflicts with 9e2917c1c (earlier Sonoff app) resolved: STOCK_APP_SETTING kept, AUTOFLASH_ESP8266_EMU_APP gone; every fresh start but user2's takes --app \u003cSTOCK_APP\u003e. Unit 8002 OK at tip; ESP8266 check PASS for sonoff-s20 and sonoff-basicr2. Review round 1 next.",
+      "timestamp": "2026-12-09T16:44:36Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-09T16:18:11Z"
+  "updated_at": "2026-12-09T16:44:36Z"
 }
