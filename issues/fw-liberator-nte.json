@@ -17,6 +17,10 @@
     {
       "text": "FLAKE 2026-12-08 | scenario: installer\u003esonoff:R1sel@before:deviceoff-1 (POW Elite, Espressif suite) | test VM | gate-blind-spots branch (fw-liberator-c0n) | FAIL-CHECKS 'meter did not confirm the switch' on the first runs, passed after",
       "timestamp": "2026-12-09T18:25:45Z"
+    },
+    {
+      "text": "FLAKE 2026-12-09 | tests: test_emulator_cap AdmitTests.test_threads_at_once_never_take_more_than_the_limit | s60vm2 (shared, under load) | esp8266-fault-suite commit 7 (fw-liberator-grh) | failed once, passed 3 times alone and in a full rerun",
+      "timestamp": "2026-12-09T18:25:45Z"
     }
   ],
   "priority": 3,
