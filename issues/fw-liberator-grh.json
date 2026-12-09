@@ -85,11 +85,15 @@
     {
       "text": "2026-12-09: review round 1 (Opus) on fabb90608: 2 bugs (a write cut that bricks the device outside a brick window ends EMULATOR-LOST-AGAIN, counted done, not BRICK/MISTIMED; keep_cut_off/end_if_bricked loop with no deadline), 5 should-fix (attended fresh start ignores a failed flash build and re-implements check.Instance.reset, dropping the stock app; fresh-start-only batch never walks the write table; dead 'suite' arming mode; coverage follow-ups not naming fw-liberator-yvi), 5 nits. Findings attached (grh-review-1.md). Fix round 1 next, all findings.",
       "timestamp": "2026-12-09T16:53:28Z"
+    },
+    {
+      "text": "2026-12-09: fix round 1 done, tip 7dc70661b (14 signed, on main c0049a9e9). All 12 findings fixed: a cut leaving the device bricked ends BRICK/EXPECTED-BRICK/MISTIMED wherever it landed (end_if_bricked after every cut, once the cut's watch settles); keep_cut_off/end_if_bricked/finish share one deadline (start + RUN_LIMIT); check.fresh_flash shared by reset and the attended engine, a failed build ends 125; walked_by keeps the journal walk in fresh-start-only batches; 'suite' arming removed; coverage notes name fw-liberator-yvi. Extra pre-existing bug, own commit: the Beken attended engine ignored a failed fresh device start (now 125). Tests shown failing on the old tip. Unit 8011 OK. Review round 2 next.",
+      "timestamp": "2026-12-09T17:19:51Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-09T16:53:28Z"
+  "updated_at": "2026-12-09T17:19:51Z"
 }
