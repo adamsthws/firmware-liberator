@@ -18,11 +18,15 @@
     {
       "text": "Held offers (question 3): the 3.8.2 offer reported for real DUALR2s is exactly the two public files (5efdd3b3…, 64db151c…); 4CHPROR2, 4CHPROR3 and TX2C on PSF-B04-GL got the same offer. No iFan02 seen.",
       "timestamp": "2026-12-09T00:41:46Z"
+    },
+    {
+      "text": "Built on dualr2-readout (ee54ca89f): kind from the S20 with PSF-B04-GL, Tasmota's Dual R2 module pins, header pins free; test copy on the Dual R2's own public flash with its 3.8.2 (flash.DONORS by kind; stub reads a missing uiid as -1); ESPHome 2026.10.0-1 pinned; ESPHOME_SAVED_ENTITIES 2→4 (identity room 288→272). emulator_check sonoff-dualr2 passes all five ways with buttons. Findings: (1) in the emulator 3.8.2 on PSF-B04-GL drives the 4CH Pro's pins (GPIO0→GPIO12, GPIO9→GPIO5, GPIO10→GPIO4, GPIO14→GPIO15), even with uiid 2, so on Sonoff's firmware the check presses GPIO0, not the case button; not seen on a real one, and the dump's own 3.4.1 not run. (2) the 4CH Pro children's 8 saved entities would leave 240 bytes for the identity: check before building them. (3) the public 2-gang dump (flash id 51 40 14) still unidentified: for xq7.11. (4) update_firmware.py esphome builds the latest ESPHome release when no version is given, not the pinned one.",
+      "timestamp": "2026-12-09T01:19:27Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "DUALR2: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-09T00:41:46Z"
+  "updated_at": "2026-12-09T01:19:27Z"
 }
