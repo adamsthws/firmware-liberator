@@ -16,11 +16,15 @@
     {
       "text": "Builder stopped before building: no public source identifies BASIC2. SonoffLAN DEVICES.md (5f376c2) lists Basic2 as UIID 1, one channel, 3.8.2, local type '???', apart from BASICR2/BASIC_R3; the Homey eWeLink app groups the string with its Basic drivers; Blakadder, ESPHome, FlashDumps and homebridge-ewelink have nothing. Our data: one first-stage readout (2026-11-27, 3.8.2, the shared PSF-B01-GL offer) and one subscriber, no run reports. Pins would rest only on the shared FWSW-0185 build (inference). Asking the user: keep listed, build as a Basic R2 with inferred pins, or ask the subscriber.",
       "timestamp": "2026-12-09T12:44:07Z"
+    },
+    {
+      "text": "Built as b202252e1 (branch basic2-readout): kind SONOFF_BASIC2 from the S20's on PSF-B01-GL, product BASIC2, pins inferred (no source names board or pins; SonoffLAN 5f376c25 lists Basic2 UIID 1 on 3.8.2, Homey eWeLink 1ccba193 groups it with Basic). Test copy: default donor (BASICR2 dump's boot.bin is byte for byte the S26R2's, and no source says a BASIC2 is a BASICR2). emulator_check sonoff-basic2 on the emulator: all ten results pass. Full suite OK. Next: adversarial review.",
+      "timestamp": "2026-12-09T13:53:13Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "BASIC2: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-09T12:44:07Z"
+  "updated_at": "2026-12-09T13:53:13Z"
 }
