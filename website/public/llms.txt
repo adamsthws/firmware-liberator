@@ -37,7 +37,7 @@ You start it by pasting one line into a terminal; the front page has the line fo
 - [Sonoff 4CH Pro R3](https://firmwareliberator.com/devices/sonoff-4chpror3): Readout wanted. A four-channel Wi-Fi switch with a 433 MHz receiver: model 4CHPROR3, its Sonoff firmware PSF-B04-GL, the Dual R2's; its pins are Blakadder's template for the 4CHPROR3.
 - [Sonoff 4CH Pro R2](https://firmwareliberator.com/devices/sonoff-4chpror2): Not supported yet. A 4-channel Wi-Fi switch; ESPHome's device page for the R2 gives it four relays.
 - [Sonoff G1](https://firmwareliberator.com/devices/sonoff-g1): Not supported yet. A power switch that Itead says reaches eWeLink over a GSM/GPRS network, with no Wi-Fi needed.
-- [Sonoff iFan02](https://firmwareliberator.com/devices/sonoff-ifan02): Not supported yet. A fan and light controller.
+- [Sonoff iFan02](https://firmwareliberator.com/devices/sonoff-ifan02): Not supported yet. A ceiling fan and light controller whose relays a second chip drives, from the ESP8285's lines.
 - [Sonoff MINI](https://firmwareliberator.com/devices/sonoff-mini): Not supported yet. A small in-wall Wi-Fi switch.
 - [Sonoff POW](https://firmwareliberator.com/devices/sonoff-pow): Not supported yet. A Wi-Fi switch with a power meter.
 - [Sonoff RF Bridge 433](https://firmwareliberator.com/devices/sonoff-rfbridge433): Not supported yet. A bridge between Wi-Fi and 433 MHz radio remotes and sensors.

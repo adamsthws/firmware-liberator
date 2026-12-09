@@ -1540,7 +1540,9 @@ FlashDumps publishes it, at the commit `public_dump.COMMIT` pins, as
 the S20's does. Offers reported to the tool show eWeLink offering a real
 Dual R2 on `PSF-B04-GL` exactly these two files, and the 4CH Pro R2 and R3
 and TX2C on that model the same 3.8.2 offer; none was reported for an
-iFan02.
+iFan02. On the iFan02 a second chip, a GD32F130C8T6, drives the relays
+from the ESP8285's lines
+([its page](../devices/sonoff-ifan02/README.md#the-device)).
 
 One build serves them all, and it has served them all before: a real Dual
 R2's whole flash is public (`IoT/ESP8266/ESP8285_WS-05H1-aka-Sonoff_Dual_R2.bin`,

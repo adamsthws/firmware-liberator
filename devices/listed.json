@@ -33,7 +33,7 @@
     ],
     "chip": "ESP8285",
     "family": "esp8266",
-    "what": "A fan and light controller."
+    "what": "A ceiling fan and light controller whose relays a second chip drives, from the ESP8285's lines."
   },
   "sonoff-mini": {
     "name": "Sonoff MINI",
