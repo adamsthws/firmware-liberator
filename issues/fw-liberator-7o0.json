@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-09T00:12:58Z",
+  "description": "api_health.py mail counted Email Service analytics' deliveryFailed as bounces, which includes deliveries the receiving server deferred and Cloudflare retried. The dashboard put the 7-day bounce rate at 1.35% while the check said 8% and failed daily from 2026-11-30. Count hard bounces from the suppression list over MAIL_DAYS instead.",
+  "id": "fw-liberator-7o0",
+  "labels": [
+    "repo"
+  ],
+  "priority": 1,
+  "status": "open",
+  "title": "API health: the mail check counts deferred deliveries as bounces",
+  "type": "bug",
+  "updated_at": "2026-12-09T00:12:58Z"
+}
