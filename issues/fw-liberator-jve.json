@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fw-liberator-grh"
+  ],
   "blocks": [],
   "created": "2026-12-09T10:44:53Z",
   "description": "Found while planning fw-liberator-grh. routes/esp8266 has no update ('outdated') route, so the tool cannot move an ESP8266 running an older official Tasmota or ESPHome to the pinned release; grh only stops such a device being called outdated. Build the ESP8266's update route on the shared update machinery (update.outdated, routes.settle_route), with fault-suite scenarios and the attended 'update' situation moved from NOT_YET to covered for the ESP8266. Done when: an S20 on an earlier release is updated in the emulator, its fault scenarios pass, and the attended 'update' cell is covered.",

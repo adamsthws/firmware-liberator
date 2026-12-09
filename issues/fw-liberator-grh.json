@@ -5,6 +5,7 @@
     "fw-liberator-uab"
   ],
   "blocks": [
+    "fw-liberator-jve",
     "fw-liberator-tem",
     "fw-liberator-yvi"
   ],
@@ -65,5 +66,5 @@
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-09T10:33:27Z"
+  "updated_at": "2026-12-09T10:44:53Z"
 }
