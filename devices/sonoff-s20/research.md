@@ -197,6 +197,12 @@ suite's first scenarios showed, each once:
   printing its error over and over. Neither starts anything.
 - **The revive**: L2's staged upload cut and kept off, the run asked for
   the device to be switched off and on, and converted.
+- **The SDK's network at every start**: an ESP8266 puts out its default
+  network (ESP_E38E00, open) for a moment as it starts, before its firmware
+  sets its Wi-Fi up - seen as Tasmota lite and the full build started on
+  the via-lite route, each joining the home Wi-Fi within 5 s after. W2 took
+  it for the full build's own network in every run that day, until it gave
+  the device a minute to answer first.
 - **A spoilt installer at B2**: Sonoff's 3.8.2 updater, sent files whose
   SHA-256 is not the one the update names, fetched them whole, dropped off
   its Wi-Fi and joined again, still on its own firmware, never switching

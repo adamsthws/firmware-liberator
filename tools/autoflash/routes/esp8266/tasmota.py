@@ -42,7 +42,7 @@ from __future__ import annotations
 import time
 from typing import Any, Callable, TYPE_CHECKING
 
-from tools.autoflash import (device as tasmota_device, errors, helper_protocol, join, names, output, plans,
+from tools.autoflash import (device as tasmota_device, errors, helper_protocol, join, names, output, plans, prompts,
                              setup_network, tasmota_settings)
 from tools.autoflash.errors import Abort
 from tools.autoflash.helper_protocol import Helper
@@ -277,16 +277,40 @@ def answering(ctx: Context, builds: tuple[str, ...], what: str, still: str | Non
             join.configure_device_wifi(ctx, up.network, join.NOT_JOINED)
 
 
+# How long a device whose own network was seen is given to answer before that
+# network is taken for its own: an ESP8266's SDK puts out its default network
+# (names.default_network, ESP_ABCDEF) for a moment at every start, before
+# Tasmota is on the Wi-Fi, and a computer lists a network for a minute after
+# it goes. Seen in the ESP8266 emulator: the full build, started as lite's
+# update on the via-lite route, joined the Wi-Fi within 5 s, yet its start's
+# network was taken for its own, and the run set it up through a network
+# gone at once - as runner.set_up_if_erased once took a Tasmota starting up.
+OWN_NETWORK_SETTLE = 60.0
+
+
 def running(ctx: Context, builds: tuple[str, ...], what: str) -> Callable[[str | None], str | None]:
     """The build of `builds` the device runs where it answers, for
     resend.looked_for; join.OwnNetworkUp where its own network has come up
-    instead (join.OwnNetworkWatch), looked for from the first ask."""
+    instead (join.OwnNetworkWatch), looked for from the first ask - and
+    still listed, the device not answering as one of `builds`, once it has
+    had OWN_NETWORK_SETTLE to start since it was first seen. Each ask
+    returns at once meanwhile, so the look's own deadline and its prompts
+    keep their time."""
     watch, began = join.OwnNetworkWatch(names.setup_networks(ctx)), time.monotonic()
+    seen: list[float] = []   # when its network was first seen
 
     def runs(address: str | None) -> str | None:
         if address and (build := build_of(ctx)) in builds:
             return build
-        if network := watch.up(time.monotonic() - began):
+        now = time.monotonic()
+        if not seen:
+            if watch.up(now - began):
+                seen.append(now)
+            return None
+        if not address and (build := build_of(ctx)) in builds:   # not found by its address: asked where it was
+            return build
+        if now - seen[0] >= OWN_NETWORK_SETTLE and (
+                network := prompts.find_ssid(names.setup_networks(ctx), timeout=10)):
             raise join.OwnNetworkUp(what, network)
         return None
     return runs

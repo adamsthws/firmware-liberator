@@ -2638,6 +2638,15 @@ December 2026), before the whole list ran (11 December 2026).
   build, passed on the second run (below).
 - **Sonoff's firmware in user2**: B2's flag cut erased passed from
   `sonoff2`, and `prep` converted `sonoff2` to Tasmota and back.
+- **A network seen as Tasmota starts**: on the via-lite route, W2 took the
+  network an ESP8266's SDK puts out for a moment at every start (its
+  default, ESP_E38E00) for the full build's own, in every run that day,
+  `prep`'s and an attended run's alike, though the full build had joined
+  the Wi-Fi within 5 s (its serial output: `WIF: Connected`): it set the
+  device up through a network already gone, and `prep`, unattended, waited
+  there until its run's time was out. W2 now gives the device a minute to
+  answer before taking a network for its own
+  (`routes/esp8266/tasmota.py`, `OWN_NETWORK_SETTLE`).
 - **A spoilt installer at B2** (`sonoff>tasmota:B2:badimage-once`,
   `sonoff>esphome:B2:badimage-once`): Sonoff's 3.8.2 updater fetched both
   spoilt files whole, then dropped off its Wi-Fi and joined again on its own
@@ -2657,7 +2666,12 @@ December 2026), before the whole list ran (11 December 2026).
   stopped as the emulator's computer did not join its own network
   (ESP_E38E00) in 15 minutes; the next run found it on the Wi-Fi and
   converted. Whether a person's computer would have joined, and why the
-  full build did not join at first, is not known yet.
+  full build did not join at first, is not known yet. The network it was
+  set up through was ESP_E38E00, the SDK's default, which an ESP8266 puts
+  out for a moment at every start: W2 took that for Tasmota's own on every
+  via-lite run with no fault too, until it gave the device its start's
+  time first (below). This cut has passed since (11 December 2026:
+  `deviceoff-5` twice, `deviceoff-600` once).
 
 ### Attended runs
 

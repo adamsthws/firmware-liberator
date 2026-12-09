@@ -675,13 +675,75 @@ class StartedTests(unittest.TestCase):
         self.assertEqual(tasmota.step_started(self.ctx)["started"], "tasmota")
         self.assertEqual(self.device.uploads, [])
 
+    def settling(self):
+        """The wait's clock, OWN_NETWORK_SETTLE passing in no time."""
+        clock = [0.0]
+        return (mock.patch.object(tasmota.time, "sleep",
+                                  side_effect=lambda seconds: clock.__setitem__(0, clock[0] + seconds)),
+                mock.patch.object(tasmota.time, "monotonic", side_effect=lambda: clock[0]))
+
     def test_one_on_its_own_network_is_given_the_wifi_there_then_waited_for(self):
+        # Not answering while its network stays up its start's time on: its own.
         self.device.build = "tasmota"
-        self.ctx.finder = SimpleNamespace(poll=mock.Mock(side_effect=[None] + ["192.0.2.50"] * 5))
+        given = mock.Mock()
+        self.ctx.finder = SimpleNamespace(poll=mock.Mock(side_effect=lambda: "192.0.2.50" if given.called else None))
+        sleep, monotonic = self.settling()
         with mock.patch.object(join.OwnNetworkWatch, "up", side_effect=["tasmota-ABCDEF-1234"]), \
-                mock.patch.object(join, "configure_device_wifi") as given, mock.patch.object(tasmota.output, "tell"):
+                mock.patch.object(tasmota, "build_of", side_effect=lambda ctx: "tasmota" if given.called else None), \
+                sleep, monotonic, \
+                mock.patch.object(tasmota.prompts, "find_ssid", return_value="tasmota-ABCDEF-1234") as looked, \
+                mock.patch.object(join, "configure_device_wifi", given), mock.patch.object(tasmota.output, "tell"):
             self.assertEqual(tasmota.step_started(self.ctx)["started"], "tasmota")
         given.assert_called_once_with(self.ctx, "tasmota-ABCDEF-1234", join.NOT_JOINED)
+        looked.assert_called_once()   # looked for again, its start's time on
+
+    def asks(self, build_of, find_ssid=None):
+        """running()'s asks on a clock of the test's own (`clock[0]`), which a
+        sleep moves on, its network seen at the first: the asks, the clock,
+        and the sleeps made."""
+        clock = [0.0]
+        self.ctx.finder = SimpleNamespace(poll=mock.Mock(return_value=None))
+        patches = [mock.patch.object(join.OwnNetworkWatch, "up", return_value="ESP_ABCDEF"),
+                   mock.patch.object(tasmota, "build_of", side_effect=build_of),
+                   mock.patch.object(tasmota.time, "monotonic", side_effect=lambda: clock[0]),
+                   mock.patch.object(tasmota.time, "sleep", side_effect=lambda seconds: clock.__setitem__(
+                       0, clock[0] + seconds)),
+                   mock.patch.object(tasmota.prompts, "find_ssid", return_value=find_ssid),
+                   mock.patch.object(join, "configure_device_wifi")]
+        started = [patch.start() for patch in patches]
+        for patch in patches:
+            self.addCleanup(patch.stop)
+        return tasmota.running(self.ctx, (tasmota.FULL,), "the full Tasmota"), clock, started[3], started[4]
+
+    def test_a_network_seen_as_it_starts_is_not_taken_for_its_own_once_it_answers(self):
+        # Seen: an ESP8266's SDK puts out its default network for a moment as
+        # it starts, the full build then joining the Wi-Fi within seconds.
+        runs, clock, _, looked = self.asks(["tasmota"])
+        self.assertIsNone(runs(None))
+        clock[0] = 5.0
+        self.assertEqual(runs(None), "tasmota")
+        looked.assert_not_called()
+
+    def test_each_ask_returns_at_once_while_its_network_settles(self):
+        # resend.looked_for's deadline, prompts and checks run between asks:
+        # none is held up for the settle, nor the settle done again each ask.
+        runs, clock, slept, looked = self.asks(lambda ctx: None, find_ssid="ESP_ABCDEF")
+        for at in (0.0, 3.0, 30.0, tasmota.OWN_NETWORK_SETTLE - 1):
+            clock[0] = at
+            self.assertIsNone(runs(None))
+        slept.assert_not_called()
+        looked.assert_not_called()
+        clock[0] = tasmota.OWN_NETWORK_SETTLE
+        with self.assertRaises(join.OwnNetworkUp):
+            runs(None)
+        looked.assert_called_once()
+
+    def test_a_network_gone_once_it_has_had_its_start_s_time_is_not_its_own(self):
+        runs, clock, _, looked = self.asks(lambda ctx: None, find_ssid=None)
+        self.assertIsNone(runs(None))
+        clock[0] = tasmota.OWN_NETWORK_SETTLE
+        self.assertIsNone(runs(None))
+        looked.assert_called_once()
 
     def test_lite_answering_still_after_a_cut_upload_is_sent_it_again(self):
         # The upload's answer lost, lite still answering a minute on, as it
