@@ -12,9 +12,15 @@
     "emulator"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "Review round 1 fixed (fixer): no doc claims a conversion until the proof; fault suite follows STATS_DEVICE; a new Beken device's first OpenBeken build takes the shared pinned commit (update_firmware.openbeken_shared_commit); kind matches WS01TPF-E only (product_model_decides), Type E WS01TPE-E listed as not supported; S61/Orb table and config held in step by KeptInStepTests rather than shared files (the OpenBeken build compiles every .c flat, ESPHome configs are read as text). Rebased onto main 5d5b7c289. Round-2 review and emulator proof running.",
+      "timestamp": "2026-12-09T00:40:27Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "WS01TPF-E: Readout wanted, on the Beken route",
   "type": "task",
-  "updated_at": "2026-12-08T22:39:22Z"
+  "updated_at": "2026-12-09T00:40:27Z"
 }
