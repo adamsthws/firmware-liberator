@@ -20,11 +20,15 @@
     {
       "text": "Built as b202252e1 (branch basic2-readout): kind SONOFF_BASIC2 from the S20's on PSF-B01-GL, product BASIC2, pins inferred (no source names board or pins; SonoffLAN 5f376c25 lists Basic2 UIID 1 on 3.8.2, Homey eWeLink 1ccba193 groups it with Basic). Test copy: default donor (BASICR2 dump's boot.bin is byte for byte the S26R2's, and no source says a BASIC2 is a BASICR2). emulator_check sonoff-basic2 on the emulator: all ten results pass. Full suite OK. Next: adversarial review.",
       "timestamp": "2026-12-09T13:53:13Z"
+    },
+    {
+      "text": "Review fixes folded in (057b975ee): offer claim limited to devices that reported one; the page says it reports PSF-B01-GL 3.8.2 and is offered FWSW-0185, not that it runs it; inference rests on the same file being offered, not the model name (the G1 carries it too); emulator record matched to the TX1C's, button/relay stated as the inferred pins. Landed on main 057b975ee.",
+      "timestamp": "2026-12-09T14:02:51Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "BASIC2: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-09T13:53:13Z"
+  "updated_at": "2026-12-09T14:02:51Z"
 }
