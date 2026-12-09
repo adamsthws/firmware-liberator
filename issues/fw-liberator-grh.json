@@ -32,6 +32,10 @@
     {
       "text": "Gate hook-up (from fw-liberator-c0n, 2026-12-08): the gate finds suites by globbing tools/**/emulator/**/fault_suite.py and reading a module constant GATE = fault_gate.Declared(...) without importing them. When this suite lands it declares itself (wide device the S20, kinds.SONOFF_S20) and the 'esp8266' entry comes off fault_gate.NOT_GATED in the same change: a test fails while both the suite and the exemption exist. It also needs the same 'starts' sub-command and a batch that calls saved_starts.ensure with a {start: maker} table and needed_starts(todo), as the Beken suite has (take Beken's wiring as it is, since it sits on the same Instance machinery). Where a start needs the unpublished Sonoff app (AUTOFLASH_ESP8266_EMU_APP unset), the batch refuses with a message naming that setting, the one refusal case the gate's plan keeps. Also share meter_demand: the ESP8266 check already calls fault_verdicts.run_meter_demand. Order: after fw-liberator-c0n and fw-liberator-uab have each landed on main (maintainer's one-at-a-time rule).",
       "timestamp": "2026-12-08T17:22:48Z"
+    },
+    {
+      "text": "2026-12-09: started, now that fw-liberator-c0n (b9b812696) and fw-liberator-uab (83f360b1c) are on main. Plan stage first.",
+      "timestamp": "2026-12-09T09:45:50Z"
     }
   ],
   "priority": 2,
