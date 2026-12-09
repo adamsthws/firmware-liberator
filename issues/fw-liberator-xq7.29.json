@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-09T16:37:28Z",
+  "description": "The BASIC2's and PS-16's pins are inferred: they rest on the firmware model eWeLink records (PSF-B01-GL), on the kinds on that model whose pages cite a source for their pins sharing the S20's button, relay and LED (GPIO0, GPIO12, GPIO13 inverted), and on two unchecked assumptions: that the app fixes its pins in the build rather than reading them per device, and that a board made to run it is wired for them (devices/sonoff-basic2/README.md, devices/sonoff-ps-16/README.md). Look in the public FWSW-0185 3.8.2 user1.bin (flash.py PSF_USER1) for where it sets up its GPIOs: writes to the IO mux and GPIO enable registers for GPIO12 and GPIO13, the button's interrupt on GPIO0, and any pin table or per-device setting it reads (from flash, or from the device's eWeLink record). Compare with the earlier public apps of the same build (3.5.0 Touch EUC1, 3.5.1, 3.7.6). Done when: what the app does is recorded in docs/espressif-research.md and the inferred kinds' pages say what it shows, strengthening or weakening the inference.",
+  "id": "fw-liberator-xq7.29",
+  "labels": [
+    "espressif"
+  ],
+  "parent": "fw-liberator-xq7",
+  "priority": 3,
+  "status": "open",
+  "title": "Find where Sonoff's PSF-B01-GL app (FWSW-0185) sets its pins, to test the pins inferred for kinds on that firmware",
+  "type": "research",
+  "updated_at": "2026-12-09T16:37:28Z"
+}
