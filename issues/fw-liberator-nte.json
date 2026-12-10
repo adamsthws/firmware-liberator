@@ -49,11 +49,15 @@
     {
       "text": "FLAKE 2026-12-10 | tests: test_esp8266_emu_sh ComputerTests.test_its_readouts_go_to_the_api_beside_the_device | test VM | esp8266-fault-suite d2d240348 and 2c7a1856b (fw-liberator-grh) | temp dir ENOTEMPTY at cleanup, twice in full runs; passed 3 of 3 alone",
       "timestamp": "2026-12-10T17:26:39Z"
+    },
+    {
+      "text": "FLAKE 2026-12-10 | tests: test_esp8266_emu_sh ComputerTests.test_its_readouts_go_to_the_api_beside_the_device | s60vm3 | esp8266-fault-suite (fw-liberator-grh, fast prep) | temp dir ENOTEMPTY; passed 3 of 3 alone",
+      "timestamp": "2026-12-10T22:48:59Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-10T17:26:39Z"
+  "updated_at": "2026-12-10T22:48:59Z"
 }
