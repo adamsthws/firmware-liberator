@@ -22,11 +22,15 @@
     {
       "text": "Maintainer chose route A (2026-12-10): the full kind with fan support. Planning next. After it lands, pause the epic to assess what is done and what is left.",
       "timestamp": "2026-12-10T00:32:00Z"
+    },
+    {
+      "text": "Plan attached (plan-xq7.13.md). Maintainer's decisions 2026-12-10: SetOption1 1 for the iFan02 only; ESPHome light on at first start; ESPHome mirrors Tasmota on the key lines (each key toggles its line, entities follow, ignored until the resync); the rest as proposed (light a switch named Relay, fan with the relays' power-on choices and a countdown, a second emulator run on 3.4.1, end-of-run check leaves the fan alone).",
+      "timestamp": "2026-12-10T00:49:52Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "IFAN02: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-10T00:32:00Z"
+  "updated_at": "2026-12-10T00:49:52Z"
 }
