@@ -149,11 +149,15 @@
     {
       "text": "2026-12-10: review round 4 (Opus) on 249b49246: 1 bug (installer_on_its_network adopts any unfinished device's installer network without asking, so a run meant for another device, or one given --device-ip, can convert a different device; shared name suffixes pick by sorted MAC), 2 should-fix (F4's identity found in the latest run is not stored into the current run, so a second stop can lose it; sonoff_without_backup on the installer's own network waits on an empty address and ignores the kept identity R1 reads), 4 nits. Findings attached (grh-review-4.md). Fix round 4 next.",
       "timestamp": "2026-12-10T12:34:18Z"
+    },
+    {
+      "text": "2026-12-10: fix round 4 done, tip ffe100563 (23 signed). B1: new run option --device-mac (run only, not with --device-ip); a named run takes only that device; unnamed and attended asks (CHOOSE, kind/name/MAC); unnamed and unattended stops, saying how to name it; colliding names never picked; --device-ip with nothing answering keeps the old stop. The fault suite passes --device-mac to every run but a readout. S1: kept identity walked over the device's runs and stored before the reset. S2: A5 reaches the installer where it is; kept identity on the installer counts. Nits fixed; commit messages corrected. A flaky test in this topic fixed (computer.sh Ctrl-C test inherited SIGINT ignored). Unit 8184 OK; emulator: named stopped-user2\u003esonoff converted, unnamed unattended stopped untouched, another MAC not taken. Review round 5 next.",
+      "timestamp": "2026-12-10T13:30:02Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-10T12:34:18Z"
+  "updated_at": "2026-12-10T13:30:02Z"
 }
