@@ -18,11 +18,15 @@
     {
       "text": "Findings recorded on its page, landed on main 4da7c5064 (stays listed, Not supported yet). Full suite OK. The kind waits on the maintainer's choice of route A or B.",
       "timestamp": "2026-12-09T19:25:17Z"
+    },
+    {
+      "text": "Maintainer chose route A (2026-12-10): the full kind with fan support. Planning next. After it lands, pause the epic to assess what is done and what is left.",
+      "timestamp": "2026-12-10T00:32:00Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "IFAN02: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-09T19:25:17Z"
+  "updated_at": "2026-12-10T00:32:00Z"
 }
