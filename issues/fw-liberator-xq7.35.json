@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-10T11:41:22Z",
+  "description": "The L2 strip (devices/sonoff-l2/), firmware model OPL-LED-01; its page says that if its chip is an Opulinks one, as the name may mean, the tool has no route. Settle its chip from public sources or its update file. Done when: its chip is on its page, and a child task is filed or why none can be is recorded.",
+  "id": "fw-liberator-xq7.35",
+  "labels": [
+    "ewelink"
+  ],
+  "parent": "fw-liberator-xq7",
+  "priority": 4,
+  "status": "open",
+  "title": "L2: whether the L2 strip's OPL-LED-01 is an Opulinks chip, which no route takes",
+  "type": "research",
+  "updated_at": "2026-12-10T11:41:22Z"
+}
