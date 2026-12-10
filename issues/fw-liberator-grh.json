@@ -129,11 +129,15 @@
     {
       "text": "2026-12-10: build round C done, tip f1ceb6dd9 (21 signed, on main 86c638cc7): R1 restarts into a whole Sonoff next to start (found bug); an ESP8266 installer asked as an ESP8266 (found bug); --simulate-lost-restart; installer route; R1 from every layout; untemplated route; the suite cuts the way back from a stopped conversion. Lists 772 full / 617 quick / 682 gate / 86 gate small, 196 cuts. Emulator: prep made all new starts and journals hold; 26 of 27 cancel scenarios PASS; new write cuts PASS, sector 0 window cuts EXPECTED-BRICK, no boot.bin-under-boot.bin layout bricked. Open: tasmota\u003esonoff:L2:cancel-new BAD-NAME twice (Tasmota silent \u003e1 min after Ctrl-C during the installer upload; the new run's 45 s look finds nothing and says nothing to convert); find_current_firmware never looks for the installer's own network (all families; a saved stopped-user2 raised it). Unit 8103 OK.",
       "timestamp": "2026-12-10T03:29:06Z"
+    },
+    {
+      "text": "2026-12-10 maintainer's decision: fix both gaps in grh, each in its own commit: (1) the L2 cancel-new restart (a run begun anew after Ctrl-C during the installer upload must find the device, not 'nothing to convert'); (2) find_current_firmware looks for this tool's installer on its own network, for every family. Build round D next.",
+      "timestamp": "2026-12-10T11:14:18Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-10T03:29:06Z"
+  "updated_at": "2026-12-10T11:14:18Z"
 }
