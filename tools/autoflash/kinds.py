@@ -229,9 +229,10 @@ class Kind:
     # the device needs a driver of Tasmota's own that only its module runs.
     tasmota_base: int = TASMOTA_BASIC
     # How many entities its ESPHome saves to its preferences, each relay's
-    # state and power-on choice: on an ESP8266 the Sonoff identity is kept in
-    # the room past them (esp8266_identity.esphome_room).
-    # tests/repo/test_esp8266_identity_room.py counts them in its config.
+    # state and power-on choice, a fan taking the room of two: on an ESP8266
+    # the Sonoff identity is kept in the room past them
+    # (esp8266_identity.esphome_room). tests/repo/test_esp8266_identity_room.py
+    # counts them in its config.
     esphome_saved_entities: int = 2
 
     @property

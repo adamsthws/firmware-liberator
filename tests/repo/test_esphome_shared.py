@@ -15,6 +15,8 @@ SHARED = ROOT / "devices/shared-esphome"
 METER = re.compile(r"platform: *(cse7766|cse7761|bl0942|bl0937|bl0940|hlw8012|hlw8032|ade7953)")
 RELAY = re.compile(r'^  (relay\w*): !include \{file: \.\./shared-esphome/relay\.yaml, vars: \{relay: (\w+), '
                    r'name: "([^"]+)", default: "(true|false)", countdown: "([^"]+)"\}\}$', re.M)
+FAN = re.compile(r'^  (fan\w*): !include \{file: \.\./shared-esphome/fan\.yaml, vars: \{fan: (\w+), '
+                 r'name: "([^"]+)", countdown: "([^"]+)"\}\}$', re.M)
 ENERGY = re.compile(r'^  energy\w*: !include \{file: \.\./shared-esphome/energy-totals\.yaml, '
                     r'vars: \{energy: (\w+), id_end: "(\w*)", name_end: "([^"]*)"\}\}$', re.M)
 OVERLOAD = re.compile(r'^  overload\w*: !include \{file: \.\./shared-esphome/overload\.yaml, vars: \{relay: (\w+), '
@@ -35,6 +37,7 @@ SHARED_ONLY = {
     "wifi-esp32.yaml": (r"AUTOFLASH-IMPRINT-",),
     "wifi-bk72xx.yaml": (r'ef40_read\("wifi-', r"struct Ef40"),
     "relay.yaml": (r"power-on state", r"restore_mode: RESTORE_", r"name: \"?Countdown"),
+    "fan.yaml": (r"restore_mode: NO_RESTORE", r"_saved\)\.state"),
     "energy-totals.yaml": (r'name: "(Daily|Monthly|Yearly|Total) energy', r"energy_\w+_wh\) \+=", r'name: "Energy'),
     "power-reading.yaml": (r"id: power_reading",),
     "overload.yaml": (r'name: "Overload', r"overload_threshold"),
@@ -116,6 +119,13 @@ def relays(config: str) -> dict[str, str]:
         if ident and name and name.group(1).startswith("Relay"):
             found[ident.group(1)] = name.group(1)
     return found
+
+
+def fans(config: str) -> dict[str, str]:
+    """Each fan a config makes, under its top-level fan:: its id and its text."""
+    section = re.search(r"^fan:\n(.*?)(?=^\S|\Z)", config, re.M | re.S)
+    items = re.split(r"^  - ", section.group(1), flags=re.M)[1:] if section else []
+    return {re.search(r"id: (\w+)", item).group(1): item for item in items}
 
 
 def actions(text: str, trigger: str) -> str:
@@ -203,6 +213,62 @@ class RelayTests(unittest.TestCase):
             self.assertIn(f'      - "{option}"\n', shared)
         self.assertIn('initial_option: "Last state"', shared)
         self.assertIn("get_initial_state().value_or(${default})", shared)
+
+
+class FanTests(unittest.TestCase):
+    """A fan's own settings (fan.yaml): as a relay's are, its power-on state
+    and its countdown, with what it was saved as it changes."""
+
+    def shared(self) -> str:
+        return (SHARED / "fan.yaml").read_text(encoding="utf-8")
+
+    def test_every_fan_has_its_own_settings_and_restores_nothing_itself(self):
+        # Restored at setup, a fan set to "Off" would run until on_boot.
+        for device, config in configs().items():
+            included = {fan: name for _, fan, name, _ in FAN.findall(config)}
+            with self.subTest(device=device):
+                self.assertEqual(set(included), set(fans(config)))
+                for item in fans(config).values():
+                    self.assertNotIn("restore_mode:", item)
+
+    def test_its_choices_and_its_first_start_are_a_relays(self):
+        relay = (SHARED / "relay.yaml").read_text(encoding="utf-8")
+        shared = self.shared()
+        options = re.search(r"(?m)^    options:\n((?:      - .*\n)+)", relay).group(1)
+        self.assertIn(options, shared)
+        self.assertIn('initial_option: "Last state"', shared)
+        self.assertIn("    restore_value: true\n", shared[shared.index("\nselect:\n"):shared.index("\nnumber:\n")])
+        # Off on a first start: nothing saved reads as 0.
+        self.assertIn("bool on = saved > 0;", shared)
+
+    def test_it_restores_nothing_itself_and_is_saved_as_it_changes(self):
+        shared = self.shared()
+        self.assertRegex(shared, r"(?m)^  - id: !extend \$\{fan\}\n    restore_mode: NO_RESTORE\n")
+        self.assertIn("id: ${fan}_saved", actions(shared[shared.index("\nfan:\n"):], "on_state"))
+        saved = item(shared[shared.index("\nnumber:\n"):], r"\$\{fan\}_saved")
+        for line in ("    internal: true\n", "    restore_value: true\n",
+                     "      - delay: 0s\n      - lambda: global_preferences->sync();\n"):
+            self.assertIn(line, saved)
+
+    def test_it_is_saved_as_its_speed_negative_once_off(self):
+        # So "Last state" finds a fan that was off off, and one that ran at
+        # its speed: on_boot takes it as on only where the number is above 0.
+        shared = self.shared()
+        self.assertEqual(actions(shared[shared.index("\nfan:\n"):], "on_state"),
+                         "      - number.set:\n          id: ${fan}_saved\n"
+                         "          value: !lambda 'return (id(${fan}).state ? 1 : -1) * id(${fan}).speed;'\n")
+        self.assertIn("bool on = saved > 0;", shared)
+        self.assertIn("call.set_speed(std::abs(saved));", shared)
+
+    def test_the_choice_is_applied_after_the_fan_is_set_up_and_before_wifi(self):
+        # A fan takes its speeds as it is set up (setup_priority::DATA, 600):
+        # set before then, it would have none. Wi-Fi is 250.
+        priority = int(re.search(r"(?m)^    - priority: (\d+)$", self.shared()).group(1))
+        self.assertLess(priority, 600)
+        self.assertGreater(priority, 250)
+
+    def test_its_countdown_toggles_it(self):
+        self.assertIn("      - fan.toggle: ${fan}\n", self.shared())
 
 
 class MeterTests(unittest.TestCase):

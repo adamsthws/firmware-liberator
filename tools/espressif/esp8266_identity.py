@@ -68,7 +68,8 @@ TASMOTA_RULE_NAME = f"Rule{TASMOTA_RULE}"   # as its commands name it
 ESPHOME_BYTES = 512
 # What this project's ESP8266 ESPHome takes of them, from the first: its
 # Wi-Fi's two records of 26 words, then a value word and a checksum word for
-# each entity it saves, each relay's state and its power-on choice. The S20's
+# each entity it saves, each relay's state and its power-on choice, and twice
+# that for a fan, whose preference ESPHome makes whatever it restores. The S20's
 # (devices/sonoff-s20/esphome.yaml) saves two, 56 words, 224 bytes, as seen
 # in the emulator (docs/espressif-research.md). How many each kind's saves
 # is its Kind's esphome_saved_entities, which

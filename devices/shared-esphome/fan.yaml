@@ -1,0 +1,121 @@
+# One fan's own settings, as a relay's are (relay.yaml): its power-on state
+# (off, on at the speed it last ran at - full speed if it never ran - or as
+# it was last switched) and a countdown that switches it over. A device's config includes this once for
+# each of its fans, naming it in vars:
+#
+#   fan        the fan's id: a fan with speeds
+#   name       its name, which its power-on state's begins with
+#   countdown  its countdown's name
+#
+# The fan restores nothing itself (restore_mode: NO_RESTORE), so that "Off"
+# never sees it run, even for a moment, and is switched as the select says
+# once both are set up. What it was is saved in one number of its own,
+# ${fan}_saved: its speed, as it is while it runs and negative once it is
+# off, 0 until it has run. So on a first start it is off.
+
+esphome:
+  on_boot:
+    # After the fan (setup_priority::DATA, 600), which takes its speeds as it
+    # is set up, the select and the saved number (HARDWARE); before Wi-Fi.
+    - priority: 590
+      then:
+        - lambda: |-
+            const float saved = id(${fan}_saved).state;
+            bool on = saved > 0;
+            const auto choice = id(${fan}_power_on).current_option();
+            if (choice == "On") {
+              on = true;
+            } else if (choice == "Off") {
+              on = false;
+            }
+            // Off at its last speed too, so the speed stays saved for "On".
+            // With none saved, ESPHome turns it on at full speed.
+            auto call = on ? id(${fan}).turn_on() : id(${fan}).turn_off();
+            if (saved != 0) {
+              call.set_speed(std::abs(saved));
+            }
+            call.perform();
+
+fan:
+  - id: !extend ${fan}
+    restore_mode: NO_RESTORE
+    on_state:
+      - number.set:
+          id: ${fan}_saved
+          value: !lambda 'return (id(${fan}).state ? 1 : -1) * id(${fan}).speed;'
+
+select:
+  - platform: template
+    id: ${fan}_power_on
+    name: "${name} power-on state"
+    icon: mdi:power-settings
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    options:
+      - "Off"
+      - "On"
+      - "Last state"
+    initial_option: "Last state"
+    on_value:
+      # The select saves its choice once on_value has run, so the write waits
+      # for the next loop.
+      - delay: 0s
+      - lambda: global_preferences->sync();
+
+number:
+  # What the fan was, as the boot above reads it: written to flash now, not at
+  # the next flash_write_interval, so a power cut finds it as it was.
+  - platform: template
+    id: ${fan}_saved
+    name: "${name} saved"
+    internal: true
+    min_value: -100
+    max_value: 100
+    step: 1
+    initial_value: 0
+    optimistic: true
+    restore_value: true
+    on_value:
+      # The number saves its value once on_value has run, so the write waits
+      # for the next loop.
+      - delay: 0s
+      - lambda: global_preferences->sync();
+  # Seconds until the fan switches over, at its last speed; 0 stops it. Gone
+  # at a restart.
+  - platform: template
+    name: "${countdown}"
+    id: ${fan}_countdown
+    icon: mdi:timer-outline
+    unit_of_measurement: "s"
+    min_value: 0
+    max_value: 86400
+    step: 1
+    initial_value: 0
+    optimistic: true
+    restore_value: false
+    mode: box
+    on_value:
+      then:
+        - if:
+            condition:
+              lambda: 'return x > 0;'
+            then:
+              - script.execute: ${fan}_countdown_run
+            else:
+              - script.stop: ${fan}_countdown_run
+
+script:
+  - id: ${fan}_countdown_run
+    mode: restart
+    then:
+      - logger.log:
+          format: "${countdown}: switching in %.0f seconds"
+          args:
+            - id(${fan}_countdown).state
+      - delay: !lambda "return id(${fan}_countdown).state * 1000;"
+      - fan.toggle: ${fan}
+      - number.set:
+          id: ${fan}_countdown
+          value: 0
+      - logger.log: "${countdown} finished: fan switched"
