@@ -99,6 +99,11 @@ MOTOR_ESPHOME = "esphome-motor"
 # adopts: each kind's esphome.yaml, and a motor's esphome-motor.yaml.
 ESPHOME_CONFIGS = "devices/*/esphome*.yaml"
 
+# The module a Tasmota template is on (its BASE), by Tasmota's own number
+# (tasmota_template.h): Sonoff Basic, which runs no driver of its own, so the
+# template's pins alone say what each does (Kind.tasmota_base).
+TASMOTA_BASIC = 1
+
 # Tasmota's code for Switch1 in a template (Switch1 to Switch8 follow), and its
 # SwitchMode 3, PUSHBUTTON: the relay switched once as the switch is pressed,
 # not again as it is let go (support_switch_v4.ino).
@@ -216,6 +221,9 @@ class Kind:
     # firmware has them: a template holds no switch's mode, so Tasmota is
     # given it after the template (tasmota_settings).
     push_button_switches: bool = False
+    # The Tasmota module its template is on (its BASE): TASMOTA_BASIC unless
+    # the device needs a driver of Tasmota's own that only its module runs.
+    tasmota_base: int = TASMOTA_BASIC
     # How many entities its ESPHome saves to its preferences, each relay's
     # state and power-on choice: on an ESP8266 the Sonoff identity is kept in
     # the room past them (esp8266_identity.esphome_room).
@@ -284,7 +292,7 @@ class Kind:
     def tasmota_template(self) -> str:
         """Its Tasmota template, as the Template command takes it."""
         return json.dumps({"NAME": self.display_name, "GPIO": list(self.tasmota_gpio),
-                           "FLAG": 0, "BASE": 1}, separators=(",", ":"))
+                           "FLAG": 0, "BASE": self.tasmota_base}, separators=(",", ":"))
 
     def tasmota_settings(self) -> tuple[str, ...]:
         """What Tasmota is set to beyond its template, as commands of one

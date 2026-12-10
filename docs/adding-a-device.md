@@ -112,7 +112,10 @@ or [beken-research.md](beken-research.md).
   layout. Some firmware will not get far this way: see
   [When it does not boot](#when-it-does-not-boot-espressif).
 - **Its wiring**, as a Tasmota template and an ESPHome config. Blakadder's
-  template list and ESPHome's device list are the usual sources.
+  template list and ESPHome's device list are the usual sources. The tool's
+  template is on Tasmota's Sonoff Basic module, which runs no driver of its
+  own; a device that needs one only Tasmota's own module for it runs, such
+  as a fan's speeds, gives that module's number as its `tasmota_base`.
 - **A device that is not locked.** Secure boot or flash encryption rules a
   device out: a dump that looks encrypted, or eWeLink's newer FOTA container for
   ESP firmware, is the sign. Matter versions of a device are usually locked.

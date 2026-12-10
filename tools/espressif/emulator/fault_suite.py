@@ -5053,6 +5053,8 @@ OFF_THE_PATH = {
     "wrapper_model": "what the installer is wrapped for, sent through eWeLink at C2: each device's own",
     "tasmota_gpio": "the wiring F4's template gives, sent by the same commands; the template's check is the "
                     "end of a run's (BAD-TEMPLATE), held on each device's own",
+    "tasmota_base": "the module F4's template is on, in the template tasmota_gpio's pins are sent in, by the "
+                    "same commands",
     "esphome_legacy_setup_prefix": "knows an ESPHome of a release before this one, which only the S60's "
                                    "legacy and update>esphome scenarios start from",
     "esphome_legacy_prefix": "knows an ESPHome of a release before this one, as esphome_legacy_setup_prefix",

@@ -702,6 +702,22 @@ class TemplateNameTests(unittest.TestCase):
         )
 
 
+class TasmotaBaseTests(unittest.TestCase):
+    """The Tasmota module a kind's template is on (Kind.tasmota_base)."""
+
+    def test_every_kind_is_on_the_sonoff_basic_module_unless_it_says_otherwise(self):
+        for kind in kinds.EVERY:
+            if kind.tasmota_gpio:
+                with self.subTest(kind.key):
+                    self.assertEqual(json.loads(kind.tasmota_template())["BASE"], kind.tasmota_base)
+        self.assertEqual(kinds.Kind.tasmota_base, kinds.TASMOTA_BASIC)
+
+    def test_a_kind_on_another_module_has_its_template_say_so(self):
+        other = dataclasses.replace(kinds.SONOFF_S20, tasmota_base=kinds.TASMOTA_BASIC + 1)
+        self.assertEqual(json.loads(other.tasmota_template())["BASE"], kinds.TASMOTA_BASIC + 1)
+        self.assertEqual(json.loads(other.tasmota_template())["GPIO"], list(kinds.SONOFF_S20.tasmota_gpio))
+
+
 class MotorModeTests(unittest.TestCase):
     def test_only_the_dual_r3_has_a_motor_mode_and_a_build_for_it(self):
         self.assertEqual([kind.key for kind in kinds.EVERY if kind.motor_mode], ["sonoff-dualr3"])
