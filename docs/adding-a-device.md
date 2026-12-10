@@ -16,6 +16,12 @@ for you, what a run tells you, and what to do when it does not boot.
   running that firmware in the emulator, seen driving or reading it, are a
   source too: its page says so, and that no device has checked them
   ([the Orb Socket's](../devices/sonoff-ws01tpf-e/research.md#its-pins-read-from-sonoffs-firmware)).
+  A kind at Readout wanted with neither may carry pins inferred from other
+  kinds on its firmware whose pins a source gives, said plainly on its page,
+  in its research and in its comment in `kinds.py`: a readout leaves it on
+  Sonoff's firmware, so they matter only once it converts, and they need a
+  source before it wants testers
+  ([what such an inference rests on](#finding-out-about-it)).
 - **Run the tests, and add the ones the device needs.**
   `tests/autoflash/test_kinds.py` covers telling it apart from its neighbours.
   Updates need no wiring in: the weekly update builds every device's ESPHome
@@ -94,6 +100,64 @@ goes in a `research.md` in its folder, listed in
 [device-research.md](device-research.md); a test fails until it is. What holds
 for its whole chip family goes in [espressif-research.md](espressif-research.md)
 or [beken-research.md](beken-research.md).
+
+### Finding out about it
+
+Before writing a kind, find what sources say of the device, and pin each to
+a commit or tag, so that a reader sees what you saw:
+
+- **Its pins.** Blakadder's templates (`_templates/` in
+  [blakadder/templates](https://github.com/blakadder/templates), in Tasmota's
+  older GPIO numbering), Tasmota's `TEMPLATES.md` at a release tag and its
+  modules in `tasmota_template.h`, Tasmota's device pages, and ESPHome's
+  device pages ([esphome/esphome-devices](https://github.com/esphome/esphome-devices)).
+  A board schematic, where Itead published one, beats all of them.
+- **What eWeLink calls it.** SonoffLAN's `DEVICES.md` and its
+  `core/devices.py` (each product's `uiid`), and the Homey eWeLink app's
+  drivers, which say which product models one driver takes.
+- **Its board.** Teardowns, and FCC filings under Sonoff's grantee code
+  `2APN5`. Cite a page you could not read as unread; do not get round a site
+  that turns automated requests away.
+- **Its firmware.** FlashDumps at its pinned commit: whole dumps of a model
+  (both app slots) and eWeLink's update files, named by product and version.
+  Say what you searched when you call an app the earliest published.
+
+Decoding a Tasmota template: its `GPIO` list is GPIO0 to GPIO5, GPIO9,
+GPIO10, then GPIO12 to GPIO17 on an ESP8266; `32` and up are buttons, `224`
+and up relays, `320` an inverted LED, `1` a free pin. Give a kind's template
+a test holding it to the source's line, as the S55's and the iFan02's in
+`tests/autoflash/test_kinds.py` do.
+
+What a piece of evidence shows, and what it does not:
+
+- **A first stage** of a [readout](readouts.md) records the firmware model,
+  its version and a fingerprint of the file eWeLink offers. It asks nothing
+  of the device: it shows nothing of its Wi-Fi, its board, or the app it
+  runs. Write "reports `PSF-B01-GL` 3.8.2", not "runs FWSW-0185".
+- **eWeLink's offer** follows the firmware model's name, so being offered a
+  file shows no more than the name does: a board unlike its siblings can
+  carry it (the [G1](../devices/sonoff-g1/README.md#the-device)).
+- **Pins inferred** from a firmware model rest on the kinds on it whose pages
+  cite a source for their pins, never on another inferred kind, and on the
+  app fixing its pins in the build and the board being wired for them. Say
+  so, and how strong it is
+  ([the BASIC2's](../devices/sonoff-basic2/README.md#where-it-stops)).
+- **A product model no source names** (`S55R1`, `TX2C`) is tied to what
+  sources describe by its name alone: say so in bold in "Where it stops".
+- **The emulator's buttons and relays** are the kind's pins: a pass there
+  shows the firmware follows them, not that a real board has them.
+
+Stop, record what you found on its page, and keep it listed, where:
+
+- **No route reaches it.** A device with no Wi-Fi, or one whose firmware is
+  signed (secure boot), as the [G1](../devices/sonoff-g1/README.md#where-it-stops)
+  and the Matter MINIs show.
+- **The tool cannot yet describe it.** A second chip that drives its relays
+  from the ESP's lines, as on the iFan02, needs Tasmota's own module for it
+  (`tasmota_base`), any setting it needs (`tasmota_options`), an ESPHome
+  that drives what the second chip expects, and a check that reads it
+  (`fan_speeds`); build those first, each in a commit of its own
+  ([the iFan02's](../devices/sonoff-ifan02/research.md)).
 
 ## An Espressif device
 
@@ -215,6 +279,45 @@ or [beken-research.md](beken-research.md).
 
 7. **Finish as [for every device](#for-every-device)**: the tests, what was
    tested, and what you found out.
+
+### An ESP8266 device (Espressif)
+
+An ESP8266 device listed from readouts is made a kind at Readout wanted with
+the [ESP8266 emulator](emulator.md#the-esp8266-emulator), from public files
+alone. The kinds on its firmware model already in `kinds.py` are the pattern
+to follow: the latest commit adding one shows every file it touches.
+
+1. **Its kind.** Made from the S20's with `dataclasses.replace`, its
+   `stock_model` the firmware model and `product` its product model, matched
+   whole. Where it differs from the S20, it sets its own:
+   `tasmota_gpio`, `tasmota_base`, `tasmota_options`, `esphome_saved_entities`
+   (what its ESPHome saves: a relay's state and power-on choice are two, a
+   fan's four), `fan_speeds`. The test that each made-from kind changes only
+   what it must lists what it may.
+2. **Its test copy.** `flash.py --device KEY` writes its model's release
+   (`RELEASES`) into user1 of the S26R2's public flash, or of its own where
+   `DONORS` names one. To run an earlier Sonoff app too, as a device
+   reporting an older version may run, set
+   `AUTOFLASH_ESP8266_EMU_STOCK_APP` to a user1 taken from FlashDumps: an
+   app that names no model gets the kind's `stock_model` in the factory
+   record, so the tool takes it as that device.
+3. **Its ESPHome.** Write `esphome.yaml` before building it: every byte of
+   it, comments too, goes into its pin's `inputs_sha256`, so a later comment
+   fix means building it again. Then `update_firmware.py esphome VERSION
+   --device KEY`, and `update_firmware.py inputs` to check the pin.
+4. **Its check**, on a test machine with cores to spare
+   ([several at once](emulator.md#several-at-once)), through
+   [`remote_tree.py`](testing.md#running-it-espressif): `send` a tree,
+   `run` `emulator_check.py KEY` in it with no `--instances` (it takes free
+   ones), `fetch` the results, and only then `remove` it. Run it on the
+   published release and on any earlier app worth trying; say in its
+   research what each run showed and did not.
+5. **Show each new check fails** when what it checks is broken, once, in a
+   copy with one change (the iFan02's fan step, with its template on the
+   Sonoff Basic module and with two speeds swapped), and record that too.
+6. **Its pages.** Its page and research say what each claim rests on
+   ([finding out about it](#finding-out-about-it)); the emulator's README
+   gets a row per run, and the CHANGELOG a line.
 
 ### What the emulator does for you (Espressif)
 
