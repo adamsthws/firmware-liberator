@@ -133,11 +133,15 @@
     {
       "text": "2026-12-10 maintainer's decision: fix both gaps in grh, each in its own commit: (1) the L2 cancel-new restart (a run begun anew after Ctrl-C during the installer upload must find the device, not 'nothing to convert'); (2) find_current_firmware looks for this tool's installer on its own network, for every family. Build round D next.",
       "timestamp": "2026-12-10T11:14:18Z"
+    },
+    {
+      "text": "2026-12-10: the maintainer suspects gap 1 (L2 cancel-new silence) may be fixed upstream already. Closest match: Tasmota #25367 (merged 2026-12-02, unreleased): a cut upload left Web.upload_error set / Update running, so the next upload was refused. Builder asked to establish the cause first and, if an upstream fix awaiting release covers it, build no workaround and report, so the maintainer can choose to wait for the release.",
+      "timestamp": "2026-12-10T11:33:01Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-10T11:14:18Z"
+  "updated_at": "2026-12-10T11:33:01Z"
 }
