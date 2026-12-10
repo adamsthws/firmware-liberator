@@ -7,6 +7,8 @@ import io
 import json
 import re
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -430,6 +432,33 @@ class WalkTests(unittest.TestCase):
             suite.journal_of("sonoff>esphome").write_text(made_up_journal("sonoff>esphome", leave_out="esphome-eboot"),
                                                           encoding="utf-8")
             self.assertIn("write table is stale", suite.start_problem("esphome"))
+
+    def test_a_copy_from_another_tree_is_looked_at_where_it_is_checked(self):
+        """saved_starts.read checks a copy beside its place, before it takes it: start_problem looks at the
+        copy's recipe and journals there (saved_starts.at), not at what is in place."""
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(suite, "OUT", Path(tmp) / "out"), \
+                mock.patch.object(suite, "SAVED", Path(tmp) / "saved"), \
+                mock.patch.object(suite, "recipe_of", return_value={"ca": "this"}):
+            suite.journal_of("x>y").parent.mkdir(parents=True)
+            final, copy = suite.saved("esphome"), Path(tmp) / "copy"
+            for folder, ca in ((final, "this"), (copy, "other")):
+                folder.mkdir(parents=True)
+                suite.saved_starts.write_recipe(folder, {"ca": ca})
+            places = {final: copy}
+            for route in suite.chain_routes("esphome"):
+                suite.journal_of(route).write_text(made_up_journal(route), encoding="utf-8")
+                places[suite.journal_of(route)] = Path(tmp) / f"{route.replace('>', '-')}.copy"
+                places[suite.journal_of(route)].write_text(made_up_journal(route), encoding="utf-8")
+            self.assertIsNone(suite.start_problem("esphome"))
+            with suite.saved_starts.looking_at(places):
+                self.assertIn("other firmware", suite.start_problem("esphome"))
+            suite.saved_starts.write_recipe(copy, {"ca": "this"})
+            route = "sonoff>esphome"
+            places[suite.journal_of(route)].write_text(made_up_journal(route, leave_out="esphome-eboot"),
+                                                       encoding="utf-8")
+            with suite.saved_starts.looking_at(places):
+                self.assertIn("write table is stale", suite.start_problem("esphome"))
+            self.assertIsNone(suite.start_problem("esphome"), "what is in place is looked at again after")
 
 
 class Device:
@@ -965,6 +994,124 @@ class StartsTests(unittest.TestCase):
         self.assertEqual(recipe["slot"], "user2")
         self.assertEqual(recipe["tasmota"], routes.published_version(kinds.SONOFF_S20, "tasmota"))
         self.assertEqual(suite.recipe_of("tasmota")["slot"], "user1")
+
+
+class PrepTests(unittest.TestCase):
+    """prep: each chain of PREP on an instance of its own, side by side."""
+
+    def prep(self, count, only=None, fails=()):
+        """prep(81, count) with every run stood in for, each run's device on an instance of its own: the
+        (instance, chain's first start) of each tool run, and what prep raised (None)."""
+        lock, ran, live = threading.Lock(), [], {}
+        most, pause = [0], time.sleep   # time.sleep itself is stood in for below
+        self.taken = []
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+
+        def instance(n, crew):
+            made = mock.MagicMock(n=n, state=Path(tmp.name, f"state-{n}"))
+            made.state.mkdir(exist_ok=True)
+            (made.state / "flash.journal").write_text("", encoding="utf-8")
+            made.all_runs.return_value = []
+
+            def reset(start):
+                made.fresh = start
+            made.reset.side_effect = reset
+            made.start.side_effect = lambda start: start not in fails
+
+            def tool(target, log, new, named):
+                with lock:
+                    live[n] = True
+                    most[0] = max(most[0], len(live))
+                    ran.append((n, made.fresh, target))
+                pause(0.02)
+                with lock:
+                    live.pop(n)
+                return mock.Mock()
+            made.tool.side_effect = tool
+            return made
+        raised = None
+        with mock.patch.object(suite, "Instance", side_effect=instance), \
+                mock.patch.object(suite, "OUT", Path(tmp.name, "suite")), \
+                mock.patch.object(suite.emulator_cap, "take",
+                                  side_effect=lambda family, first, count: self.taken.append(count)
+                                  or range(first, first + count)), \
+                mock.patch.object(runner, "making_lock", return_value=contextlib.nullcontext()), \
+                mock.patch.object(runner, "Person"), mock.patch.object(runner, "converted", return_value=True), \
+                mock.patch.object(runner, "save"), mock.patch.object(suite, "stop_at"), \
+                mock.patch.object(suite, "walk", return_value=[]), mock.patch.object(suite.time, "sleep"), \
+                mock.patch("builtins.print"), mock.patch.object(suite.saved_starts, "say"):
+            try:
+                suite.prep(81, slot=lambda *_: contextlib.nullcontext(), crew=mock.Mock(guard=contextlib.nullcontext),
+                           only=only, count=count)
+            except SystemExit as exc:
+                raised = exc
+        return ran, most[0], raised
+
+    def test_each_chain_runs_on_an_instance_of_its_own_as_many_at_once_as_it_is_given(self):
+        ran, most, raised = self.prep(4)
+        self.assertIsNone(raised)
+        self.assertEqual({n for n, _, _ in ran}, {81, 82, 83, 84})
+        self.assertGreater(most, 1)
+        self.assertLessEqual(most, 4)
+        # Every chain, each once: the runs of PREP, whichever instance took them.
+        self.assertEqual(sorted((fresh, target) for _, fresh, target in ran),
+                         sorted((fresh, target) for start in suite.PREP for fresh, steps in suite.PREP[start]
+                                for target, _ in steps))
+
+    def test_a_live_starts_chain_waits_for_the_chain_that_saves_the_start_it_is_made_from(self):
+        chains = {name: after for name, _, _, after in suite.prep_chains()}
+        self.assertEqual(chains["stopped-high: written-high>sonoff"], ("stopped-high: sonoff>tasmota>sonoff",))
+        self.assertEqual({name for name, after in chains.items() if after}, {"stopped-high: written-high>sonoff"})
+        self.assertEqual(len(chains), suite.prep_at_once())
+        self.assertEqual(set(suite.prep_chains({"stopped-high"})[1][3]), {"stopped-high: sonoff>tasmota>sonoff"})
+
+    def test_a_chain_that_fails_is_named_and_the_others_are_made(self):
+        ran, _, raised = self.prep(3, fails={"sonoff2"})
+        self.assertIsNotNone(raised)
+        self.assertIn("tasmota2: sonoff2>tasmota>sonoff: the device on sonoff2 did not come online", str(raised))
+        self.assertIn("stopped2-user1: sonoff2>tasmota>sonoff: the device on sonoff2", str(raised))
+        self.assertIn(("unprobed2", "tasmota"), [(fresh, target) for _, fresh, target in ran], "the others ran")
+
+    def test_only_the_chains_of_the_starts_given_run(self):
+        ran, _, raised = self.prep(2, only={"stopped-high"})
+        self.assertIsNone(raised)
+        self.assertEqual(self.taken, [2])
+        self.assertEqual(sorted((fresh, target) for _, fresh, target in ran),
+                         [("sonoff", "sonoff"), ("sonoff", "tasmota"), ("written-high", "sonoff")])
+
+    def test_a_share_claims_no_more_instances_than_the_chains_it_runs(self):
+        """A `starts --only` share on a machine of many cores: its prep and its `starts` claim one instance a
+        chain of the starts asked for, not the suite's every chain, nor the cores."""
+        chains = len(suite.prep_chains({"stopped-high"}))
+        self.assertLess(chains, 14)
+        _, _, raised = self.prep(14, only={"stopped-high"})
+        self.assertIsNone(raised)
+        self.assertEqual(self.taken, [chains])
+        self.assertEqual(suite.prep_at_once({"stopped-high"}), chains)
+        self.assertEqual(suite.prep_at_once(), len(suite.prep_chains()))
+        with mock.patch.object(suite.emulator_cap, "take", return_value=range(81, 81 + chains)) as take, \
+                mock.patch.object(suite.saved_starts, "starts"), mock.patch.object(runner, "needs") as needs, \
+                mock.patch.dict(suite.os.environ, {suite.WORKERS: "8"}):
+            runner.starts(None, 81, False, False, suite=suite, only=["stopped-high"])
+        self.assertEqual(take.call_args.args, (suite.DEVICE.family, 81, chains))
+        self.assertEqual(needs.call_args.kwargs["count"], chains)
+
+    def test_the_journals_of_its_routes_go_with_a_start(self):
+        self.assertEqual(suite.kept_with("stopped-high"),
+                         [suite.journal_of("stopped-high>sonoff"), suite.journal_of("written-high>sonoff")])
+        self.assertTrue(all(path.is_relative_to(suite.SAVED.parent) for start in suite.PREP
+                            for path in suite.kept_with(start)))
+
+    def test_a_start_made_trusting_another_stub_ca_is_not_ready(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ca = Path(tmp, "ca.crt")
+            with mock.patch.object(suite, "STUB_CA", ca):
+                self.assertIsNone(suite.recipe_of("tasmota")["ca"])
+                ca.write_text("one CA", encoding="utf-8")
+                first = suite.recipe_of("tasmota")
+                ca.write_text("another", encoding="utf-8")
+                self.assertNotEqual(suite.recipe_of("tasmota"), first)
 
 
 class GateTests(unittest.TestCase):

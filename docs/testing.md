@@ -600,9 +600,14 @@ Both suites run a batch the same way:
   `tools/repo/saved_starts.py`: the suite's `prep`, then `prep-update`, for
   those not ready only, each made under another name and put in place whole
   (a kill in between is put right by the next making of that device's), so
-  one that fails leaves the device that was ready. The making takes the
-  batch's first emulator instance, holding its slot only while it runs and
-  waiting for room no more than `ADMIT_WAIT`, and a lock the tree keeps for
+  one that fails leaves the device that was ready. A maker's runs are
+  chains, each from a fresh device or a start saved already
+  (`saved_starts.make_chains`): each chain runs on an emulator instance of
+  its own, the batch's, as many at once as it has, a chain made from
+  another's start once that one is made, each holding its slot only while
+  it runs and waiting for room no more than `ADMIT_WAIT`. A chain that
+  fails is said at once, naming its start; the others carry on, and the
+  making ends naming each that failed and why. It takes a lock the tree keeps for
   each device's starting devices (`saved/.making-<device>.lock`). A batch
   holds it for as long as it runs, so a device is never made again under a
   batch reading it: a making waits up to `MAKE_WAIT` for the batches to end,
@@ -612,9 +617,14 @@ Both suites run a batch the same way:
   lock. What cannot be made here is refused at once, naming the command to
   run where it can; `batch --no-prep` refuses instead of making anything,
   naming each device, why, and the command that makes it, without waiting
-  for a run making them. `starts [FILE]` makes them without running a batch
-  (`--check` only says what is not ready; `--again` makes every one anew);
-  `--no-prep` is for `batch`, and `--again` and `--check` for `starts`.
+  for a run making them. `starts [FILE]` makes them without running a batch,
+  its chains on as many instances at once as the computer has cores for
+  (the suite's workers setting where it is set), from `--first-instance`
+  on (`--check` only says what is not ready; `--again` makes every one anew;
+  `--only START` makes that one, and those it is made from, alone; `--groups`
+  says them in the groups made apart; `--pack FILE` and `--unpack FILE` take
+  ready ones from one tree to another, below); `--no-prep` is for `batch`,
+  and the rest for `starts`. `prep` on its own runs its chains the same way.
   What differs between the families: [Espressif](#running-it-espressif),
   [Beken](#running-it-beken).
 - A running batch leaves out each scenario named in `skip.txt` in its
@@ -708,8 +718,10 @@ Both suites run a batch the same way:
   stops the run at its start.
   - Each scenario of both fault suites and the attended suite takes a slot
     before its emulator starts and keeps it until the emulator is stopped, a
-    restart inside it included. A check or a prep holds its slots, all in one
-    step, for as long as it runs (a process holds once), and a helper check
+    restart inside it included. A check holds its slots, all in one step, for
+    as long as it runs (a process holds once); a maker of saved starts (`prep`,
+    `prep-update`) takes each emulator's for as long as that runs, waiting for
+    room no more than `ADMIT_WAIT` (`saved_starts.admitted`); and a helper check
     holds one for as long as each emulator it runs, from its start to its stop
     (`emulator_cap.admit`, `hold`; a slot is as wide as its chip, so the caller
     names the chip). Slots are lock files, kept with the claims in one folder
@@ -1547,6 +1559,118 @@ tools/repo/remote_tree.py HOST remove try                # fetched first, then d
 `prep` runs the suite's `starts` (`prep` and `prep-update`'s devices, those not
 ready only, so asking again costs a look at each device's flash and record, and on the stub
 at a Sonoff flash's CA; `--again` makes every one anew); a batch there makes any it needs itself too.
+It runs as many emulators at once as the suite's prep does there: one a
+core for the ESP8266 and Beken suites, given as their workers' count, the
+Espressif suite's `stub_workers` on the stub (one on eWeLink), on that many
+free instances in a row.
+
+**Spread over machines.** An ESP8266, Beken or Espressif (on the stub) prep
+can share its starts out between machines, each making some, then put each machine's in every other
+tree, so each tree has all of them and no machine makes them all:
+
+```sh
+tools/repo/remote_tree.py HOST prep try esp8266 --with HOST2 --with HOST3
+```
+
+The trees must be at one commit (`send` the same to each first). The starts
+are shared out by the groups they are made apart in (`starts --groups`: a
+start and those made from it or with it, one group), in turn; each machine
+runs `starts --only` for its share, all at once; then each machine's ready
+starts are packed (`starts --pack`) and unpacked into every other tree
+(`--unpack`), each under the device's lock, a group at a time, whole or not
+at all: a group is packed only where every start of it is ready (a machine
+whose share's later start failed sends none of that group), and taken only
+where every copy of it is. A pack holds the commit it was
+packed at, and a tree at another refuses it. Each copy is unpacked beside
+its place, every file and folder with its time in the pack (a device's
+runs are ordered by theirs), and checked there as one made there would
+be, before it takes anything's place: its `firmware.json` against that
+tree's recipe, its
+`made-from.sha256` against the start it was made from there, and an ESP8266
+start's route journals, which go with it (`kept_with`), walked against the
+table. Only a group whose copies are all ready is put in place, each copy
+whole, as a making puts one (`saved_starts.put_in_place`), with its
+journals, under its seal: every one sealed, then all of them at once (one
+file renamed into place), before any is swapped. So an unpack stopped part
+way, even between two seals, is finished whole by the next making there,
+or removed whole, and a start left part way through its swap is used by no
+batch until a making's lock finishes it. A group with a copy that is not ready
+is removed, the group's starts there are left as they were, and the unpack
+exits 1 naming the group and why; so is one whose taking would leave a
+start of it there that is ready not ready (a start made from one of the
+group that the pack does not hold). So neither a copy cut off part way nor one
+this tree would make again is taken for a start, nor is a start there left
+unready by another's copy. The journals are packed from under
+`captures/emulation/`: a suite folder set elsewhere
+(`AUTOFLASH_ESP8266_EMU_SUITE_DIR`) refuses a pack, saying so. What a start
+holds of the machine it was made on:
+
+- **ESP8266**: nothing of an instance (the suite's instances are one chip,
+  `AUTOFLASH_ESP8266_EMU_CHIP`, so its MAC and backup are the same on every
+  machine), but its Sonoff firmware, in the backup the way back writes,
+  trusts the stub CA of the tree it was made in
+  (`captures/emulation/esp8266/stub-cloud/`, made once a tree). So the spread
+  gives every tree the same CA before anything is made (the one most trees
+  have, the first listed of those on a tie, else one made in the first), a
+  tree that has another included: the CA is test material, made per tree,
+  and the spread says so of each tree whose CA it replaces. It replaces one
+  only where no command runs in that tree, whose emulators started after
+  would trust another CA than the starts its batch restores: such a tree
+  keeps its CA, is said as failed, with the `stop` that ends its command,
+  and the spread goes on without it. The CA is replaced under the lock
+  `make_ca.py` takes, its `ca.crt` removed first, so one cut off part way
+  leaves the tree no CA, which the next spread gives it, never a pair that
+  is not one. Each start's `firmware.json` holds its CA's SHA-256,
+  so a start made trusting another CA is not ready, and is made again there;
+  so is each start saved before the recipe held the CA, once, on each
+  machine.
+- **Beken**: no CA (each boot trusts its own instance's) and nothing of an
+  instance. Its name holds the MAC of the device's flash, so a tree whose
+  flash has another MAC refuses it when unpacked, and its recipe holds the
+  firmware it was made with; nothing else is compared, the flash's content
+  included. So spread only where every tree runs the same flash: the public
+  dump is the same everywhere, but a flash rebuilt otherwise under the same
+  MAC would be taken.
+- **Espressif**: on the stub (`--stub-cloud`, as `prep` always runs it), a
+  start holds a Sonoff firmware trusting the tree's stub CA, which emu.sh
+  makes once a tree, in one of two folders: `stub-cloud/` (EC) and
+  `stub-cloud-rsa/`, for a firmware that trusts eWeLink's RSA CA. So the
+  spread gives every tree the same of both first, as for the ESP8266, and
+  each start's `firmware.json` holds the SHA-256 of the one its device
+  trusts. Starts on the stub saved before the recipe held the CA are made
+  again once, on each machine, by its next batch, prep or `starts`. The CAs
+  are mounted into the emulator when it runs, not built into its image,
+  whose tag is the same. `prep` makes no starts on the real eWeLink cloud,
+  so none is spread: only one machine may reach eWeLink.
+
+A machine whose making fails is said, with its starts, and the exit is 1;
+the starts the others made are put in place all the same, and what a tree
+still lacks its next batch or prep makes. So is a machine that cannot be
+reached, stops answering or is too slow: every step there is bounded (ssh
+gives up on a connection that stops answering in about a minute, a prep
+is waited for as long as a batch waits for a maker, three hours, a pack or
+unpack 15 minutes), a prep given up on is stopped there by its own process
+id, and the failure is said against that machine; the others' starts are
+gathered all the same, and the last line names every machine that failed.
+A machine whose prep may still be running (it could not be stopped, or its
+start had no answer) takes no one's starts, and gives none; one whose prep
+was refused before anything started (a tool missing there) is said as not
+started, and still takes the others'. A Ctrl-C stops each prep started and
+still running, by its own process id, naming each.
+
+A wait for a command there (`run`, and `prep` without `--with`) whose
+connection ends reaches the machine again every 15 seconds and goes on
+showing the output from where it was; a wait that prints nothing for hours
+is no problem, as ssh's keep-alive is answered by the machine itself. It
+ends with the command's own exit status, or, after 15 minutes with no
+contact, with 255 and a line naming the command's process id there, which
+may still be running: stop it with `stop`; one past a spread's own limit is
+said as still running after it (or as maybe running, where its end was not
+seen at the last try). A command whose start is cut off (the connection
+ended, or no answer came) is said as one that may have started, never as
+one that did not: `run`, `prep` and the spread say it may have started all
+the same, with the `stop` command that ends it, and exit 1 (the spread
+names its machine with those that failed).
 
 `run` and `remove` go by every process in the command's session, not only its
 shell, an Espressif run's own group included: a stray background process in a command (`cmd &`) keeps `run` waiting,
@@ -2328,6 +2452,11 @@ tools/beken/emulator/fault_suite.py report
 emulators from N, as on the Espressif suite, to keep clear of another run on the same computer
 ([several at once](emulator.md#several-at-once)).
 
+`prep` runs two chains (`PREP_CHAINS`), each from a fresh device on its own
+instance, side by side where it has two: the run stopped on the installer,
+and the conversion to OpenBeken then ESPHome. `prep-update` is one run of the
+earlier release's prep.
+
 `prep` saves the starting devices in `captures/emulation/beken/saved/`, each
 named for the device's kind and MAC (`esphome@sonoff-s61-cdef`), as the
 Espressif suite's are ([each device's own](#running-it-espressif)); one under
@@ -2625,8 +2754,8 @@ what is not right yet), or what the firmware then running writes of its own
 (`OWN_WRITES`: Sonoff's stores and SDK parameters, Tasmota's settings,
 ESPHome's preferences, the installer's record and Wi-Fi sector), and every
 part must come, and every part cut on that route too, so no cut waits for
-a write its route never makes. Where one does not, `prep` stops naming the change or the
-part: the table is stale there. A saved start whose routes' kept journals
+a write its route never makes. Where one does not, that run's chain fails naming the
+change or the part: the table is stale there. A saved start whose routes' kept journals
 the table no longer holds is not ready (`start_problem`), so `starts
 --check` and a batch say so too. A write cut from a fresh device begins from
 no saved start, so a batch with one needs the start whose prep walks its
@@ -2654,9 +2783,16 @@ its journal walked. Every other start is built fresh for
 each scenario, or made live as it begins. `list` has 762 scenarios, `list
 quick` 611, `list gate` 672 and `list gate small` 86, 196 of them cuts at a
 write or after a commit (11 December 2026). Its instances are one chip (`AUTOFLASH_ESP8266_EMU_CHIP`, `CHIP`),
-so a saved device, its backup held to its chip, starts on any of them. On
-another machine, `tools/repo/remote_tree.py HOST prep NAME esp8266` makes
-the starts in a tree. Results are in `captures/emulation/esp8266/suite/`
+so a saved device, its backup held to its chip, starts on any of them. `prep`
+runs its 14 chains (`prep_chains`: each a start's run from a fresh device,
+and the runs from it, or from the start it saves, back) on an instance each,
+as many at once as `AUTOFLASH_ESP8266_EMU_WORKERS` says or the computer has
+cores, from `--first-instance` on; the one from `written-high` once
+`stopped-high` is saved. A start's `firmware.json` holds the stub CA its
+Sonoff firmware trusts besides (`stub_ca`). On another machine,
+`tools/repo/remote_tree.py HOST prep NAME esp8266` makes the starts in a
+tree, and `--with` shares them out between machines and gathers them into
+each ([spread](#running-it-espressif)). Results are in `captures/emulation/esp8266/suite/`
 (`AUTOFLASH_ESP8266_EMU_SUITE_DIR`), laid out as the Beken suite's; a write
 cut keeps the device's `flash.journal` beside its log.
 
@@ -2665,6 +2801,17 @@ cut keeps the device's `flash.journal` beside its log.
 The first scenarios of its new kinds, each once, on test machines (9
 December 2026), before the whole list ran (11 December 2026).
 
+- **`prep` side by side** (10 December 2026): the whole of it on one test
+  machine of 8 cores, 8 chains at once, took 16 minutes (970 s), where one
+  instance had taken 75-90; every one of its 17 journals held the table.
+  Spread over three (8, 8 and 4 cores, `--with`), each making three starts
+  at once, it took 12.6 minutes (755 s) with the gathering, the longest
+  machine's making 12 minutes; each tree then had all nine starts and 17
+  journals, and `starts --check` found them ready in each. On the 4-core
+  one, `batch --no-prep` (which refuses a start not ready) then passed
+  `tasmota>sonoff:L2:outage-15` and `stopped-high>sonoff:R1sonoff-backup@during:deviceoff-5`,
+  from starts made on another machine, and `sonoff>tasmota:B4:outage-15`. The Beken
+  suite's `prep`, its two chains at once, took 5.3 minutes.
 - **`prep`**: every route run with no fault, each run's journal walked:
   the table held for all nine once it had what the first walks named - the
   installer's pins (the flag alone from user2, a parameter copy too from the

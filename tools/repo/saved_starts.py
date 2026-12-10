@@ -578,8 +578,8 @@ def add_options(parser: argparse.ArgumentParser, *commands: str) -> None:
     of those of `commands` the parser has: --no-prep (a batch refuses a start not
     ready, naming the command that makes it, instead of making it) and, of
     `starts`, --again (every start made anew) and --check (only what is not
-    ready said, by refusing, with no wait for a run making them). A parser of
-    several commands is given check_options after it parses."""
+    ready said, by refusing, with no wait for a run making them). Every
+    suite's main gives its parser check_options after it parses."""
     if "batch" in commands:
         parser.add_argument("--no-prep", dest="prep", action="store_false",
                             help="batch: refuse where a saved start the scenarios begin from is not ready, instead "
@@ -588,16 +588,56 @@ def add_options(parser: argparse.ArgumentParser, *commands: str) -> None:
         parser.add_argument("--again", action="store_true", help="starts: every start made anew, though ready")
         parser.add_argument("--check", action="store_true",
                             help="starts: only say what is not ready: exit 1 where any is")
+        parser.add_argument("--only", action="append", default=[], metavar="START",
+                            help="starts: only this start, and those it is made from, of those the scenarios need "
+                                 "(again for more)")
+        parser.add_argument("--groups", action="store_true",
+                            help="starts: say the starts the scenarios need, those made together on one line, "
+                                 "and make none")
+        parser.add_argument("--pack", metavar="FILE",
+                            help="starts: write the starts (--only's) that are ready, and what is kept beside "
+                                 "each, to FILE (a tar), for --unpack in another tree of the same commit")
+        parser.add_argument("--unpack", metavar="FILE",
+                            help="starts: put in place the starts --pack wrote to FILE, in a tree of the commit "
+                                 "it was packed at, each only where it is ready here: exit 1 naming any that is not")
+
+
+# The options of `starts` that ask for something other than its making (given).
+STARTS_ONLY = ("again", "check", "only", "groups", "pack", "unpack")
+# Those of them that each ask for one thing alone: two given together is an error, not the first done.
+STARTS_ONE_OF = ("check", "groups", "pack", "unpack")
+# Those that make nothing, so that --again with one of them would do nothing.
+MAKE_NONE = ("groups", "pack", "unpack")
 
 
 def check_options(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     """An option of add_options given to a command it is not for is an error
-    (parser.error), not ignored."""
-    if args.command != "batch" and not args.prep:
+    (parser.error), not ignored; so are two of STARTS_ONE_OF together, and
+    --again with one of MAKE_NONE. Every suite's main calls it after it
+    parses: a parser of one command (no args.command) has only that
+    command's options."""
+    command = getattr(args, "command", None)
+    if command not in (None, "batch") and not getattr(args, "prep", True):
         parser.error("--no-prep is for batch")
-    for option in ("again", "check"):
-        if args.command != "starts" and getattr(args, option):
+    for option in STARTS_ONLY:
+        if command not in (None, "starts") and getattr(args, option, None):
             parser.error(f"--{option} is for starts")
+    if len(both := [f"--{option}" for option in STARTS_ONE_OF if getattr(args, option, None)]) > 1:
+        parser.error(f"{' and '.join(both)} each ask for one thing: give one")
+    idle = [f"--{option}" for option in MAKE_NONE if getattr(args, option, None)]
+    if getattr(args, "again", False) and idle:
+        parser.error(f"--again is for a making, and {idle[0]} makes nothing: give one")
+
+
+def given(args: argparse.Namespace) -> dict:
+    """What `starts` is given of add_options' options besides --again and --check."""
+    return {"only": args.only, "groups": args.groups, "pack": args.pack, "unpack": args.unpack}
+
+
+def claims_none(args: argparse.Namespace) -> bool:
+    """Whether `starts` is asked for something that runs no emulator: --check,
+    --groups, --pack or --unpack."""
+    return bool(args.check or args.groups or args.pack or args.unpack)
 
 
 @dataclasses.dataclass(frozen=True)

@@ -271,9 +271,11 @@ backup.
   suite's default fits your cores by it, and one asked for more (its workers'
   variable or `--workers`) runs them, saying how many cores they need, as a
   device's check does on too few for its two emulators. Suites run side by
-  side, of any user, now keep to it together: each scenario (a check or a prep
-  for as long as it runs) takes a slot of its chip's cores before its emulator
-  starts, and waits, in its turn, until a slot frees, however long, while the
+  side, of any user, now keep to it together: each scenario (a check for as
+  long as it runs, a maker of saved starts for as long as each of its
+  emulators does) takes a slot of its chip's cores before its emulator
+  starts, and waits, in its turn, until a slot frees, however long (a maker
+  no more than half an hour, `saved_starts.ADMIT_WAIT`), while the
   computer's cores are all taken - the cores of this process, by its CPU
   affinity. A computer limited by a container's CPU quota, say, sets
   `AUTOFLASH_EMULATOR_CORES=4` (or its number): that lowers the limit to four

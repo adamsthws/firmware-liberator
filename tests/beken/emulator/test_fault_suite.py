@@ -728,7 +728,7 @@ class SavedStartsTests(unittest.TestCase):
             saved_starts.write_recipe(folder, recipe)
 
     def makers(self):
-        def prep(first=1, slot=None, crew=None, only=None):
+        def prep(first=1, slot=None, crew=None, only=None, count=1):
             self.made.append(("prep", first, slot))
             self.only.append(only)
             for start in ("installer", "openbeken", "esphome"):
@@ -826,7 +826,7 @@ class SavedStartsTests(unittest.TestCase):
     def test_the_makers_of_one_command_share_one_crew_and_so_one_stopper(self):
         crews, given = [], []
         with mock.patch.object(fault_suite, "prep_crew", side_effect=lambda: crews.append(object()) or crews[-1]), \
-                mock.patch.object(fault_suite, "prep", side_effect=lambda n, slot, crew, only: given.append(crew)), \
+                mock.patch.object(fault_suite, "prep", side_effect=lambda n, slot, crew, only, count: given.append(crew)), \
                 mock.patch.object(fault_suite, "prep_update", side_effect=lambda n, slot, crew, only: given.append(crew)):
             needs = fault_suite.needs(81)
             needs.makers["prep"](set())
@@ -877,6 +877,36 @@ class SavedStartsTests(unittest.TestCase):
                 saved_starts.ensure(fault_suite.needs(81), rows)
             self.assertEqual([step[0] for step in self.made], ["prep", "prep", "prep-update"])
 
+    def test_a_share_claims_no_more_instances_than_the_chains_it_runs(self):
+        """`starts --only` claims one instance a chain of PREP_CHAINS that makes a start it asks for; prep,
+        given more, takes no more than its chains."""
+        for only, count in (([], 2), (["openbeken"], 1), (["installer", "esphome"], 2), (["outdated-esphome"], 1)):
+            with self.subTest(only=only), mock.patch.object(fault_suite.emulator_cap, "take",
+                                                            return_value=range(81, 83)) as take, \
+                    mock.patch.object(saved_starts, "starts"), mock.patch.object(fault_suite, "needs") as needs, \
+                    mock.patch.dict(fault_suite.os.environ, {fault_suite.WORKERS: "8"}):
+                fault_suite.starts(None, 81, False, False, only=only)
+            self.assertEqual(take.call_args.args, ("beken", 81, count))
+            self.assertEqual(needs.call_args.kwargs["count"], count)
+        taken = []
+        with mock.patch.object(fault_suite.emulator_cap, "take",
+                               side_effect=lambda family, first, count: taken.append(count) or range(first, first + count)), \
+                mock.patch.object(fault_suite, "making_lock", return_value=contextlib.nullcontext()), \
+                mock.patch.object(saved_starts, "make_chains"), mock.patch.object(fault_suite, "OUT", self.saved), \
+                mock.patch.object(fault_suite.prune_captures, "suggest"):
+            fault_suite.prep(81, crew=mock.Mock(guard=contextlib.nullcontext), only={"openbeken"}, count=8)
+        self.assertEqual(taken, [1])
+
+    def test_a_copy_from_another_tree_is_looked_at_where_it_is_checked(self):
+        """saved_starts.read checks a copy beside its place, before it takes it (saved_starts.at)."""
+        self.make("esphome")
+        copy = fault_suite.saved("esphome").with_name("copy")
+        copy.mkdir()
+        saved_starts.write_recipe(copy, {"esphome": "0.0.0-made-up"})
+        with saved_starts.looking_at({fault_suite.saved("esphome"): copy}):
+            self.assertRegex(fault_suite.start_problem("esphome"), "other firmware")
+        self.assertIsNone(fault_suite.start_problem("esphome"))
+
     def test_a_start_with_no_record_of_its_firmware_is_made_again(self):
         self.make("esphome")
         (fault_suite.saved("esphome") / saved_starts.RECIPE_FILE).unlink()
@@ -918,7 +948,7 @@ class SavedStartsTests(unittest.TestCase):
             fault_suite.main(["batch", "--no-prep", "--first-instance", "81"])
             fault_suite.main(["starts", "ids", "--again", "--check"])
         batch.assert_called_once_with(None, 81, False)
-        starts.assert_called_once_with("ids", 1, True, True)
+        starts.assert_called_once_with("ids", 1, True, True, only=[], groups=False, pack=None, unpack=None)
 
 
 class StatusTests(unittest.TestCase):
@@ -4222,6 +4252,54 @@ class PrepTests(unittest.TestCase):
         self.assertEqual(len(runs), 3)
         self.assertFalse(instance.starts.outside)
 
+    def chains(self, only=None, fails=False):
+        """prep(81, count=2, only) with each instance's device stood in for: each (instance, start saved), and what
+        it raised (None)."""
+        saved, raised = [], None
+        lock = threading.Lock()
+
+        def instance(n, crew):
+            made = mock.MagicMock(n=n, state=Path(f"state-{n}"))
+            made.start.side_effect = lambda firmware: not (fails and firmware == "sonoff" and n == 81)
+            return made
+
+        def keep(instance, firmware, only=None):
+            with lock:
+                saved.append((instance.n, firmware))
+        with mock.patch.object(fault_suite, "Instance", side_effect=instance), \
+                mock.patch.object(fault_suite.emulator_cap, "take",
+                                  side_effect=lambda family, first, count: range(first, first + count)), \
+                mock.patch.object(fault_suite, "making_lock", return_value=contextlib.nullcontext()), \
+                mock.patch.object(fault_suite, "wait_for_step", return_value=True), \
+                mock.patch.object(fault_suite.emulator_harness, "answered"), \
+                mock.patch.object(fault_suite, "converted", return_value=True), \
+                mock.patch.object(fault_suite, "save", side_effect=keep), \
+                mock.patch.object(fault_suite.prune_captures, "suggest"), mock.patch("builtins.print"), \
+                mock.patch.object(fault_suite.saved_starts, "say"), tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(fault_suite, "OUT", Path(tmp)):
+            try:
+                fault_suite.prep(81, crew=mock.Mock(guard=contextlib.nullcontext), only=only, count=2)
+            except SystemExit as exc:
+                raised = exc
+        return saved, raised
+
+    def test_prep_makes_its_two_chains_each_on_an_instance_of_its_own(self):
+        saved, raised = self.chains()
+        self.assertIsNone(raised)
+        self.assertEqual(sorted(firmware for _, firmware in saved), ["esphome", "installer", "openbeken"])
+        on = {firmware: n for n, firmware in saved}
+        self.assertNotEqual(on["installer"], on["openbeken"])
+        self.assertEqual(on["openbeken"], on["esphome"], "ESPHome is made from the device on OpenBeken")
+        self.assertLess([firmware for _, firmware in saved].index("openbeken"),
+                        [firmware for _, firmware in saved].index("esphome"))
+
+    def test_prep_runs_only_the_chain_of_the_starts_given_and_names_one_that_fails(self):
+        saved, _ = self.chains(only={"installer"})
+        self.assertEqual([firmware for _, firmware in saved], ["installer"])
+        saved, raised = self.chains(fails=True)
+        self.assertEqual(len(saved) + 1, 3, "the other chain made its starts")
+        self.assertRegex(str(raised), "(installer|converted): the device did not come online")
+
     def test_prep_says_how_to_clear_old_trees_and_images(self):
         # As the Espressif suite's prep does: one line, where there is much to clear.
         import inspect
@@ -4270,7 +4348,8 @@ class OtherSuiteTests(unittest.TestCase):
             Instance=Instance, DEVICE=fault_suite.kinds.SONOFF_S20, STATS_DEVICE=fault_suite.kinds.SONOFF_S20,
             OUT=Path(tmp, "suite"), RESULTS=Path(tmp, "suite/results.jsonl"), SAVED=Path(tmp, "saved"),
             WORKERS="MADE_UP_WORKERS", RUN_LIMIT=77, ROUTES={"sonoff>tasmota": ("L1",)}, STILL_STEPS=set(),
-            OTHER={}, BUILT_HERE=("esphome",), STARTS={"tasmota": "prep"}, NAMED_LISTS={},
+            OTHER={}, BUILT_HERE=("esphome",), STARTS={"tasmota": "prep"}, NAMED_LISTS={}, prep_at_once=lambda only=(): 1,
+            MADE_TOGETHER=(), kept_with=lambda start: [],
             scenarios=lambda quick=False: rows[:1] if quick else list(rows),
             scenario_point=lambda sc: ([{"event": "began", "step": sc["step"]}], []),
             start_of=lambda route: route.split(">")[0], needed_starts=lambda todo: {},

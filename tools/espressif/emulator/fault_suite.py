@@ -4557,6 +4557,10 @@ def start_recipes():
             recipes[start] = installs(STARTS_ON.get(source, source))
     for route in AFTER_CLOUD:
         recipes[ROUTES[route][0]] = recipes[AFTER_CLOUD[route][0]] = {"bridge": pinned}
+    if STUB_CLOUD:   # and the CA its Sonoff firmware trusts: one made against another tree's is not ready
+        pem = stub_ca()
+        ca = hashlib.sha256(pem).hexdigest() if pem is not None else None
+        recipes = {start: {**recipe, "ca": ca} for start, recipe in recipes.items()}
     return recipes
 
 
@@ -4574,10 +4578,11 @@ NO_ACCOUNT_FILE = (f"a run on the real cloud signs in with the eWeLink account i
 def start_problems(starts):
     """Why each saved start of `starts` was not made as this checkout makes it:
     other firmware (start_recipes), or a Sonoff firmware not trusting the
-    stub's CA as it is now."""
+    stub's CA as it is now; each looked at where saved_starts.at says (a copy
+    from another tree where it is)."""
     recipes = start_recipes()
     found = {start: why for start in starts if start in recipes
-             and (why := saved_starts.recipe_problem(EMU / "saved" / saved(start), recipes[start]))}
+             and (why := saved_starts.recipe_problem(saved_starts.at(EMU / "saved" / saved(start)), recipes[start]))}
     untrusting = set(untrusting_starts()) if STUB_CLOUD else set()
     for start in starts:
         if saved(start) in untrusting:
@@ -4679,22 +4684,43 @@ def stub_ca():
         return None
 
 
+def stub_ca_made():
+    """The CA the stub serves this device (stub_ca) made where it is not yet,
+    as emu.sh makes it (make_ca.py, which keeps one made): before the starts'
+    recipes are told, which hold it. Nothing where the device's backup is not
+    there yet (its run makes it then)."""
+    try:
+        rsa = holds_rsa_ca(backup_flash().read_bytes())
+    except (OSError, ValueError):
+        return
+    venv = REPO / ".venv/bin/python"
+    subprocess.run([str(venv) if venv.exists() else sys.executable, "-I", str(REPO / "tools/ewelink/stub_cloud/make_ca.py"),
+                    "--out-dir", str(EMU / ("stub-cloud-rsa" if rsa else "stub-cloud")), *(["--rsa"] if rsa else [])],
+                   check=True, stdout=subprocess.DEVNULL)
+
+
 def untrusting_starts():
     """This device's saved stub devices holding a Sonoff firmware - on the device, or
     in its backup, which a run back to Sonoff's writes - that does not trust
     the CA the stub serves it now: made before that CA was made again, or
     before emu.sh chose an RSA one for it. It turns the stub down
-    (unknown_ca), never comes online, and its scenario fails its checks."""
+    (unknown_ca), never comes online, and its scenario fails its checks. Each
+    looked at where saved_starts.at says: a copy from another tree being
+    checked where it is, though none is in place yet."""
     pem = stub_ca()
     found = []
-    for kept in sorted((EMU / "saved").glob(f"stub-*{saved_starts.SEPARATOR}{whose()}")):
+    pattern = f"stub-*{saved_starts.SEPARATOR}{whose()}"
+    names = {kept.name for kept in (EMU / "saved").glob(pattern)}
+    names |= {path.name for path in saved_starts.LOOKED_AT if path.parent == EMU / "saved" and path.match(pattern)}
+    for name in sorted(names):
+        kept = saved_starts.at(EMU / "saved" / name)
         for flash in [kept / "flash.bin", *fault_verdicts.records_under(kept).glob("*/sonoff-backup/flash.bin")]:
             try:
                 trusted = trusts(flash.read_bytes(), pem)
             except (OSError, ValueError):
                 continue   # not a whole flash, or none
             if trusted is False:
-                found.append(kept.name)
+                found.append(name)
                 break
     return found
 
@@ -4716,20 +4742,22 @@ def prep_crew():
     return crew
 
 
-def make_start(save, args, crew, stop_after=None, slot=emulator_cap.holding, recipe=None, finish=None, source=None):
+def make_start(save, args, crew, stop_after=None, slot=saved_starts.admitted, recipe=None, finish=None, source=None,
+               n=None):
     """One starting device, saved as `save`: a run with `args`, stopped once
     `stop_after` is done, or else converted, kept under another name until it
     is whole (saved_starts.making), `finish(path)` done to it and `recipe`
     written in it - and the flash of `source`, the start it carries on from,
     where it does (saved_starts.SOURCE_FILE) - then put in place of the one
-    before, which a run that fails leaves as it was. On the batch's first instance, in
-    `slot`: the emulator's slot held for as long as the process runs when
-    made as a command of its own, or taken for the time it runs when made
-    for a batch (emulator_cap.admitted), whose workers take it after."""
+    before, which a run that fails leaves as it was. On instance `n` (prep's
+    chain's), else the batch's first, in `slot`: the emulator's slot taken
+    for the time it runs, its wait for room bounded (saved_starts.admitted:
+    prep's chains', prep-update's and a batch's, whose workers take it
+    after)."""
     # A run that could not start would count as one that failed, and take the
     # device saved before it away.
-    n = emulator_cap.take("espressif", FIRST)[0]
-    with slot("espressif", [n], DEVICE.chip):   # no halt is given: it waits for room
+    n = emulator_cap.take("espressif", FIRST)[0] if n is None else n
+    with slot("espressif", [n], DEVICE.chip):   # bounded: admitted gives up after ADMIT_WAIT
         run_start(n, save, args, crew, stop_after, recipe, finish, source)
 
 
@@ -4801,7 +4829,15 @@ def making_lock():
     return saved_starts.exclusive(EMU / "saved", whose())
 
 
-def prep(slot=emulator_cap.holding, crew=None, only=None):
+def prep_at_once():
+    """How many emulators prep runs its chains on at once: on the stub, as
+    many as a --stub-cloud batch (stub_workers), each device with a stub of its
+    own; on eWeLink, one, every emulated device being the same eWeLink device
+    there (CloudQueue), which two at once would each take for the other."""
+    return stub_workers() if STUB_CLOUD else 1
+
+
+def prep(slot=saved_starts.admitted, crew=None, only=None):
     """The starting devices, saved: one converted to each firmware; a stock device
     stopped just after C2 (the installer sent, before the backup) for each;
     and one of those carried on as far as AFTER_CLOUD says (D5), starting the
@@ -4809,38 +4845,50 @@ def prep(slot=emulator_cap.holding, crew=None, only=None):
     backup, where the device's routes have it (routes_for). Of `only` (the
     starts, every one without) and what is made from them, never one that
     is ready besides: a run that fails then leaves it. Under the exclusive lock
-    on the device's starts. `slot` as make_start's; `crew`, the batch's where it
-    makes them, else its own."""
+    on the device's starts. Each is a chain (saved_starts.make_chains), on
+    an instance of its own from FIRST on, prep_at_once of them at once, one
+    made from another once that one is: a chain that fails is said, and
+    the others carry on. `slot` as make_start's, taken by each run for the
+    time it runs; `crew`, the batch's where it makes them, else its own."""
     crew = crew or prep_crew()
     sources = start_sources()
+    if STUB_CLOUD:
+        stub_ca_made()
 
     def wanted(start, *made_from):
         return only is None or start in only or any(made_from)
+    chains = []
+
+    def chain(start, *args, after=(), **options):
+        chains.append(saved_starts.Chain(start, lambda n: make_start(start, *args, crew, slot=slot, n=n, **options),
+                                         tuple(after)))
+    remade = {}
+    recipes = start_recipes()
+    for target in ("tasmota", "esphome"):
+        converted = ROUTES[f"{target}>sonoff"][0]
+        remade[target] = wanted(converted)
+        if remade[target]:
+            chain(converted, ["--fresh", "--", "--firmware", target], recipe=recipes[converted])
+        stock = ROUTES[f"sonoff>{target}"][0]
+        save, after = AFTER_CLOUD[f"sonoff>{target}"]
+        remade_stock = wanted(stock)
+        if remade_stock:
+            chain(stock, ["--fresh", "--", "--firmware", target], stop_after="C2", recipe=recipes[stock])
+        if wanted(save, remade_stock):
+            chain(save, [f"--from={saved(sources[save])}", "--", "--firmware", target], stop_after=after,
+                  recipe=recipes[save], finish=lambda path: helper_started(path / "flash.bin"), source=sources[save],
+                  after=[stock] if remade_stock else [])
+    out = routes_out(DEVICE)
+    for route in sorted(NO_BACKUP_ROUTES):
+        if route in out:
+            print(f"{route} skipped: {out[route]}", flush=True)
+        elif wanted(ROUTES[route][0], remade["tasmota"]):
+            # A copy, with no emulator: after the start it copies, where that is made too.
+            chains.append(saved_starts.Chain(ROUTES[route][0], lambda n: no_backup_start(),
+                                             (ROUTES["tasmota>sonoff"][0],) if remade["tasmota"] else ()))
+    numbers = emulator_cap.take("espressif", FIRST, max(1, min(prep_at_once(), len(chains))))
     with making_lock(), crew.guard():   # told to stop (TERM, Ctrl-C), it is the stopper that exits
-        remade = {}
-        for target in ("tasmota", "esphome"):
-            converted = ROUTES[f"{target}>sonoff"][0]
-            recipes = start_recipes()
-            remade[target] = wanted(converted)
-            if remade[target]:
-                make_start(converted, ["--fresh", "--", "--firmware", target], crew, slot=slot,
-                           recipe=recipes[converted])
-            stock = ROUTES[f"sonoff>{target}"][0]
-            save, after = AFTER_CLOUD[f"sonoff>{target}"]
-            remade_stock = wanted(stock)
-            if remade_stock:
-                make_start(stock, ["--fresh", "--", "--firmware", target], crew, stop_after="C2", slot=slot,
-                           recipe=recipes[stock])
-            if wanted(save, remade_stock):
-                make_start(save, [f"--from={saved(sources[save])}", "--", "--firmware", target], crew,
-                           stop_after=after, slot=slot, recipe=recipes[save],
-                           finish=lambda path: helper_started(path / "flash.bin"), source=sources[save])
-        out = routes_out(DEVICE)
-        for route in sorted(NO_BACKUP_ROUTES):
-            if route in out:
-                print(f"{route} skipped: {out[route]}", flush=True)
-            elif wanted(ROUTES[route][0], remade["tasmota"]):
-                no_backup_start()
+        saved_starts.make_chains(chains, numbers, crew)
         prune_captures.suggest()
 
 
@@ -4930,7 +4978,7 @@ def earlier_tasmota():
     return app
 
 
-def prep_update(slot=emulator_cap.holding, crew=None, only=None):
+def prep_update(slot=saved_starts.admitted, crew=None, only=None):
     """The update scenarios' starting devices, which no run of this checkout can
     make, the tool installing only this release. For update>tasmota, the device
     saved on Tasmota, the release before in its app0; for update>esphome, a
@@ -4943,6 +4991,8 @@ def prep_update(slot=emulator_cap.holding, crew=None, only=None):
     for route, why in sorted(routes_out(DEVICE).items()):
         if route.startswith("update>"):
             print(f"{route} skipped: {why}", flush=True)
+    if STUB_CLOUD:
+        stub_ca_made()
     recipes, sources = start_recipes(), start_sources()
     crew = crew or prep_crew()
     with making_lock(), crew.guard():
@@ -5268,7 +5318,8 @@ def main():
             parser.error(str(exc))
         return
     {"prep": prep, "prep-update": prep_update, "list": lambda: listing(tuple(listed)), "report": report, "found": found,
-     "starts": lambda: saved_starts.starts(needs(), list(scenarios()), args.file, args.again, args.check),
+     "starts": lambda: saved_starts.starts(needs(), list(scenarios()), args.file, args.again, args.check,
+                                           **saved_starts.given(args)),
      "batch": lambda: batch(args.file, args.prep)}[args.command]()
 
 

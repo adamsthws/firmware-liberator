@@ -558,11 +558,10 @@ class HoldTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             emulator_cap.admit("espressif", 83, "esp32c3")
 
-    def test_holding_keeps_the_slot_past_its_block_and_admitted_gives_it_back(self):
-        """A prep on its own holds for its life; one inside a batch is let go of, or
+    def test_hold_keeps_the_slot_for_the_process_and_admitted_gives_it_back(self):
+        """A check holds for its life; a maker's slot is let go of as its block ends, or
         the batch's workers would count the same instance twice."""
-        with emulator_cap.holding("espressif", [81], "esp32c3"):
-            pass
+        emulator_cap.hold("espressif", [81], "esp32c3")
         self.assertEqual(set(emulator_cap.slots_held()), {("espressif", 81)})
         with self.assertRaises(RuntimeError):   # the process holds: a worker's slot for it would wait on it
             emulator_cap.admit("espressif", 81, "esp32c3")
@@ -619,19 +618,24 @@ class WiringTests(unittest.TestCase):
                 with self.subTest(path=path, call=name):
                     self.assertGreaterEqual(found.count(name), expected.count(name))
 
-    def test_a_prep_run_on_its_own_holds_its_slot_and_one_made_for_a_batch_is_given_admitted(self):
-        """A maker's slot is a parameter (the suites' prep, prep-update, make_start): held for the process's
-        life by default, as a command of its own; a batch's making gives it admitted (saved_starts.ensure)."""
-        for path in ("tools/espressif/emulator/fault_suite.py", "tools/beken/emulator/fault_suite.py"):
+    def test_every_maker_takes_a_bounded_slot_on_its_own_too(self):
+        """A maker's slot is a parameter (the suites' prep, prep-update, make_start), a batch's making giving
+        its own (saved_starts.ensure). On its own, too, each takes a slot for the time it runs, its wait for
+        room bounded (saved_starts.admitted): a prep's chains run side by side, each with a slot of its own,
+        and a process that holds slots for its life asks for no more; and a maker waits for room holding the
+        lock on the starts, which a batch waits for."""
+        for path in ("tools/espressif/emulator/fault_suite.py", "tools/beken/emulator/fault_suite.py",
+                     "tools/espressif/emulator/esp8266/fault_suite.py"):
             tree = ast.parse((ROOT / path).read_text(encoding="utf-8"))
             makers = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)
-                      and "slot" in [argument.arg for argument in node.args.args]]
-            self.assertGreaterEqual(len(makers), 2, path)
+                      and node.args.defaults
+                      and "slot" in [argument.arg for argument in node.args.args][-len(node.args.defaults):]]
+            self.assertGreaterEqual(len(makers), 2 if "esp8266" not in path else 1, path)
             for node in makers:
                 defaults = dict(zip([argument.arg for argument in node.args.args][-len(node.args.defaults):],
                                     node.args.defaults, strict=True))
                 with self.subTest(path=path, maker=node.name):
-                    self.assertEqual(ast.unparse(defaults["slot"]), "emulator_cap.holding")
+                    self.assertEqual(ast.unparse(defaults["slot"]), "saved_starts.admitted")
 
     def test_every_chosen_call_names_its_chip(self):
         for path in self.PATHS:

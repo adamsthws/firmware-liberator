@@ -386,10 +386,12 @@ class SavedDeviceTests(unittest.TestCase):
 
     # What a batch does about a start not ready: SavedStartsTests.
 
-    def untrusting(self, saved: dict[str, dict[str, bytes]], rsa: bool, cas: dict[str, bytes]):
+    def untrusting(self, saved: dict[str, dict[str, bytes]], rsa: bool, cas: dict[str, bytes],
+                   copies: dict[str, dict[str, bytes]] | None = None):
         """untrusting_starts over saved devices {name: {path: flash}}, of a device whose
         firmware trusts eWeLink's RSA CA or not, and the stub's CAs {dir: pem}.
-        A flash is Sonoff's when it holds b"sonoff", trusting the CAs it holds."""
+        A flash is Sonoff's when it holds b"sonoff", trusting the CAs it holds. `copies`, as
+        `saved`: copies from another tree being checked where they are (saved_starts.at)."""
         with tempfile.TemporaryDirectory() as root:
             emu, repo = Path(root) / "emulation", Path(root) / "repo"
             source = repo / "captures/devices/12-34-56-ab-cd-ef/sonoff-backup/flash.bin"
@@ -403,13 +405,59 @@ class SavedDeviceTests(unittest.TestCase):
                 for path, flash in files.items():
                     (emu / "saved" / name / path).parent.mkdir(parents=True, exist_ok=True)
                     (emu / "saved" / name / path).write_bytes(flash)
+            looked_at = {}
+            for name, files in (copies or {}).items():
+                name = f"{name}@sonoff-s60-cdef"
+                looked_at[emu / "saved" / name] = emu / "copies" / name
+                for path, flash in files.items():
+                    (emu / "copies" / name / path).parent.mkdir(parents=True, exist_ok=True)
+                    (emu / "copies" / name / path).write_bytes(flash)
             with mock.patch.object(fs, "EMU", emu), mock.patch.object(fs, "REPO", repo), \
+                    mock.patch.dict(fs.saved_starts.LOOKED_AT, looked_at), \
                     mock.patch.object(fs, "MAC", "12:34:56:ab:cd:ef"), mock.patch.object(fs, "STUB_CLOUD", True), \
                     mock.patch.object(fs, "DEVICE", kinds.SONOFF_S60), \
                     mock.patch.object(fs, "holds_rsa_ca", side_effect=lambda flash: flash == b"rsa"), \
                     mock.patch.object(fs, "trusts", side_effect=lambda flash, pem:
                                       None if b"sonoff" not in flash else pem is not None and pem in flash):
                 return [name.removesuffix("@sonoff-s60-cdef") for name in fs.untrusting_starts()]
+
+    def test_a_stub_starts_recipe_holds_the_sha256_of_the_ca_it_trusts_made_first_where_there_is_none(self):
+        """A start on the stub made against another tree's CA (a spread's, before SHARED_CA) is not ready:
+        its recipe holds the CA's SHA-256 - the RSA one's for a firmware trusting eWeLink's RSA CA - which
+        prep makes before it tells the recipes, as emu.sh would, so the first making writes the CA its run
+        trusts. On eWeLink a recipe holds no CA."""
+        with tempfile.TemporaryDirectory() as root:
+            emu, backup = Path(root) / "emulation", Path(root) / "flash.bin"
+            backup.write_bytes(b"rsa")
+            with mock.patch.object(fs, "EMU", emu), mock.patch.object(fs, "backup_flash", return_value=backup), \
+                    mock.patch.object(fs, "STUB_CLOUD", True), \
+                    mock.patch.object(fs, "holds_rsa_ca", side_effect=lambda flash: flash == b"rsa"), \
+                    mock.patch.object(fs.subprocess, "run") as made:
+                self.assertEqual({recipe["ca"] for recipe in fs.start_recipes().values()}, {None})
+                fs.stub_ca_made()
+                (emu / "stub-cloud-rsa").mkdir(parents=True)
+                (emu / "stub-cloud-rsa/ca.crt").write_bytes(b"one CA")
+                (emu / "stub-cloud").mkdir()
+                (emu / "stub-cloud/ca.crt").write_bytes(b"the EC one")
+                recipes = fs.start_recipes()
+                self.assertEqual({recipe["ca"] for recipe in recipes.values()}, {hashlib.sha256(b"one CA").hexdigest()})
+                (emu / "stub-cloud-rsa/ca.crt").write_bytes(b"another tree's")
+                self.assertTrue(all(fs.start_recipes()[start] != recipe for start, recipe in recipes.items()))
+                with mock.patch.object(fs, "STUB_CLOUD", False):
+                    self.assertTrue(all("ca" not in recipe for recipe in fs.start_recipes().values()))
+        command = made.call_args.args[0]
+        self.assertEqual(command[-3:], ["--out-dir", str(emu / "stub-cloud-rsa"), "--rsa"])
+        self.assertTrue(command[2].endswith("tools/ewelink/stub_cloud/make_ca.py"))
+
+    def test_a_copy_from_another_tree_is_looked_at_where_it_is_checked(self):
+        """saved_starts.read checks a copy beside its place, before it takes it (saved_starts.at): its flashes
+        are looked at there, though nothing is in place yet, and what is in place is not."""
+        backup = "captures/devices/12-34-56-ab-cd-ef/sonoff-backup/flash.bin"
+        saved = {"stub-suite-esphome": {"flash.bin": b"esphome", backup: b"sonoff NEW"}}
+        copies = {"stub-suite-tasmota": {"flash.bin": b"tasmota", backup: b"sonoff OLD"},
+                  "stub-suite-esphome": {"flash.bin": b"esphome", backup: b"sonoff OLD"}}
+        self.assertEqual(self.untrusting(saved, True, {"stub-cloud-rsa": b"NEW"}, copies),
+                         ["stub-suite-esphome", "stub-suite-tasmota"])
 
     def test_a_saved_device_trusting_a_stub_ca_made_before_the_one_there_now_is_found(self):
         # Seen: the stub's RSA CA made again the day after the S60's saved devices,
@@ -5583,13 +5631,13 @@ class StartsTests(unittest.TestCase):
     def test_a_start_made_with_other_firmware_or_on_a_ca_the_stub_no_longer_serves_is_made_again(self):
         rows = [self.row("esphome>tasmota", "F2")]
         with self.makers(), mock.patch.object(fs, "installs", return_value={"v": 1}):
-            self.make("suite-esphome", {"v": 1})
+            self.make("suite-esphome", {"v": 1, "ca": None})   # on the stub, with no CA made yet
             self.ensure(rows)
             self.assertEqual(self.made, [])
             with mock.patch.object(fs, "installs", return_value={"v": 2}):
                 self.ensure(rows)
             self.assertEqual([name for name, _ in self.made], ["prep"])
-            fs.saved_starts.write_recipe(fs.converted_start("esphome"), {"v": 1})
+            fs.saved_starts.write_recipe(fs.converted_start("esphome"), {"v": 1, "ca": None})
             with mock.patch.object(fs, "untrusting_starts",
                                    side_effect=lambda: [] if len(self.made) > 1 else [fs.saved("suite-esphome")]):
                 self.ensure(rows)
@@ -5719,6 +5767,55 @@ class StartsTests(unittest.TestCase):
             fs.prep()
             self.assertEqual(len(made), 6)
 
+    def test_prep_and_prep_update_make_the_stub_ca_before_they_tell_the_recipes_that_hold_it(self):
+        """Else a fresh tree's first making would record no CA, and be made again at the next look."""
+        order, real = mock.Mock(), fs.start_recipes
+        with mock.patch.object(fs, "STUB_CLOUD", True), \
+                mock.patch.object(fs, "stub_ca_made", side_effect=lambda: order.stub_ca_made()), \
+                mock.patch.object(fs, "start_recipes", side_effect=lambda: (order.start_recipes(), real())[1]), \
+                mock.patch.object(fs, "make_start"), mock.patch.object(fs, "helper_started"), \
+                mock.patch.object(fs, "no_backup_start"), mock.patch.object(fs.prune_captures, "suggest"), \
+                mock.patch.object(fs, "prep_crew"), mock.patch.object(fs, "legacy_tree"), \
+                mock.patch.object(fs, "earlier_tasmota", return_value=b"x"), \
+                mock.patch.object(fs.saved_starts, "replace"):
+            fs.prep(only=set())
+            fs.prep_update(only=set())
+        self.assertEqual([name for name, _, _ in order.mock_calls],
+                         ["stub_ca_made", "start_recipes", "stub_ca_made", "start_recipes"])
+
+    def test_prep_makes_its_chains_side_by_side_each_made_from_another_after_it(self):
+        ran, lock, pause = [], threading.Lock(), time.sleep
+
+        def make(save, *args, n=None, **options):
+            with lock:
+                ran.append(("began", save, n))
+            pause(0.02)
+            with lock:
+                ran.append(("ended", save, n))
+        with mock.patch.object(fs, "prep_at_once", return_value=3), mock.patch.object(fs, "make_start", side_effect=make), \
+                mock.patch.object(fs, "no_backup_start", side_effect=lambda: ran.append(("copied", "nobackup", None))), \
+                mock.patch.object(fs.emulator_cap, "take",
+                                  side_effect=lambda family, first, count: range(first, first + count)), \
+                mock.patch.object(fs.prune_captures, "suggest"), \
+                mock.patch.object(fs, "making_lock", return_value=contextlib.nullcontext()), \
+                mock.patch.object(fs, "prep_crew", return_value=mock.Mock(guard=contextlib.nullcontext)), \
+                mock.patch.object(fs.saved_starts, "say"):
+            fs.prep()
+        self.assertEqual({n for _, _, n in ran if n is not None}, {fs.FIRST, fs.FIRST + 1, fs.FIRST + 2})
+
+        def at(what, start):
+            return next(index for index, entry in enumerate(ran) if entry[:2] == (what, start))
+        for target in ("tasmota", "esphome"):
+            stock, (after, _) = fs.ROUTES[f"sonoff>{target}"][0], fs.AFTER_CLOUD[f"sonoff>{target}"]
+            self.assertLess(at("ended", stock), at("began", after), "made from the stock one, once it is made")
+        self.assertLess(at("ended", fs.ROUTES["tasmota>sonoff"][0]), at("copied", "nobackup"))
+
+    def test_prep_runs_one_at_a_time_on_ewelink_and_as_a_stub_batch_does_on_the_stub(self):
+        with mock.patch.object(fs, "STUB_CLOUD", False):
+            self.assertEqual(fs.prep_at_once(), 1)
+        with mock.patch.object(fs, "STUB_CLOUD", True), mock.patch.dict(os.environ, {"AUTOFLASH_EMU_STUB_WORKERS": "3"}):
+            self.assertEqual(fs.prep_at_once(), 3)
+
     def test_prep_update_makes_only_the_starts_given_each_with_its_own_recipe(self):
         made, recipes = [], {}
         with mock.patch.object(fs, "make_start", side_effect=lambda save, *a, **k: made.append(save)), \
@@ -5813,7 +5910,7 @@ class StartsTests(unittest.TestCase):
         with mock.patch.object(fs, "earlier_tasmota_pins", return_value=[{"tag": "v0.0.1"}]):
             recipes = fs.start_recipes()
         self.assertEqual(recipes["suite-tasmota"], before)
-        self.assertEqual(recipes["suite-tasmota-earlier"], {"earlier": "v0.0.1"})
+        self.assertEqual(recipes["suite-tasmota-earlier"], {"earlier": "v0.0.1", "ca": None})
 
     def test_a_prep_on_its_own_makes_its_starts_under_the_exclusive_lock_and_a_batchs_takes_it_once(self):
         held = []

@@ -5,6 +5,7 @@ only where this computer holds its original. The scripts it runs there are
 run here, in a home folder of the test's own."""
 
 import contextlib
+import fcntl
 import hashlib
 import io
 import os
@@ -314,6 +315,135 @@ class FailureTests(unittest.TestCase):
             remote_tree.stop(remote, "t")
         self.assertEqual(run.call_args.kwargs["timeout"], remote_tree.STOP_WAIT + remote_tree.STOP_MARGIN)
 
+    def run_through(self, waits):
+        """remote_tree.run of a command whose exit is 7, on a machine whose WAIT connections end as `waits`
+        says, one a try (255: the connection ended; 0: the command ended); what it returned, said, and asked."""
+        machine = mock.Mock(host="h")
+        machine.text.return_value = "log-of-h\n"
+        tries = iter(waits)
+        asked = []
+
+        def follow(script, *args, doing="", timeout=None):
+            asked.append(args)
+            return next(tries), 10
+
+        def run(script, *args, check=True, capture=True, doing="", timeout=None, stdin=None):
+            if script == remote_tree.WAIT:   # as the code before Remote.follow waited
+                return subprocess.CompletedProcess(script, follow(script, *args)[0], None, None)
+            if script == remote_tree.START:
+                return subprocess.CompletedProcess(script, 0, b"log-of-h\n", b"")
+            ended = "$1.exit" in script and asked and waits[len(asked) - 1] == 0
+            out = b"4321" if "$1.pid" in script else b"7\n" if ended else b"255\n"
+            return subprocess.CompletedProcess(script, 0, out, b"")
+        machine.follow.side_effect, machine.run.side_effect = follow, run
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as said, \
+                mock.patch.object(remote_tree, "RECONNECT_PAUSE", 0):
+            code = remote_tree.run(machine, "t", "a batch", detach=False)
+        return code, said.getvalue(), asked
+
+    def test_a_wait_whose_connection_ends_reaches_the_machine_again_and_returns_the_commands_own_exit(self):
+        code, said, asked = self.run_through([255, 255, 0])
+        self.assertEqual(code, 7, "not 255 while the command ran on")
+        self.assertIn("the connection ended (255); reaching it again", said)
+        self.assertEqual(asked, [("log-of-h", "0"), ("log-of-h", "10"), ("log-of-h", "20")],
+                         "each try goes on from what was shown")
+
+    def test_a_machine_not_reached_again_is_said_with_the_commands_pid_and_a_failure(self):
+        with mock.patch.object(remote_tree, "LOST_LIMIT", 0):
+            code, said, _ = self.run_through([255] * 3)
+        self.assertEqual(code, 255)
+        self.assertIn("h: no contact for", said)
+        self.assertIn("pid 4321 there, output in log-of-h), which may still be running: stop it with `h stop t`",
+                      said)
+
+    def test_a_start_cut_off_or_unsure_may_have_started_and_is_named_with_its_stop_and_one_refused_did_not(self):
+        """run's start, and so prep's without --with, is the spread's (begun): a START whose connection ended
+        (255), that had no answer in time or wrote no pid in time is no plain failure, as its command may
+        run on there unwatched: it is named with the command that stops it."""
+        for answer, said in ((255, "the connection ended"), (remote_tree.START_UNSURE, "it wrote no pid in time"),
+                             (SystemExit("h: starting its command: no answer in 120 s"), "no answer in 120 s")):
+            with self.subTest(answer=answer):
+                machine = mock.Mock(host="h")
+                machine.run.side_effect = answer if isinstance(answer, SystemExit) else \
+                    (lambda script, *args, **options: subprocess.CompletedProcess(script, answer, b"", b""))
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()), \
+                        self.assertRaisesRegex(remote_tree.MayHaveStarted,
+                                               rf"^h: its command may have started all the same \({said}\): "
+                                               "stop it with `h stop t`$"):
+                    remote_tree.run(machine, "t", "a batch", detach=False)
+                self.assertEqual(machine.run.call_args.args[0], remote_tree.START)
+                self.assertEqual(machine.run.call_args.kwargs["timeout"], remote_tree.STEP_LIMIT)
+        machine = mock.Mock(host="h")
+        machine.run.return_value = subprocess.CompletedProcess("", 1, b"", b"setsid is not installed here\n")
+        with contextlib.redirect_stderr(io.StringIO()) as shown, \
+                self.assertRaisesRegex(SystemExit, r"^h: its command did not start \(1\)$") as refused:
+            remote_tree.run(machine, "t", "a batch", detach=False)
+        self.assertNotIsInstance(refused.exception, remote_tree.MayHaveStarted)
+        self.assertIn("setsid is not installed here", shown.getvalue())
+
+    def test_a_prep_without_with_starts_as_run_does(self):
+        machine = mock.Mock(host="host")
+        machine.run.return_value = subprocess.CompletedProcess("", 255, b"", b"")
+        with mock.patch.object(remote_tree, "Remote", return_value=machine), \
+                mock.patch.object(remote_tree, "prep_on", return_value=(81, 4)), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()), \
+                self.assertRaisesRegex(remote_tree.MayHaveStarted, "stop it with `host stop t`"):
+            remote_tree.main(["host", "prep", "t", "esp8266"])
+
+    def waiting(self, follow, exit_read=0):
+        """waited for a command on a machine whose WAIT does as `follow` says, its exit read answering
+        `exit_read`, with a limit of 50 s; what it raised and said."""
+        machine = mock.Mock(host="h")
+        machine.follow.side_effect = follow
+        machine.run.side_effect = lambda script, *args, **options: subprocess.CompletedProcess(
+            script, exit_read if "$1.exit" in script else 0, b"4321" if "$1.pid" in script else b"", b"")
+        with contextlib.redirect_stderr(io.StringIO()) as said, mock.patch.object(remote_tree, "RECONNECT_PAUSE", 0), \
+                self.assertRaises(SystemExit) as raised:
+            remote_tree.waited(machine, "t", "log-of-h", 50, doing="waiting for its prep")
+        return str(raised.exception), said.getvalue()
+
+    def test_a_wait_past_its_limit_says_so_not_that_the_machine_was_lost(self):
+        late = SystemExit("h: waiting for its prep: no answer in 50 s; what it was doing there may still be going on")
+        for follow, state in ((late, "still running"), (lambda *args, **options: (255, 0), "may still be running")):
+            with self.subTest(follow=follow), mock.patch.object(remote_tree.time, "monotonic",
+                                                                side_effect=[0, 0, 60, 60, 60, 60]):
+                raised, _ = self.waiting(follow)
+            self.assertEqual(raised, f"h: waiting for its prep: {state} after its limit of 50 s (pid 4321 "
+                                     "there, output in log-of-h)")
+
+    def test_a_spreads_wait_names_the_preps_limit_and_one_not_reached_at_the_last_may_still_be_running(self):
+        """The spread waits for each machine with what is left of PREP_LIMIT: that, not what was left, is
+        said; and a last try that never reached the machine cannot say the prep still runs."""
+        machine = mock.Mock(host="h")
+        machine.follow.side_effect = lambda *args, **options: (255, 0)
+        machine.run.side_effect = lambda script, *args, **options: subprocess.CompletedProcess(
+            script, 0, b"4321" if "$1.pid" in script else b"", b"")
+        with contextlib.redirect_stderr(io.StringIO()), mock.patch.object(remote_tree, "RECONNECT_PAUSE", 0), \
+                mock.patch.object(remote_tree.time, "monotonic", side_effect=[0, 0, 200, 200]), \
+                self.assertRaises(SystemExit) as raised:
+            remote_tree.waited(machine, "t", "log-of-h", 120, doing="waiting for its prep", allowed=10800)
+        self.assertEqual(str(raised.exception), "h: waiting for its prep: may still be running after its limit of "
+                                                "10800 s (pid 4321 there, output in log-of-h)")
+
+    def test_a_wait_that_ended_but_whose_exit_could_not_be_read_says_so(self):
+        tries = iter([(0, 0), (0, 0)])
+        with mock.patch.object(remote_tree.time, "monotonic", side_effect=[0, 0, 1, 1, 100, 100]):
+            _, said = self.waiting(lambda *args, **options: next(tries), exit_read=255)
+        self.assertIn("h: waiting for its prep: its command ended, and reading its exit failed (255); reaching it "
+                      "again", said)
+        self.assertNotIn("connection ended (0)", said)
+
+    def test_follow_shows_what_the_script_prints_counts_it_and_gives_its_exit(self):
+        remote = remote_tree.Remote("made-up-host", None)
+        remote.ssh = ["sh", "-c"]   # ssh's command run here, as the machine's shell runs it
+        out = io.BytesIO()
+        with mock.patch("sys.stdout", io.TextIOWrapper(out, encoding="utf-8")) as shown:
+            self.assertEqual(remote.follow('printf "%s" "$1"; exit 3', "four"), (3, 4))
+            shown.flush()
+        self.assertEqual(out.getvalue(), b"four")
+        with mock.patch("sys.stdout", io.StringIO()), self.assertRaisesRegex(SystemExit, "no answer in 0.2 s"):
+            remote.follow("sleep 30", timeout=0.2)
+
     def test_a_machine_that_does_not_answer_in_time_is_said_so_and_what_it_ran_may_still_go_on(self):
         remote = remote_tree.Remote("host", None)
         remote.ssh = ["sh", "-c", 'exec sh -c "$1"', "ssh"]
@@ -361,6 +491,7 @@ class InstanceTests(unittest.TestCase):
     def prep(self, *more):
         with mock.patch.object(remote_tree, "free", return_value=1) as free, \
                 mock.patch.object(remote_tree.Remote, "run", return_value=mock.Mock(returncode=1)), \
+                mock.patch.object(remote_tree, "cores", return_value=4), \
                 mock.patch.object(remote_tree, "run", return_value=0) as run:
             self.assertEqual(remote_tree.main(["host", "prep", "t", "beken", *more]), 0)
         return free, run.call_args.args[2]
@@ -399,15 +530,29 @@ class InstanceTests(unittest.TestCase):
             self.prep("--device", "sonoff-s60")
 
     def test_an_esp8266_prep_is_of_the_device_given_the_s20_by_default(self):
-        with mock.patch.object(remote_tree, "free", return_value=1), \
+        with mock.patch.object(remote_tree, "free", return_value=1), mock.patch.object(remote_tree, "cores", return_value=4), \
                 mock.patch.object(remote_tree, "run", return_value=0) as run:
             self.assertEqual(remote_tree.main(["host", "prep", "t", "esp8266"]), 0)
-            self.assertEqual(run.call_args.args[2], "AUTOFLASH_ESP8266_EMU_FLASH_DEVICE=sonoff-s20 "
+            self.assertEqual(run.call_args.args[2], "AUTOFLASH_ESP8266_EMU_WORKERS=4 "
+                             "AUTOFLASH_ESP8266_EMU_FLASH_DEVICE=sonoff-s20 "
                              "tools/espressif/emulator/esp8266/fault_suite.py starts --first-instance 1")
             remote_tree.main(["host", "prep", "t", "esp8266", "--device", "sonoff-s26"])
             self.assertIn("AUTOFLASH_ESP8266_EMU_FLASH_DEVICE=sonoff-s26 ", run.call_args.args[2])
             with self.assertRaises(SystemExit), mock.patch("sys.stderr"):
                 remote_tree.main(["host", "prep", "t", "esp8266", "--device", "sonoff-s61"])
+
+    def test_a_prep_takes_as_many_free_instances_as_it_runs_at_once(self):
+        """One a core there for the ESP8266 and Beken suites, each chain on one; the Espressif suite's own count."""
+        free, command = self.prep()
+        self.assertEqual(free.call_args.args[2:], ("beken", 4))
+        self.assertTrue(command.startswith("AUTOFLASH_BEKEN_EMU_WORKERS=4 "), command)
+        with mock.patch.object(remote_tree, "free", return_value=1) as free, \
+                mock.patch.object(remote_tree, "cores") as cores, \
+                mock.patch.object(remote_tree, "run", return_value=0) as run:
+            remote_tree.main(["host", "prep", "t", "espressif", "--device", "12:34:56:ab:cd:ef"])
+        cores.assert_not_called()
+        self.assertEqual(free.call_args.args[2:], ("espressif", 3))
+        self.assertNotIn("WORKERS", run.call_args.args[2])
 
     def test_each_family_has_a_prep(self):
         for family, command in remote_tree.PREP.items():
@@ -415,6 +560,339 @@ class InstanceTests(unittest.TestCase):
                 self.assertIn("{first}", command)
                 self.assertIn(family, command)
                 self.assertIn(family, remote_tree.PREP_EMULATORS)
+
+
+class Machine:
+    """Another machine as spread() asks it, standing in for Remote: what each script there answers."""
+
+    def __init__(self, host, head="c0ffee", ca="", code="0", packs=0, silent=(), order=None, starts=0, waits=None,
+                 in_use=False):
+        """`silent`: the scripts (or a word of them) it gives no answer to, from then on: as Remote.run
+        says a machine that does not answer in time, or is not reached, says so (SystemExit). `starts`:
+        START's exit; `waits`: what WAIT does instead of answering 0 (raised, where an exception);
+        `in_use`: a command runs in its tree (CA_UNPACK's CA_IN_USE, where asked)."""
+        self.host, self.head, self.ca, self.code, self.packs, self.in_use = host, head, ca, code, packs, in_use
+        self.starts, self.waits, self.cas = starts, waits, {}   # cas: each CA folder's, where not `ca`
+        self.silent, self.order = silent, [] if order is None else order
+        self.calls, self.timeouts = [], []
+
+    def text(self, script, *args, doing="", timeout=None):
+        return self.run(script, *args, doing=doing, timeout=timeout).stdout.decode()
+
+    def follow(self, script, *args, doing="", timeout=None):
+        return self.run(script, *args, doing=doing, timeout=timeout, check=False).returncode, 0
+
+    def run(self, script, *args, stdin=None, check=True, capture=True, doing="", timeout=None):
+        self.calls.append((script, args, stdin))
+        self.timeouts.append((script, timeout))
+        self.order.append((self.host, script))
+        if any(script == silent or (len(silent) < 40 and silent in script) for silent in self.silent):
+            raise SystemExit(f"{self.host}: {doing + ': ' if doing else ''}no answer in {timeout} s; what it "
+                             "was doing there may still be going on")
+        out, code = b"", 0
+        if "rev-parse HEAD" in script:
+            out = self.head.encode()
+        elif script == remote_tree.CA_DIGEST:
+            out = self.cas.get(args[1], self.ca).encode()
+        elif script == remote_tree.CA_MAKE:
+            self.cas[args[1]] = "made-on-" + self.host
+            out = self.cas[args[1]].encode()
+        elif script == remote_tree.CA_PACK:
+            out = f"CA of {self.host}".encode()
+        elif script == remote_tree.CA_UNPACK and self.in_use and args[2] == "1":
+            out, code = b"log-in-use", remote_tree.CA_IN_USE
+        elif script == remote_tree.GROUPS:
+            out = b"fetching the dump\ngroup: a b\ngroup: c\ngroup: d\n"
+        elif "os.cpu_count" in script:
+            out = b"4"
+        elif "first_free" in script:
+            out = b"81"
+        elif script == remote_tree.START:
+            out, code = f"log-of-{self.host}".encode() if not self.starts else b"", self.starts
+        elif script == remote_tree.WAIT and self.waits is not None:
+            raise self.waits
+        elif "$1.pid" in script:
+            out = b"4321"
+        elif "$1.exit" in script:
+            out = self.code.encode()
+        elif script == remote_tree.PACK:
+            out, code = f"starts of {self.host}".encode(), self.packs
+        elif script == remote_tree.UNPACK:
+            out = b"put in place"
+        if check and code:
+            raise SystemExit(f"{self.host}: {doing + ': ' if doing else ''}failed ({code})")
+        return subprocess.CompletedProcess(script, code, out, b"")
+
+    def asked(self, script):
+        return [(args, stdin) for called, args, stdin in self.calls if called == script]
+
+
+class SpreadTests(unittest.TestCase):
+    """prep --with: the starts shared out between machines, then each one's put in place in every tree."""
+
+    def spread(self, *machines, family="esp8266"):
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return remote_tree.spread(list(machines), "t", family, "sonoff-s20", None, False)
+
+    def test_the_groups_are_shared_out_in_turn_each_made_with_only_its_own(self):
+        one, two, three = Machine("one"), Machine("two"), Machine("three")
+        self.assertEqual(self.spread(one, two, three), 0)
+        for machine, starts in ((one, "a b"), (two, "c"), (three, "d")):
+            (_, line), = [args for args, _ in machine.asked(remote_tree.START)]
+            self.assertTrue(line.endswith("starts --first-instance 81" + "".join(f" --only {s}" for s in starts.split())),
+                            line)
+            self.assertTrue(line.startswith("AUTOFLASH_ESP8266_EMU_WORKERS=4 "), line)
+        self.assertEqual(len(one.asked(remote_tree.GROUPS)), 1)
+        self.assertEqual(two.asked(remote_tree.GROUPS), [], "asked once, of the first")
+
+    def test_each_machines_starts_are_put_in_place_in_every_other_tree(self):
+        machines = Machine("one"), Machine("two"), Machine("three")
+        self.spread(*machines)
+        for machine in machines:
+            received = {stdin.decode() for _, stdin in machine.asked(remote_tree.UNPACK)}
+            self.assertEqual(received, {f"starts of {other.host}" for other in machines if other is not machine})
+            (args, _), = machine.asked(remote_tree.PACK)
+            self.assertIn("--only", args[1])
+        for _, args, stdin in machines[1].calls:
+            if stdin == b"starts of one":
+                self.assertTrue(args[1].endswith("--only a --only b"), "taken as the starts they are")
+
+    def test_a_machine_whose_making_failed_is_said_and_the_others_starts_are_gathered_all_the_same(self):
+        one, two = Machine("one"), Machine("two", code="1")
+        self.assertEqual(self.spread(one, two), 1)
+        self.assertEqual([stdin for _, stdin in one.asked(remote_tree.UNPACK)], [b"starts of two"],
+                         "what it made is packed too: its ready starts only (saved_starts.write)")
+        self.assertEqual([stdin for _, stdin in two.asked(remote_tree.UNPACK)], [b"starts of one"])
+        one, two = Machine("one", packs=1), Machine("two")
+        self.assertEqual(self.spread(one, two), 1)
+        self.assertEqual(two.asked(remote_tree.UNPACK), [], "nothing is sent of a pack that failed")
+
+    def test_trees_of_other_commits_are_refused_before_anything_is_made(self):
+        one, two = Machine("one"), Machine("two", head="beef")
+        with self.assertRaisesRegex(SystemExit, "other commits"):
+            self.spread(one, two)
+        self.assertEqual(one.asked(remote_tree.START) + two.asked(remote_tree.START), [])
+
+    def test_espressif_starts_on_the_stub_spread_every_tree_given_both_its_stub_cas_first(self):
+        """emu.sh's two: an EC CA, and an RSA one for a firmware that trusts eWeLink's RSA CA."""
+        one, two, three = Machine("one"), Machine("two"), Machine("three")
+        self.assertEqual(self.spread(one, two, three, family="espressif"), 0)
+        made = [(args[1], args[2]) for args, _ in one.asked(remote_tree.CA_MAKE)]
+        self.assertEqual(made, [("captures/emulation/stub-cloud", ""), ("captures/emulation/stub-cloud-rsa", "--rsa")])
+        for machine in (two, three):
+            self.assertEqual([args[1] for args, _ in machine.asked(remote_tree.CA_UNPACK)],
+                             ["captures/emulation/stub-cloud", "captures/emulation/stub-cloud-rsa"])
+            calls = [script for script, _, _ in machine.calls]
+            self.assertLess(max(i for i, script in enumerate(calls) if script == remote_tree.CA_UNPACK),
+                            calls.index(remote_tree.START))
+            (_, line), = [args for args, _ in machine.asked(remote_tree.START)]
+            self.assertIn("--stub-cloud", line)
+        self.assertEqual({stdin for _, stdin in three.asked(remote_tree.UNPACK)}, {b"starts of one", b"starts of two"})
+
+    def test_every_esp8266_tree_is_given_one_stub_ca_before_any_start_is_made(self):
+        one, two, three = Machine("one"), Machine("two", ca="theirs"), Machine("three")
+        self.spread(one, two, three)
+        self.assertEqual([stdin for _, stdin in one.asked(remote_tree.CA_UNPACK)], [b"CA of two"])
+        self.assertEqual([stdin for _, stdin in three.asked(remote_tree.CA_UNPACK)], [b"CA of two"])
+        self.assertEqual(two.asked(remote_tree.CA_UNPACK) + two.asked(remote_tree.CA_MAKE), [])
+        first = Machine("one")
+        self.spread(first, Machine("two"))
+        self.assertEqual(len(first.asked(remote_tree.CA_MAKE)), 1, "made in the first where none has one")
+        self.assertEqual(first.asked(remote_tree.CA_MAKE)[0][0][2], "--rsa", "the ESP8266's is an RSA one")
+        for machine in (one, three):
+            calls = [script for script, _, _ in machine.calls]
+            self.assertLess(calls.index(remote_tree.CA_UNPACK), calls.index(remote_tree.START))
+        beken = Machine("one"), Machine("two")
+        self.spread(*beken, family="beken")
+        self.assertEqual([script for machine in beken for script, _, _ in machine.calls
+                          if script in (remote_tree.CA_DIGEST, remote_tree.CA_MAKE)], [], "a Beken start holds no CA")
+
+    def test_a_tree_with_another_stub_ca_is_given_the_first_trees_and_said_so_and_the_spread_goes_on(self):
+        """The CA is test material, made per tree: one tree's other CA stops no one. It is given the first
+        tree's; its starts made trusting the one before are then not ready (their recipes hold its SHA-256),
+        and are made again."""
+        one, two, three = Machine("one", ca="mine"), Machine("two", ca="theirs"), Machine("three", ca="mine")
+        with contextlib.redirect_stdout(io.StringIO()) as said, contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(remote_tree.spread([one, two, three], "t", "esp8266", "sonoff-s20", None, False), 0)
+        self.assertEqual([stdin for _, stdin in two.asked(remote_tree.CA_UNPACK)], [b"CA of one"])
+        self.assertEqual(one.asked(remote_tree.CA_UNPACK) + three.asked(remote_tree.CA_UNPACK), [])
+        self.assertIn("two: its tree's stub CA (captures/emulation/esp8266/stub-cloud) was not one's: given one's, "
+                      "so its saved starts made trusting the one before are not ready, and are made again",
+                      said.getvalue())
+        calls = [script for script, _, _ in two.calls]
+        self.assertLess(calls.index(remote_tree.CA_UNPACK), calls.index(remote_tree.START))
+        self.assertEqual({stdin for _, stdin in two.asked(remote_tree.UNPACK)}, {b"starts of one", b"starts of three"})
+
+    def test_the_stub_ca_most_trees_share_is_kept_the_first_listed_trees_on_a_tie(self):
+        """The trees that hold the starts made trusting it keep them, whichever is listed first."""
+        one, two, three = Machine("one", ca="lone"), Machine("two", ca="ours"), Machine("three", ca="ours")
+        self.spread(one, two, three)
+        self.assertEqual([stdin for _, stdin in one.asked(remote_tree.CA_UNPACK)], [b"CA of two"])
+        self.assertEqual(two.asked(remote_tree.CA_UNPACK) + three.asked(remote_tree.CA_UNPACK), [])
+        one, two = Machine("one", ca="mine"), Machine("two", ca="theirs")
+        self.spread(one, two)
+        self.assertEqual([stdin for _, stdin in two.asked(remote_tree.CA_UNPACK)], [b"CA of one"])
+
+    def test_a_tree_whose_other_stub_ca_is_in_use_is_left_as_it_is_and_named_and_the_spread_goes_on(self):
+        """Its batch's emulators started after would trust another CA than the starts it restores: a tree
+        lacking a CA is given one all the same, as no start there trusts any."""
+        one, two, three = Machine("one", ca="ours"), Machine("two", ca="theirs", in_use=True), \
+            Machine("three", in_use=True)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as said:
+            self.assertEqual(remote_tree.spread([one, two, three], "t", "esp8266", "sonoff-s20", None, False), 1)
+        self.assertEqual([args[2] for args, _ in two.asked(remote_tree.CA_UNPACK)], ["1"])
+        self.assertEqual([args[2] for args, _ in three.asked(remote_tree.CA_UNPACK)], ["0"])
+        self.assertIn("two: its tree's stub CA (captures/emulation/esp8266/stub-cloud) is not one's, and was left as "
+                      "it was: a command runs in that tree (log-in-use), whose emulators would start trusting "
+                      "another. Stop it with `two stop t`", said.getvalue())
+        self.assertIn("failed on: two\n", said.getvalue())
+        self.assertEqual(two.asked(remote_tree.START) + two.asked(remote_tree.UNPACK), [])
+        self.assertEqual({stdin for _, stdin in three.asked(remote_tree.UNPACK)}, {b"starts of one"})
+
+    def test_a_machine_that_stops_answering_while_it_makes_is_named_and_the_others_are_gathered(self):
+        """Its prep is never waited on for ever (the wait's deadline, ssh's own), nor stopped there by a
+        pattern: by its own log's pid, where it can be; nothing is gathered from or into it, the others'
+        starts are put in place in each other's trees, and the exit is 1, naming it."""
+        one, two, three = Machine("one"), Machine("two", silent=(remote_tree.WAIT, remote_tree.STOP)), Machine("three")
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as said:
+            self.assertEqual(remote_tree.spread([one, two, three], "t", "esp8266", "sonoff-s20", None, False), 1)
+        self.assertEqual({stdin for _, stdin in one.asked(remote_tree.UNPACK)}, {b"starts of three"})
+        self.assertEqual({stdin for _, stdin in three.asked(remote_tree.UNPACK)}, {b"starts of one"})
+        self.assertEqual(two.asked(remote_tree.PACK) + two.asked(remote_tree.UNPACK), [])
+        (args, _), = two.asked(remote_tree.STOP)
+        self.assertEqual(args[2], "log-of-two", "stopped by its own log, not every command of the tree")
+        self.assertIn("failed on: two", said.getvalue())
+        self.assertNotIn("failed on: one", said.getvalue())
+        for machine in (one, two, three):
+            for script, timeout in machine.timeouts:
+                with self.subTest(host=machine.host, script=script[:40]):
+                    self.assertIsNotNone(timeout, "no step there waits for ever")
+
+    def test_a_prep_too_slow_is_stopped_by_its_own_pid_and_its_ready_starts_still_gathered(self):
+        one, two = Machine("one"), Machine("two", silent=(remote_tree.WAIT,))
+        self.assertEqual(self.spread(one, two), 1)
+        (args, _), = two.asked(remote_tree.STOP)
+        self.assertEqual(args[2], "log-of-two")
+        self.assertEqual([stdin for _, stdin in one.asked(remote_tree.UNPACK)], [b"starts of two"])
+        self.assertEqual([stdin for _, stdin in two.asked(remote_tree.UNPACK)], [b"starts of one"])
+
+    def test_a_machine_that_fails_before_its_prep_starts_leaves_the_others_to_make_and_gather_theirs(self):
+        """Where each prep runs is chosen on every machine before any is started: one that fails then has
+        nothing running there, and the others' are started, waited for and gathered."""
+        order = []
+        one, two, three = (Machine("one", order=order), Machine("two", order=order),
+                           Machine("three", silent=("first_free",), order=order))
+        self.assertEqual(self.spread(one, two, three), 1)
+        self.assertEqual(three.asked(remote_tree.START), [])
+        self.assertEqual({stdin for _, stdin in three.asked(remote_tree.UNPACK)}, {b"starts of one", b"starts of two"},
+                         "it still takes the others' starts")
+        self.assertEqual({stdin for _, stdin in one.asked(remote_tree.UNPACK)}, {b"starts of two"})
+        starts = [index for index, (_, script) in enumerate(order) if script == remote_tree.START]
+        chosen = [index for index, (_, script) in enumerate(order) if "first_free" in script]
+        self.assertLess(max(chosen), min(starts))
+
+    def test_a_prep_that_cannot_be_started_on_one_machine_leaves_the_others_running_to_their_end(self):
+        one, two = Machine("one"), Machine("two", silent=(remote_tree.START,))
+        self.assertEqual(self.spread(one, two), 1)
+        self.assertEqual(len(one.asked(remote_tree.WAIT)), 1, "the one started is waited for")
+        self.assertEqual(two.asked(remote_tree.UNPACK) + two.asked(remote_tree.WAIT), [],
+                         "it may have started there: nothing is put in place under it")
+
+    def test_a_prep_refused_outright_did_not_start_and_its_machine_still_takes_the_others_starts(self):
+        """START's own refusal (a tool missing there) starts nothing: said as not started, and the machine is
+        gathered into; one that may have started all the same (no pid in time) is not."""
+        one, two = Machine("one"), Machine("two", starts=1)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as said:
+            self.assertEqual(remote_tree.spread([one, two], "t", "esp8266", "sonoff-s20", None, False), 1)
+        self.assertIn("two: its prep did not start (1)", said.getvalue())
+        self.assertNotIn("may have started", said.getvalue())
+        self.assertEqual([stdin for _, stdin in two.asked(remote_tree.UNPACK)], [b"starts of one"])
+        self.assertEqual(two.asked(remote_tree.WAIT) + two.asked(remote_tree.PACK), [])
+        one, two = Machine("one"), Machine("two", starts=remote_tree.START_UNSURE)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as said:
+            self.assertEqual(remote_tree.spread([one, two], "t", "esp8266", "sonoff-s20", None, False), 1)
+        self.assertIn("may have started all the same", said.getvalue())
+        self.assertEqual(two.asked(remote_tree.UNPACK), [])
+
+    def test_a_ctrl_c_stops_each_prep_it_started_by_its_own_pid_and_names_it(self):
+        one, two = Machine("one", waits=KeyboardInterrupt()), Machine("two")
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as said, \
+                self.assertRaises(KeyboardInterrupt):
+            remote_tree.spread([one, two], "t", "esp8266", "sonoff-s20", None, False)
+        for machine in (one, two):
+            (args, _), = machine.asked(remote_tree.STOP)
+            self.assertEqual(args[2], f"log-of-{machine.host}", "by its own log's pid")
+            self.assertIn(f"{machine.host}: stopping its prep (log-of-{machine.host})", said.getvalue())
+        self.assertEqual(one.asked(remote_tree.UNPACK) + two.asked(remote_tree.UNPACK), [])
+
+    def test_a_pack_or_unpack_that_does_not_answer_leaves_the_others_gathered(self):
+        one, two, three = Machine("one", silent=(remote_tree.PACK,)), Machine("two"), Machine("three")
+        self.assertEqual(self.spread(one, two, three), 1)
+        self.assertEqual({stdin for _, stdin in two.asked(remote_tree.UNPACK)}, {b"starts of three"})
+        self.assertEqual({stdin for _, stdin in three.asked(remote_tree.UNPACK)}, {b"starts of two"})
+        one, two, three = Machine("one"), Machine("two", silent=(remote_tree.UNPACK,)), Machine("three")
+        self.assertEqual(self.spread(one, two, three), 1)
+        self.assertEqual({stdin for _, stdin in one.asked(remote_tree.UNPACK)}, {b"starts of two", b"starts of three"})
+        self.assertEqual({stdin for _, stdin in three.asked(remote_tree.UNPACK)}, {b"starts of one", b"starts of two"})
+
+    def test_a_machine_not_reached_at_all_is_named_and_the_others_share_its_starts_out(self):
+        one, two = Machine("one"), Machine("two", silent=("rev-parse HEAD",))
+        self.assertEqual(self.spread(one, two), 1)
+        (_, line), = [args for args, _ in one.asked(remote_tree.START)]
+        self.assertTrue(line.endswith("--only a --only b --only c --only d"), line)
+        self.assertEqual(len(two.calls), 1)
+
+    def test_a_machine_that_cannot_take_the_stub_ca_is_named_and_left_out(self):
+        one, two, three = Machine("one", ca="ours"), Machine("two", silent=(remote_tree.CA_UNPACK,)), Machine("three")
+        self.assertEqual(self.spread(one, two, three), 1)
+        self.assertEqual(two.asked(remote_tree.START), [])
+        self.assertEqual([stdin for _, stdin in three.asked(remote_tree.CA_UNPACK)], [b"CA of one"])
+        self.assertEqual(len(one.asked(remote_tree.START)) + len(three.asked(remote_tree.START)), 2)
+
+    def test_every_ssh_connection_gives_up_on_a_machine_that_stops_answering(self):
+        remote = remote_tree.Remote("made-up-host", None)
+        options = " ".join(remote.ssh)
+        for option in ("ConnectTimeout=", "ServerAliveInterval=", "ServerAliveCountMax="):
+            self.assertIn(option, options)
+        self.assertEqual(remote.ssh[-1], "made-up-host")
+        self.assertIn("ServerAliveInterval=", remote.rsh, "rsync's too")
+
+    def test_prep_with_another_host_spreads(self):
+        with mock.patch.object(remote_tree, "spread", return_value=0) as spread, \
+                mock.patch.object(remote_tree, "is_this_machine", return_value=False):
+            self.assertEqual(remote_tree.main(["one", "prep", "t", "esp8266", "--with", "two", "--with", "three"]), 0)
+        self.assertEqual([remote.host for remote in spread.call_args.args[0]], ["one", "two", "three"])
+
+
+@unittest.skipUnless(shutil.which("sh") and shutil.which("mktemp"), "needs sh and mktemp")
+class GatherScriptTests(unittest.TestCase):
+    """PACK and UNPACK as the other machine runs them, with a starts command standing in for the suite's."""
+
+    def setUp(self):
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.home = Path(home.name)
+        (self.home / "tree").mkdir()
+        # The suite's --pack FILE writes its tar there; --unpack FILE reads it: here, a copy each way.
+        (self.home / "tree/starts").write_text(
+            '#!/bin/sh\necho "a line of its own"\n'
+            'case "$1" in --pack) printf "the starts" > "$2" ;; --unpack) cp "$2" received ;; esac\n',
+            encoding="utf-8")
+        (self.home / "tree/starts").chmod(0o755)
+
+    def there(self, script, *args, stdin=b""):
+        return subprocess.run(["sh", "-c", script, "-", *args], cwd=self.home, capture_output=True, input=stdin,
+                              env={**os.environ, "HOME": str(self.home)}, timeout=30, check=False)
+
+    def test_what_is_packed_is_the_output_alone_and_unpacked_from_a_file_of_it(self):
+        packed = self.there(remote_tree.PACK, "tree", "./starts")
+        self.assertEqual((packed.returncode, packed.stdout), (0, b"the starts"), "its own lines go to stderr")
+        done = self.there(remote_tree.UNPACK, "tree", "./starts", stdin=packed.stdout)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual((self.home / "tree/received").read_bytes(), b"the starts")
+        failed = self.there(remote_tree.PACK, "tree", "./starts --unknown; false")
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertEqual(failed.stdout, b"")
 
 
 # The tests that run a command as a session of its own (START), and find and end it (STOP, WAIT, REMOVE),
@@ -671,6 +1149,58 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(Path(f"{log}.exit").read_text(encoding="utf-8").strip(), "143")
 
     @NEEDS_GROUPS
+    @unittest.skipUnless(shutil.which("flock") and shutil.which("tar"), "needs flock and tar")
+    def test_a_trees_stub_ca_is_replaced_only_where_nothing_runs_there_and_under_make_cas_lock(self):
+        """Its emulators started after would trust another CA than its starts (share_ca); an emulator's
+        make_ca.py makes its leaf from the pair under the folder's .lock, which the unpack waits for."""
+        self.copied()
+        folder = self.home / remote_tree.tree("t") / "ca"
+        folder.mkdir()
+        for name in ("ca.crt", "ca.key"):
+            (folder / name).write_text(f"old {name}", encoding="utf-8")
+            (self.home / name).write_text(f"new {name}", encoding="utf-8")
+        packed = subprocess.run(["tar", "-cf", "-", "ca.crt", "ca.key"], cwd=self.home, capture_output=True,
+                                check=True).stdout
+
+        def unpack(replacing="1"):
+            return subprocess.Popen(["sh", "-c", remote_tree.CA_UNPACK, "-", remote_tree.tree("t"), "ca", replacing],
+                                    cwd=self.home, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, env={**os.environ, "HOME": str(self.home)})
+
+        def pair():
+            return sorted(path.read_text(encoding="utf-8") for path in folder.iterdir() if path.name != ".lock")
+        log, _ = self.started("sleep 300")
+        out, err = unpack().communicate(packed, timeout=30)
+        self.assertEqual(out.decode().strip(), str(log), err)
+        self.assertEqual(pair(), ["old ca.crt", "old ca.key"])
+        self.assertEqual(self.there(remote_tree.STOP, remote_tree.tree("t"), "5").returncode, 0)
+        with open(folder / ".lock", "w", encoding="utf-8") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            waiting = unpack()
+            self.addCleanup(waiting.kill)
+            time.sleep(0.5)
+            self.assertIsNone(waiting.poll(), "waits for make_ca.py's lock")
+            self.assertEqual(pair(), ["old ca.crt", "old ca.key"])
+        _, err = waiting.communicate(packed, timeout=30)
+        self.assertEqual(waiting.returncode, 0, err)
+        self.assertEqual(pair(), ["new ca.crt", "new ca.key"], "nothing left beside them")
+
+    @NEEDS_GROUPS
+    def test_stop_given_a_log_ends_that_command_alone(self):
+        """A spread stops a machine's prep it gave up on by its own pid, not every command of the tree."""
+        self.copied()
+        mine, mine_pid = self.started("sleep 300")
+        other, other_pid = self.started("sleep 300")
+        self.addCleanup(lambda: self.there(remote_tree.STOP, remote_tree.tree("t"), "1"))
+        done = self.there(remote_tree.STOP, remote_tree.tree("t"), "5", mine)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.until(lambda: not self.group_alive(mine_pid))
+        self.assertFalse(self.group_alive(mine_pid))
+        self.assertTrue(self.group_alive(other_pid), "another command of the tree is left running")
+        self.assertEqual(Path(f"{mine}.exit").read_text(encoding="utf-8").strip(), "143")
+        self.assertFalse(Path(f"{other}.exit").exists())
+
+    @NEEDS_GROUPS
     def test_stop_kills_a_command_that_ignores_term_and_touches_nothing_else(self):
         self.copied()
         bystander = subprocess.Popen(["sleep", "300"])
@@ -754,6 +1284,14 @@ class BackupTests(unittest.TestCase):
         self.assertTrue(done.stdout.startswith("first\nxxx"))
         self.assertTrue(done.stdout.endswith("xxxlast\n"))
         self.assertGreater(len(done.stdout), 3000000)
+
+    @NEEDS_GROUPS
+    def test_a_wait_made_again_shows_the_log_from_where_the_last_one_ended(self):
+        self.copied()
+        log, pid = self.started("echo first; echo second")
+        self.until(lambda: Path(f"{log}.exit").exists())
+        done = self.there(remote_tree.WAIT, str(log), "6")
+        self.assertEqual((done.returncode, done.stdout), (0, "second\n"))
 
     @NEEDS_GROUPS
     def test_what_a_command_leaves_running_after_it_ended_is_stopped_with_it(self):
@@ -1137,7 +1675,7 @@ class UsageTests(unittest.TestCase):
     def test_each_option_the_usage_names_is_one_its_command_takes(self):
         import re
         lines = re.findall(r"(?m)^\s+tools/repo/remote_tree\.py HOST (\w+) (.*)$", remote_tree.__doc__)
-        self.assertEqual(len(lines), 7)
+        self.assertEqual(len(lines), 8)
         for command, rest in lines:
             out = io.StringIO()
             with self.subTest(command=command), contextlib.redirect_stdout(out), self.assertRaises(SystemExit):

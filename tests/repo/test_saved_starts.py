@@ -497,7 +497,9 @@ class OptionTests(unittest.TestCase):
         parser = self.parser()
         for given, ok in ((["batch", "--no-prep"], True), (["starts", "--again", "--check"], True),
                           (["prep", "--again"], False), (["prep", "--check"], False), (["starts", "--no-prep"], False),
-                          (["batch", "--check"], False), (["prep"], True)):
+                          (["batch", "--check"], False), (["prep"], True), (["starts", "--again", "--only", "x"], True),
+                          (["starts", "--again", "--pack", "f"], False), (["starts", "--again", "--groups"], False),
+                          (["starts", "--again", "--unpack", "f"], False)):
             with self.subTest(given):
                 args = parser.parse_args(given)
                 if ok:
@@ -505,6 +507,34 @@ class OptionTests(unittest.TestCase):
                 else:
                     with mock.patch("sys.stderr"), self.assertRaises(SystemExit):
                         saved_starts.check_options(parser, args)
+
+
+    def test_every_suites_main_refuses_two_things_asked_of_starts_and_does_neither(self):
+        from tools.espressif.emulator.esp8266 import fault_suite as esp8266_suite
+        clashes = (["--pack", "a.tar", "--unpack", "b.tar"], ["--check", "--groups"], ["--again", "--pack", "a.tar"])
+
+        def beken(argv):
+            return beken_suite.main(argv)
+
+        def esp8266(argv):
+            return esp8266_suite.main(argv)
+
+        def espressif(argv):
+            with mock.patch("sys.argv", ["fault_suite.py", *argv, "--device", "12:34:56:ab:cd:ef"]):
+                return espressif_suite.main()
+        for main in (beken, esp8266, espressif):
+            for clash in clashes:
+                with self.subTest(main=main.__name__, clash=clash), \
+                        mock.patch.object(beken_suite.emulator_stats, "mark"), \
+                        mock.patch.object(espressif_suite.emulator_stats, "mark"), \
+                        mock.patch.object(beken_suite.folders, "migrate", return_value=[]), \
+                        mock.patch.object(beken_suite.saved_starts, "starts") as made, \
+                        mock.patch.object(beken_suite.saved_starts, "ensure") as ensured, \
+                        mock.patch("sys.stderr", io.StringIO()) as err, self.assertRaises(SystemExit) as end:
+                    main(["starts", *clash])
+                self.assertEqual(end.exception.code, 2)
+                self.assertIn("give one", err.getvalue())
+                self.assertEqual((made.call_count, ensured.call_count), (0, 0))
 
 
 class CrashTests(unittest.TestCase):
@@ -1394,6 +1424,26 @@ class SpreadTests(unittest.TestCase):
         saved_starts.starts(one, [], None, False, False, only=["e"], pack=str(packed))
         saved_starts.starts(two, [], None, False, False, only=["e"], unpack=str(packed))
         self.assertEqual((two.saved / "e@dev/flash.bin").read_bytes(), b"made")
+
+    def test_each_option_is_for_starts_alone_and_none_claims_an_emulator_but_making(self):
+        parser = argparse.ArgumentParser()
+        parser.add_argument("command")
+        saved_starts.add_options(parser, "batch", "starts")
+        for given in (["--only", "a"], ["--groups"], ["--pack", "f"], ["--unpack", "f"]):
+            with self.subTest(given=given), self.assertRaises(SystemExit), mock.patch("sys.stderr"):
+                saved_starts.check_options(parser, parser.parse_args(["batch", *given]))
+            args = parser.parse_args(["starts", *given])
+            saved_starts.check_options(parser, args)
+            self.assertEqual(saved_starts.claims_none(args), given[0] != "--only")
+
+    def test_two_of_check_groups_pack_and_unpack_together_are_refused_not_the_first_done(self):
+        parser = argparse.ArgumentParser()
+        parser.add_argument("command")
+        saved_starts.add_options(parser, "batch", "starts")
+        for given in (["--check", "--pack", "f"], ["--pack", "f", "--unpack", "g"], ["--groups", "--check"]):
+            with self.subTest(given=given), self.assertRaises(SystemExit), mock.patch("sys.stderr"):
+                saved_starts.check_options(parser, parser.parse_args(["starts", *given]))
+        saved_starts.check_options(parser, parser.parse_args(["starts", "--again", "--only", "a"]))
 
 
 class ResultsTests(unittest.TestCase):

@@ -163,6 +163,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Callable
 
@@ -1648,8 +1649,9 @@ def recipe_of(start: str) -> object:
 
 def start_problem(start: str) -> str | None:
     """Why the saved device `start` was not made as this checkout makes it
-    (saved_starts.recipe_problem), else None."""
-    return saved_starts.recipe_problem(saved(start), recipe_of(start))
+    (saved_starts.recipe_problem), else None: looked at where saved_starts.at
+    says (a copy from another tree where it is)."""
+    return saved_starts.recipe_problem(saved_starts.at(saved(start)), recipe_of(start))
 
 
 def needed_starts(todo: list[dict]) -> dict[str, str]:
@@ -1682,15 +1684,16 @@ def cannot_make(start: str, maker: str) -> str | None:
     return None
 
 
-def needs(n: int, crew: batch_workers.Workers | None = None, suite=None) -> saved_starts.Needs:
+def needs(n: int, crew: batch_workers.Workers | None = None, suite=None, count: int = 1) -> saved_starts.Needs:
     """What `suite` (this module by default) says of its saved starts
     (saved_starts.Needs), made on emulator instance `n` and its slot, which the
     batch's workers take after it (`crew`: the batch's, which stops the
     making's emulator when it is told to stop; none given, one is made, once,
     for whichever makers run). Its makers are those its STARTS name, in that order, each the
     suite's function of that name (prep-update: prep_update), given (n, slot,
-    crew, starts). Nothing here reads the flash, which may have to be
-    fetched, until a start is to be looked at."""
+    crew, starts); `prep` runs its chains on `count` instances from `n` on
+    (the batch's, claimed already) at once. Nothing here reads the flash,
+    which may have to be fetched, until a start is to be looked at."""
     suite = suite or THIS
     shared = [crew]
 
@@ -1700,22 +1703,31 @@ def needs(n: int, crew: batch_workers.Workers | None = None, suite=None) -> save
         return shared[0]
 
     def maker(name: str) -> Callable[[set[str]], None]:
-        return lambda starts: getattr(suite, name.replace("-", "_"))(n, saved_starts.admitted, together(), starts)
+        more = {"count": count} if name == "prep" else {}
+        return lambda starts: getattr(suite, name.replace("-", "_"))(n, saved_starts.admitted, together(), starts,
+                                                                       **more)
     return saved_starts.Needs(
         saved=suite.SAVED, whose=suite.whose, needed=suite.needed_starts,
         name=lambda start: suite.saved(start).name,
         makers={name: maker(name) for name in dict.fromkeys(suite.STARTS.values())},   # in STARTS' order
         command=suite.prep_command, cannot=suite.cannot_make, absent=suite.dump_absent,
-        problems=lambda starts: {start: why for start in starts if (why := suite.start_problem(start))})
+        problems=lambda starts: {start: why for start in starts if (why := suite.start_problem(start))},
+        together=lambda: suite.MADE_TOGETHER, kept=suite.kept_with)
 
 
-def starts(ids_file: str | None, first: int, again: bool, check: bool, suite=None) -> None:
+def starts(ids_file: str | None, first: int, again: bool, check: bool, suite=None, **given) -> None:
     """The saved devices the scenarios of `ids_file` (every one of `suite`'s
-    without, this module's by default) begin from, made where missing
-    (`check`: only said, by refusing where one is, and claiming no instance)."""
+    without, this module's by default) begin from, made where missing, on as
+    many instances from `first` on as its prep runs at once for the starts
+    asked for (prep_at_once: an --only share claims no more) (`check`: only
+    said, by refusing where one is, and claiming no instance; nor does what
+    else saved_starts.starts is `given` to do but make them)."""
     suite = suite or THIS
-    n = first if check else emulator_cap.take(suite.DEVICE.family, first)[0]
-    saved_starts.starts(needs(n, suite=suite), suite.scenarios(), ids_file, again, check)
+    none = check or any(given.get(option) for option in ("groups", "pack", "unpack"))
+    count = 1 if none else saved_starts.at_once(suite.WORKERS, suite.DEVICE.chip,
+                                                suite.prep_at_once(given.get("only") or ()))
+    n = first if none else emulator_cap.take(suite.DEVICE.family, first, count)[0]
+    saved_starts.starts(needs(n, suite=suite, count=count), suite.scenarios(), ids_file, again, check, **given)
 
 
 JOIN_AGAIN_EVERY = 15.0   # seconds between tries of a join that has not taken, while the run asks
@@ -3059,7 +3071,7 @@ def batch(ids_file: str | None = None, first: int = 1, prep_missing: bool = True
     numbers = emulator_cap.take(device.family, first, count)
     # Before any scenario runs: one begun from a device not made would be an error.
     with workers.guard():   # told to stop while the starts are made: the stopper exits
-        saved_starts.ensure(needs(numbers[0], workers, suite), remaining, prep_missing)
+        saved_starts.ensure(needs(numbers[0], workers, suite, len(numbers)), remaining, prep_missing)
     # Said once the batch is sure to start: not before a refusal, which would have it said and no batch.
     fault_verdicts.say_lost_again(suite.RESULTS, [i for i in wanted if i in every])
     for sc in remaining:
@@ -3147,40 +3159,75 @@ def making_lock(suite=None):
     return saved_starts.exclusive(suite.SAVED, suite.whose())
 
 
-def prep(first: int = 1, slot=emulator_cap.holding, crew: batch_workers.Workers | None = None,
-         only: set[str] | None = None) -> None:
-    """The starting devices, converted by the tool from the dump on instance
-    `first`: on the installer (a run to ESPHome stopped once its backup has
-    begun), on OpenBeken, then on ESPHome, each saved with the captures its
-    runs left. Run on its own it holds the instance's slot for as long as it
-    runs and stops on a signal as a batch does; a batch's making of it gives
-    `slot` (emulator_cap.admitted) for the time it runs alone, and its own
-    `crew`, which stops this one's emulator with the batch's. The run is the
-    same whichever are wanted, but only those of `only` (the starts, every one
-    without) are put in place: a ready one is never lost to it. The lock on the
-    starts is taken before the slot, as the Espressif suite's prep does: a
-    making waits for room under it (bounded, in a batch: saved_starts.admitted)."""
+# The starts prep makes, each chain's (prep_chain): a run to ESPHome stopped
+# on the installer, and a device converted to OpenBeken, then ESPHome.
+PREP_CHAINS = {"installer": ("installer",), "converted": ("openbeken", "esphome")}
+
+
+def prep_at_once(only: Iterable[str] = ()) -> int:
+    """The most emulators its `starts` runs at once: one a chain of
+    PREP_CHAINS that makes a start of `only` (every one without)."""
+    return len([name for name, starts in PREP_CHAINS.items() if not only or set(starts) & set(only)])
+
+
+# The starts one run makes together (saved_starts.Needs.together): a chain's, and the earlier release's prep's.
+MADE_TOGETHER = (set(PREP_CHAINS["converted"]), {"outdated-openbeken", "outdated-esphome"})
+
+
+def kept_with(start: str) -> list[Path]:
+    """The files kept beside a saved start that it is not ready without: none."""
+    return []
+
+
+def prep(first: int = 1, slot=saved_starts.admitted, crew: batch_workers.Workers | None = None,
+         only: set[str] | None = None, count: int | None = None) -> None:
+    """The starting devices, converted by the tool from the dump, each chain
+    of PREP_CHAINS on an instance of its own from `first` on, `count` at once
+    at most, never more than its chains (as many as the computer holds
+    without: saved_starts.at_once): on the
+    installer (a run to ESPHome stopped once its backup has begun), and on
+    OpenBeken, then on ESPHome, each saved with the captures its runs left.
+    Each chain takes its emulator's `slot` while it runs (bounded, by
+    default: saved_starts.admitted), and a chain that fails is said and
+    leaves the other to finish (saved_starts.make_chains). Run on its own it
+    stops on a signal as a batch does; a batch's making of it gives its own
+    `crew`, which stops this one's emulators with the batch's. Only the
+    chains that make a start of `only` (every one without) run, and only
+    those starts are put in place: a ready one is never lost to it. The lock
+    on the starts is taken before any slot, as the Espressif suite's prep
+    does: a making waits for room under it."""
     crew = crew or prep_crew()
-    instance = Instance(emulator_cap.take("beken", first)[0], crew)
+    chains = [name for name, starts in PREP_CHAINS.items() if only is None or set(starts) & only]
+    numbers = emulator_cap.take("beken", first, min(count, len(chains)) if count
+                                else saved_starts.at_once(WORKERS, DEVICE.chip, len(chains)))
+    OUT.mkdir(parents=True, exist_ok=True)
+
+    def made(name: str):
+        return lambda n: prep_chain(name, Instance(n, crew), slot, only)
     # Told to stop (TERM, Ctrl-C), it is the stopper that exits, after this one's clean-up.
-    with making_lock(), slot(DEVICE.family, [instance.n], DEVICE.chip), crew.guard():
+    with making_lock(), crew.guard():
+        saved_starts.make_chains([saved_starts.Chain(name, made(name)) for name in chains], numbers, crew)
+    prune_captures.suggest()
+
+
+def prep_chain(name: str, instance: Instance, slot, only: set[str] | None) -> None:
+    """The chain `name` of PREP_CHAINS on `instance`, in its `slot`: its
+    starts made from a fresh device on the dump, those of `only` saved."""
+    with slot(DEVICE.family, [instance.n], DEVICE.chip):
         try:
             instance.reset("sonoff")
             if not instance.start("sonoff"):
                 raise SystemExit("the device did not come online")
-            log = OUT / "prep-installer.log"
-            OUT.mkdir(parents=True, exist_ok=True)
-            run = instance.tool("esphome", log, new=True)
-            if not wait_for_step(instance, "B4", run):
-                raise SystemExit(f"the device did not start the installer: see {log}")
-            emulator_harness.answered("kill", instance.computer)   # no answer: the run lives on, never saved
-            save(instance, "installer", only)
-            instance.reset("sonoff")
-            if not instance.start("sonoff"):
-                raise SystemExit("the device did not come online")
-            for target in ("openbeken", "esphome"):
+            if name == "installer":
+                log = OUT / "prep-installer.log"
+                run = instance.tool("esphome", log, new=True)
+                if not wait_for_step(instance, "B4", run):
+                    raise SystemExit(f"the device did not start the installer: see {log}")
+                emulator_harness.answered("kill", instance.computer)   # no answer: the run lives on, never saved
+                save(instance, "installer", only)
+                return
+            for target in PREP_CHAINS[name]:
                 log = OUT / f"prep-{target}.log"
-                OUT.mkdir(parents=True, exist_ok=True)
                 for attempt in range(RECOVERY_RUNS):
                     instance.tool(target, log, new=attempt == 0).wait(timeout=RUN_LIMIT)
                     if converted(log):
@@ -3195,7 +3242,6 @@ def prep(first: int = 1, slot=emulator_cap.holding, crew: batch_workers.Workers 
                 instance.start(target)
         finally:   # a clean-up, once: said where it fails, never in the way of what raised
             emulator_harness.cleaned_up(print, instance.finish)
-    prune_captures.suggest()
 
 
 def prep_crew() -> batch_workers.Workers:
@@ -3220,7 +3266,7 @@ def save(instance: Instance, firmware: str, only: set[str] | None = None) -> Non
         print(f"saved the device on {firmware} in {suite.saved(firmware)}", flush=True)
 
 
-def prep_update(first: int = 1, slot=emulator_cap.holding, crew: batch_workers.Workers | None = None,
+def prep_update(first: int = 1, slot=saved_starts.admitted, crew: batch_workers.Workers | None = None,
                 only: set[str] | None = None) -> None:
     """The update scenarios' starting devices: on OpenBeken and on ESPHome as
     EARLIER_RELEASE converts them, which no run of this checkout can make. That
@@ -3549,12 +3595,13 @@ def main(argv: list[str], suite=None) -> int:
         emulator_instances.add_first_instance(parser)
         saved_starts.add_options(parser, command)
         args = parser.parse_args(argv[1:])
+        saved_starts.check_options(parser, args)
         if command == "prep":
             suite.prep(args.first_instance)
         elif command == "prep-update":
             suite.prep_update(args.first_instance)
         elif command == "starts":
-            starts(args.file, args.first_instance, args.again, args.check, **own)
+            starts(args.file, args.first_instance, args.again, args.check, **own, **saved_starts.given(args))
         else:
             batch(args.file, args.first_instance, args.prep, **own)
             return 0 if all_passed(args.file, **own) else 1

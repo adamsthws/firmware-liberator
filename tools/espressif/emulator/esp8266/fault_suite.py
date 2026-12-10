@@ -81,6 +81,7 @@ from __future__ import annotations
 import dataclasses
 import functools
 import gzip
+import hashlib
 import json
 import os
 import re
@@ -88,6 +89,7 @@ import shutil
 import sys
 import threading
 import time
+from collections.abc import Iterable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -1225,9 +1227,10 @@ def journal_of(route: str) -> Path:
 
 
 def walk_problem(route: str) -> str | None:
-    """Why `route`'s kept journal (journal_of) does not hold the write table now, else None."""
+    """Why `route`'s kept journal (journal_of, where saved_starts.at says:
+    a copy being checked where it is) does not hold the write table now, else None."""
     try:
-        text = journal_of(route).read_text(encoding="utf-8")
+        text = saved_starts.at(journal_of(route)).read_text(encoding="utf-8")
     except OSError:
         return f"no fault-free journal of {route} kept: prep runs one"
     problems = walk(route, text)
@@ -1336,21 +1339,39 @@ def whose() -> str:
     return saved_starts.device(STATS_DEVICE, flash.otp_mac(CHIP))
 
 
+# The CA the test flash's Sonoff firmware trusts in place of eWeLink's, made
+# once a computer (esp8266-emu.sh's STUB_CA).
+STUB_CA = EMU / "stub-cloud/ca.crt"
+
+
+def stub_ca() -> str | None:
+    """The SHA-256 of the CA the test flash trusts here (STUB_CA); None where
+    there is none yet."""
+    try:
+        return hashlib.sha256(STUB_CA.read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
 def recipe_of(start: str) -> object:
     """What a saved device was made with (saved_starts.write_recipe): the
     pinned Tasmota, this checkout's ESPHome, the installer's pin, the Sonoff
-    release and the slot its app is in."""
+    release and the slot its app is in, and the CA its Sonoff firmware - in
+    its backup, which the way back writes - trusts (stub_ca): a start made on
+    another computer, or here before the CA was made again, trusts another,
+    and its way back would end on a Sonoff firmware this stub cannot serve."""
     pin = images.published(LAYOUT)
     user2 = start.endswith("2") or start.startswith("stopped2")
     return {"tasmota": latest("tasmota"), "esphome": latest("esphome"), "bridge": pin.version,
-            "sonoff": flash.release(STATS_DEVICE).version, "slot": "user2" if user2 else "user1"}
+            "sonoff": flash.release(STATS_DEVICE).version, "slot": "user2" if user2 else "user1", "ca": stub_ca()}
 
 
 def start_problem(start: str) -> str | None:
     """Why the saved device `start` is not ready as this checkout makes it:
     its recipe (saved_starts.recipe_problem), or its prep's runs' journals
-    no longer held by the write table (walk_problem)."""
-    return saved_starts.recipe_problem(saved(start), recipe_of(start)) or next(
+    no longer held by the write table (walk_problem); each looked at where
+    saved_starts.at says (a copy from another tree where it is)."""
+    return saved_starts.recipe_problem(saved_starts.at(saved(start)), recipe_of(start)) or next(
         (why for route in chain_routes(start) if (why := walk_problem(route))), None)
 
 
@@ -1399,60 +1420,112 @@ def keep_for_saving(folder: str, names: list[str]) -> list[str]:
             or name in ("power", "buttons", "control-port", "joins", "air", "router")]
 
 
-def prep(first: int = 1, slot=emulator_cap.holding, crew=None, only: set[str] | None = None) -> None:
-    """The saved starts of `only` (every one without), made on instance
-    `first` as PREP says, each run with no fault and its flash journal kept
-    (journal_of) and walked against the write table (walk): one it does not
-    hold stops prep, naming the change. Held and stopped as the Beken
-    suite's prep is."""
+# Each start's chains make it alone (saved_starts.Needs.together).
+MADE_TOGETHER: tuple[set[str], ...] = ()
+
+
+def kept_with(start: str) -> list[Path]:
+    """The journals of the runs `start`'s prep walks (chain_routes): it is
+    not ready without them (start_problem), so they go where it goes
+    (saved_starts.write)."""
+    return [journal_of(route) for route in chain_routes(start)]
+
+
+def prep_at_once(only: Iterable[str] = ()) -> int:
+    """The most emulators its `starts` runs at once: one a chain that makes
+    a start of `only` (every one without: prep_chains)."""
+    return len(prep_chains(set(only) or None))
+
+
+def chain_name(start: str, fresh: str, steps) -> str:
+    """How prep names a chain of PREP[start] (saved_starts.Chain): its start,
+    and the way the chain goes."""
+    return f"{start}: {'>'.join([fresh, *(target for target, _ in steps)])}"
+
+
+def prep_chains(only: set[str] | None = None) -> list[tuple[str, str, tuple, tuple[str, ...]]]:
+    """The chains of the saved starts of `only` (every one without), as PREP
+    has them: each its name (chain_name), start, steps and the chains it is
+    made after - the one that saves the start a live one is made from
+    (written-high, from stopped-high). Every other begins from a fresh device,
+    so needs none."""
+    saving = {saved_as: chain_name(start, fresh, steps)
+              for start in PREP for fresh, steps in PREP[start] for _, saved_as in steps if saved_as}
+    return [(chain_name(start, fresh, steps), fresh, steps,
+             (saving[base_of(fresh)],) if base_of(fresh) in saving else ())
+            for start in PREP if only is None or start in only for fresh, steps in PREP[start]]
+
+
+def prep(first: int = 1, slot=saved_starts.admitted, crew=None, only: set[str] | None = None,
+         count: int | None = None) -> None:
+    """The saved starts of `only` (every one without), made as PREP says,
+    each chain (prep_chains) on an instance of its own from `first` on,
+    `count` at once at most, never more than its chains (as many as the
+    computer holds without: at_once) - each
+    in `slot` while it runs - in the order PREP gives, a chain from a start
+    another saves once that one is made (saved_starts.make_chains). Each
+    run is with no fault and its flash journal kept (journal_of) and walked
+    against the write table (walk): one it does not hold fails its chain,
+    naming the change. Held and stopped as the Beken suite's prep is."""
     crew = crew or runner.prep_crew()
-    instance = Instance(emulator_cap.take(DEVICE.family, first)[0], crew)
-    wanted = [start for start in PREP if only is None or start in only]
+    chains = prep_chains(only)
+    numbers = emulator_cap.take(DEVICE.family, first, min(count, len(chains)) if count
+                                else saved_starts.at_once(WORKERS, DEVICE.chip, len(chains)))
     OUT.mkdir(parents=True, exist_ok=True)
     journal_of("x>y").parent.mkdir(parents=True, exist_ok=True)
-    with runner.making_lock(THIS), slot(DEVICE.family, [instance.n], DEVICE.chip), crew.guard():
+
+    def made(fresh: str, steps):
+        return lambda n: run_chain(Instance(n, crew), slot, fresh, steps)
+    with runner.making_lock(THIS), crew.guard():
+        saved_starts.make_chains([saved_starts.Chain(name, made(fresh, steps), after)
+                                  for name, fresh, steps, after in chains], numbers, crew)
+
+
+def run_chain(instance, slot, fresh: str, steps) -> None:
+    """One chain of PREP on `instance`, in `slot` while it runs: the device
+    on `fresh`, taken to each target of `steps` in turn and saved where they
+    name a start (prep)."""
+    with slot(DEVICE.family, [instance.n], DEVICE.chip):
         try:
-            for start in wanted:
-                for fresh, steps in PREP[start]:
-                    instance.reset(fresh)
-                    if not instance.start(fresh):
-                        raise SystemExit(f"the device on {fresh} did not come online")
-                    source = fresh
-                    for target, saved_as in steps:
-                        route = f"{source}>{target}"
-                        log = OUT / f"prep-{(saved_as if saved_as in STOPPED else route).replace('>', '-')}.log"
-                        journal = instance.state / "flash.journal"
-                        before = journal.stat().st_size if journal.exists() else 0
-                        instance.before = {fault_verdicts.filed_as(path) for path in instance.all_runs()}
-                        # A person at the computer, as in a scenario: the run from a start on the
-                        # installer's own network (stopped-user2) asks this computer to join it.
-                        person = runner.Person(instance, {}, log)
-                        with person.silence.helping(person, person.done, say=person.say):
-                            run = instance.tool(target, log, new=True, named=source in NAMED_STARTS)
-                            if saved_as in STOPPED:
-                                stop_at(instance, run, STOPPED[saved_as], log)
-                            else:
-                                run.wait(timeout=RUN_LIMIT)
-                        if saved_as not in STOPPED:
-                            if not runner.converted(log):
-                                raise SystemExit(f"the run of {route} did not convert the device with no fault: "
-                                                 f"see {log}")
-                            time.sleep(5)   # the firmware's own first writes, as it starts
-                            with open(journal, "rb") as whole:
-                                whole.seek(before)
-                                journal_of(route).write_bytes(whole.read())
-                            problems = walk(route, journal_of(route).read_text(encoding="utf-8"))
-                            if problems:
-                                raise SystemExit(f"{route}'s write table is stale: {problems[0]} "
-                                                 f"(the run's journal: {journal_of(route)})")
-                            print(f"{route}: its journal holds the write table", flush=True)
-                        if saved_as:
-                            instance.starts.starting()
-                            runner.save(instance, saved_as)
-                            if not instance.start(saved_as):
-                                raise SystemExit(f"the device saved as {saved_as} did not come up on "
-                                                 f"{FIRMWARE_OF.get(saved_as, saved_as)}")
-                        source = saved_as or target
+            instance.reset(fresh)
+            if not instance.start(fresh):
+                raise SystemExit(f"the device on {fresh} did not come online")
+            source = fresh
+            for target, saved_as in steps:
+                route = f"{source}>{target}"
+                log = OUT / f"prep-{(saved_as if saved_as in STOPPED else route).replace('>', '-')}.log"
+                journal = instance.state / "flash.journal"
+                before = journal.stat().st_size if journal.exists() else 0
+                instance.before = {fault_verdicts.filed_as(path) for path in instance.all_runs()}
+                # A person at the computer, as in a scenario: the run from a start on the
+                # installer's own network (stopped-user2) asks this computer to join it.
+                person = runner.Person(instance, {}, log)
+                with person.silence.helping(person, person.done, say=person.say):
+                    run = instance.tool(target, log, new=True, named=source in NAMED_STARTS)
+                    if saved_as in STOPPED:
+                        stop_at(instance, run, STOPPED[saved_as], log)
+                    else:
+                        run.wait(timeout=RUN_LIMIT)
+                if saved_as not in STOPPED:
+                    if not runner.converted(log):
+                        raise SystemExit(f"the run of {route} did not convert the device with no fault: "
+                                         f"see {log}")
+                    time.sleep(5)   # the firmware's own first writes, as it starts
+                    with open(journal, "rb") as whole:
+                        whole.seek(before)
+                        journal_of(route).write_bytes(whole.read())
+                    problems = walk(route, journal_of(route).read_text(encoding="utf-8"))
+                    if problems:
+                        raise SystemExit(f"{route}'s write table is stale: {problems[0]} "
+                                         f"(the run's journal: {journal_of(route)})")
+                    print(f"{route}: its journal holds the write table", flush=True)
+                if saved_as:
+                    instance.starts.starting()
+                    runner.save(instance, saved_as)
+                    if not instance.start(saved_as):
+                        raise SystemExit(f"the device saved as {saved_as} did not come up on "
+                                         f"{FIRMWARE_OF.get(saved_as, saved_as)}")
+                source = saved_as or target
         finally:
             emulator_harness.cleaned_up(print, instance.finish)
 

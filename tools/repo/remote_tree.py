@@ -8,6 +8,7 @@ nor the only good copy of a device's backup lost.
     tools/repo/remote_tree.py HOST send NAME [REF]
     tools/repo/remote_tree.py HOST devices NAME --from DIR MAC...
     tools/repo/remote_tree.py HOST prep NAME espressif|beken|esp8266 [--device MAC|KEY] [--first-instance N] [--again]
+    tools/repo/remote_tree.py HOST prep NAME espressif|beken|esp8266 --with HOST2 [--with HOST3]... [--device MAC|KEY] [--again]
     tools/repo/remote_tree.py HOST run NAME [--emulators N --family F] [--detach] -- COMMAND...
     tools/repo/remote_tree.py HOST stop NAME
     tools/repo/remote_tree.py HOST fetch NAME
@@ -28,10 +29,17 @@ folder on that machine, into the tree's, each backup's files as hard links:
 the backup is not copied twice nor ever written, and removing the tree
 leaves it where it was. `prep` makes the family's fault-suite starting
 devices for each device, those not ready only (every one after --again: the
-suite's `starts`, which `prep-update`'s are part of), on the first free emulator
-instance or N, where others are kept clear of. `run` starts COMMAND in the tree, `{first}` in it
+suite's `starts`, which `prep-update`'s are part of), each chain on an emulator
+of its own, as many at once as the machine has cores (PREP_EMULATORS), from
+the first free instance or N, where others are kept clear of. With `--with`,
+the starts are shared out between HOST and each other machine's tree NAME, all
+at the same commit, each making its share at once, then each one's are put
+in place in every other tree (spread); a machine that fails, stops
+answering or is too slow is named, and the others' are gathered all the
+same. `run` starts COMMAND in the tree, `{first}` in it
 the first of N free emulator instances (emulator_instances), and waits for
-it unless --detach; its output is in ~/autoflash-trees/NAME.runs/ there.
+it unless --detach, through a connection that ends, reaching the machine
+again; its output is in ~/autoflash-trees/NAME.runs/ there.
 `stop` ends what `run` started there: TERM to its process group (the command
 and what it runs there; a batch passes it on to its runs' own groups), then
 KILL to what is left of its whole session after a minute. Docker's containers
@@ -61,12 +69,15 @@ here deletes on this one."""
 from __future__ import annotations
 
 import argparse
+import collections
+import functools
 import hashlib
 import os
 import shlex
 import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -75,7 +86,7 @@ sys.path.insert(0, str(ROOT))
 
 from tools.autoflash import kinds, records  # noqa: E402
 from tools.beken.emulator import folders  # noqa: E402
-from tools.repo import emulator_instances, main_checkout, process_group, scenario_times  # noqa: E402
+from tools.repo import emulator_instances, main_checkout, process_group, saved_starts, scenario_times  # noqa: E402
 
 # Where the trees are kept on the other machine, apart from anything else
 # there: one folder each, a repository they all fetch into, and each tree's
@@ -103,14 +114,26 @@ PREP = {
 ESP8266_DEVICE = kinds.SONOFF_S20
 BEKEN_PUBLIC_DUMP = kinds.SONOFF_S61
 BEKEN_REBUILT = f"{folders.REBUILT.relative_to(folders.ROOT)}/{{device}}.bin"
-# How many emulators each prep runs at once.
-PREP_EMULATORS = {"espressif": 1, "beken": 1, "esp8266": 1}
+# What saved_starts says of each group of starts made apart (--groups), before it.
+GROUP = "group: "
+# How many emulators each prep runs its chains on at once, there: the
+# Espressif suite's on the stub as its batch does (stub_workers: three, or as
+# many as the cores hold, a classic ESP32 taking two); the others' one a
+# core (PREP_WORKERS, given there as the count). The computer's emulator
+# limit, counting every suite's there, holds each back until it has room.
+PREP_EMULATORS = {"espressif": 3, "beken": None, "esp8266": None}
+PREP_WORKERS = {"beken": "AUTOFLASH_BEKEN_EMU_WORKERS", "esp8266": "AUTOFLASH_ESP8266_EMU_WORKERS"}
 
 
-def prep_command(family: str, device: str, first: int, again: bool = False) -> str:
-    """The making of `family`'s `device`'s saved starts on instances from `first` (PREP)."""
+def prep_command(family: str, device: str, first: int, again: bool = False, workers: int | None = None,
+                 only: list[str] | tuple[str, ...] = ()) -> str:
+    """The making of `family`'s `device`'s saved starts on instances from
+    `first` (PREP), `workers` at once where given, those of `only` alone
+    where it names some."""
     flash = "" if device == BEKEN_PUBLIC_DUMP.key else f"AUTOFLASH_BEKEN_EMU_FLASH={BEKEN_REBUILT.format(device=device)} "
-    return PREP[family].format(device=device, first=first, flash=flash, again=" --again" if again else "")
+    count = f"{PREP_WORKERS[family]}={workers} " if workers and family in PREP_WORKERS else ""
+    return count + PREP[family].format(device=device, first=first, flash=flash, again=" --again" if again else "") \
+        + "".join(f" --only {shlex.quote(start)}" for start in only)
 
 
 # What a fetch brings back of the tree's captures/emulation/, laid out as it
@@ -392,6 +415,10 @@ echo "$dst from $src (backup linked)"
 """
 
 
+# START's exit where the command may have started all the same (it wrote no pid in time), apart from any
+# where nothing was started (a tool missing, no tree): one that is not known not to run.
+START_UNSURE = 3
+
 # Run there: command $2 started in tree $1, apart from the ssh connection;
 # prints its log's path, with the command, its pid, its start time and its
 # exit status beside it. It runs as a session of its own: setsid makes the
@@ -425,13 +452,14 @@ for _ in $(seq 100); do [ -s "$log.pid" ] && break; sleep 0.1; done
 [ -s "$log.pid" ] || {
     echo "the command wrote no pid in 10 seconds: it may still start, and stop cannot end it, which" \
         "knows a command by its pid: find it with ps and end it yourself, then delete $log.command" >&2
-    exit 1
+    exit """ + str(START_UNSURE) + r"""
 }
 echo "$log"
 """
 
 
-# Run there: every command started in tree $1 and still running ended - TERM
+# Run there: every command started in tree $1 and still running ended - or,
+# given $3, the one whose log is $3 alone, by its own pid - TERM
 # to its process group (the command and what it runs there: a batch passes it on
 # to the groups of its own its runs are, batch_workers), then, all waiting
 # together for up to $2 seconds, KILL to what is left of its whole session (those
@@ -440,15 +468,16 @@ echo "$log"
 # KILL) where it wrote none, so that `run` waiting for it returns; so has one
 # whose session a member survived KILL (LOG.survivor marks it, which WAIT gives up
 # at). Fails, saying which, where a session is left.
-STOP = "set -u\n" + RUNNING + r"""runs=$HOME/$1.runs; left=0; live=""
-for pidfile in "$runs"/*.pid; do
+STOP = "set -u\n" + RUNNING + r"""runs=$HOME/$1.runs; left=0; live=""; limit=$2
+if [ -n "${3:-}" ]; then set -- "$3.pid"; else set -- "$runs"/*.pid; fi
+for pidfile in "$@"; do
     [ -f "$pidfile" ] || continue
     log=${pidfile%.pid}; running "$log" || continue
     echo "stopping $log (group $(cat "$pidfile"))"
     kill -s TERM -- "-$(cat "$pidfile")" 2>/dev/null || :
     live="$live $log"
 done
-for _ in $(seq "$2"); do
+for _ in $(seq "$limit"); do
     still=""
     for log in $live; do ! running "$log" || still="$still $log"; done
     [ -n "$still" ] || break
@@ -476,8 +505,9 @@ exit "$left"
 # command's shell, or by STOP where it ended it). It has no bound of its own,
 # by design: `run` is waited for as long as the command runs - and as long as
 # any process of its session does, a stray background one (`cmd &`) included -
-# unless STOP reported a member surviving KILL, which it gives up at.
-WAIT = "set -u\n" + RUNNING + r"""log=$1; shown=0
+# unless STOP reported a member surviving KILL, which it gives up at. Given $2, it
+# shows the log from that byte on: what a connection that ended had shown already.
+WAIT = "set -u\n" + RUNNING + r"""log=$1; shown=${2:-0}
 # What the log holds beyond what was shown, shown, up to the size seen now: the
 # whole of it, whatever was written just before the command ended.
 show() {
@@ -502,6 +532,12 @@ STOP_MARGIN = 30
 # How many of the last lines a command that failed there printed are shown.
 SHOWN = 20
 
+# What every ssh connection is given: a machine that cannot be reached, or stops
+# answering (its network gone), ends the connection with 255 within about a
+# minute, rather than leaving whatever waits on it to wait for ever; a wait
+# for a command there then reaches it again (waited).
+SSH_OPTIONS = ("-o", "ConnectTimeout=20", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4")
+
 
 def is_this_machine(host: str) -> bool:
     """Whether `host` (as ssh takes it) names the machine this runs on, by its
@@ -521,7 +557,7 @@ class Remote:
         if is_this_machine(host):
             raise SystemExit(f"{host} is this machine: trees are removed only on another")
         self.host = host
-        self.ssh = ["ssh", *(["-F", config] if config else []), host]
+        self.ssh = ["ssh", *(["-F", config] if config else []), *SSH_OPTIONS, host]
         self.rsh = shlex.join(self.ssh[:-1])
 
     def run(self, script: str, *args: str, stdin: bytes | None = None, check: bool = True,
@@ -531,13 +567,11 @@ class Remote:
         fails (`check`), the end of what it printed is shown, and what it was
         `doing`. With a `timeout`, a machine that does not answer in time is
         an error saying so: what ran there is then not known to have ended."""
-        command = f"sh -c {shlex.quote(script)} - {shlex.join(args)}" if args else f"sh -c {shlex.quote(script)}"
         try:
-            done = subprocess.run([*self.ssh, command], input=stdin, capture_output=capture, check=False,
-                                  timeout=timeout)
+            done = subprocess.run([*self.ssh, command(script, args)], input=stdin, capture_output=capture,
+                                  check=False, timeout=timeout)
         except subprocess.TimeoutExpired:
-            raise SystemExit(f"{self.host}: {doing + ': ' if doing else ''}no answer in {timeout:g} s; what it "
-                             "was doing there may still be going on") from None
+            raise SystemExit(self.late(doing, timeout)) from None
         if check and done.returncode:
             for said in (done.stdout, done.stderr):
                 lines = (said or b"").decode(errors="replace").splitlines()
@@ -545,8 +579,46 @@ class Remote:
             raise SystemExit(f"{self.host}: {doing + ': ' if doing else ''}failed ({done.returncode})")
         return done
 
+    def late(self, doing: str, timeout: float) -> str:
+        return (f"{self.host}: {doing + ': ' if doing else ''}no answer in {timeout:g} s; what it was doing there "
+                "may still be going on")
+
     def text(self, script: str, *args: str, doing: str = "", timeout: float | None = None) -> str:
         return self.run(script, *args, doing=doing, timeout=timeout).stdout.decode()
+
+    def follow(self, script: str, *args: str, doing: str = "", timeout: float | None = None) -> tuple[int, int]:
+        """`script` run there as run() runs it, what it prints shown here as it
+        comes: its exit status (ssh's 255 where the connection ended), and how
+        many bytes of it were shown. With a `timeout`, SystemExit as run()'s."""
+        proc = subprocess.Popen([*self.ssh, command(script, args)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+        shown = 0
+
+        def show() -> None:
+            nonlocal shown
+            out = getattr(sys.stdout, "buffer", None)
+            while chunk := proc.stdout.read1(1 << 16):
+                if out is None:
+                    sys.stdout.write(chunk.decode(errors="replace"))
+                else:
+                    out.write(chunk)
+                sys.stdout.flush()
+                shown += len(chunk)
+        thread = threading.Thread(target=show, daemon=True)
+        thread.start()
+        try:
+            code = proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+            raise SystemExit(self.late(doing, timeout)) from None
+        finally:
+            thread.join(10)
+        return code, shown
+
+
+def command(script: str, args: tuple[str, ...]) -> str:
+    """What ssh is given to run `script` by sh there, with `args` as $1..."""
+    return f"sh -c {shlex.quote(script)} - {shlex.join(args)}" if args else f"sh -c {shlex.quote(script)}"
 
 
 def git(*args: str) -> str:
@@ -589,29 +661,434 @@ def devices(remote: Remote, name: str, source: str, macs: list[str]) -> None:
         print(remote.text(DEVICES, source.rstrip("/"), where, folder).strip())
 
 
+# How a prep spreads a family's saved starts over several machines (--with),
+# each making some, then gathers into every tree, each start put in place
+# whole (saved_starts' --pack and --unpack): a start is named for its device
+# alone (saved_starts.name), so the same in every tree, and is checked there
+# as if made there (its recipe, made-from.sha256 and, for the ESP8266, its
+# routes' journals, which go with it). What else it holds of the machine it
+# was made on: an ESP8266 or Espressif start on the stub holds a Sonoff
+# firmware - on it, or in its backup - trusting that tree's stub CA (made once
+# a tree: esp8266-emu.sh, emu.sh, the Espressif suite's two, an RSA one for a
+# firmware that trusts eWeLink's RSA CA), so every tree is given the same
+# first (SHARED_CA: each folder, with what make_ca.py makes it with), and
+# the recipe holds its SHA-256 besides; a Beken start holds no CA (each boot
+# trusts its instance's own) and the device's flash names it, so it is the
+# same where the flash is.
+SHARED_CA = {"esp8266": (("captures/emulation/esp8266/stub-cloud", "--rsa"),),
+             "espressif": (("captures/emulation/stub-cloud", ""), ("captures/emulation/stub-cloud-rsa", "--rsa"))}
+
+# What the spread says of a tree whose stub CA it replaces with another tree's (share_ca), and of one whose
+# CA it leaves, as a command runs in that tree.
+OTHER_CA = ("{host}: its tree's stub CA ({folder}) was not {first}'s: given {first}'s, so its saved starts made "
+            "trusting the one before are not ready, and are made again")
+IN_USE = ("{host}: its tree's stub CA ({folder}) is not {first}'s, and was left as it was: a command runs in that "
+          "tree ({log}), whose emulators would start trusting another. Stop it with `{host} stop {name}`, or let it "
+          "end, then spread again")
+# Run there in tree $1: the SHA-256 of the stub CA in its folder $2, nothing where there is none.
+CA_DIGEST = 'cd "$1" && if [ -f "$2/ca.crt" ]; then sha256sum "$2/ca.crt" | cut -d" " -f1; fi'
+# Run there in tree $1: the stub CA in $2 made where there is none, with make_ca.py's options $3 (as the
+# emulator's script makes it), its SHA-256.
+CA_MAKE = ('set -e; cd "$1"; .venv/bin/python -I tools/ewelink/stub_cloud/make_ca.py --out-dir "$2" $3 >&2; '
+           'sha256sum "$2/ca.crt" | cut -d" " -f1')
+# Run there in tree $1: the stub CA in $2 written to the output; read from the input into it.
+CA_PACK = 'cd "$1/$2" && tar -cf - ca.crt ca.key'
+# Run there in tree $1: the stub CA in $2 replaced by the one read from the input - with $3 1, only where
+# no command of the tree runs (else, its log said, CA_IN_USE) - under make_ca.py's lock, from beside it: its
+# ca.crt first removed, so that one stopped part way leaves no CA (CA_DIGEST), never a pair that is not one.
+CA_IN_USE = 4
+CA_UNPACK = "set -eu\n" + RUNNING + r"""cd "$1"; mkdir -p "$2"; chmod 700 "$2"
+if [ "$3" = 1 ]; then
+    for pid in "$HOME/$1.runs"/*.pid; do
+        if [ -f "$pid" ] && running "${pid%.pid}"; then echo "${pid%.pid}"; exit """ + str(CA_IN_USE) + r"""; fi
+    done
+fi
+exec 9> "$2/.lock"; flock 9
+rm -rf "$2"/.new.*; new=$(mktemp -d "$2/.new.XXXXXX")
+tar -C "$new" -xf - ca.crt ca.key
+rm -f "$2/ca.crt"; mv "$new/ca.key" "$2/ca.key"; mv "$new/ca.crt" "$2/ca.crt"; rmdir "$new"
+"""
+# Run there in tree $1: the starts command $2's starts in the groups they are made apart in.
+GROUPS = 'cd "$1" && sh -c "$2 --groups"'
+# Run there in tree $1: the starts command $2's ready starts packed to a file, written to the output.
+PACK = r"""set -u
+f=$(mktemp) || exit 1
+cd "$1" && sh -c "$2 --pack $f" >&2
+code=$?
+[ "$code" != 0 ] || cat "$f"
+rm -f "$f"
+exit "$code"
+"""
+# Run there in tree $1: what PACK wrote, read from the input, put in place by the starts command $2.
+UNPACK = r"""set -u
+f=$(mktemp) || exit 1
+cat > "$f" && cd "$1" && sh -c "$2 --unpack $f"
+code=$?
+rm -f "$f"
+exit "$code"
+"""
+# How long a pack or an unpack there may take (seconds): an unpack waits for the batches reading the
+# starts there (saved_starts.MAKE_WAIT) first.
+GATHER_LIMIT = 900
+# How long a short step there may take (seconds): reading its commit, its cores or a prep's exit, making
+# its stub CA, starting a prep.
+STEP_LIMIT = 120
+# A wait for a command there whose connection ends (the machine stopped answering: ssh's 255, SSH_OPTIONS)
+# reaches it again every RECONNECT_PAUSE seconds, going on from what it showed, until it has had no contact
+# for LOST_LIMIT seconds (or its own limit passes). A try that lasted CONNECTED_AFTER seconds, longer than ssh
+# takes to give up on a connection it never made, was in contact. Seconds, all.
+RECONNECT_PAUSE = 15
+LOST_LIMIT = 900
+CONNECTED_AFTER = 90
+LOST = ("{host}: no contact for {lost:.0f} s while waiting for its command (pid {pid} there, output in {log}), "
+        "which may still be running: stop it with `{host} stop {name}`")
+OVER_LIMIT = "{host}: {doing}: {state} after its limit of {limit:.0f} s (pid {pid} there, output in {log})"
+# How long the spread waits for the machines' preps, from when they are started (seconds): as long as a
+# batch waits for a maker (saved_starts.MAKER_WAIT). One still running then is stopped, by its own pid.
+PREP_LIMIT = saved_starts.MAKER_WAIT
+
+
+class Failures:
+    """What failed on each machine of a spread, said as it fails: a step
+    there (tried) that failed, did not answer in time or could not reach it
+    is recorded against that machine, and the others go on."""
+
+    def __init__(self):
+        self.lines: list[tuple[str, str]] = []
+
+    def add(self, remote: Remote, what: str) -> None:
+        line = what if what.startswith(f"{remote.host}:") else f"{remote.host}: {what}"
+        self.lines.append((remote.host, line))
+        print(line, file=sys.stderr, flush=True)
+
+    def tried(self, remote: Remote, call, *args, **options):
+        """call(*args, **options), a step on `remote`; None where it raised
+        SystemExit, which is recorded."""
+        try:
+            return call(*args, **options)
+        except SystemExit as exc:
+            self.add(remote, str(exc))
+            return None
+
+    def hosts(self) -> list[str]:
+        return list(dict.fromkeys(host for host, _ in self.lines))
+
+    def ended(self) -> int:
+        """1, each failure said again and the machines named, where any failed; else 0."""
+        for _, line in self.lines:
+            print(line, file=sys.stderr)
+        if self.lines:
+            print(f"failed on: {', '.join(self.hosts())}", file=sys.stderr)
+        return 1 if self.lines else 0
+
+
+def share_ca(remotes: list[Remote], name: str, folder: str, options: str, failures: Failures) -> list[Remote]:
+    """One stub CA in `folder` of every tree: the one most trees have (of
+    those as many have, the first's), made in the first where none has
+    (make_ca.py `options`); given to each with none or another (OTHER_CA:
+    its starts made trusting that one are not ready then, as their recipes
+    hold its SHA-256, and are made again) - another only where no command
+    runs in that tree (else IN_USE), whose emulators started after would
+    trust another than its starts. The CA is test material, made per tree.
+    The machines that have it now: one that fails, does not answer or is in
+    use is recorded (`failures`) and left out."""
+    where = tree(name)
+    found = {}
+    for remote in remotes:
+        digest = failures.tried(remote, remote.text, CA_DIGEST, where, folder, doing="reading its stub CA",
+                                timeout=STEP_LIMIT)
+        if digest is not None:
+            found[remote.host] = digest.strip()
+    live = [remote for remote in remotes if remote.host in found]
+    have = [remote for remote in live if found[remote.host]]
+    if not have:
+        for remote in live:
+            made = failures.tried(remote, remote.text, CA_MAKE, where, folder, options, doing="making its stub CA",
+                                  timeout=STEP_LIMIT)
+            if made is not None:
+                found[remote.host] = made.strip()
+                have = [remote]
+                break
+    shared = collections.Counter(found[remote.host] for remote in have)
+    first = max((found[remote.host] for remote in have), key=shared.__getitem__, default=None)
+    lacking = [remote for remote in live if found[remote.host] != first and remote.host not in failures.hosts()]
+    packed = None
+    for source in [remote for remote in have if found[remote.host] == first] if lacking else ():
+        done = failures.tried(source, source.run, CA_PACK, where, folder, doing="reading its stub CA",
+                              timeout=STEP_LIMIT)
+        if done is not None:
+            packed = (source, done.stdout)
+            break
+    for remote in lacking:
+        if packed is None:
+            failures.add(remote, "no other machine could give its tree a stub CA")
+            continue
+        doing = f"taking {packed[0].host}'s stub CA"
+        done = failures.tried(remote, remote.run, CA_UNPACK, where, folder, "1" if found[remote.host] else "0",
+                              stdin=packed[1], check=False, doing=doing, timeout=STEP_LIMIT)
+        if done is None:
+            continue
+        if done.returncode == CA_IN_USE:
+            failures.add(remote, IN_USE.format(host=remote.host, folder=folder, first=packed[0].host,
+                                               log=done.stdout.decode(errors="replace").strip(), name=name))
+        elif done.returncode:
+            sys.stderr.write(done.stderr.decode(errors="replace"))
+            failures.add(remote, f"{doing}: failed ({done.returncode})")
+        else:
+            print(OTHER_CA.format(host=remote.host, folder=folder, first=packed[0].host) if found[remote.host]
+                  else f"{remote.host}: the stub CA of {packed[0].host}'s tree", flush=True)
+    return [remote for remote in live if remote.host not in failures.hosts()]
+
+
+def spread(remotes: list[Remote], name: str, family: str, device: str, first: int | None, again: bool) -> int:
+    """`family`'s `device`'s saved starts made over `remotes`' trees NAME,
+    which must be at one commit: their groups (saved_starts.made_apart)
+    shared out in turn, each machine making its share as prep does alone
+    (where not ready, every one with `again`), all at once; then each one's
+    ready starts packed and put in place in every other tree, a group whole
+    or not at all (saved_starts.write, read), so one machine's failed start
+    keeps back its own group alone, and names that machine alone. Each
+    step there bounded (SSH_OPTIONS, STEP_LIMIT, PREP_LIMIT, GATHER_LIMIT);
+    one that fails, does not answer or is too slow is said against its
+    machine (Failures), a prep not known to have ended stopped by its own
+    pid, and the others go on: their starts are gathered all the same (a
+    prep refused before it started is no bar to its machine's taking them).
+    A Ctrl-C stops each prep started and still running, by its own pid. 1,
+    naming each machine that failed, where any did; a start that is still
+    not ready in a tree is then made by its next batch or prep."""
+    where = tree(name)
+    failures = Failures()
+    heads = {}
+    for remote in remotes:
+        head = failures.tried(remote, remote.text, f"git -C {where} rev-parse HEAD", doing="reading its commit",
+                              timeout=STEP_LIMIT)
+        if head is not None:
+            heads[remote.host] = head.strip()
+    if len(set(heads.values())) > 1:
+        raise SystemExit("the trees are at other commits (" + ", ".join(f"{host} {head[:12]}" for host, head
+                                                                        in heads.items()) +
+                         "): send the same to each first, as a start is only taken by a tree of its own commit")
+    live = [remote for remote in remotes if remote.host in heads]
+    for folder, options in SHARED_CA.get(family, ()):
+        live = share_ca(live, name, folder, options, failures)
+    groups = None
+    for remote in live:
+        asked = failures.tried(remote, remote.text, GROUPS, where, prep_command(family, device, 1),
+                               doing="asking which starts are made apart", timeout=GATHER_LIMIT)
+        if asked is not None:
+            groups = [line.removeprefix(GROUP).split() for line in asked.splitlines() if line.startswith(GROUP)]
+            break
+    live = [remote for remote in live if remote.host not in failures.hosts()]
+    if groups is None:
+        return failures.ended()
+    shares = {remote.host: [start for group in groups[index::len(live)] for start in group]
+              for index, remote in enumerate(live)}
+    # Where each prep runs, chosen on every machine before any is started.
+    planned = []
+    for remote in live:
+        if shares[remote.host]:
+            plan = failures.tried(remote, prep_on, remote, name, family, first)
+            if plan is not None:
+                planned.append((remote, prep_command(family, device, plan[0], again, plan[1], shares[remote.host])))
+    started, lost = [], []   # lost: where a prep may still be running, which nothing is gathered from or into
+    running: dict[str, tuple[Remote, str]] = {}   # the preps started and not yet seen to end, by machine
+    try:
+        for remote, line in planned:
+            lost.append(remote)   # until it is known to have started, or not
+            try:
+                log = begun(remote, name, line, "its prep")
+            except MayHaveStarted as exc:
+                failures.add(remote, str(exc))
+                continue
+            except SystemExit as exc:
+                lost.remove(remote)
+                failures.add(remote, str(exc))
+                continue
+            lost.remove(remote)
+            started.append((remote, log))
+            running[remote.host] = (remote, log)
+        deadline = time.monotonic() + PREP_LIMIT
+        ended = []
+        for remote, log in started:
+            code = failures.tried(remote, waited, remote, name, log, max(deadline - time.monotonic(), STEP_LIMIT),
+                                  doing="waiting for its prep", allowed=PREP_LIMIT)
+            if code is None:
+                if failures.tried(remote, stopped, remote, name, log) is None:
+                    failures.add(remote, f"its prep ({log}) may still be running there: stop it with "
+                                         f"`{remote.host} stop {name}`")
+                    lost.append(remote)
+                    running.pop(remote.host)
+                    continue
+            elif code != "0":
+                failures.add(remote, f"its making of {', '.join(shares[remote.host])} failed ({code})")
+            running.pop(remote.host)
+            ended.append(remote)
+        taking = [remote for remote in live if remote not in lost]
+        for remote in ended:
+            mine = prep_command(family, device, 1, only=shares[remote.host])
+            packed = failures.tried(remote, remote.run, PACK, where, mine, check=False, timeout=GATHER_LIMIT,
+                                    doing="packing its starts")
+            if packed is None:
+                continue
+            sys.stderr.write(packed.stderr.decode(errors="replace"))
+            if packed.returncode:
+                failures.add(remote, f"its starts were not packed ({packed.returncode})")
+                continue
+            for other in taking:
+                if other is remote:
+                    continue
+                done = failures.tried(other, other.run, UNPACK, where, mine, stdin=packed.stdout, check=False,
+                                      timeout=GATHER_LIMIT, doing=f"putting {remote.host}'s starts in place")
+                if done is None:
+                    continue
+                said = (done.stdout + done.stderr).decode(errors="replace").strip()
+                print(f"{other.host}, from {remote.host}: {said}", flush=True)
+                if done.returncode:
+                    failures.add(other, f"{remote.host}'s starts were not all put in place ({done.returncode})")
+    except KeyboardInterrupt:
+        # Each prep started and still running stopped by its own pid, and named; one that may have started
+        # is named with the command that stops it.
+        for remote, log in running.values():
+            print(f"{remote.host}: stopping its prep ({log})", file=sys.stderr, flush=True)
+            if failures.tried(remote, stopped, remote, name, log) is None:
+                print(f"{remote.host}: its prep may still be running: stop it with `{remote.host} stop {name}`",
+                      file=sys.stderr, flush=True)
+        for remote in lost:
+            print(f"{remote.host}: its prep may be running: stop it with `{remote.host} stop {name}`",
+                  file=sys.stderr, flush=True)
+        raise
+    return failures.ended()
+
+
+def waited(remote: Remote, name: str, log: str, limit: float | None = None,
+           doing: str = "waiting for its command", allowed: float | None = None) -> str:
+    """The exit status of the command whose log is `log` there, in tree
+    `name`, once it has ended (WAIT, its output shown as it comes), within
+    `limit` seconds (None: for as long as it runs). A connection that ends
+    (ssh's 255) is made again, every RECONNECT_PAUSE seconds, WAIT going on
+    from what was shown; SystemExit where `limit` passes, or no contact is
+    made for LOST_LIMIT seconds (LOST, with the command's pid there), or
+    the command runs past `limit` (OVER_LIMIT, naming `allowed`, where
+    `limit` is what is left of that: still running, or, where its end was
+    not seen at the last try, may be)."""
+    began = contact = time.monotonic()
+    try:
+        pid = remote.run('cat "$1.pid" 2>/dev/null', log, check=False, timeout=STEP_LIMIT).stdout.decode().strip()
+    except SystemExit:
+        pid = ""
+    over = functools.partial(OVER_LIMIT.format, host=remote.host, doing=doing, limit=allowed or limit or 0,
+                             pid=pid or "unknown", log=log)
+    shown = 0
+    while True:
+        tried = time.monotonic()
+        try:
+            code, count = remote.follow(WAIT, log, str(shown), doing=doing,
+                                        timeout=None if limit is None else max(began + limit - tried, 1))
+        except SystemExit:   # follow's timeout: the limit passed while it was followed
+            raise SystemExit(over(state="still running")) from None
+        shown += count
+        ended = f"the connection ended ({code})"
+        if code == 0:
+            done = remote.run('cat "$1.exit" 2>/dev/null || echo 255', log, check=False, timeout=STEP_LIMIT,
+                              doing=f"reading the exit of {log}")
+            if done.returncode == 0:
+                return done.stdout.decode().strip()
+            ended = f"its command ended, and reading its exit failed ({done.returncode})"
+        now = time.monotonic()
+        if code == 0 or count or now - tried >= CONNECTED_AFTER:
+            contact = now
+        if limit is not None and now - began >= limit:
+            raise SystemExit(over(state="may still be running"))
+        if now - contact >= LOST_LIMIT:
+            raise SystemExit(LOST.format(host=remote.host, lost=now - contact, pid=pid or "unknown", log=log,
+                                         name=name))
+        print(f"{remote.host}: {doing}: {ended}; reaching it again", file=sys.stderr, flush=True)
+        time.sleep(RECONNECT_PAUSE)
+
+
+def stopped(remote: Remote, name: str, log: str) -> bool:
+    """The command whose log is `log` there stopped, by its own pid (stop): True once it is."""
+    stop(remote, name, log)
+    return True
+
+
+def cores(remote: Remote) -> int:
+    """The cores the other machine has, as its suites count them (cpu_load)."""
+    found = remote.text('python3 -c "import os; print(os.cpu_count() or 1)"', doing="counting its cores",
+                        timeout=STEP_LIMIT).strip()
+    return int(found) if found.isdigit() else 1
+
+
+def prep_on(remote: Remote, name: str, family: str, first: int | None) -> tuple[int, int | None]:
+    """Where a prep there runs (the first instance: `first`, else the first
+    free run of as many as it runs at once) and how many it runs at once
+    (None: as the suite says, PREP_EMULATORS)."""
+    workers = PREP_EMULATORS[family] or cores(remote)
+    return first or free(remote, name, family, workers), None if PREP_EMULATORS[family] else workers
+
+
 def free(remote: Remote, name: str, family: str, count: int) -> int:
-    found = remote.text(f'cd {tree(name)} && python3 -c {shlex.quote(FREE)} "$@"', family, str(count)).strip()
+    found = remote.text(f'cd {tree(name)} && python3 -c {shlex.quote(FREE)} "$@"', family, str(count),
+                        doing="looking for free emulator instances", timeout=STEP_LIMIT).strip()
     if not found:
         raise SystemExit(f"{remote.host}: no {count} {family} emulator instances in a row free")
     return int(found)
 
 
+class MayHaveStarted(SystemExit):
+    """START cut off (ssh's 255, no answer in time) or unsure (START_UNSURE):
+    the command may be running there all the same."""
+
+
+MAY_HAVE_STARTED = "{host}: {what} may have started all the same ({why}): stop it with `{host} stop {name}`"
+
+
+def begun(remote: Remote, name: str, line: str, what: str = "its command") -> str:
+    """The shell command `line` started in tree `name` there (START), said
+    with its log: that log. SystemExit where START refused it, which then
+    did not start; MayHaveStarted, naming the command that stops it, where
+    the connection ended, no answer came in STEP_LIMIT, or START could not
+    tell (START_UNSURE). The one start of a command there: run's, prep's
+    and the spread's."""
+    try:
+        done = remote.run(START, tree(name), line, check=False, doing=f"starting {what}", timeout=STEP_LIMIT)
+    except SystemExit:   # run's timeout
+        raise MayHaveStarted(MAY_HAVE_STARTED.format(host=remote.host, what=what,
+                                                     why=f"no answer in {STEP_LIMIT:g} s", name=name)) from None
+    if done.returncode == 0:
+        log = done.stdout.decode().strip()
+        print(f"{remote.host}: {line}\n  output: {log}", flush=True)
+        return log
+    sys.stderr.write(done.stderr.decode(errors="replace"))
+    if done.returncode in (255, START_UNSURE):
+        why = "the connection ended" if done.returncode == 255 else "it wrote no pid in time"
+        raise MayHaveStarted(MAY_HAVE_STARTED.format(host=remote.host, what=what, why=why, name=name))
+    raise SystemExit(f"{remote.host}: {what} did not start ({done.returncode})")
+
+
 def run(remote: Remote, name: str, line: str, detach: bool) -> int:
     """The shell command `line` started in the tree, apart from this ssh
-    connection so that losing it stops nothing; waited for, its output
-    shown, unless `detach`. Its exit status, or 255 where none was written."""
-    started = remote.text(START, tree(name), line).strip()
-    print(f"{remote.host}: {line}\n  output: {started}", flush=True)
+    connection so that losing it stops nothing (begun: SystemExit where it
+    did not start, or may have); waited for, its output shown, unless
+    `detach`: through a connection that ends, made again (waited). Its exit
+    status; 255 where none was written, or the machine was not reached again
+    (LOST, said)."""
+    started = begun(remote, name, line)
     if detach:
         return 0
-    remote.run(WAIT, started, capture=False, check=False)
-    code = remote.text('cat "$1.exit" 2>/dev/null || echo 255', started).strip()
+    try:
+        code = waited(remote, name, started)
+    except SystemExit as exc:
+        print(exc, file=sys.stderr, flush=True)
+        return 255
     return int(code) if code.isdigit() else 255
 
 
-def stop(remote: Remote, name: str) -> None:
-    """Every command run started in the tree ended, whole (STOP)."""
-    print(remote.text(STOP, tree(name), str(STOP_WAIT), doing=f"stopping the commands of {name}",
+def stop(remote: Remote, name: str, log: str = "") -> None:
+    """Every command run started in the tree ended, whole (STOP); given its
+    `log`, that one alone, by its own pid."""
+    what = f"its command {log}" if log else f"the commands of {name}"
+    print(remote.text(STOP, tree(name), str(STOP_WAIT), *([log] if log else []), doing=f"stopping {what}",
                       timeout=STOP_WAIT + STOP_MARGIN).strip()
           or f"{remote.host}: nothing of {name} running")
 
@@ -704,6 +1181,9 @@ def main(argv: list[str] | None = None) -> int:
                      help="the emulator instance it runs on, not the first free one: clear of those another "
                           "session there uses (the suite refuses one in use)")
     one.add_argument("--again", action="store_true", help="every one made anew, though ready")
+    one.add_argument("--with", dest="others", action="append", default=[], metavar="HOST",
+                     help="another machine with tree NAME of the same commit, the starts shared "
+                          "out between them all and each machine's put in place in every tree (again for more); espressif's on the stub alone")
     one = commands.add_parser("run", help="a command in the tree")
     one.add_argument("name")
     one.add_argument("--family", choices=sorted(PREP), help="the emulators' family, for {first}")
@@ -743,8 +1223,12 @@ def main(argv: list[str] | None = None) -> int:
             args.device = args.device or ESP8266_DEVICE.key
             if getattr(kinds.find(args.device), "family", None) != "esp8266":
                 parser.error(f"prep esp8266's --device is an ESP8266 device's kind's key, not {args.device}")
-        first = args.first_instance or free(remote, args.name, args.family, PREP_EMULATORS[args.family])
-        return run(remote, args.name, prep_command(args.family, args.device, first, args.again), detach=False)
+        if args.others:
+            return spread([remote, *(Remote(host, args.ssh_config) for host in args.others)], args.name,
+                          args.family, args.device, args.first_instance, args.again)
+        first, workers = prep_on(remote, args.name, args.family, args.first_instance)
+        return run(remote, args.name, prep_command(args.family, args.device, first, args.again, workers),
+                   detach=False)
     elif args.command == "run":
         if not cmd:
             parser.error("run needs a command, after --")
