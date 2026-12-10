@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-10T11:41:22Z",
+  "description": "The B05-B bulb (devices/sonoff-b05-b/), firmware model WTW-SNL-05, chip not known. The B02-F's WTW-SNL-02 is on an Icomm-Semi SV6166F, which the tool has no route for; find whether the B05-B is too. Done when: its chip is on its page, and a child task is filed or why none can be is recorded.",
+  "id": "fw-liberator-xq7.34",
+  "labels": [
+    "ewelink"
+  ],
+  "parent": "fw-liberator-xq7",
+  "priority": 4,
+  "status": "open",
+  "title": "B05-B: what chip and route the B05-B bulb (WTW-SNL-05) has",
+  "type": "research",
+  "updated_at": "2026-12-10T11:41:22Z"
+}
