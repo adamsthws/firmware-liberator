@@ -371,12 +371,21 @@ def install(ctx: Context, helper: Helper, plan: plans.Plan, firmware: str, into:
     here is again one a computer can carry on. It is marked complete only as
     the helper leaves, not once the new firmware is seen running: by then no
     helper is left to write it through."""
-    from tools.autoflash.routes.espressif import installer   # it builds on this module
     keep_record(ctx, helper, plan.flash_size)
     done = run_plan(ctx, helper, plan)
-    keep_record(ctx, helper, plan.flash_size, complete=True)
+    leave(ctx, helper, plan.flash_size, firmware, into)
+    return done
+
+
+def leave(ctx: Context, helper: Helper, flash_size: int, firmware: str, into: str) -> None:
+    """The helper's part done (install's end, and the ESP8266's way back
+    where Sonoff's firmware is whole already): the run's record written
+    complete, then the helper restarted into `into` ("<firmware>-restart",
+    the event faults are timed by), and this computer told to go back to the
+    usual Wi-Fi where it reached the helper on the helper's own network."""
+    from tools.autoflash.routes.espressif import installer   # it builds on this module
+    keep_record(ctx, helper, flash_size, complete=True)
     output.event("phase", phase=f"{firmware}-restart")
     restart_helper(helper, into)
     if helper.host == setup_network.SETUP_HOST:
         installer.back_to_usual_wifi()
-    return done

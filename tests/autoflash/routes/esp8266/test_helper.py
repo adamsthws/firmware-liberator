@@ -42,6 +42,8 @@ def boot_bin(version: str = VERSION, size_map: int = 2) -> bytes:
 
 
 TESTED = {(VERSION, esp8266_boot.sector_hash(boot_bin())): 7}
+# Sonoff's firmware as the stand-in holds it, whole.
+STOCK = app(KEY)
 
 
 class Esp8266StandIn(StandIn):
@@ -73,6 +75,12 @@ class Esp8266StandIn(StandIn):
         self.running = LAYOUT.user2
         self.flash[self.running:self.running + 2] = b"\xea\x04"
         self.enhanced = True
+        # Whether /info works out its fallback slot as the helper does
+        # (fallback): off, "none" whatever the flash holds, for the tests
+        # written before it said one. Its loader, eboot or boot.bin, is a
+        # test's to say (eboot).
+        self.tells_fallback = False
+        self.eboot = lambda: False
         self.restarts: list[int] = []
         self.limit = SECTOR
         self.erase_from = SECTOR   # sector 0, boot.bin, only ever written whole
@@ -93,7 +101,22 @@ class Esp8266StandIn(StandIn):
                 f"partition table: 0x0\npartition table sha256: {self.table()}\n"
                 f"own image: 0x{self.running:x} to 0x{self.own_end():x}\nwrite limit: {self.limit}\n"
                 f"run record: 0x{RECORD_AT:x}\nrunning slot: {name} at 0x{self.running:x}\n"
-                "fallback slot: none\n")
+                f"fallback slot: {self.fallback_line()}\n")
+
+    def fallback(self) -> int | None:
+        """Where the slot boot.bin starts next is, where it holds Sonoff's
+        firmware whole and is not the one the helper runs from (work_out in
+        layout_esp8266.c); None under eboot, or where it does not."""
+        if not self.tells_fallback or self.eboot():
+            return None
+        live = self.live()
+        start = esp8266_boot.chosen(bytes(self.flash[live:live + 8]), LAYOUT).start
+        return start if start != self.running and bytes(self.flash[start:start + len(STOCK)]) == STOCK else None
+
+    def fallback_line(self) -> str:
+        at = self.fallback()
+        names = {at: file.removesuffix(".bin") for file, at in self.links.items()}
+        return "none" if at is None else f"{names.get(at, 'an image')} at 0x{at:x}"
 
     def efuse(self):
         return None

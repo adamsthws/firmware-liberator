@@ -616,7 +616,8 @@ def sonoff_or_installer(ctx: Context) -> Helper | None:
 def step_sonoff_back(ctx: Context) -> dict[str, Any]:
     """R1 - the device's own Sonoff firmware back from its backup, by the
     installer, once the backup is held to the chip and flash it says
-    (seal_refusal): where it is user1 under eboot and Sonoff's firmware is
+    (seal_refusal) - or, where the installer says Sonoff's firmware is whole
+    and starts next, only a restart into it (into_whole_sonoff): where it is user1 under eboot and Sonoff's firmware is
     in user2, all of the backup but the installer's own image and tail, then
     the backup's boot parameter, then boot.bin last, and the restart onto
     it; where Sonoff's firmware is in user1, the installer first to user2
@@ -630,6 +631,9 @@ def step_sonoff_back(ctx: Context) -> dict[str, Any]:
         return {"already_back": True}
     layout = helper.layout_of(ctx)
     info = installer.info()
+    whole = helper_protocol.fallback_address(info)
+    if whole is not None:
+        return into_whole_sonoff(ctx, installer, info, whole)
     flash, source = flash_to_restore(ctx, installer, info)
     stock = stock_slot(flash)
     why = seal_refusal(flash, *chip_of(info))
@@ -664,6 +668,21 @@ def step_sonoff_back(ctx: Context) -> dict[str, Any]:
         last = boot_bin_plan(flash, facts(info)[2], layout)
     done.append(helper_steps.install(ctx, installer, last, "sonoff", "its Sonoff firmware"))
     return {"plans": done, "stock_in": f"0x{stock:x}", "from": source}
+
+
+def into_whole_sonoff(ctx: Context, installer: Helper, info: dict[str, str], at: int) -> dict[str, Any]:
+    """R1 where the installer names a fallback slot (/info's, work_out in
+    layout_esp8266.c): sector 0 boot.bin, and the boot parameter starting a
+    slot at `at` that holds Sonoff's firmware whole, CRC checked, not the
+    installer - so Sonoff's firmware is whole and what starts next. Nothing
+    is written but the run's record, complete; the installer is restarted
+    into it (helper_steps.leave), as switching the device off and on would
+    start it. So R1 stopped between writing boot.bin or the boot parameter
+    back and its restart, run again, restarts, and no backup is needed."""
+    output.say(f"    Sonoff's firmware is whole in {helper.link_name(info, 'fallback slot')} and starts next: "
+               "restarting into it, nothing written.")
+    helper_steps.leave(ctx, installer, helper.layout_of(ctx).size, "sonoff", "its Sonoff firmware")
+    return {"plans": [], "stock_in": f"0x{at:x}", "restarted": True}
 
 
 def flash_to_restore(ctx: Context, installer: Helper, info: dict[str, str]) -> tuple[bytes, str]:

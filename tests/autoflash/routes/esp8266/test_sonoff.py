@@ -14,9 +14,9 @@ from tests.autoflash.routes.esp8266.test_helper import (LAYOUT, RECORD_AT, Esp82
 from tests.autoflash.routes.esp8266.test_stock import MAC
 from tests.espressif.test_esp8266_identity import FACTORY, S20_SAVED_ENTITIES, sonoff_app
 from tests.espressif.test_esp8266_stores import KEY, app
-from tools.autoflash import errors, failures, handover, helper_protocol, join, plans, records
+from tools.autoflash import errors, failures, handover, helper_protocol, join, plans, prompts, records, run_record
 from tools.autoflash.device import DeviceError, UploadRefused
-from tools.autoflash.routes import arrival, resend
+from tools.autoflash.routes import arrival, helper_steps, resend
 from tools.autoflash.routes.esp8266 import helper, identity, images, sonoff
 from tools.espressif import (esp8266_boot, esp8266_identity, esp8266_seal, esp8266_stores, esp8266_tasmota,
                              sonoff_identity)
@@ -95,6 +95,7 @@ class SonoffBackTestCase(Esp8266HelperTestCase):
                     self.backup[head:head + SECTOR] and PASSWORD in flash:
                 self.leaks.append(at)
         self.device.info, self.device.put = info, put
+        self.device.eboot = self.under_eboot
         patch = mock.patch.object(arrival, "sonoff_answers", return_value=False)
         patch.start()
         self.addCleanup(patch.stop)
@@ -199,6 +200,57 @@ class FromUser2Tests(SonoffBackTestCase):
         sonoff.step_sonoff_back(self.ctx)
         self.assertEqual(self.leaks, [])
         self.assertNotIn(PASSWORD, bytes(self.device.flash))
+
+
+class WholeAlreadyTestCase(SonoffBackTestCase):
+    """R1 stopped once Sonoff's firmware is whole and what starts next - its
+    boot.bin or its boot parameter written back - before the restart into
+    it: the installer says so (/info's fallback slot), and R1 again only
+    restarts it, nothing written."""
+
+    def stopped_before_the_restart(self) -> None:
+        with mock.patch.object(helper_steps, "restart_helper"):   # the run stopped as it was to restart
+            sonoff.step_sonoff_back(self.ctx)
+        self.device.tells_fallback = True
+
+    def restarts(self) -> int:
+        return self.device.requests.count(("POST", "/restart"))
+
+    def assert_restarted_writing_nothing(self, stock: int) -> None:
+        writes, restarts = len(self.device.writes), self.restarts()
+        self.assertEqual(sonoff.step_sonoff_back(self.ctx), {"plans": [], "stock_in": f"0x{stock:x}",
+                                                             "restarted": True})
+        self.assertEqual(self.device.writes[writes:], [])
+        self.assertEqual(self.restarts(), restarts + 1, "a plain restart, into Sonoff's firmware")
+        record = run_record.latest(bytes(self.device.flash[RECORD_AT:RECORD_AT + run_record.SIZE]))
+        self.assertEqual(record[2].status, run_record.COMPLETE)
+
+
+class WholeAlreadyOneStageTests(WholeAlreadyTestCase):
+    stock_in_user2 = True
+
+    def test_boot_bin_written_back_and_not_restarted_r1_again_restarts_and_writes_nothing(self):
+        self.stopped_before_the_restart()
+        self.assertTrue(self.device.fallback())
+        self.assert_restarted_writing_nothing(0x81000)
+
+    def test_a_restart_refused_unattended_stops_the_run_nothing_written(self):
+        self.stopped_before_the_restart()
+        self.device.restart_answer = helper_protocol.UNSAFE
+        writes = len(self.device.writes)
+        with mock.patch.object(prompts, "UNATTENDED", True), \
+                self.assertRaisesRegex(errors.Abort, "did not restart into its Sonoff firmware"):
+            sonoff.step_sonoff_back(self.ctx)
+        self.assertEqual(self.device.writes[writes:], [])
+
+
+class WholeAlreadyTwoStagesTests(WholeAlreadyTestCase):
+    def test_its_boot_parameter_written_back_and_not_restarted_r1_again_restarts_and_writes_nothing(self):
+        # Moved to user2 and restarted there, the backup and its boot parameter
+        # written from there: what is left is the restart into user1.
+        self.stopped_before_the_restart()
+        self.assertEqual(self.device.running, 0x81000)
+        self.assert_restarted_writing_nothing(0x1000)
 
 
 class RefusalTests(SonoffBackTestCase):
