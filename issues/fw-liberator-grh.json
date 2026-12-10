@@ -211,11 +211,15 @@
     {
       "text": "2026-12-10: review round 9 (Opus) on 952a4f5bc: no bugs; round 8's fixes hold. 4 should-fix: the starts option clash check runs only in the Espressif main; unpacking a start without the one made from it silently makes that one unready; a stopped unpack can leave a copy's journal beside the old folder; remote_tree run returns 255 on a network stall over ~60 s (new ssh keepalives) while its command runs on unwatched. 4 nits. Findings attached (grh-review-9.md). Fix round 9 next.",
       "timestamp": "2026-12-10T23:41:44Z"
+    },
+    {
+      "text": "2026-12-10 maintainer's decision: the ESP32 suite joins the spread in fix round 9, for stand-in-cloud starts only (both stub-cloud and stub-cloud-rsa certificates shared across trees and recorded in each start's recipe); real-eWeLink starts stay made on one machine.",
+      "timestamp": "2026-12-10T23:59:39Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-10T23:41:44Z"
+  "updated_at": "2026-12-10T23:59:39Z"
 }
