@@ -186,7 +186,8 @@ class RelayTests(unittest.TestCase):
     def test_a_device_first_started_is_as_it_was_before_the_power_on_state(self):
         # On, as before, where the stock firmware's relay comes on; off elsewhere.
         on = {device for device, config in configs().items() if 'default: "true"' in config}
-        self.assertEqual(on, {"sonoff-s60", "sonoff-s61", "sonoff-basic-1gs", "sonoff-ws01tpf-e"})
+        # The iFan02's light, as its second chip's own start has it.
+        self.assertEqual(on, {"sonoff-s60", "sonoff-s61", "sonoff-basic-1gs", "sonoff-ws01tpf-e", "sonoff-ifan02"})
 
     def test_the_relay_is_set_up_doing_nothing_and_written_as_it_switches(self):
         shared = (SHARED / "relay.yaml").read_text(encoding="utf-8")

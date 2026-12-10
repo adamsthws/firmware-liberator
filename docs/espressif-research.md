@@ -1531,7 +1531,8 @@ firmware calls itself `PSF-B04-GL`: the Dual R2 (product model `DUALR2`),
 the 4CH Pro R2 (`4CHPROR2`) and R3 (`4CHPROR3`,
 [its research](../devices/sonoff-4chpror3/research.md)), the TX 2-gang
 (`TX2C`, [its research](../devices/sonoff-tx2c/research.md)) and, going by
-its firmware model, the iFan02.
+its firmware model, the iFan02 (`IFAN02`,
+[its research](../devices/sonoff-ifan02/research.md)).
 FlashDumps publishes it, at the commit `public_dump.COMMIT` pins, as
 `SONOFF_Dual-R2-TwoGang_(FWSWES-0485)_ESP8266_v3.8.2_user1.bin` and
 `..._user2.bin` (456,884 bytes each, `B04_USER1` and `B04_USER2` in
@@ -1542,7 +1543,10 @@ Dual R2 on `PSF-B04-GL` exactly these two files, and the 4CH Pro R2 and R3
 and TX2C on that model the same 3.8.2 offer; none was reported for an
 iFan02. On the iFan02 a second chip, a GD32F130C8T6, drives the relays
 from the ESP8285's lines
-([its page](../devices/sonoff-ifan02/README.md#the-device)).
+([its page](../devices/sonoff-ifan02/README.md#the-device)), the fan's
+three as its speeds, which this build has none of: the tool gives it
+Tasmota's own iFan02 module and an ESPHome with a fan
+([its research](../devices/sonoff-ifan02/research.md#tasmotas-ifan02-module)).
 
 One build serves them all, and it has served them all before: a real Dual
 R2's whole flash is public (`IoT/ESP8266/ESP8285_WS-05H1-aka-Sonoff_Dual_R2.bin`,

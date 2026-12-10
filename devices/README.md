@@ -40,6 +40,7 @@ None has been converted for real.
 | [S55](sonoff-s55r1/README.md) | Readout wanted | As the S20, on the S26R2's build of Sonoff's firmware: a readout puts the installer beside Sonoff's firmware and restarts into it, shown on the S26R2's published flash with that build's 3.8.2, and with its 3.5.0, eWeLink's product model `S55R1` named (it reports 3.3.0, which none publishes); its pins are Blakadder's for the S55, which no source ties to the `S55R1` but its name ([where it stops](sonoff-s55r1/README.md#where-it-stops)) | A real S55 read out, then converted |
 | [TX 2-gang](sonoff-tx2c/README.md) | Readout wanted | As the Dual R2, on its build of Sonoff's firmware (`PSF-B04-GL`): a readout puts the installer beside Sonoff's firmware and restarts into it, shown on the S26R2's published flash with that build's 3.8.2, and with its 3.5.1, a two-gang wall switch's, eWeLink's product model `TX2C` named (it reports 3.8.0, which none publishes); its pins are Blakadder's for the TX two-gang, which no source ties to the `TX2C` but its name ([where it stops](sonoff-tx2c/README.md#where-it-stops)) | A real TX2C read out, then converted |
 | [4CH Pro R3](sonoff-4chpror3/README.md) | Readout wanted | As the Dual R2, on its build of Sonoff's firmware (`PSF-B04-GL`): a readout puts the installer beside Sonoff's firmware and restarts into it, shown on the S26R2's published flash with that build's 3.8.2, and with its 3.4.1, the file FlashDumps publishes as the 4CH Pro's, eWeLink's product model `4CHPROR3` named (which version a `4CHPROR3` reports is not known); its pins are Blakadder's template for the `4CHPROR3`, which no source shows on a real one's board ([where it stops](sonoff-4chpror3/README.md#where-it-stops)) | A real 4CHPROR3 read out, then converted |
+| [iFan02](sonoff-ifan02/README.md) | Readout wanted | As the Dual R2, on its build of Sonoff's firmware (`PSF-B04-GL`): a readout puts the installer beside Sonoff's firmware and restarts into it, shown on the S26R2's published flash with that build's 3.8.2, eWeLink's product model `IFAN02` named (which version an `IFAN02` reports is not known). Its ESP8285 drives no relay: a second chip drives the light and the fan from its lines, which Tasmota, on Tasmota's own iFan02 module, and this project's ESPHome, with a fan of three speeds, drive as Tasmota's module does; the emulator has no second chip ([where it stops](sonoff-ifan02/README.md#where-it-stops)) | A real iFan02 read out, then converted |
 
 ## Devices listed without a kind
 
@@ -98,7 +99,6 @@ read from a name, or "not known", and a status of **Not supported yet**.
 |---|---|---|
 | [Sonoff 4CH Pro R2](sonoff-4chpror2/README.md) | 4CHPROR2 | ESP8285 |
 | [Sonoff G1](sonoff-g1/README.md) | G1 | not known |
-| [Sonoff iFan02](sonoff-ifan02/README.md) | IFAN02 | ESP8285 |
 | [Sonoff MINI](sonoff-mini/README.md) | MINI | not known |
 | [Sonoff POW](sonoff-pow/README.md) | POW | not known |
 | [Sonoff RF Bridge 433](sonoff-rfbridge433/README.md) | RFBRIDGE433 | ESP8285 |

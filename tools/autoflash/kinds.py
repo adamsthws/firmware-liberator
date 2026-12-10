@@ -101,8 +101,10 @@ ESPHOME_CONFIGS = "devices/*/esphome*.yaml"
 
 # The module a Tasmota template is on (its BASE), by Tasmota's own number
 # (tasmota_template.h): Sonoff Basic, which runs no driver of its own, so the
-# template's pins alone say what each does (Kind.tasmota_base).
-TASMOTA_BASIC = 1
+# template's pins alone say what each does (Kind.tasmota_base); and Sonoff
+# iFan02, whose driver gives a fan its speeds (xdrv_22_sonoff_ifan.ino:
+# FanSpeed, its relays 2 to 4).
+TASMOTA_BASIC, TASMOTA_IFAN02 = 1, 44
 
 # Tasmota's code for Switch1 in a template (Switch1 to Switch8 follow), and its
 # SwitchMode 3, PUSHBUTTON: the relay switched once as the switch is pressed,
@@ -910,7 +912,7 @@ SONOFF_TX2C = replace(SONOFF_S20, key="sonoff-tx2c", name="Sonoff TX 2-gang", sh
 # Those are the buttons and relays that firmware's four-channel build switches.
 # That template is on Tasmota's Sonoff 4CH Pro module, which switches a relay
 # as its button is pressed, and again as it is let go after a second or more.
-# This one is on its Sonoff Basic module, as every kind's is, which switches
+# This one is on its Sonoff Basic module (tasmota_base), which switches
 # it once the button is let go and the window for a second press has closed,
 # and runs Reset 1 on a button held long enough (support_button_v4.ino,
 # 16.0.0). No source shows a real 4CHPROR3's board: that it is the 4CH Pro
@@ -920,6 +922,26 @@ SONOFF_4CHPROR3 = replace(SONOFF_S20, key="sonoff-4chpror3", name="Sonoff 4CH Pr
                           example_product_model="4CHPROR3",
                           tasmota_gpio=(32, 1, 1, 1, 226, 225, 33, 34, 224, 320, 35, 227, 0, 0),
                           esphome_saved_entities=8)
+
+# The iFan02, a ceiling fan and light controller on an ESP8285
+# (devices/sonoff-ifan02/): eWeLink's product model IFAN02, its firmware
+# calling itself PSF-B04-GL, the Dual R2's (FWSWES-0485), told apart by its
+# product model alone. Its ESP8285 drives no relay: a second chip drives the
+# light's and the fan's from its lines GPIO12, 5, 4 and 15, and has four key
+# lines to it, GPIO0, 9, 10 and 14 (Itead's schematic). Its pins are
+# Blakadder's Sonoff iFan02 template's, in Tasmota's TEMPLATES.md too, on
+# Tasmota's own iFan02 module (TASMOTA_IFAN02), whose driver gives the fan
+# its speeds over relays 2 to 4, as fan_speeds has them (kIFan02Speed).
+# SetOption1 1, as Blakadder's page has it from Tasmota issue #8996: on
+# iFan02s a power cut set WifiConfig to 2, the second chip's key lines taken
+# for a button's presses; the option stops a button running WifiConfig and
+# Reset (support_button_v4.ino, 16.0.0), and a Reset 1 would take the kept
+# Sonoff identity with the rest of Tasmota's settings.
+SONOFF_IFAN02 = replace(SONOFF_S20, key="sonoff-ifan02", name="Sonoff iFan02", short="IFAN02",
+                        product=re.compile(r"IFAN02"), stock_model="PSF-B04-GL", example_product_model="IFAN02",
+                        tasmota_gpio=(32, 1, 0, 1, 226, 225, 33, 34, 224, 320, 35, 227, 0, 0),
+                        tasmota_base=TASMOTA_IFAN02, tasmota_options=("SetOption1 1",),
+                        fan_speeds=((), (2,), (2, 3), (2, 4)), esphome_saved_entities=6)
 
 
 def _sonoff_m5(gang: int, gpio: tuple[int, ...]) -> Kind:
@@ -968,7 +990,8 @@ EVERY = (SONOFF_S60, SONOFF_S61, SONOFF_POW_ELITE, SONOFF_POW_ELITE_20A, SONOFF_
          SONOFF_PS16,
          SONOFF_S55R1,
          SONOFF_TX2C,
-         SONOFF_4CHPROR3)
+         SONOFF_4CHPROR3,
+         SONOFF_IFAN02)
 # Every kind the tool converts.
 READY = tuple(kind for kind in EVERY if kind.ready)
 # Being worked on: not converted yet. For the emulator, this variable has the

@@ -1618,7 +1618,7 @@ class ChooseTests(unittest.TestCase):
                               ("BASICR2", kinds.SONOFF_BASICR2), ("TX1C", kinds.SONOFF_TX1C),
                               ("BASIC2", kinds.SONOFF_BASIC2), ("PS-16", kinds.SONOFF_PS16),
                               ("S55R1", kinds.SONOFF_S55R1), ("TX2C", kinds.SONOFF_TX2C),
-                              ("4CHPROR3", kinds.SONOFF_4CHPROR3)):
+                              ("4CHPROR3", kinds.SONOFF_4CHPROR3), ("IFAN02", kinds.SONOFF_IFAN02)):
             with self.subTest(product):
                 device = record(product, kind.stock_model)
                 self.assertIs(readout.kind_of(device), kind)
@@ -1644,7 +1644,7 @@ class ChooseTests(unittest.TestCase):
     def test_of_the_devices_on_the_dual_r2s_firmware_only_the_dual_r2_is_read_out_whole_as_its_kind(self):
         # Its PSF-B04-GL is the 4CH Pro R2's and R3's, TX2C's and iFan02's
         # too: only the product model DUALR2 makes a device the Dual R2's kind,
-        # TX2C the TX two-gang's and 4CHPROR3 the 4CH Pro R3's.
+        # TX2C the TX two-gang's, 4CHPROR3 the 4CH Pro R3's and IFAN02 the iFan02's.
         from tools.autoflash import kinds
         kind, name = kinds.SONOFF_DUALR2, SimpleNamespace(name=kinds.SONOFF_DUALR2.wrapper_model)
         device = record("DUALR2", kind.stock_model)
@@ -1660,6 +1660,7 @@ class ChooseTests(unittest.TestCase):
                 self.assertFalse(readout.reads_out(other))
         self.assertIs(readout.kind_of(record("TX2C", kind.stock_model)), kinds.SONOFF_TX2C)
         self.assertIs(readout.kind_of(record("4CHPROR3", kind.stock_model)), kinds.SONOFF_4CHPROR3)
+        self.assertIs(readout.kind_of(record("IFAN02", kind.stock_model)), kinds.SONOFF_IFAN02)
 
     def test_every_one_is_every_device_in_the_account(self):
         from tools.autoflash import kinds

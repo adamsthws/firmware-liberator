@@ -23,18 +23,6 @@
     "family": "esp8266",
     "what": "A power switch that Itead says reaches eWeLink over a GSM/GPRS network, with no Wi-Fi needed."
   },
-  "sonoff-ifan02": {
-    "name": "Sonoff iFan02",
-    "products": [
-      "IFAN02"
-    ],
-    "firmware_models": [
-      "PSF-B04-GL"
-    ],
-    "chip": "ESP8285",
-    "family": "esp8266",
-    "what": "A ceiling fan and light controller whose relays a second chip drives, from the ESP8285's lines."
-  },
   "sonoff-mini": {
     "name": "Sonoff MINI",
     "products": [

@@ -257,6 +257,17 @@ check.
   not known. Its pins are Blakadder's template for the `4CHPROR3`, which no
   source shows on a real one's board
   ([its page](devices/sonoff-4chpror3/README.md#where-it-stops)).
+- The Sonoff iFan02 (eWeLink's `IFAN02`), a ceiling fan and light
+  controller, is now **Readout wanted**, read out as the Dual R2 is, on its
+  Sonoff firmware (`PSF-B04-GL`). Shown in the emulator with that
+  firmware's 3.8.2, on an S26R2's published flash, and with the 3.4.1 of
+  that build published as the 4CH Pro's; which version an `IFAN02` runs is
+  not known. A second chip drives its light and its fan
+  from the ESP8285's lines: once converted, its Tasmota is on Tasmota's
+  own iFan02 module, which gives the fan its three speeds, with
+  `SetOption1 1`, and this project's ESPHome has the light as a relay and
+  the fan with three speeds, each with a power-on state and a countdown
+  ([its page](devices/sonoff-ifan02/README.md#where-it-stops)).
 - The Sonoff Dual R3 is now **Supported**: two real ones, with the CSE7761
   meter, were converted to ESPHome and reported, one in motor mode, which the
   tool carried across, and another to Tasmota. The go-ahead before a run's

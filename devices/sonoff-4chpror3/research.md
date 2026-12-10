@@ -121,7 +121,7 @@ switches a relay through the ESP8285 can do so only through those pins
 relay as its button is pressed, and again as it is let go after a second
 or more, which looks made for a chip that holds a button's pin low while a
 relay should be on; no source says what the R3's chip does. The kind's
-Tasmota template is on the Sonoff Basic module, as every kind's is, which
+Tasmota template is on the Sonoff Basic module (`tasmota_base`), which
 handles a button otherwise (`ButtonHandler` in `support_button_v4.ino`,
 [Tasmota 16.0.0](https://github.com/arendst/Tasmota/blob/v16.0.0/tasmota/tasmota_support/support_button_v4.ino),
 read 9 December 2026). With `SetOption13` off, as Tasmota has it by

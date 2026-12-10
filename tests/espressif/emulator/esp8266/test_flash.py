@@ -482,6 +482,9 @@ class MainTests(unittest.TestCase):
         # The 4CH Pro R3's too, as no 4CHPROR3's flash is public.
         self.assertIs(flash.release(kinds.SONOFF_4CHPROR3), flash.RELEASES["PSF-B04-GL"])
         self.assertIs(flash.donor(kinds.SONOFF_4CHPROR3), flash.DONOR)
+        # The iFan02's too, as no iFan02's flash is public.
+        self.assertIs(flash.release(kinds.SONOFF_IFAN02), flash.RELEASES["PSF-B04-GL"])
+        self.assertIs(flash.donor(kinds.SONOFF_IFAN02), flash.DONOR)
 
     def test_a_device_with_no_app_published_for_its_model_is_refused(self):
         from tools.autoflash import kinds

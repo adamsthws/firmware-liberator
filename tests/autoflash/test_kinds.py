@@ -85,11 +85,12 @@ class KnownByTests(unittest.TestCase):
             with self.subTest(product):
                 self.assertIs(kinds.for_account(product, "PSF-B04-GL", among=kinds.EVERY), kinds.SONOFF_DUALR2)
                 self.assertIs(kinds.for_account(product, "", among=kinds.EVERY), kinds.SONOFF_DUALR2)
-        for other in ("4CHPROR2", "IFAN02", "DUALR2X", "", "OTHER"):
+        for other in ("4CHPROR2", "DUALR2X", "", "OTHER"):
             with self.subTest(other):
                 self.assertIsNone(kinds.for_account(other, "PSF-B04-GL", among=kinds.EVERY))
         self.assertIs(kinds.for_account("TX2C", "PSF-B04-GL", among=kinds.EVERY), kinds.SONOFF_TX2C)
         self.assertIs(kinds.for_account("4CHPROR3", "PSF-B04-GL", among=kinds.EVERY), kinds.SONOFF_4CHPROR3)
+        self.assertIs(kinds.for_account("IFAN02", "PSF-B04-GL", among=kinds.EVERY), kinds.SONOFF_IFAN02)
         self.assertNotIn(kinds.SONOFF_DUALR2, kinds.READY)
 
     def test_the_tx2c_is_its_kind_by_its_product_model_alone(self):
@@ -129,6 +130,24 @@ class KnownByTests(unittest.TestCase):
         # radio and the 4CH as Blakadder's templates name them, the model the
         # R3's FCC filing gives (4CHPRO-R3), and the R3's name run on.
         for other in ("4CHPROR2", "4CH Pro", "4CHPRO", "4CHR3", "4CH", "4CHPRO-R3", "4CHPROR3X"):
+            with self.subTest(other):
+                self.assertIsNone(kinds.for_account(other, "PSF-B04-GL", among=kinds.EVERY))
+
+    def test_the_ifan02_is_its_kind_by_its_product_model_alone(self):
+        # Its firmware calls itself PSF-B04-GL, the Dual R2's: only its product
+        # model says it is the iFan02.
+        kind = kinds.SONOFF_IFAN02
+        for product in ("IFAN02", "ifan02"):
+            for stock in ("PSF-B04-GL", ""):
+                with self.subTest(product=product, stock=stock):
+                    self.assertIs(kinds.for_account(product, stock, among=kinds.EVERY), kind)
+        self.assertTrue(kind.product_model_decides)
+        self.assertNotIn(kind, kinds.READY)
+        self.assertIsNone(kinds.for_account("IFAN02", "PSF-B04-GL"))
+        # Its successors, the iFan03 and iFan04 (whose second chip talks to the
+        # ESP8285 over a serial line, Tasmota's driver), their regions' models,
+        # and the name cut short or run on.
+        for other in ("IFAN03", "IFAN04", "IFAN04-H", "IFAN04-L", "IFAN", "IFAN2", "IFAN02X"):
             with self.subTest(other):
                 self.assertIsNone(kinds.for_account(other, "PSF-B04-GL", among=kinds.EVERY))
 
@@ -191,6 +210,12 @@ class KnownByTests(unittest.TestCase):
             # 4CHPROR3 template: four buttons, four relays, its ESPHome saving
             # four relays' entities.
             (kinds.SONOFF_4CHPROR3, kinds.SONOFF_S20, {"tasmota_gpio", "stock_model", "esphome_saved_entities"}),
+            # The iFan02, on that firmware too, wired as Blakadder's iFan02
+            # template on Tasmota's iFan02 module, with SetOption1 and its fan's
+            # speeds; its ESPHome saving its light's entities and its fan's.
+            (kinds.SONOFF_IFAN02, kinds.SONOFF_S20,
+             {"tasmota_gpio", "stock_model", "tasmota_base", "tasmota_options", "fan_speeds",
+              "esphome_saved_entities"}),
         )
         for kind, base, own in made_from:
             with self.subTest(kind.key):
@@ -216,6 +241,89 @@ class KnownByTests(unittest.TestCase):
         # TEMPLATES.md carries it: Tasmota's Sonoff 4CH Pro module's pins.
         self.assertEqual(json.loads(kinds.SONOFF_4CHPROR3.tasmota_template())["GPIO"],
                          [32, 1, 1, 1, 226, 225, 33, 34, 224, 320, 35, 227, 0, 0])
+
+    def test_the_ifan02s_template_is_the_one_tasmota_publishes_for_it(self):
+        # Blakadder's Sonoff iFan02 template, as Tasmota 16.0.0's TEMPLATES.md
+        # carries it, whole but for its name: on Tasmota's iFan02 module.
+        template = json.loads(kinds.SONOFF_IFAN02.tasmota_template())
+        self.assertEqual({key: value for key, value in template.items() if key != "NAME"},
+                         {"GPIO": [32, 1, 0, 1, 226, 225, 33, 34, 224, 320, 35, 227, 0, 0], "FLAG": 0, "BASE": 44})
+        self.assertEqual(kinds.TASMOTA_IFAN02, 44)
+
+    def test_the_ifan02s_tasmota_is_given_setoption1_alone(self):
+        # Tasmota issue #8996, as Blakadder's page cites it.
+        self.assertEqual(kinds.SONOFF_IFAN02.tasmota_settings(), ("SetOption1 1",))
+        self.assertEqual([kind.key for kind in kinds.EVERY if kind.tasmota_options], [kinds.SONOFF_IFAN02.key])
+
+    def test_the_ifan02s_speeds_are_tasmotas_and_its_esphomes(self):
+        # Tasmota 16.0.0's kIFan02Speed: a bit for each of relays 2 to 4, by speed.
+        tasmota = (0x00, 0x01, 0x03, 0x05)
+        self.assertEqual(kinds.SONOFF_IFAN02.fan_speeds,
+                         tuple(tuple(n + 2 for n in range(3) if bits >> n & 1) for bits in tasmota))
+        config = (ROOT / kinds.SONOFF_IFAN02.folder / "esphome.yaml").read_text(encoding="utf-8")
+        lines = re.search(r'(?m)^  - id: fan_lines\n    type: .*\n    initial_value: "\{(.*)\}"$', config).group(1)
+        self.assertEqual(tuple(int(bits, 0) for bits in lines.split(", ")), tasmota)
+
+    def ifan02_esphome(self) -> str:
+        return (ROOT / kinds.SONOFF_IFAN02.folder / "esphome.yaml").read_text(encoding="utf-8")
+
+    def ifan02_pins(self) -> tuple[dict[int, int], dict[int, int]]:
+        """The iFan02's buttons and relays by number, each its GPIO, as its
+        template has them."""
+        from tools.espressif.emulator.board import BUTTON1, RELAY1, TEMPLATE_GPIOS
+        pins = dict(zip(kinds.SONOFF_IFAN02.tasmota_gpio, TEMPLATE_GPIOS["esp8266"]))
+        return ({n: pins[BUTTON1 + n - 1] for n in range(1, 5)}, {n: pins[RELAY1 + n - 1] for n in range(1, 5)})
+
+    def test_the_ifan02s_esphome_drives_each_line_its_template_gives(self):
+        # Line n is relay n's pin; the fan's lines, relays 2 to 4, bits 0 to 2
+        # of fan_lines.
+        config = self.ifan02_esphome()
+        _, relays = self.ifan02_pins()
+        outputs = dict(re.findall(r"(?m)^  - id: (\w+)\n    platform: gpio\n    pin: GPIO(\d+)$", config))
+        self.assertEqual({name: int(gpio) for name, gpio in outputs.items()},
+                         {"light_line": relays[1], **{f"fan_line_{n}": relays[n] for n in (2, 3, 4)}})
+        written = re.findall(r"id\(fan_line_(\d)\)\.set_state\(on & (0b\d+)\);", config)
+        self.assertEqual([(int(n), int(bits, 0)) for n, bits in written], [(n, 1 << (n - 2)) for n in (2, 3, 4)])
+
+    def test_the_ifan02s_esphome_keys_toggle_the_line_tasmota_toggles(self):
+        # Tasmota's iFan02 module: button n toggles relay n. In the config key
+        # 1 toggles the light and each other key its fan line (fan_key's line,
+        # bit n - 2), each pressed on its button's pin.
+        config = self.ifan02_esphome()
+        buttons, _ = self.ifan02_pins()
+        section = re.search(r"(?ms)^binary_sensor:\n(.*?)(?=^\S|\Z)", config).group(1)
+        keys = {}
+        for item in re.split(r"(?m)^  - ", section)[1:]:
+            gpio = int(re.search(r"number: GPIO(\d+)", item).group(1))
+            line = re.search(r"(?m)^ +line: (\d+)$", item)
+            keys[gpio] = 1 if "switch.toggle: relay\n" in item else int(line.group(1)) + 2
+        self.assertEqual(keys, {gpio: n for n, gpio in buttons.items()})
+
+    def test_the_ifan02s_esphome_fan_keys_give_the_speed_tasmota_reads(self):
+        # fan_key's lambda, read and run: from each speed, each fan line
+        # toggled, the fan takes the speed Tasmota's GetFanspeed reads from
+        # relays 2 to 4 - none 0, relay 2 alone 1, relay 3 2, relay 4 3,
+        # whatever relay 2 is - but for 3 and 4 both on, Tasmota's 4, which
+        # is clamped to the fan's 3 speeds: the fan turned on at that speed,
+        # or off at 0.
+        config = self.ifan02_esphome()
+        table = re.search(r'(?m)^    initial_value: "\{(0b.*)\}"$', config).group(1)
+        table = [int(bits, 0) for bits in table.split(", ")]
+        fan_key = re.search(r"const uint8_t lines = id\(fan_lines\)\[id\(ceiling_fan\)\.state \? "
+                            r"id\(ceiling_fan\)\.speed : 0\] (\S) \(1 << line\);\n +const int speed = "
+                            r"lines \? std::min\((.+), (\d+)\) : 0;\n"
+                            r" +auto call = speed \? id\(ceiling_fan\)\.turn_on\(\) : id\(ceiling_fan\)\.turn_off\(\);\n"
+                            r" +if \(speed\) \{\n +call\.set_speed\(speed\);\n +\}\n +call\.perform\(\);\n", config)
+        self.assertIsNotNone(fan_key)
+        toggle, speed_of, most = fan_key.group(1), fan_key.group(2), int(fan_key.group(3))
+        tasmota = {0b000: 0, 0b001: 1, 0b010: 2, 0b011: 2, 0b100: 3, 0b101: 3, 0b110: 3, 0b111: 3}
+        for speed, before in enumerate(table):
+            for line in range(3):
+                # The config's own C++ expressions, valid Python as they stand.
+                lines = eval(f"{before} {toggle} (1 << {line})")
+                taken = min(eval(speed_of, {"lines": lines}), most) if lines else 0
+                with self.subTest(speed=speed, line=line):
+                    self.assertEqual(taken, tasmota[before ^ (1 << line)])
 
     def test_the_product_model_decides_across_kinds(self):
         # Another kind's firmware name does not beat the product model's kind.

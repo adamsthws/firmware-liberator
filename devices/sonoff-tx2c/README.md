@@ -117,8 +117,8 @@ its Sonoff firmware, and a readout, are not affected.
 The LED on GPIO13 does something different on each firmware, as on the
 [TX 1-gang](../sonoff-tx1c/README.md#the-device): Sonoff's firmware makes it
 the Wi-Fi LED, ESPHome its status LED, and Tasmota lights it while a relay
-is on, the tool's template being on Tasmota's Sonoff Basic module, as every
-kind's is, where for Blakadder's templates, on the T1 2CH module, it lights
+is on, the tool's template being on Tasmota's Sonoff Basic module (the
+kind's `tasmota_base`), where for Blakadder's templates, on the T1 2CH module, it lights
 it while both are off
 ([`support_tasmota.ino`](https://github.com/arendst/Tasmota/blob/v16.0.0/tasmota/tasmota_support/support_tasmota.ino#L1370-L1376)).
 

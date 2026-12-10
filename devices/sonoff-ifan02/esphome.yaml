@@ -1,0 +1,241 @@
+# ESPHome for the Sonoff iFan02 (IFAN02; an ESP8285, 1 MB inside the chip), on Arduino.
+#
+# The conversion tool installs this pre-built (artifacts/README.md says how it
+# is built), with no Wi-Fi and no passwords in it: it writes the device's own
+# Wi-Fi into the two placeholders in devices/shared-esphome/wifi-esp32.yaml
+# (tools/autoflash/imprint.py). The installer writes the image raw from its
+# high link, as it writes Tasmota: Arduino's eboot in the first sector, then the
+# app from 0x1000. What every device has is in devices/shared-esphome/, which
+# Home Assistant fetches with this config when it adopts the device
+# (dashboard_import) and builds it there.
+#
+# Its ESP8285 drives no relay itself: a second chip drives the light's relay
+# and the fan's three from the ESP8285's lines GPIO12 (the light), GPIO5,
+# GPIO4 and GPIO15 (the fan's), and has four key lines to it, GPIO0, GPIO9,
+# GPIO10 and GPIO14 (devices/sonoff-ifan02/README.md). The pins are
+# Blakadder's Sonoff iFan02 template's, on Tasmota's own iFan02 module, and
+# this config drives them as that module does: the light a relay, the fan
+# three speeds, each key toggling its line, and the lines written again once
+# the second chip has started.
+
+esphome:
+  # Named as every firmware the conversion installs is, whatever the device.
+  name: esphome
+  friendly_name: esphome
+  comment: Sonoff-IFAN02
+  name_add_mac_suffix: true
+  project:
+    name: liberator.sonoff-ifan02
+    version: "2026.10.0-1"
+  on_boot:
+    # After the light and the fan are set as their power-on choices say.
+    - priority: -100
+      then:
+        - script.execute: resync
+
+# Adopting the device in Home Assistant's ESPHome builder takes this config as
+# a package. update_firmware.py writes the release.
+dashboard_import:
+  package_import_url: github://adamsthws/firmware-liberator/devices/sonoff-ifan02/esphome.yaml@v4.0.0
+  import_full_config: false
+
+# 1 MB, no filesystem: ESPHome's preferences take the sector at 0xFB000, in
+# front of the SDK's radio calibration and parameters (devices/sonoff-ifan02/esphome.md).
+esp8266:
+  # The S20's board, which builds for DOUT, as Sonoff's own boot.bin on a
+  # PSF-B04-GL device's dump is set, which on the ESP8285 leaves GPIO9 and
+  # GPIO10 free for key lines 2 and 3.
+  board: esp01_1m
+  # What relay.yaml and fan.yaml save - the light's state, the fan's, and
+  # their power-on choices - written to flash, as on every other device. On
+  # an ESP8266 ESPHome keeps it in RTC memory otherwise, which a power cut loses.
+  restore_from_flash: true
+
+# Its serial port is not opened on a device whose case is not, and its log is
+# of no use there.
+logger:
+  baud_rate: 0
+
+status_led:
+  pin:
+    number: GPIO13
+    inverted: true
+
+# What every device has (devices/shared-esphome/README.md), then this one's own.
+# wifi-esp32.yaml for an ESP8266 too: the tool writes its placeholders whatever
+# the Espressif chip, and this one's Sonoff store is not one ESPHome can read.
+# The light on at a first start, as the second chip's own start has it; the
+# fan off.
+packages:
+  base: !include ../shared-esphome/base.yaml
+  wifi: !include ../shared-esphome/wifi-esp32.yaml
+  relay: !include {file: ../shared-esphome/relay.yaml, vars: {relay: relay, name: "Relay", default: "true", countdown: "Countdown"}}
+  fan: !include {file: ../shared-esphome/fan.yaml, vars: {fan: ceiling_fan, name: "Fan", countdown: "Fan countdown"}}
+
+# The lines to the second chip. Not switches: nothing switches a fan line
+# alone, so the fan's speeds are only those the table below gives.
+output:
+  - id: light_line
+    platform: gpio
+    pin: GPIO12
+  - id: fan_line_2
+    platform: gpio
+    pin: GPIO5
+  - id: fan_line_3
+    platform: gpio
+    pin: GPIO4
+  - id: fan_line_4
+    platform: gpio
+    pin: GPIO15
+  # The fan's speed as it sets it, 0 off to 1 at speed 3: its lines set as
+  # fan_lines says.
+  - id: fan_speed
+    platform: template
+    type: float
+    write_action:
+      - lambda: id(write_fan_lines).execute(lroundf(state * 3));
+
+# The light: relay 1, as Tasmota's iFan02 module has it, named as every
+# device's first relay is.
+switch:
+  - id: relay
+    platform: output
+    name: "Relay"
+    output: light_line
+
+fan:
+  - id: ceiling_fan
+    platform: speed
+    name: "Fan"
+    output: fan_speed
+    speed_count: 3
+
+globals:
+  # The fan lines on at each speed, off first: relays 2, 3 and 4 - bits 0, 1
+  # and 2 - as Tasmota's iFan02 driver (kIFan02Speed), SonoffLAN and ESPHome's
+  # iFan02 page have them: 2; 2 and 3; 2 and 4.
+  - id: fan_lines
+    type: std::array<uint8_t, 4>
+    initial_value: "{0b000, 0b001, 0b011, 0b101}"
+  # Whether the lines have been written again since the second chip started
+  # (resync): its key lines are not taken for presses before then.
+  - id: synced
+    type: bool
+    initial_value: "false"
+
+script:
+  # The fan lines at a speed, 0 off (fan_lines).
+  - id: write_fan_lines
+    parameters:
+      speed: int
+    then:
+      - lambda: |-
+          const uint8_t on = id(fan_lines)[std::max(0, std::min(speed, 3))];
+          id(fan_line_2).set_state(on & 0b001);
+          id(fan_line_3).set_state(on & 0b010);
+          id(fan_line_4).set_state(on & 0b100);
+  # Once the second chip takes commands, 3 s after it starts (Tasmota's
+  # driver waits until 4 s): the lines as its own start has them - the light
+  # on, the fan off - then as the light and the fan now are, as Tasmota's
+  # driver writes them. Through the outputs, so nothing is saved or reported.
+  - id: resync
+    then:
+      - delay: !lambda |-
+          const uint32_t now = millis();
+          return now < 4000 ? 4000 - now : 0;
+      - lambda: |-
+          id(light_line).turn_on();
+          id(write_fan_lines).execute(0);
+          id(light_line).set_state(id(relay).state);
+          id(write_fan_lines).execute(id(ceiling_fan).state ? id(ceiling_fan).speed : 0);
+          id(synced) = true;
+  # A fan key line pressed: its line toggled, as Tasmota's iFan02 module
+  # toggles that relay, and the fan set to the speed the lines then make, as
+  # Tasmota reads them (GetFanspeed): relay 2 alone 1, relay 3 2, relay 4 3,
+  # whatever relay 2 is; both 3 and 4, past Tasmota's speeds, 3.
+  - id: fan_key
+    parameters:
+      line: int
+    then:
+      - lambda: |-
+          const uint8_t lines = id(fan_lines)[id(ceiling_fan).state ? id(ceiling_fan).speed : 0] ^ (1 << line);
+          const int speed = lines ? std::min((lines >> 1) + 1, 3) : 0;
+          auto call = speed ? id(ceiling_fan).turn_on() : id(ceiling_fan).turn_off();
+          if (speed) {
+            call.set_speed(speed);
+          }
+          call.perform();
+
+# The second chip's key lines: key 1 toggles the light, keys 2 to 4 their fan
+# line (fan_key), each as it is pressed, once the lines are written again.
+binary_sensor:
+  - platform: gpio
+    id: key_1
+    internal: true
+    pin:
+      number: GPIO0
+      mode: INPUT_PULLUP
+      inverted: true
+    filters:
+      - delayed_on: 10ms
+      - delayed_off: 10ms
+    on_press:
+      - if:
+          condition:
+            lambda: "return id(synced);"
+          then:
+            - switch.toggle: relay
+  - platform: gpio
+    id: key_2
+    internal: true
+    pin:
+      number: GPIO9
+      mode: INPUT_PULLUP
+      inverted: true
+    filters:
+      - delayed_on: 10ms
+      - delayed_off: 10ms
+    on_press:
+      - if:
+          condition:
+            lambda: "return id(synced);"
+          then:
+            - script.execute:
+                id: fan_key
+                line: 0
+  - platform: gpio
+    id: key_3
+    internal: true
+    pin:
+      number: GPIO10
+      mode: INPUT_PULLUP
+      inverted: true
+    filters:
+      - delayed_on: 10ms
+      - delayed_off: 10ms
+    on_press:
+      - if:
+          condition:
+            lambda: "return id(synced);"
+          then:
+            - script.execute:
+                id: fan_key
+                line: 1
+  - platform: gpio
+    id: key_4
+    internal: true
+    pin:
+      number: GPIO14
+      mode: INPUT_PULLUP
+      inverted: true
+    filters:
+      - delayed_on: 10ms
+      - delayed_off: 10ms
+    on_press:
+      - if:
+          condition:
+            lambda: "return id(synced);"
+          then:
+            - script.execute:
+                id: fan_key
+                line: 2

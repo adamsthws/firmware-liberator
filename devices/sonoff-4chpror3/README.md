@@ -109,7 +109,7 @@ How the second chip reaches the ESP8285 no source says, and the 3.8.2
 eWeLink offers it holds no other chip's strings. Tasmota's Sonoff 4CH Pro module,
 which Blakadder's template is on, switches a relay as its button is
 pressed, and again as it is let go after a second or more. The template the
-tool gives Tasmota is on its Sonoff Basic module, as every kind's is, which
+tool gives Tasmota is on its Sonoff Basic module (the kind's `tasmota_base`), which
 switches a relay once its button is let go and the window for a second
 press has closed, and puts all of Tasmota's settings back to their defaults
 (`Reset 1`) when a button is held long enough

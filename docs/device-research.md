@@ -70,6 +70,9 @@ What was found out about one device is kept with its files, in its
 - [Sonoff 4CH Pro R3](../devices/sonoff-4chpror3/research.md): its Sonoff
   firmware, the Dual R2's, what sources say of the device, its second chip
   and its pins, and its check in the ESP8266 emulator, on 3.8.2 and on 3.4.1.
+- [Sonoff iFan02](../devices/sonoff-ifan02/research.md): its Sonoff
+  firmware, the Dual R2's, Tasmota's iFan02 module, its second chip and
+  `SetOption1`, its ESPHome's fan, and its check in the ESP8266 emulator.
 
 The emulators most of it was found with are described in
 [emulator.md](emulator.md) and

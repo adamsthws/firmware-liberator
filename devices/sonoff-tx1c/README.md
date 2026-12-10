@@ -80,7 +80,7 @@ network is ([the T0's manual](https://www.manualslib.com/manual/3759633/Sonoff-T
 ESPHome makes it its status LED, dark unless there is a warning or an
 error. Tasmota lights it while the relay is on, as its `LedState` setting
 starts (`APP_LEDSTATE` in `my_user_config.h`): the tool's template is on
-Tasmota's Sonoff Basic module, as every kind's is. Blakadder's templates
+Tasmota's Sonoff Basic module (the kind's `tasmota_base`). Blakadder's templates
 are on the T1 1CH module instead, for which Tasmota lights it while the
 relay is off, to find the switch in the dark
 ([`support_tasmota.ino`](https://github.com/arendst/Tasmota/blob/v16.0.0/tasmota/tasmota_support/support_tasmota.ino#L1370-L1376),
