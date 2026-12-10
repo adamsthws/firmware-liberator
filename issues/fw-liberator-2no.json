@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-10T12:34:17Z",
+  "description": "Found in fw-liberator-grh (build round D). Tasmota 16.0.0 on an ESP8266 is built on its fork of the ESP8266 Arduino core (2.7.8), whose web server reads an upload's bytes with no time limit while the connection looks open (_uploadReadByte: while(!client.available() \u0026\u0026 client.connected()) yield();) and serves nothing else meanwhile. The ESP32 core gives up after the client's timeout. A person's Ctrl-C closes the connection, so Tasmota answers within a second (shown in the emulator); but a computer that drops off the network mid-upload at L2 (the way back to Sonoff) could leave the S20 held until something ends it. Tasmota's OsWatch restarts a loop blocked for 120 s per its source; not shown on a device. In the emulator, with the connection left open, Tasmota answered nothing for 213 s and 248 s, then halted and restarted (its clock ran slow, so a real device's time is not shown). Maintainer's decision 2026-12-10: track it here; decide on an upstream fix later. Done when: how long a real or emulated S20 stays held is shown and the tool copes with it (waits for the restart, or says what to do), or an upstream fix is decided on.",
+  "id": "fw-liberator-2no",
+  "labels": [
+    "espressif",
+    "tasmota"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "An ESP8266 Tasmota is not held when the computer drops off mid-upload at L2",
+  "type": "bug",
+  "updated_at": "2026-12-10T12:34:17Z"
+}
