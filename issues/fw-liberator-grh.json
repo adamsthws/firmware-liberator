@@ -145,11 +145,15 @@
     {
       "text": "2026-12-10: L2 open risk (computer dropping off mid-upload holds an ESP8266 Tasmota) tracked as fw-liberator-2no with the maintainer's approval; no upstream PR yet.",
       "timestamp": "2026-12-10T12:34:17Z"
+    },
+    {
+      "text": "2026-12-10: review round 4 (Opus) on 249b49246: 1 bug (installer_on_its_network adopts any unfinished device's installer network without asking, so a run meant for another device, or one given --device-ip, can convert a different device; shared name suffixes pick by sorted MAC), 2 should-fix (F4's identity found in the latest run is not stored into the current run, so a second stop can lose it; sonoff_without_backup on the installer's own network waits on an empty address and ignores the kept identity R1 reads), 4 nits. Findings attached (grh-review-4.md). Fix round 4 next.",
+      "timestamp": "2026-12-10T12:34:18Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-10T12:34:17Z"
+  "updated_at": "2026-12-10T12:34:18Z"
 }
