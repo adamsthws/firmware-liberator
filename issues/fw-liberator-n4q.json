@@ -19,11 +19,15 @@
     {
       "text": "From the design notes (decisions-overnight-2026-11-27.md): the option this plan rejected, and why. Do not research it again.\n- Moving the ESP32 and ESP32-C3 onto bekensim (one engine) was studied on 2026-11-27 and rejected:\n  - speed: bekensim ran the ESP32 path about 280 times slower than QEMU (measured: 1.9 M against 530 M instructions a second);\n  - bekensim has no RISC-V core, and the S60's 1,593 scenarios are C3;\n  - its ESP32 support was an early bring-up with no Wi-Fi receive, estimated at 6-12 months of work.\n- The duplication the plan removes: fault injection, batch plumbing, verdicts, supervisors, image scripts, network stand-ins and paired scenarios.\n- The study estimated phases A-G at about 8-11 weeks, each phase gated on per-scenario verdicts (fault_compare.py).\n- The maintainer's recommended picks, made when the plan was agreed: one control interface for both engines; the computer container decided in phase D by measurement; a QEMU cut-at patch (now fw-liberator-jyc); phases C and D after the Beken gate (the gate has passed); keep watching Espressif's own QEMU (fw-liberator-r2o); the shared core in tools/repo/.",
       "timestamp": "2026-12-08T00:48:58Z"
+    },
+    {
+      "text": "2026-12-10: fw-liberator-grh (the ESP8266 fault suite) is now a child of this epic. It builds on the Beken suite's runner (the bekensim side, as agreed) and leaves these pieces shared, for phases B-C to take into the shared core:\n- fault_verdicts.brick_verdict: one brick verdict for the Espressif suite, the write cut and the Beken runner.\n- fault_verdicts.switch_offered: cancel-switch offered only where the routes' tables have a writing route, used by all three suites.\n- A power cut at a flash write as a fault point (fault_points; bekensim cut-at). QEMU has none yet (fw-liberator-jyc), so write cuts are bekensim-only: a parity gap.\n- The Beken runner takes a suite (suite_of(instance)); the revive rule (UNSEEN_OFF) shared.\n- Deterministic scenario lists, held by a test over every declared suite under two hash seeds.\n- tools/repo/attended_bekensim.py: one attended engine for both bekensim families (the S61's and the S20's).\n- Instance.named / tool(named=...): one runner option naming the device (--device-mac), shared by both bekensim suites.\n- installer.on_its_network with each family's installer_mac: one check on every family's way to its installer.\n- A run's deadlines: keep_cut_off, end_if_bricked and finish share start + RUN_LIMIT; in_emulator has its own deadline.\nCost to note for phase C: grh adds code to the Beken runner (tools/beken/emulator/fault_suite.py) that phase C must move into fault_core.py.",
+      "timestamp": "2026-12-10T18:00:08Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "One test harness drives both emulator engines",
   "type": "epic",
-  "updated_at": "2026-12-08T00:48:58Z"
+  "updated_at": "2026-12-10T18:00:08Z"
 }
