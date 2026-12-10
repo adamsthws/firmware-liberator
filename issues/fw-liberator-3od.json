@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-10T11:41:25Z",
+  "description": "devices/sonoff-trvzb/ (a radiator valve), firmware model SN-MG22-TRVZB-01, an EFR32MG22 Zigbee end device: it has no Wi-Fi, so no route of the tool reaches it, and fw-liberator-xq7 leaves it out. Done when: its page says plainly why the tool cannot take it, and whether it stays listed (it is seen in accounts) or leaves the list.",
+  "id": "fw-liberator-3od",
+  "labels": [
+    "ewelink"
+  ],
+  "priority": 4,
+  "status": "open",
+  "title": "TRVZB: record why no route can take a Zigbee end device",
+  "type": "research",
+  "updated_at": "2026-12-10T11:41:25Z"
+}
