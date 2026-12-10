@@ -161,11 +161,15 @@
     {
       "text": "2026-12-10: fix round 5 done, tip 2b46a5763 (23 signed, on main 03fa2b9f4). --device-mac held on every path (menu, --run refused for another device, next device clears it); eWeLink names registered private before display; an installer network taken only once it answers as this tool's installer (joins, helper_answers; else NOT_THE_INSTALLER, nothing done); named runs only via a shared runner option (Instance.named) for NAMED_STARTS, other scenarios unnamed; new shared scenario stopped-user2\u003esonoff:start:unnamed-stop; name judging accepts the own network's name on an own-network start. Lists 773/618/683/87. Unit 8199 OK. Emulator: named stopped-user2 converted; unnamed-stop PASS (after two harness fixes); sonoff\u003etasmota:B4:outage-15 PASS, sonoff\u003eopenbeken:B4:outage-15 PASS. Seen: N1:ctrlc-once NOT-FIRED on both the ESP8266 and Beken (ctrlc not seen) - for the proof to recheck. Review round 6 next.",
       "timestamp": "2026-12-10T14:48:37Z"
+    },
+    {
+      "text": "2026-12-10: review round 6 (Opus) on 2b46a5763: 1 bug, 4 should-fix, 5 nits; four of five from installer_answers joining the installer's network during source detection (the installer is never given the home Wi-Fi since reach_bridge returns early; internet steps A5/eWeLink run while joined; the joined installer is not checked against the chosen device's MAC; the join is not noted for the report). Also: the said_cut_off rewording drops it to class 'other'. Direction for fix round 6 (orchestrator, simpler design): no join during detection; the name only nominates the device, and the route's own reach_bridge step (which gives the Wi-Fi and notes the join) verifies it is this tool's installer on the chosen MAC, stopping with nothing written otherwise. Findings attached (grh-review-6.md).",
+      "timestamp": "2026-12-10T14:58:45Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-10T14:48:37Z"
+  "updated_at": "2026-12-10T14:58:45Z"
 }
