@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-10T21:36:21Z",
+  "description": "Found in fw-liberator-grh (review round 7). Conversions now check that the installer reached on its own network is this tool's installer on the chosen chip (installer.on_its_network, each family's installer_mac) before giving it the Wi-Fi. A readout's way to its reader does not: readout_device.find_bridge joins the reader's own network by name and gives it the Wi-Fi (installer.give_installer_wifi) with no chip check. Two devices whose MACs end alike share that network name, so where both sit in a reader at once the run can read the other one. Harm is limited: the read writes nothing, and records.save_backup files the read under the MAC in the chip's own eFuses, so it is filed under the device it came from; but the run then tells the person the device it meant was read, puts the other one back on Sonoff's firmware, and leaves the one meant still in its reader. Done when: find_bridge holds the reader to the device's chip as conversions do, stopping with nothing read otherwise, with a unit test.",
+  "id": "fw-liberator-voo",
+  "labels": [
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "A readout's reader on its own network is held to the device's chip",
+  "type": "bug",
+  "updated_at": "2026-12-10T21:36:21Z"
+}
