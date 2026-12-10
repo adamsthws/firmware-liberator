@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-10T11:41:22Z",
+  "description": "devices/sonoff-zbbridge-pr2/ (the Zigbee Bridge Pro's second version), firmware model SN-ESP32S3R8-ZBBPR2-01, on an ESP32-S3, for which the tool has no route, so fw-liberator-xq7 leaves it out. Record on its page what a route would need (whether its update file is signed or encrypted, whether an emulator exists for the chip) and whether one is worth building. Done when: its page says so, and an issue for the route is filed or the reason not to is recorded.",
+  "id": "fw-liberator-5wy",
+  "labels": [
+    "espressif"
+  ],
+  "priority": 4,
+  "status": "open",
+  "title": "ZBBridge-PR2: what a route for its ESP32-S3 would need",
+  "type": "research",
+  "updated_at": "2026-12-10T11:41:22Z"
+}
