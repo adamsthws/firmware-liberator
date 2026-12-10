@@ -416,8 +416,9 @@ prior secrets, and why hardening this path in Feb 2022 closed it.
 The overlap is strong where it exists: same emulator, same RBL/flash tooling
 (`unstripe.py`, `layouts.py`, `bk7231tools`), same OpenBeken/ESPHome targets, and
 OpenBeken/LibreTiny already ship **per-device pin maps** for thousands of Tuya
-devices — the head start the eWeLink side never had. Pins are still never
-guessed, the same rule as for every other device.
+devices — the head start the eWeLink side never had. A conversion still
+takes its pins from a source, the same rule as for every other device
+([pins](adding-a-device.md#for-every-device)).
 
 ### ET31 (Realtek RTL8720CF) — a second chip family, same verdict
 

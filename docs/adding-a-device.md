@@ -10,18 +10,21 @@ for you, what a run tells you, and what to do when it does not boot.
 - **Nothing of Sonoff's is committed.** No Sonoff firmware or dump goes into the
   repository: the tooling fetches what it needs at run time, by the name and
   hash it pins.
-- **Pins are never guessed.** Take them from a source that has checked them on
-  a device, and say on the device's page where they came from. Where there is
-  none, pins read from the device's own firmware and each confirmed by
-  running that firmware in the emulator, seen driving or reading it, are a
-  source too: its page says so, and that no device has checked them
+- **Pins for a conversion come from a source.** Before a device wants
+  testers, take its pins from a source that has checked them on a device, and
+  say on the device's page where they came from. Where there is none, pins
+  read from the device's own firmware and each confirmed by running that
+  firmware in the emulator, seen driving or reading it, are a source too: its
+  page says so, and that no device has checked them
   ([the Orb Socket's](../devices/sonoff-ws01tpf-e/research.md#its-pins-read-from-sonoffs-firmware)).
-  A kind at Readout wanted with neither may carry pins inferred from other
-  kinds on its firmware whose pins a source gives, said plainly on its page,
-  in its research and in its comment in `kinds.py`: a readout leaves it on
-  Sonoff's firmware, so they matter only once it converts, and they need a
-  source before it wants testers
-  ([what such an inference rests on](#finding-out-about-it)).
+- **Pins for a readout may be inferred.** A readout leaves a device on
+  Sonoff's firmware, so its pins matter only once it converts. A device can
+  therefore reach Readout wanted on pins inferred from what is known of its
+  kind - the pins of other devices on its firmware, a sibling's template, its
+  board as sources describe it - said plainly on its page, in its research
+  and in its comment in `kinds.py`, with what the inference rests on and how
+  strong it is ([how](#finding-out-about-it)). They need a source, as above,
+  before it wants testers.
 - **Run the tests, and add the ones the device needs.**
   `tests/autoflash/test_kinds.py` covers telling it apart from its neighbours.
   Updates need no wiring in: the weekly update builds every device's ESPHome
@@ -416,8 +419,9 @@ Read `captures/emulation/state/logs/uart.log` (`state-N` with `--instance=N`).
   too; without one, the file's app runs on the S61's bootloader and settings.
 - **A pin map you can trust**, such as an OpenBeken template its author checked
   on hardware, or pins read from its official file's firmware and confirmed in
-  the emulator ([for every device](#for-every-device)). A device stays out
-  without one ([the candidates](#the-candidates-and-which-were-added)).
+  the emulator ([for every device](#for-every-device)). Without one it can
+  reach Readout wanted on inferred pins, said plainly, but wants no testers
+  ([the candidates](#the-candidates-and-which-were-added)).
 - **A BK7238 on the 4 MB table**, the S61's (`beken-4m` in
   [layouts.py](../tools/beken/layouts.py)). The 2 MB devices, the door sensor
   among them, are another firmware family, on hold

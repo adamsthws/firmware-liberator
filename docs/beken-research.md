@@ -47,7 +47,9 @@ not how a real device's hardware behaves. Each ran as a test copy that
 ### Adding a device from a pin map
 
 A firmware that comes up is not enough: OpenBeken and ESPHome need the
-device's pins, which are never guessed. The Basic Gen5 was added from a published map,
+device's pins, which a conversion takes from a source, never a guess
+([inferred ones](adding-a-device.md#for-every-device) take a device only as
+far as a readout). The Basic Gen5 was added from a published map,
 [one post](https://www.elektroda.com/rtvforum/topic4167932.html) and OpenBeken's
 list; [its page](../devices/sonoff-basic-1gs/README.md) says what has been run.
 The [Orb Socket](../devices/sonoff-ws01tpf-e/README.md) was added with no
