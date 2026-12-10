@@ -492,7 +492,7 @@ def restart_into(ctx: Context, helper: Helper, into: str, event: str | None = No
     write_record(ctx, helper, complete=True)
     if event:
         output.event("phase", phase=event)
-    began = restart_helper(helper, into)
+    began = restart_helper(helper, into, getattr(ctx, "running_step", None))
     if helper.host == setup_network.SETUP_HOST:
         installer.back_to_usual_wifi()
     return began

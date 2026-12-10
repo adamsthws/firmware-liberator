@@ -60,7 +60,8 @@ class Case(unittest.TestCase):
 class EnabledTests(Case):
     def test_on_unless_told_otherwise(self):
         self.assertTrue(upload.enabled(SimpleNamespace(args=SimpleNamespace())))
-        for flag in ("no_report", "dry_run", "simulate_backup_failure", "simulate_bad_image", "simulate_unknown_table"):
+        for flag in ("no_report", "dry_run", "simulate_backup_failure", "simulate_bad_image", "simulate_unknown_table",
+                     "simulate_lost_restart"):
             self.assertFalse(upload.enabled(SimpleNamespace(args=SimpleNamespace(**{flag: True}))), flag)
         for value in ("1", "yes", "TRUE", "on"):
             with mock.patch.dict(os.environ, {"AUTOFLASH_NO_REPORT": value}):

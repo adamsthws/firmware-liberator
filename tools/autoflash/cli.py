@@ -50,6 +50,7 @@ from tools.autoflash.context import Context  # noqa: E402
 from tools.autoflash.errors import Abort  # noqa: E402
 from tools.autoflash.hostsys import FirewallRule  # noqa: E402
 from tools.autoflash.prompts import QuitRun  # noqa: E402
+from tools.autoflash.routes import helper_steps  # noqa: E402
 from tools.autoflash.routes.beken import images as beken_images  # noqa: E402
 from tools.autoflash.routes.espressif import bundle, helper, identity, installer, sonoff_firmware  # noqa: E402
 from tools.autoflash.routes.espressif import images as espressif_images  # noqa: E402
@@ -578,6 +579,8 @@ def _main() -> int:
                         help=argparse.SUPPRESS)  # testing: the device keeps no Sonoff identity, in no account
     parser.add_argument("--simulate-bad-image", nargs="?", const="B2", metavar="STEP",
                         help=argparse.SUPPRESS)  # testing: the image STEP sends is refused by the device
+    parser.add_argument("--simulate-lost-restart", metavar="STEP",
+                        help=argparse.SUPPRESS)  # testing: the helper's restart at STEP is never sent
     parser.add_argument("--simulate-record-failure", action="store_true",
                         help=argparse.SUPPRESS)  # testing: D5's first write of the device's record fails
     parser.add_argument("--simulate-unknown-table", action="store_true",
@@ -595,6 +598,7 @@ def _main() -> int:
     for family_images in (beken_images, espressif_images):
         family_images.SPOIL_STEP, family_images.SPOIL_TIMES = spoil or None, int(times or 1)
     beken_images.UNKNOWN_TABLE = args.simulate_unknown_table
+    helper_steps.LOST_RESTART_STEP = args.simulate_lost_restart
     if args.command == "email":
         return signup.change()
 

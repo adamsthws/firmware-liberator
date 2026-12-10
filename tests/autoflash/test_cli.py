@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from tools.autoflash import cli, context, credentials, hostsys, interrupt, kinds, output, prompts, records, routes, runs
+from tools.autoflash.routes import helper_steps
 from tools.autoflash.routes.beken import images as beken_images
 from tools.autoflash.routes.espressif import identity, installer, sonoff_firmware
 from tools.autoflash.routes.espressif import images as espressif_images
@@ -102,6 +103,16 @@ class BeforeTheRunTests(unittest.TestCase):
         self.main(choosing=choosing)
         # Each family's: the step named is one family's or the other's.
         self.assertEqual(seen, [("O1", 3, "O1", 3), ("D1", 1, "D1", 1), (None, 1, None, 1)])
+
+    def test_a_test_can_have_the_helpers_restart_at_a_step_never_sent(self):
+        seen = []
+
+        def choosing(*_args, **_kwargs):
+            seen.append(helper_steps.LOST_RESTART_STEP)
+            raise KeyboardInterrupt
+        self.main(choosing=choosing, more=["--simulate-lost-restart", "W1"])
+        self.main(choosing=choosing)
+        self.assertEqual(seen, ["W1", None])
 
     def test_a_test_can_have_sonoffs_firmware_out_of_reach(self):
         seen = []

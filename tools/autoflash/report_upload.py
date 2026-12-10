@@ -80,7 +80,7 @@ def chosen(ctx: Context) -> bool:
     args = getattr(ctx, "args", None)
     if any(getattr(args, flag, False) for flag in ("no_report", "dry_run", "simulate_backup_failure",
                                                    "simulate_bad_image", "simulate_unknown_table",
-                                                   "simulate_record_failure")):
+                                                   "simulate_record_failure", "simulate_lost_restart")):
         return False
     return os.environ.get("AUTOFLASH_NO_REPORT", "").strip().lower() not in ("1", "yes", "true", "on")
 

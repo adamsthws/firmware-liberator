@@ -272,9 +272,14 @@ def run_plan(ctx: Context, helper: Helper, plan: plans.Plan) -> dict[str, Any]:
 # not clearing, its restart not starting: its own failure, which another go
 # may get past, as it restarted nothing.
 RESTART_TRIES = 2
+# Testing only (run --simulate-lost-restart STEP): the step whose restart of
+# the helper is never sent, the run going on as after an answer lost - the
+# helper left running past its last write, as a run stopped there leaves it,
+# which no stop from outside can time. None: every restart is sent.
+LOST_RESTART_STEP: str | None = None
 
 
-def restart_helper(helper: Helper, into: str) -> bool:
+def restart_helper(helper: Helper, into: str, step: str | None = None) -> bool:
     """The helper asked to restart into what it has written (`into`): whether
     the restart began. An answer lost may be the restart already, which the
     next step sees, so it is not asked again; its own failure, which says it
@@ -282,7 +287,12 @@ def restart_helper(helper: Helper, into: str) -> bool:
     time, is the person's to do, switching the device off and on, which
     starts `into` too: asked for now, the step after waiting for it as it
     would for the restart; an unattended run, with nobody to ask, stops
-    (NOT_RESTARTED), not waiting for a restart that never began."""
+    (NOT_RESTARTED), not waiting for a restart that never began. At `step`,
+    the step under way, where a test asks (LOST_RESTART_STEP), nothing is
+    sent, as if its answer were lost."""
+    if step is not None and step == LOST_RESTART_STEP:
+        output.say(f"    The restart is not sent, as asked (--simulate-lost-restart {step}): the installer runs on.")
+        return True
     for attempt in range(1, RESTART_TRIES + 1):
         try:
             helper.restart()
@@ -415,6 +425,6 @@ def leave(ctx: Context, helper: Helper, flash_size: int, firmware: str, into: st
     from tools.autoflash.routes.espressif import installer   # it builds on this module
     keep_record(ctx, helper, flash_size, complete=True)
     output.event("phase", phase=f"{firmware}-restart")
-    restart_helper(helper, into)
+    restart_helper(helper, into, getattr(ctx, "running_step", None))
     if helper.host == setup_network.SETUP_HOST:
         installer.back_to_usual_wifi()

@@ -2621,6 +2621,11 @@ from its binary, checks the slot it wrote against that digest and stays on
 Sonoff's firmware on a mismatch, and the run then sends the installer again
 from N1, as it does when a device goes back to Sonoff's firmware
 (`installer.resend_if_gone_back`).
+And `--simulate-lost-restart STEP` sends the installer no restart at STEP
+once it has written its last, the run going on as after an answer lost
+(`helper_steps.restart_helper`): the installer runs on past a write no stop
+from outside can time, as a run stopped between that write and its restart
+leaves it. The ESP8266 fault suite makes its `written-` starts so.
 Each runs on an emulator of its own, `--workers` at once, the longest first,
 an S61's beside an S60's (no more than the computer has cores for, as for every suite,
 `cpu_load.EMULATOR_CORES`).

@@ -51,5 +51,26 @@ class RestartHelperTests(unittest.TestCase):
             self.assertIn("switch the device off and on, which starts it, then run this again", str(stopped.exception))
 
 
+class LostRestartTests(unittest.TestCase):
+    """--simulate-lost-restart STEP: the helper left running past its last
+    write, as a run stopped there leaves it."""
+
+    def restart(self, step, lost):
+        helper = mock.Mock()
+        with mock.patch.object(helper_steps, "LOST_RESTART_STEP", lost), mock.patch.object(output, "say") as said:
+            began = helper_steps.restart_helper(helper, "Tasmota", step)
+        return helper.restart.call_count, began, [call.args[0] for call in said.call_args_list]
+
+    def test_at_the_step_named_nothing_is_sent_and_it_goes_on_as_after_an_answer_lost(self):
+        asked, began, said = self.restart("W1", "W1")
+        self.assertEqual((asked, began), (0, True))
+        self.assertIn("--simulate-lost-restart W1", said[0])
+
+    def test_at_any_other_step_or_unasked_the_restart_is_sent(self):
+        for step, lost in (("I1", "W1"), (None, "W1"), ("W1", None)):
+            with self.subTest(step=step, lost=lost):
+                self.assertEqual(self.restart(step, lost)[:2], (1, True))
+
+
 if __name__ == "__main__":
     unittest.main()

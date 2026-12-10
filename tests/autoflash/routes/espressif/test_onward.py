@@ -515,7 +515,7 @@ class FirstAnswerTests(RouteTestCase):
                 self.assertIn(f"this layout is not supported. {onward.HANDED_BACK}", str(result))
                 self.found.erase.assert_called_once_with(layouts.TASMOTA_OTADATA, plans.OTADATA_SIZE,
                                                          plans.sha256(table))
-                restarted.assert_called_once_with(self.found, "Tasmota's safeboot")
+                restarted.assert_called_once_with(self.found, "Tasmota's safeboot", None)
                 recorded.assert_called_once_with(self.last_ctx, self.found, complete=True)
 
     def test_with_no_boot_selection_it_is_handed_back_all_the_same(self):
@@ -531,7 +531,7 @@ class FirstAnswerTests(RouteTestCase):
         self.assertIn("safeboot - switch it off and on if it does not - whose page", onward.HANDED_BACK)
         self.assertNotIn("an image", str(result))
         self.found.erase.assert_not_called()
-        restarted.assert_called_once_with(self.found, "Tasmota's safeboot")
+        restarted.assert_called_once_with(self.found, "Tasmota's safeboot", None)
 
     def test_with_a_slot_beside_it_its_page_takes_tasmota_there(self):
         from tests.espressif.test_layouts import sector_of
@@ -561,7 +561,7 @@ class FirstAnswerTests(RouteTestCase):
         self.assertIsInstance(result, errors.Abort)
         self.assertIn("not laid out as this tool expects", str(result))
         recorded.assert_called_once_with(self.last_ctx, self.found, complete=True)
-        restarted.assert_called_once_with(self.found, "ESPHome")
+        restarted.assert_called_once_with(self.found, "ESPHome", None)
 
     def test_the_helper_is_told_by_the_published_files_sha256(self):
         published = chips.ESP32C3.bridge_app()

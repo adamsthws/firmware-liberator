@@ -1314,7 +1314,7 @@ class HandBackToSafebootTests(unittest.TestCase):
                 mock.patch.object(helper.output, "event") as said:
             helper.hand_back_to_safeboot(ctx, found)
         found.erase.assert_called_once_with(plans.TASMOTA_OTADATA, plans.OTADATA_SIZE, plans.sha256(table))
-        restarted.assert_called_once_with(found, "Tasmota's safeboot")
+        restarted.assert_called_once_with(found, "Tasmota's safeboot", None)
         said.assert_called_once_with("phase", phase="hand-back")
         # The run's record complete as it leaves: what the safeboot uploads
         # next fills app0 only as far as its image.
@@ -1325,7 +1325,7 @@ class HandBackToSafebootTests(unittest.TestCase):
         with mock.patch.object(helper, "restart_helper") as restarted, mock.patch.object(helper, "write_record"):
             helper.hand_back_to_safeboot(ctx, found)
         found.erase.assert_not_called()
-        restarted.assert_called_once_with(found, "Tasmota's safeboot")
+        restarted.assert_called_once_with(found, "Tasmota's safeboot", None)
 
     def test_a_slot_beside_the_helper_is_one_of_the_tables_ota_slots_not_its_own(self):
         from tests.autoflash.test_plans import tasmota_table_with
