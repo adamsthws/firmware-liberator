@@ -187,11 +187,15 @@
     {
       "text": "2026-12-10: fix round 7 done, tip 0c750b239 (23 signed, on main 2d80b3c43). Fetch-first shared (source.fetches_first/fetched_first) by Espressif A5, Beken N1 and the ESP8266; every run knowing the MAC holds the installer to its chip (Beken B4 too); not-the-installer counted only when nothing answered at 192.168.4.1 before the join, in a row; Espressif gives the same not-the-installer message; DeviceFinder sweeps the computer's private LANs (no VPN), capped /22; N1-N3; unnamed-stop NOT_YET cells name fw-liberator-q46. Unit 8223 OK. Emulator PASS: ESP8266 unnamed-stop and B4 outage; Beken B4 outage, N1 ownnet-given from sonoff and from the installer; ESP32 C3 outage and C3 ownnet-given. Unit-only: an Espressif/Beken run begun on the installer's own network with no address and no backup (no such start; q46). Possible follow-up: readout_device gives the installer the Wi-Fi without the chip check. Paused here at the maintainer's request; prep speed-up next, then review 8 and the proof.",
       "timestamp": "2026-12-10T19:56:20Z"
+    },
+    {
+      "text": "2026-12-10: readout reader's missing chip check filed as fw-liberator-voo (maintainer approved).",
+      "timestamp": "2026-12-10T21:36:21Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-10T19:56:20Z"
+  "updated_at": "2026-12-10T21:36:21Z"
 }
