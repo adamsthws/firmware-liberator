@@ -156,7 +156,7 @@ class BeginTests(Case):
         self.assertIn("firmware eWeLink offers", upload.NOTICE_TEXT)   # offers.py's, sent too
 
     def test_the_notice_is_said_once_where_reports_were_kept_before_it(self):
-        self.item("a" * 32)
+        self.item("a" * 32, made=dt.date.today().isoformat())   # begin keeps by today
         said = []
         with mock.patch.object(upload, "start_work", return_value=Work()), \
                 mock.patch.object(upload, "post", side_effect=OSError("down")), \
@@ -186,7 +186,7 @@ class BeginTests(Case):
         self.assertFalse(self.queue.exists(), "not even the notice")
 
     def test_any_kept_from_before_are_sent_as_it_begins(self):
-        self.item("a" * 32)
+        self.item("a" * 32, made=dt.date.today().isoformat())   # begin keeps by today
         with mock.patch.object(upload, "start_work", return_value=Work()), \
                 mock.patch.object(upload, "post", return_value={"accepted": ["a" * 32]}) as post, \
                 contextlib.redirect_stdout(io.StringIO()):
@@ -332,7 +332,7 @@ class ReadoutTests(Case):
         post.assert_not_called()
 
     def test_a_readout_says_the_notice_and_sends_those_kept_as_a_run_does(self):
-        self.item("c" * 32)
+        self.item("c" * 32, made=dt.date.today().isoformat())   # announce keeps by today
         with mock.patch.object(upload, "post", return_value={"accepted": ["c" * 32]}) as post, \
                 contextlib.redirect_stdout(io.StringIO()), mock.patch.object(upload.output, "tell") as told:
             upload.announce(SimpleNamespace(args=SimpleNamespace()))
