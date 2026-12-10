@@ -153,11 +153,15 @@
     {
       "text": "2026-12-10: fix round 4 done, tip ffe100563 (23 signed). B1: new run option --device-mac (run only, not with --device-ip); a named run takes only that device; unnamed and attended asks (CHOOSE, kind/name/MAC); unnamed and unattended stops, saying how to name it; colliding names never picked; --device-ip with nothing answering keeps the old stop. The fault suite passes --device-mac to every run but a readout. S1: kept identity walked over the device's runs and stored before the reset. S2: A5 reaches the installer where it is; kept identity on the installer counts. Nits fixed; commit messages corrected. A flaky test in this topic fixed (computer.sh Ctrl-C test inherited SIGINT ignored). Unit 8184 OK; emulator: named stopped-user2\u003esonoff converted, unnamed unattended stopped untouched, another MAC not taken. Review round 5 next.",
       "timestamp": "2026-12-10T13:30:02Z"
+    },
+    {
+      "text": "2026-12-10: review round 5 (Opus) on ffe100563: 1 bug ('convert another device' keeps --device-mac), 4 should-fix (--device-mac not enforced on a carried-on run, --run NAME or a shared-name pick; another device's eWeLink name reaches run.log before A1 registers it private; any network named like the installer (mover, Safeboot) taken for the installer by name alone; the ESP8266 suite names the device on every run, so the usual unnamed path is never run, and only in an ESP8266 override), 4 nits. Findings attached (grh-review-5.md). Fix round 5 next.",
+      "timestamp": "2026-12-10T13:37:47Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-10T13:30:02Z"
+  "updated_at": "2026-12-10T13:37:47Z"
 }
