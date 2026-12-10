@@ -875,16 +875,6 @@ def template_in_place(device: device.Device, template: str, hostname: str | None
             and isinstance(fallen, dict) and "0" in (fallen.get("Module2") or {}))
 
 
-
-
-
-
-
-
-
-
-
-
 def step_verify(ctx: Context) -> dict[str, Any]:
     """H1 - the four hashes, read back off the device itself."""
     manifest = load_manifest(ctx.manifest_path)
