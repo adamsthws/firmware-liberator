@@ -174,6 +174,10 @@
     {
       "text": "2026-12-10: review round 7 (Opus) on c2fcb3d12: 0 bugs, 5 should-fix (Espressif R1 and Beken N4 fetch Sonoff's firmware while joined when begun on the installer with no backup; sonoff-source runs never check the installer reached on its own network against the chosen chip, and Beken B4 does not refuse another chip; the not-the-installer count takes any port at 192.168.4.1 even unjoined and never resets; Espressif says --new where --new stops the same; DeviceFinder sweeps the default route's network, not the home LAN), 3 nits. Findings attached (grh-review-7.md). Fix round 7 next.",
       "timestamp": "2026-12-10T17:37:03Z"
+    },
+    {
+      "text": "2026-12-10 maintainer's decisions: --device-mac accepted as it stands; unnamed-stop for the ESP32 and Beken suites is follow-up fw-liberator-q46 (the NOT_YET cells should name it); the 'Directory not empty' flake keeps being logged on fw-liberator-nte, no issue of its own for now.",
+      "timestamp": "2026-12-10T17:53:51Z"
     }
   ],
   "priority": 2,
