@@ -207,11 +207,15 @@
     {
       "text": "2026-12-10: fix round 8 done, tip 952a4f5bc (25 signed). A copied start is unpacked beside its place, checked with the same unready() (saved_starts.at/looking_at), and put in place only if ready; refused copies named, --unpack exits non-zero. Spread bounded per step (STEP_LIMIT, PREP_LIMIT=MAKER_WAIT, GATHER_LIMIT; ssh ConnectTimeout/ServerAlive); a Failures record per machine; a given-up prep stopped by its own PID; ends 'failed on: HOST'. emulator_cap.holding removed (all makers use admitted). Packs carry their commit. Nits fixed. Unit 8279 OK. Spread over three VMs 761 s; an unpack failure and a prep killed mid-making on one VM each left the others' starts landed and named the failed machine. Review round 9 next.",
       "timestamp": "2026-12-10T23:35:06Z"
+    },
+    {
+      "text": "2026-12-10: review round 9 (Opus) on 952a4f5bc: no bugs; round 8's fixes hold. 4 should-fix: the starts option clash check runs only in the Espressif main; unpacking a start without the one made from it silently makes that one unready; a stopped unpack can leave a copy's journal beside the old folder; remote_tree run returns 255 on a network stall over ~60 s (new ssh keepalives) while its command runs on unwatched. 4 nits. Findings attached (grh-review-9.md). Fix round 9 next.",
+      "timestamp": "2026-12-10T23:41:44Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-10T23:35:06Z"
+  "updated_at": "2026-12-10T23:41:44Z"
 }
