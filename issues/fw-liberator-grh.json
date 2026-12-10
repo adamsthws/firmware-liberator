@@ -179,11 +179,15 @@
     {
       "text": "2026-12-10 maintainer's decisions: --device-mac accepted as it stands; unnamed-stop for the ESP32 and Beken suites is follow-up fw-liberator-q46 (the NOT_YET cells should name it); the 'Directory not empty' flake keeps being logged on fw-liberator-nte, no issue of its own for now.",
       "timestamp": "2026-12-10T17:53:51Z"
+    },
+    {
+      "text": "2026-12-10 maintainer's decision: make prep fast inside grh, next after fix round 7: each saved start's chain on its own instance in parallel (one emulator per core, the existing cap), and remote_tree.py prep spreading starts over the test VMs and gathering the saved starts into each tree (one chip per suite makes them portable). No further emulator-heavy rounds (review 8, proof) until prep is faster. Measured now: ESP8266 prep about 75-90 min serial on one instance (~14 starts, ~20 journal walks, 3-6 min each).",
+      "timestamp": "2026-12-10T18:54:42Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-10T18:00:07Z"
+  "updated_at": "2026-12-10T18:54:42Z"
 }
