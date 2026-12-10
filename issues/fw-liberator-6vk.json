@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-10T00:56:34Z",
+  "description": "A kind's own Tasmota settings (Kind.tasmota_options, added for the iFan02's SetOption1 1 under fw-liberator-xq7.13) are given at F4, as SwitchMode is (give_kind_settings in tools/autoflash/routes/esp8266/tasmota.py). Between W2 and F4 Tasmota runs with its defaults, SetOption1 off. On the iFan02 a second chip drives the key lines (GPIO0/9/10/14), and Tasmota issue #8996 reports it triggering WifiConfig 2 after a power cut; a key line held long enough would run Reset 1, which erases Rule3 and with it the kept Sonoff identity, and the Wi-Fi. Fix: carry the kind's options in the settings W1 writes, so Tasmota starts with them, and keep F4's check that they are in force. Done when: a kind's options are in force from Tasmota's first start, a unit test shows W1's settings record holding them, and the emulator check on the iFan02 shows SetOption1 on before F4. Needed before the iFan02 reaches Testers wanted.",
+  "id": "fw-liberator-6vk",
+  "labels": [
+    "tasmota"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "Tasmota starts with a kind's own settings (tasmota_options) from W1's settings, not from F4",
+  "type": "task",
+  "updated_at": "2026-12-10T00:56:34Z"
+}
