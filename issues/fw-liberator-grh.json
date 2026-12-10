@@ -169,11 +169,15 @@
     {
       "text": "2026-12-10: fix round 6 done, tip c2fcb3d12 (23 signed, on main 2d80b3c43). Simpler design taken: detection joins nothing; the route's first contact (installer.on_its_network) checks it is this tool's installer on the chosen chip MAC (installer_mac per family), notes the join, gives the Wi-Fi; else stops with nothing written. Internet steps before the join (ESP8266 installer\u003esonoff is A5 B4 R1 R2; A5 fetches first). said_cut_off keeps its class. B4/C3 refuse a chip other than --device-mac. Emulator found and fixed: ctrlc-once NOT-FIRED was this branch's (computer.sh shell as PID 1 ignored INT; the suite now signals the tool; main PASS, before fix NOT-FIRED, after PASS); DeviceFinder swept by MAC only with a device address. Unit 8216 OK. Possible follow-up: Espressif's write-back without a backup fetches again at write time (main, outside this topic).",
       "timestamp": "2026-12-10T17:26:39Z"
+    },
+    {
+      "text": "2026-12-10: review round 7 (Opus) on c2fcb3d12: 0 bugs, 5 should-fix (Espressif R1 and Beken N4 fetch Sonoff's firmware while joined when begun on the installer with no backup; sonoff-source runs never check the installer reached on its own network against the chosen chip, and Beken B4 does not refuse another chip; the not-the-installer count takes any port at 192.168.4.1 even unjoined and never resets; Espressif says --new where --new stops the same; DeviceFinder sweeps the default route's network, not the home LAN), 3 nits. Findings attached (grh-review-7.md). Fix round 7 next.",
+      "timestamp": "2026-12-10T17:37:03Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-10T17:26:39Z"
+  "updated_at": "2026-12-10T17:37:03Z"
 }
