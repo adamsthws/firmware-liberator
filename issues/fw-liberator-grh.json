@@ -195,11 +195,15 @@
     {
       "text": "2026-12-10: maintainer's go on the order: prep speed-up (build), review round 8 (covering round 7's fixes and the speed-up), fixes, proof, land.",
       "timestamp": "2026-12-10T21:38:57Z"
+    },
+    {
+      "text": "2026-12-10: fast prep built, tip 3896e1399 (25 signed, rebased onto main aabd9ddcf after another session rewrote main's unpushed history from Release 3.3.0; same commits under new hashes, e.g. c0n's tip is now a73edb569). saved_starts.make_chains runs a prep's chains side by side (dependent chains wait; failures named; at_once from *_WORKERS or cores; emulator_cap still counts all); starts --only/--groups/--pack/--unpack (unpack via put_in_place); remote_tree.py prep --with HOST spreads starts over machines and gathers them into every tree. ESP8266 recipe now records the stub CA's SHA-256 and the spread gives every tree one CA (a copied start trusting another CA would have gone unnoticed). Beken portable; Espressif not spread (per-machine CA, one eWeLink device), parallel only with --stub-cloud. ESP8266 prep: 75-90 min serial -\u003e 16.2 min on one VM -\u003e 12.6 min over three. Scenarios from gathered starts PASS on a machine that did not make them. Unit 8258 OK. Review round 8 next.",
+      "timestamp": "2026-12-10T22:48:59Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-10T21:38:57Z"
+  "updated_at": "2026-12-10T22:48:59Z"
 }
