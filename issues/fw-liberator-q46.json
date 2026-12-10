@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fw-liberator-grh"
+  ],
   "blocks": [],
   "created": "2026-12-10T17:53:51Z",
   "description": "Follow-up from fw-liberator-grh. The shared scenario \u003cstart\u003e\u003esonoff:start:unnamed-stop (runner.unnamed_scenario) starts on a device left on this tool's installer on its own network: an unnamed run must stop with nothing filed under the device (FAIL-NOT-STOPPED otherwise), then a run naming it with --device-mac must convert. Only the ESP8266 suite keeps such a start (stopped-user2); suite_coverage marks unnamed-stop NOT_YET for the ESP32 and Beken. Give each a saved start where the installer could not join the Wi-Fi and raised its own network, and run unnamed-stop from it. Done when: unnamed-stop passes in the Espressif and Beken suites and both cells are covered.",
