@@ -157,11 +157,15 @@
     {
       "text": "2026-12-10: review round 5 (Opus) on ffe100563: 1 bug ('convert another device' keeps --device-mac), 4 should-fix (--device-mac not enforced on a carried-on run, --run NAME or a shared-name pick; another device's eWeLink name reaches run.log before A1 registers it private; any network named like the installer (mover, Safeboot) taken for the installer by name alone; the ESP8266 suite names the device on every run, so the usual unnamed path is never run, and only in an ESP8266 override), 4 nits. Findings attached (grh-review-5.md). Fix round 5 next.",
       "timestamp": "2026-12-10T13:37:47Z"
+    },
+    {
+      "text": "2026-12-10: fix round 5 done, tip 2b46a5763 (23 signed, on main 03fa2b9f4). --device-mac held on every path (menu, --run refused for another device, next device clears it); eWeLink names registered private before display; an installer network taken only once it answers as this tool's installer (joins, helper_answers; else NOT_THE_INSTALLER, nothing done); named runs only via a shared runner option (Instance.named) for NAMED_STARTS, other scenarios unnamed; new shared scenario stopped-user2\u003esonoff:start:unnamed-stop; name judging accepts the own network's name on an own-network start. Lists 773/618/683/87. Unit 8199 OK. Emulator: named stopped-user2 converted; unnamed-stop PASS (after two harness fixes); sonoff\u003etasmota:B4:outage-15 PASS, sonoff\u003eopenbeken:B4:outage-15 PASS. Seen: N1:ctrlc-once NOT-FIRED on both the ESP8266 and Beken (ctrlc not seen) - for the proof to recheck. Review round 6 next.",
+      "timestamp": "2026-12-10T14:48:37Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-10T13:37:47Z"
+  "updated_at": "2026-12-10T14:48:37Z"
 }
