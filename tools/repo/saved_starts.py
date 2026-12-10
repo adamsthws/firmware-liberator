@@ -32,19 +32,23 @@ import contextlib
 import dataclasses
 import fcntl
 import hashlib
+import io
 import json
 import os
+import pathlib
 import re
 import shutil
+import subprocess
+import sys
+import tarfile
 import threading
 import time
-from collections.abc import Iterator
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from pathlib import Path
 from typing import IO
 
 from tools.autoflash import kinds, records
-from tools.repo import emulator_cap, scenario_times
+from tools.repo import cpu_load, emulator_cap, scenario_times
 
 SEPARATOR = "@"
 
@@ -139,8 +143,15 @@ REPORT_EVERY = 60.0
 # recover puts right.
 MAKING = ".making"
 OLD = ".old"
-# Written in a made start once it is whole: what tells recover a swap was under way.
+# Written in a made start once it is whole: names the files to go in with it (put_in_place).
 SEALED = ".sealed"
+# Written beside a device's starts once every start of a group put in place together (read; one, for a
+# making) is sealed, naming them: what tells recover a swap was under way. Written beside it first, then
+# renamed onto it, so that the group is sealed whole or not at all.
+GROUP_SEALED = ".making-{whose}.sealed"
+# Where, in a start copied from another tree (read), the files kept beside it (Needs.kept) wait to go in
+# with it: under its seal, or removed with it.
+KEPT_IN = ".kept"
 # How long a maker waits for room for its emulator (seconds) while it holds the
 # lock: the others' makers and batches wait for it meanwhile.
 ADMIT_WAIT = 1800.0
@@ -149,6 +160,7 @@ UNMADE = "not made"
 MADE_AGAIN = "made again, as asked"
 SOURCE_UNREADY = "made from {source}, which is made again"
 SOURCE_MOVED = "made from {source} as it was before that was made again"
+MID_SWAP = "left part way through being put in place, which the next making here finishes"
 REFUSED = ("Saved starting devices the scenarios begin from are not ready: {what}. "
            "Make them with: {commands}.")
 CANNOT = "{start} cannot be made on this computer: {why}. Make it where it can, with: {command}."
@@ -171,6 +183,31 @@ LOCKED: set[Path] = set()
 def say(line: str) -> None:
     """What a making, or a wait for one, says as it goes."""
     print(line, flush=True)
+
+
+# Where a start's folder, or a file kept beside it, is looked at while a copy
+# of it from another tree is checked (read): the copy's place, beside its own.
+LOOKED_AT: dict[Path, Path] = {}
+
+
+def at(path: Path) -> Path:
+    """Where the start's folder or kept file `path` is looked at: the copy's
+    place while a copy read from another tree is checked (read), so that it
+    is checked as one made here before it takes the place of what is there;
+    else `path` itself. Each suite's Needs.problems looks through it."""
+    return LOOKED_AT.get(path, path)
+
+
+@contextlib.contextmanager
+def looking_at(places: Mapping[Path, Path]) -> Iterator[None]:
+    """at() giving each of `places` (a start's folder or kept file, and
+    where its copy is) for as long as the block runs."""
+    LOOKED_AT.update(places)
+    try:
+        yield
+    finally:
+        for path in places:
+            LOOKED_AT.pop(path, None)
 
 
 def write_recipe(folder: Path, recipe: object) -> None:
@@ -223,13 +260,76 @@ def old_of(final: Path) -> Path:
     return final.with_name(final.name + OLD)
 
 
-def put_in_place(final: Path) -> None:
+def put_in_place(final: Path, kept: Mapping[Path, Path] | None = None) -> None:
     """The start made at making(final) in place of `final`, which goes only
-    now that the new one is whole. The new one is sealed first, so that a swap
-    stopped half way is finished, not lost (recover), and one whose second step
-    fails puts the old one back."""
+    now that the new one is whole, with each of `kept` (a file in the new one,
+    and the place beside it that it goes to: read). The new one is sealed
+    first, naming those, so that a swap stopped half way is finished, not lost
+    (recover), and one whose second step fails puts the old one back."""
+    seal(final, kept)
+    seal_group([final])
+    swap(final)
+    group_file(final.parent, whose_of(final)).unlink()
+
+
+def seal(final: Path, kept: Mapping[Path, Path] | None = None) -> None:
+    """The start made at making(final) sealed, naming each of `kept` (put_in_place): taken by recover
+    only once its group is (seal_group)."""
+    made = making(final)
+    moves = [[path.relative_to(made).as_posix(), str(place)] for path, place in (kept or {}).items()]
+    (made / SEALED).write_text(json.dumps(moves), encoding="utf-8")
+
+
+def whose_of(final: Path) -> str:
+    """The device whose start is at `final` (name)."""
+    return final.name.rpartition(SEPARATOR)[2]
+
+
+def group_file(saved: Path, whose: str) -> Path:
+    return saved / GROUP_SEALED.format(whose=whose)
+
+
+def seal_group(finals: list[Path]) -> None:
+    """The starts made at making() of each of `finals`, one device's, every one sealed (seal), sealed as a
+    group (GROUP_SEALED): the file written beside it and renamed onto it, so that a group stopped as it is
+    sealed is never part put in place (recover)."""
+    path = group_file(finals[0].parent, whose_of(finals[0]))
+    part = path.with_name(path.name + ".part")
+    part.write_text(json.dumps([final.name for final in finals]), encoding="utf-8")
+    os.replace(part, path)
+
+
+def committed(final: Path) -> bool:
+    """Whether the start made at making(final) is sealed, and its group too (seal_group): to be put in
+    place, by recover where it was stopped."""
+    try:
+        names = json.loads(group_file(final.parent, whose_of(final)).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(names, list) and final.name in names and sealed(making(final)) is not None
+
+
+def sealed(made: Path) -> list | None:
+    """The moves the seal of the start made at `made` names; None where it
+    has no seal it can read whole: it was never sealed, so nothing of it was
+    moved yet."""
+    try:
+        moves = json.loads((made / SEALED).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return moves if isinstance(moves, list) else None
+
+
+def swap(final: Path) -> None:
+    """The sealed start at making(final) put in place of `final`: the files
+    its seal names first, then the folder; each step that was done already
+    (recover) passed over."""
     made, old = making(final), old_of(final)
-    (made / SEALED).write_text("", encoding="utf-8")
+    for path, place in sealed(made) or []:
+        if (made / path).exists():
+            Path(place).parent.mkdir(parents=True, exist_ok=True)
+            os.replace(made / path, place)
+    shutil.rmtree(made / KEPT_IN, ignore_errors=True)
     if final.exists():
         shutil.rmtree(old, ignore_errors=True)
         os.replace(final, old)
@@ -245,14 +345,16 @@ def put_in_place(final: Path) -> None:
 
 def recover(saved: Path, whose: str) -> None:
     """What a making of `whose`'s starts that was killed left in `saved` put
-    right, under the exclusive lock on them: a start sealed and not yet in place
-    is put in place, one that was not whole is removed, and a start moved aside
-    for the swap and not replaced is moved back (else it is removed). Another
-    device's are left alone: its own maker, under its own lock, may be making
-    them now."""
+    right, under the exclusive lock on them: a start sealed, its group too
+    (committed), and not yet in place is put in place, with the files its seal
+    names; any other is removed, with those in it - one sealed in a group
+    that was not, whole, so that a group is put in place whole or not at all -
+    and a start moved aside for the swap and not replaced is moved back (else
+    it is removed). Another device's are left alone: its own
+    maker, under its own lock, may be making them now."""
     for made in sorted(saved.glob(f"*{SEPARATOR}{whose}{MAKING}")):
-        if (made / SEALED).exists():
-            put_in_place(final_of(made))
+        if committed(final_of(made)):
+            swap(final_of(made))
         else:
             shutil.rmtree(made, ignore_errors=True)
     for old in sorted(saved.glob(f"*{SEPARATOR}{whose}{OLD}")):
@@ -261,6 +363,9 @@ def recover(saved: Path, whose: str) -> None:
             shutil.rmtree(old, ignore_errors=True)
         else:
             os.replace(old, final)
+    group = group_file(saved, whose)
+    group.unlink(missing_ok=True)
+    group.with_name(group.name + ".part").unlink(missing_ok=True)
 
 
 def replace(final: Path, fill: Callable[[Path], None], recipe: object = None, source: Path | None = None) -> None:
@@ -370,6 +475,104 @@ def admitted(family: str, numbers, chip: str) -> Iterator[None]:
         timer.cancel()
 
 
+# -- making a prep's chains side by side -----------------------------------------
+# How often the wait for a prep's chains looks again (seconds): a chain ending
+# wakes it at once.
+CHAIN_POLL = 5.0
+AFTER_FAILED = "not run: it is made after {chain}, which failed"
+NOT_STARTED = "not run: the prep was stopped first"
+CHAINS_FAILED = "{failed} of {count} prep chains did not make their starts: {each}"
+
+
+@dataclasses.dataclass(frozen=True)
+class Chain:
+    """One chain of a prep: what `run(n)` makes on emulator instance n, from
+    a fresh device or a start saved already, made once each chain of `after`
+    (their names) has made its own; `name` says which start it makes, in
+    what prep says and in a failure."""
+    name: str
+    run: Callable[[int], None]
+    after: tuple[str, ...] = ()
+
+
+def at_once(setting: str, chip: str, most: int) -> int:
+    """How many emulators a prep runs its chains on at once: as many as the
+    suite's batch would (`setting`, its workers' count, where it is set),
+    else as many as the computer's cores hold (cpu_load), at most `most`
+    (its chains) and at least one. The computer's limit, which counts every
+    suite's emulators, still holds each back until it has room
+    (emulator_cap, through the chain's slot). SystemExit where the setting
+    is no whole number of one or more."""
+    given = os.environ.get(setting, "").strip()
+    if given and (not given.isdigit() or int(given) < 1):
+        raise SystemExit(f"{setting}={given!r}: a whole number of emulators, 1 or more, is wanted")
+    return max(1, min(most, int(given) if given else cpu_load.emulators_at_once(chip, most)))
+
+
+def make_chains(chains: list[Chain], numbers: list[int] | range, crew) -> None:
+    """Each of `chains` run on an instance of `numbers` (claimed already), as
+    many at once as there are numbers, in the order given as instances free:
+    a chain once every chain it is made after has made its start, and not at
+    all where one of those failed. A chain that fails (raises) is said at
+    once, and the others carry on; once every one has ended, SystemExit names
+    each that failed, and why. None starts once `crew` (the prep's or the
+    batch's workers) is told to stop. Each chain's own waits are bounded (its
+    runs', its emulator's, its wait for room: admitted), and this one waits
+    only for them. ValueError where there are chains and no instances to
+    run them on: none would ever begin."""
+    names = [chain.name for chain in chains]
+    if chains and not list(numbers):
+        raise ValueError(f"prep chains and no emulator instance to run them on: {names}")
+    if len(set(names)) != len(names):
+        raise ValueError(f"two prep chains of one name: {names}")
+    free, made, failed = list(numbers), set(), {}
+    pending, running = list(chains), set()
+    changed = threading.Condition()
+
+    def one(chain: Chain, n: int) -> None:
+        why = None
+        try:
+            chain.run(n)
+        except BaseException as exc:  # noqa: BLE001 - one chain's failure is said and kept, not the others'
+            why = str(exc) or repr(exc)
+        with changed:
+            running.discard(chain.name)
+            if why is None:
+                made.add(chain.name)
+            else:
+                failed[chain.name] = why
+                say(f"prep: {chain.name} failed: {why}")
+            free.append(n)
+            changed.notify_all()
+    threads = []
+    with changed:
+        while pending or running:
+            for chain in list(pending):
+                after = next((name for name in chain.after if name in failed), None)
+                if after is not None or not crew.going():
+                    pending.remove(chain)
+                    failed[chain.name] = AFTER_FAILED.format(chain=after) if after else NOT_STARTED
+                    say(f"prep: {chain.name} {failed[chain.name]}")
+            ready = [chain for chain in pending if all(name in made or name not in names for name in chain.after)]
+            if pending and not ready and not running:
+                raise ValueError(f"prep chains each made after another, in a ring: {[c.name for c in pending]}")
+            while ready and free:
+                chain, n = ready.pop(0), free.pop(0)
+                pending.remove(chain)
+                running.add(chain.name)
+                say(f"prep: {chain.name}, on instance {n}")
+                thread = threading.Thread(target=one, args=(chain, n), name=f"prep-{n}", daemon=True)
+                threads.append(thread)
+                thread.start()
+            if pending or running:
+                changed.wait(CHAIN_POLL)
+    for thread in threads:
+        thread.join()
+    if failed:
+        raise SystemExit(CHAINS_FAILED.format(failed=len(failed), count=len(chains),
+                                              each="; ".join(f"{name}: {why}" for name, why in failed.items())))
+
+
 def add_options(parser: argparse.ArgumentParser, *commands: str) -> None:
     """What every fault suite's `batch` and `starts` take of the saved starts,
     of those of `commands` the parser has: --no-prep (a batch refuses a start not
@@ -413,7 +616,8 @@ class Needs:
     makers: Mapping[str, Callable[[set[str]], None]]
     # The command that runs a maker for the device.
     command: Callable[[str], str]
-    # Of the starts given, those not made as this checkout makes them, each with why.
+    # Of the starts given, those not made as this checkout makes them, each with why: each start's folder and
+    # kept files looked at where at() says, so that a copy from another tree is checked where it is (read).
     problems: Callable[[set[str]], Mapping[str, str]]
     # Why a start, made by its maker, cannot be made on this computer, if so.
     cannot: Callable[[str, str], str | None] = lambda start, maker: None
@@ -422,6 +626,11 @@ class Needs:
     # Why no start can be ready yet, before the folders they are kept in can be told: None where
     # they can. Nothing is fetched to find out (a refusal that fetched would be no quick one).
     absent: Callable[[], str | None] = lambda: None
+    # The starts one run of a maker makes together, besides those `sources` ties (made_apart).
+    together: Callable[[], Iterable[set[str]]] = lambda: ()
+    # The files kept beside a start that it is not ready without (the ESP8266's route journals), in the
+    # folder `saved` is in: they go where it goes (pack).
+    kept: Callable[[str], list[Path]] = lambda start: []
 
 
 def said(left: Mapping[str, str], shown: Callable[[str], str] = str) -> str:
@@ -429,19 +638,24 @@ def said(left: Mapping[str, str], shown: Callable[[str], str] = str) -> str:
 
 
 def unready(needs: Needs, wanted: Mapping[str, str], again: bool = False) -> dict[str, str]:
-    """Each start of `wanted` that is not ready, with why: its flash missing,
-    named by needs.problems (looked at now, as a making changes what it says),
-    made from a start that is not ready, or that was made again since (both made
-    again with it); with `again`, every one."""
+    """Each start of `wanted` that is not ready, with why: left part way
+    through being put in place (MID_SWAP: sealed, its group too, and not yet
+    swapped, which a making's lock puts right first: recover), its flash missing, named by
+    needs.problems (looked at now, as a making changes what it says), made
+    from a start that is not ready, or that was made again since (both made
+    again with it); with `again`, every one. Each is looked at where at()
+    says: a copy being checked (read) where it is."""
     if again:
         return dict.fromkeys(wanted, MADE_AGAIN)
 
     def folder(start: str) -> Path:
-        return needs.saved / needs.name(start)
+        return at(needs.saved / needs.name(start))
     wrong = needs.problems(set(wanted))
     found = {}
     for start in wanted:
-        if not (folder(start) / "flash.bin").is_file():
+        if committed(needs.saved / needs.name(start)):
+            found[start] = MID_SWAP
+        elif not (folder(start) / "flash.bin").is_file():
             found[start] = UNMADE
         elif start in wrong:
             found[start] = wrong[start]
@@ -464,11 +678,45 @@ def refuse(needs: Needs, wanted: Mapping[str, str], left: Mapping[str, str], bui
         raise SystemExit(REFUSED.format(what=said(left, shown),
                                         commands="; ".join(sorted({needs.command(wanted[start]) for start in left}))))
     for start in left:
-        if why := needs.cannot(start, wanted[start]):
+        if left[start] != MID_SWAP and (why := needs.cannot(start, wanted[start])):
             raise SystemExit(CANNOT.format(start=shown(start), why=why, command=needs.command(wanted[start])))
 
 
-def ensure(needs: Needs, todo: list[dict], build: bool = True, again: bool = False, wait: float | None = None) -> None:
+def chosen(needs: Needs, wanted: Mapping[str, str], only: Iterable[str]) -> dict[str, str]:
+    """Of `wanted` (the starts a list needs, each with its maker), those of
+    `only` and every one they are made from (Needs.sources); every one where
+    `only` is empty. SystemExit names one of `only` that none needs."""
+    only = set(only)
+    if not only:
+        return dict(wanted)
+    if unknown := sorted(only - set(wanted)):
+        raise SystemExit(f"no scenario begins from {', '.join(unknown)}: the starts are {', '.join(wanted)}")
+    while more := {needs.sources[start] for start in only if start in needs.sources} - only:
+        only |= more
+    return {start: maker for start, maker in wanted.items() if start in only}
+
+
+def made_apart(needs: Needs, wanted: Mapping[str, str]) -> list[list[str]]:
+    """The starts of `wanted` in groups that are made apart: one made from
+    another (Needs.sources), or made with it by one run (Needs.together), in
+    the same, each group in the order of `wanted`, the groups in the order of
+    their first."""
+    group = {start: {start} for start in wanted}
+    ties = [{start, source} for start, source in needs.sources.items()] + [set(made) for made in needs.together()]
+    for tie in ties:
+        tie &= set(wanted)
+        joined = set().union(*(group[start] for start in tie)) if tie else set()
+        for start in joined:
+            group[start] = joined
+    found: list[list[str]] = []
+    for start in wanted:
+        if not any(start in each for each in found):
+            found.append([each for each in wanted if each in group[start]])
+    return found
+
+
+def ensure(needs: Needs, todo: list[dict], build: bool = True, again: bool = False, wait: float | None = None,
+           only: Iterable[str] = ()) -> None:
     """Every saved start the scenarios of `todo` begin from ready, made before
     anything runs from it (unready says when one is not). Where none is
     unready this is one look at needs.problems and a stat each. Else, with
@@ -489,8 +737,9 @@ def ensure(needs: Needs, todo: list[dict], build: bool = True, again: bool = Fal
     unready would be refused anyway, which is said at once. The makers take
     the slot of their emulator for the time they run only (admitted), not for
     the process's life (emulator_cap.hold): the batch's workers take slots for
-    the same instances after, and one held would count twice."""
-    wanted = needs.needed(todo)
+    the same instances after, and one held would count twice. `only`: of
+    those, these starts alone (chosen)."""
+    wanted = chosen(needs, needs.needed(todo), only)
     if not wanted:
         return
     for start, maker in wanted.items():
@@ -543,12 +792,241 @@ def ensure(needs: Needs, todo: list[dict], build: bool = True, again: bool = Fal
                 raise
 
 
-def starts(needs: Needs, scenarios: list[dict], ids_file: str | None, again: bool, check: bool) -> None:
+def starts(needs: Needs, scenarios: list[dict], ids_file: str | None, again: bool, check: bool,
+           only: Iterable[str] = (), groups: bool = False, pack: str | None = None, unpack: str | None = None) -> None:
     """The saved starts the scenarios of `ids_file` (every one of `scenarios`
-    without) begin from, made where not ready; `check`: only said, by refusing
-    where one is, and with no wait for a run making them."""
+    without) begin from, made where not ready, of `only` alone where it names
+    some (chosen); `check`: only said, by refusing where one is, and with no
+    wait for a run making them. Or: `groups`, those starts said in the
+    groups they are made apart in (made_apart), one a line; `pack`, those
+    that are ready written to that file, each group whole or not at all
+    (write); `unpack`, those of them that file holds put in place, each
+    group whole or not at all (read), SystemExit naming each group not taken,
+    and why (NOT_TAKEN): its starts here are left as they were."""
     every = {sc["id"]: sc for sc in scenarios}
     ids = [i for i in scenario_times.read_ids(ids_file) if i in every] if ids_file else list(every)
-    ensure(needs, [every[i] for i in ids], build=not check, again=again, wait=0 if check else None)
-    if check:
-        print("saved starts ready")
+    wanted = chosen(needs, needs.needed([every[i] for i in ids]), only)
+    if groups:
+        for group in made_apart(needs, wanted):
+            print(f"group: {' '.join(group)}")
+    elif pack:
+        with open(pack, "wb") as out:
+            sent = write(needs, wanted, out)
+        print(f"packed {len(sent)} saved starts: {', '.join(map(needs.name, sent)) or 'none'}")
+    elif unpack:
+        with open(unpack, "rb") as source:
+            got, refused = read(needs, wanted, source)
+        print(f"put in place {len(got)} saved starts: {', '.join(map(needs.name, got)) or 'none'}")
+        if refused:
+            raise SystemExit(NOT_TAKEN.format(what="; ".join(f"{' '.join(map(needs.name, group))} ({why})"
+                                                             for group, why in refused.items())))
+    else:
+        ensure(needs, [every[i] for i in ids], build=not check, again=again, wait=0 if check else None, only=only)
+        if check:
+            print("saved starts ready")
+
+
+# -- a tree's starts sent to another ---------------------------------------------
+# Of a start's tar (write): the commit it was packed at, first; each start's folder; and the files kept beside
+# it, by where they are from the folder its saved starts' folder is in.
+COMMIT_PART, SAVED_PART, KEPT_PART = "commit", "saved", "kept"
+NOT_SENT = "not sent, as each group of starts goes whole and these are not ready here: {what}"
+NOT_WHOLE = "its group is not ready whole"
+UNSAFE = "{name}: not a start's file this tree takes ({why}); nothing of it was put in place"
+OTHER_COMMIT = ("the starts were packed in a tree at {packed}, and this one is at {here}: a start is taken only by "
+                "a tree of the commit it was packed at, whose suite makes it the same; nothing was put in place")
+NO_COMMIT = "this tree's commit could not be told (git rev-parse HEAD in {root}): {why}"
+KEPT_OUTSIDE = ("{path} is kept beside a saved start, but is not under {base}: starts are packed and put in place "
+                "only with what is kept there. Leave the suite's results folder where it is by default, or set it "
+                "under {base}")
+NOT_TAKEN = "not put in place, each group whole or not at all (its starts here were left as they were): {what}"
+STALE = "taking them would leave {start} here, made from one of them, not ready"
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def commit() -> str:
+    """The commit this tree is at; SystemExit where git cannot tell it."""
+    done = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
+    if done.returncode or not done.stdout.strip():
+        raise SystemExit(NO_COMMIT.format(root=ROOT, why=done.stderr.strip() or f"exit {done.returncode}"))
+    return done.stdout.strip()
+
+
+def kept_name(path: Path, base: Path) -> str:
+    """Where a file kept beside a start is in its tar: its path from `base`;
+    SystemExit (KEPT_OUTSIDE) where it is not under it, as a suite's results
+    folder set elsewhere would put it."""
+    try:
+        return path.relative_to(base).as_posix()
+    except ValueError:
+        raise SystemExit(KEPT_OUTSIDE.format(path=path, base=base)) from None
+
+
+@contextlib.contextmanager
+def reading(needs: Needs) -> Iterator[None]:
+    """The lock on the device's starts held shared, as a batch holds it, so
+    no making rewrites them while they are read: waits MAKER_WAIT for a
+    making, then refuses (MAKING_SLOW)."""
+    needs.saved.mkdir(parents=True, exist_ok=True)
+    path = needs.saved / LOCK_FILE.format(whose=needs.whose())
+    with open(path, "a+", encoding="utf-8") as handle:
+        if not acquire(handle, fcntl.LOCK_SH, MAKER_WAIT, "another run is making the saved starts; waiting"):
+            raise SystemExit(MAKING_SLOW.format(lock=path))
+        yield
+
+
+def write(needs: Needs, wanted: Mapping[str, str], out: IO[bytes]) -> list[str]:
+    """The starts of `wanted` of each group made apart (made_apart) whose
+    every start is ready (unready), each its folder and the files kept
+    beside it (Needs.kept), written to `out` as a tar for read() in another
+    tree of the same commit, which it holds first (COMMIT_PART); the others
+    are said (NOT_SENT, on stderr) and left out, a group whole: a source
+    whose start made from it failed is not sent alone. Under the lock held
+    shared. Which were written."""
+    base = needs.saved.parent
+    kept = {start: [(path, kept_name(path, base)) for path in needs.kept(start)] for start in wanted}
+    made_at = commit().encode()
+    with reading(needs):
+        left = unready(needs, wanted)
+        for group in made_apart(needs, wanted):
+            if any(start in left for start in group):
+                left.update({start: NOT_WHOLE for start in group if start not in left})
+        if left:
+            print(NOT_SENT.format(what=said(left, needs.name)), file=sys.stderr, flush=True)
+        sent = [start for start in wanted if start not in left]
+        with tarfile.open(fileobj=out, mode="w|") as tar:
+            info = tarfile.TarInfo(COMMIT_PART)
+            info.size, info.mode = len(made_at), 0o644
+            tar.addfile(info, io.BytesIO(made_at))
+            for start in sent:
+                tar.add(needs.saved / needs.name(start), arcname=f"{SAVED_PART}/{needs.name(start)}")
+                for path, name in kept[start]:
+                    tar.add(path, arcname=f"{KEPT_PART}/{name}")
+    return sent
+
+
+def tied(needs: Needs, wanted: Mapping[str, str]) -> dict[str, None]:
+    """`wanted` and every start tied to another (Needs.sources, Needs.together): what
+    the groups a copy is taken by are made of, those of the starts here not asked
+    for too (read)."""
+    together = [start for made in needs.together() for start in sorted(made)]
+    return dict.fromkeys([*wanted, *needs.sources, *needs.sources.values(), *together])
+
+
+def group_problem(needs: Needs, group: list[str], copies: list[str], places: Mapping[Path, Path]) -> str | None:
+    """Why the copies of `copies`, unpacked at `places` (looking_at's), are
+    not to be taken, with what `group`'s other starts here would be after:
+    one of them not ready here, or a start of the group here that is ready
+    now and would not be (STALE); None where they are to be."""
+    before = unready(needs, dict.fromkeys(group))
+    with looking_at(places):
+        after = unready(needs, dict.fromkeys(group))
+    for start in copies:
+        if start in after:
+            return f"{needs.name(start)}: {after[start]}"
+    for start in group:
+        if start in after and start not in before:
+            return STALE.format(start=needs.name(start))
+    return None
+
+
+def read(needs: Needs, wanted: Mapping[str, str],
+         source: IO[bytes]) -> tuple[list[str], dict[tuple[str, ...], str]]:
+    """The starts write() wrote, read from `source` in a tree of the commit
+    they were packed at (else OTHER_COMMIT), each unpacked beside its place
+    (making(final)) with the files kept beside it (in it, under KEPT_IN),
+    every file and folder with its time in the tar, as a start made here
+    has its device's (its runs are ordered by them: runs.run_directories),
+    then taken a group at a time (made_apart, of the starts here tied to
+    them too: tied), whole or not at all: a group's copies only where each
+    is ready here, checked there as one made here would be (unready, looking
+    at the copies: at), and taking them leaves each start of the group here
+    that is ready, ready (else STALE). Those taken are sealed, every one, then
+    as one group (seal_group), then put in place, their kept files with them
+    (put_in_place); the others are removed,
+    with their kept files, and the group's starts here, and what is kept
+    beside them, left as they were. So a copy cut off part way, or one this
+    tree would not take for ready, is never taken for a start, nor is a
+    start here left unready by another's copy; one stopped part way is put
+    right by the next making's recover. Only the starts of `wanted` (by
+    their folders' names) and the files Needs.kept names of them are taken,
+    each a plain file or folder within its place: anything else refuses
+    (UNSAFE) and nothing is put in place. Under the lock held exclusive (a
+    batch reading them waits for it, as for a making). Which were put in
+    place, and each group not taken, with why."""
+    base = needs.saved.parent
+    folders = {needs.name(start): start for start in wanted}
+    kept = {kept_name(path, base): (start, path) for start in wanted for path in needs.kept(start)}
+    here = commit()
+    unpacked: list[str] = []
+    files: dict[str, dict[Path, Path]] = {}   # each start's kept files: where each goes, and where it waits
+    folder_times: list[tuple[Path, float]] = []   # each folder unpacked, with its time in the tar
+
+    def copy_of(folder: str) -> Path:
+        """Where the copy of the start kept in `folder` is unpacked: emptied first."""
+        made = making(needs.saved / folder)
+        if folder not in unpacked:
+            shutil.rmtree(made, ignore_errors=True)
+            unpacked.append(folder)
+        return made
+    with exclusive(needs.saved, needs.whose(), "received from another tree"):
+        try:
+            with tarfile.open(fileobj=source, mode="r|") as tar:
+                packed_at = None
+                for member in tar:
+                    parts = pathlib.PurePosixPath(member.name).parts
+                    if packed_at is None:
+                        if member.name != COMMIT_PART or not member.isfile():
+                            raise SystemExit(UNSAFE.format(name=member.name, why="no commit before it"))
+                        with tar.extractfile(member) as data:
+                            packed_at = data.read(100).decode(errors="replace").strip()
+                        if packed_at != here:
+                            raise SystemExit(OTHER_COMMIT.format(packed=packed_at[:12], here=here[:12]))
+                        continue
+                    why = ("not a plain file or folder" if not (member.isfile() or member.isdir())
+                           else "outside its place" if member.name.startswith("/") or ".." in parts else None)
+                    if why is None and parts[0] == SAVED_PART and len(parts) > 1 and parts[1] in folders:
+                        place = copy_of(parts[1]).joinpath(*parts[2:])
+                    elif why is None and parts[0] == KEPT_PART and "/".join(parts[1:]) in kept:
+                        start, final = kept["/".join(parts[1:])]
+                        place = copy_of(needs.name(start)).joinpath(KEPT_IN, *parts[1:])
+                        files.setdefault(start, {})[final] = place
+                    else:
+                        raise SystemExit(UNSAFE.format(name=member.name, why=why or "none of these starts'"))
+                    if member.isdir():
+                        place.mkdir(parents=True, exist_ok=True)
+                        folder_times.append((place, member.mtime))
+                        continue
+                    place.parent.mkdir(parents=True, exist_ok=True)
+                    with tar.extractfile(member) as data, open(place, "wb") as out:
+                        shutil.copyfileobj(data, out)
+                    os.chmod(place, member.mode & 0o755)
+                    os.utime(place, (member.mtime, member.mtime))
+            for place, mtime in reversed(folder_times):   # once filled, deepest first, as copytree leaves them
+                os.utime(place, (mtime, mtime))
+            got = [folders[folder] for folder in unpacked]
+            taken: list[str] = []
+            refused: dict[tuple[str, ...], str] = {}
+            for group in made_apart(needs, tied(needs, wanted)):
+                copies = [start for start in group if start in got]
+                places = {place: where for start in copies for place, where in
+                          [(needs.saved / needs.name(start), making(needs.saved / needs.name(start))),
+                           *files.get(start, {}).items()]}
+                if not copies:
+                    continue
+                if why := group_problem(needs, group, copies, places):
+                    refused[tuple(group)] = why
+                else:
+                    taken += copies
+            for start in taken:   # every one sealed, then the group, before any is swapped
+                seal(needs.saved / needs.name(start), {place: final for final, place in files.get(start, {}).items()})
+            if taken:
+                seal_group([needs.saved / needs.name(start) for start in taken])
+            for start in taken:
+                swap(needs.saved / needs.name(start))
+            group_file(needs.saved, needs.whose()).unlink(missing_ok=True)
+        finally:
+            for folder in unpacked:
+                if not committed(needs.saved / folder):   # else recover puts it in place
+                    shutil.rmtree(making(needs.saved / folder), ignore_errors=True)
+    return [start for start in wanted if start in taken], refused

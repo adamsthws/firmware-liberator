@@ -3,10 +3,12 @@
 import argparse
 import dataclasses
 import fcntl
+import io
 import os
 import shutil
 import struct
 import subprocess
+import tarfile
 import tempfile
 import threading
 import time
@@ -14,7 +16,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tools.autoflash import kinds, records
+from tools.autoflash import kinds, records, runs
 from tools.beken.emulator import fault_suite as beken_suite
 from tools.beken.emulator import attended_engine as beken_engine
 from tools.espressif.emulator import attended_engine as espressif_engine
@@ -518,7 +520,8 @@ class CrashTests(unittest.TestCase):
         folder.mkdir()
         (folder / "flash.bin").write_text(text, encoding="utf-8")
         if sealed:
-            (folder / saved_starts.SEALED).write_text("", encoding="utf-8")
+            (folder / saved_starts.SEALED).write_text("[]", encoding="utf-8")
+            saved_starts.seal_group([saved_starts.final_of(folder)])
 
     def test_a_kill_after_the_old_one_was_moved_aside_finishes_the_swap_from_the_sealed_new_one(self):
         self.start(saved_starts.old_of(self.final), "old")
@@ -582,11 +585,36 @@ class CrashTests(unittest.TestCase):
         real = os.replace
 
         def replace(source, destination):
-            seen.append((Path(source).name, (saved_starts.making(self.final) / saved_starts.SEALED).exists()))
+            if Path(source) in (self.final, saved_starts.making(self.final)):
+                seen.append(saved_starts.committed(self.final))
             return real(source, destination)
         with mock.patch.object(saved_starts.os, "replace", side_effect=replace):
             saved_starts.put_in_place(self.final)
-        self.assertTrue(seen[0][1], "sealed before the first rename")
+        self.assertEqual(seen, [True, True], "sealed, its group too, before either folder moves")
+        self.assertEqual(sorted(path.name for path in self.saved.iterdir()), [self.final.name])
+
+    def test_a_sealed_start_whose_group_was_never_sealed_is_removed_not_put_in_place(self):
+        """Its group cut off part way through being sealed (read): none of it is taken, so neither is this."""
+        self.start(self.final, "ready")
+        self.start(saved_starts.making(self.final), "new")
+        (saved_starts.making(self.final) / saved_starts.SEALED).write_text("[]", encoding="utf-8")
+        saved_starts.seal_group([self.saved / "other@dev"])
+        saved_starts.recover(self.saved, "dev")
+        self.assertEqual((self.final / "flash.bin").read_text(encoding="utf-8"), "ready")
+        self.assertEqual(sorted(path.name for path in self.saved.iterdir()), [self.final.name])
+
+    def test_a_seal_cut_off_as_it_is_written_is_no_seal_and_the_start_there_is_left(self):
+        """Stopped between the seal's open and its write, or part way through it (a full disk): no seal is
+        there whole, so recover removes the copy rather than take it for one sealed with no moves."""
+        for written in ("", '[["kept/a.jou'):
+            with self.subTest(written=written):
+                self.start(self.final, "ready")
+                self.start(saved_starts.making(self.final), "new")
+                (saved_starts.making(self.final) / saved_starts.SEALED).write_text(written, encoding="utf-8")
+                saved_starts.recover(self.saved, "dev")
+                self.assertEqual((self.final / "flash.bin").read_text(encoding="utf-8"), "ready")
+                self.assertEqual(sorted(path.name for path in self.saved.iterdir()), [self.final.name])
+                shutil.rmtree(self.final)
 
 
 class ExclusiveTests(unittest.TestCase):
@@ -780,6 +808,592 @@ class OfKindTests(unittest.TestCase):
             found = saved_starts.of_kind(Path(saved), "stub-suite-esphome", kinds.SONOFF_S60)
         self.assertEqual([path.name for path in found],
                          ["stub-suite-esphome@sonoff-s60-2df0", "stub-suite-esphome@sonoff-s60-2df1"])
+
+
+class Going:
+    """A prep's workers, as make_chains asks them: going until stop()."""
+
+    def __init__(self):
+        self.on = True
+
+    def going(self):
+        return self.on
+
+
+class ChainTests(unittest.TestCase):
+    """make_chains: a prep's chains side by side, each on an instance of its own."""
+
+    def setUp(self):
+        self.said = []
+        for patch in (mock.patch.object(saved_starts, "say", self.said.append),
+                      mock.patch.object(saved_starts, "CHAIN_POLL", 0.01)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.lock = threading.Lock()
+        self.running, self.most, self.log = set(), 0, []
+
+    def chain(self, name, after=(), fails=None, hold=0.05):
+        def run(n):
+            with self.lock:
+                self.assertNotIn(n, {m for _, m in self.running}, "one instance, one chain at a time")
+                self.running.add((name, n))
+                self.most = max(self.most, len(self.running))
+                self.log.append(("began", name, n))
+            time.sleep(hold)
+            with self.lock:
+                self.running.discard((name, n))
+                self.log.append(("ended", name, n))
+            if fails:
+                raise SystemExit(fails)
+        return saved_starts.Chain(name, run, tuple(after))
+
+    def test_as_many_run_at_once_as_there_are_instances_each_on_its_own(self):
+        saved_starts.make_chains([self.chain(f"c{i}") for i in range(7)], [81, 82, 83], Going())
+        self.assertEqual(self.most, 3)
+        self.assertEqual({n for _, _, n in self.log}, {81, 82, 83})
+        self.assertEqual(len([entry for entry in self.log if entry[0] == "ended"]), 7)
+
+    def test_a_chain_made_after_another_begins_once_that_one_has_ended(self):
+        chains = [self.chain("live", after=["base"], hold=0.01), self.chain("base", hold=0.1), self.chain("other")]
+        saved_starts.make_chains(chains, [1, 2, 3], Going())
+        ended = next(i for i, entry in enumerate(self.log) if entry[:2] == ("ended", "base"))
+        began = next(i for i, entry in enumerate(self.log) if entry[:2] == ("began", "live"))
+        self.assertLess(ended, began)
+
+    def test_a_chain_that_fails_is_named_with_why_the_others_finish_and_what_comes_after_it_does_not_run(self):
+        chains = [self.chain("bad", fails="the device did not come online"), self.chain("after-bad", after=["bad"]),
+                  self.chain("good")]
+        with self.assertRaises(SystemExit) as failed:
+            saved_starts.make_chains(chains, [1, 2], Going())
+        said = str(failed.exception)
+        self.assertIn("2 of 3 prep chains", said)
+        self.assertIn("bad: the device did not come online", said)
+        self.assertIn("after-bad: not run: it is made after bad, which failed", said)
+        self.assertIn(("ended", "good"), [entry[:2] for entry in self.log])
+        self.assertNotIn("after-bad", [entry[1] for entry in self.log])
+        self.assertIn("prep: bad failed: the device did not come online", self.said, "said at once, too")
+
+    def test_any_error_of_a_chain_is_its_failure_not_the_preps_death(self):
+        def broken(n):
+            raise FileNotFoundError("no flash.journal")
+        with self.assertRaisesRegex(SystemExit, "1 of 2 .*broken: no flash.journal"):
+            saved_starts.make_chains([saved_starts.Chain("broken", broken), self.chain("good")], [1], Going())
+        self.assertIn(("ended", "good"), [entry[:2] for entry in self.log])
+
+    def test_none_begins_once_the_prep_is_told_to_stop(self):
+        crew = Going()
+
+        def stopping(n):
+            crew.on = False
+        with self.assertRaisesRegex(SystemExit, "later: not run: the prep was stopped first"):
+            saved_starts.make_chains([saved_starts.Chain("first", stopping), self.chain("later")], [1], crew)
+        self.assertEqual(self.log, [])
+
+    def test_chains_in_a_ring_or_of_one_name_are_refused(self):
+        with self.assertRaisesRegex(ValueError, "ring"):
+            saved_starts.make_chains([self.chain("a", after=["b"]), self.chain("b", after=["a"])], [1], Going())
+        with self.assertRaises(ValueError):
+            saved_starts.make_chains([self.chain("a"), self.chain("a")], [1], Going())
+
+    def test_a_chain_made_after_one_this_prep_does_not_make_does_not_wait_for_it(self):
+        saved_starts.make_chains([self.chain("live", after=["made-before"])], [1], Going())
+        self.assertEqual([entry[:2] for entry in self.log], [("began", "live"), ("ended", "live")])
+
+    def test_how_many_at_once_is_the_suites_setting_or_the_cores_at_most_its_chains(self):
+        with mock.patch.dict(os.environ, {"MADE_UP_WORKERS": "3"}):
+            self.assertEqual(saved_starts.at_once("MADE_UP_WORKERS", "esp8266", 14), 3)
+            self.assertEqual(saved_starts.at_once("MADE_UP_WORKERS", "esp8266", 2), 2)
+        with mock.patch.dict(os.environ, {"MADE_UP_WORKERS": ""}), \
+                mock.patch.object(saved_starts.cpu_load, "computer_cores", return_value=8):
+            self.assertEqual(saved_starts.at_once("MADE_UP_WORKERS", "esp8266", 14), 8)
+            self.assertEqual(saved_starts.at_once("MADE_UP_WORKERS", "esp32", 14), 4)
+            self.assertEqual(saved_starts.at_once("MADE_UP_WORKERS", "esp8266", 0), 1)
+
+    def test_a_workers_setting_that_is_no_whole_number_is_refused_naming_it(self):
+        for given in ("x", "0", "-2", "1.5"):
+            with self.subTest(given=given), mock.patch.dict(os.environ, {"MADE_UP_WORKERS": given}), \
+                    self.assertRaisesRegex(SystemExit, f"MADE_UP_WORKERS='{given}': a whole number"):
+                saved_starts.at_once("MADE_UP_WORKERS", "esp8266", 14)
+
+    def test_chains_and_no_instance_to_run_them_on_are_refused_not_waited_on_for_ever(self):
+        raised = []
+
+        def making():
+            try:
+                saved_starts.make_chains([self.chain("a")], [], Going())
+            except ValueError as exc:
+                raised.append(exc)
+        thread = threading.Thread(target=making, daemon=True)
+        thread.start()
+        thread.join(2)
+        self.assertFalse(thread.is_alive(), "still waiting")
+        self.assertEqual(len(raised), 1)
+        saved_starts.make_chains([], [], Going())   # nothing to make: nothing to run it on
+
+
+class SpreadTests(unittest.TestCase):
+    """What a prep spread over machines asks of a tree: its starts' groups, some of them, packed and unpacked."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.addCleanup(lambda: [saved_starts.HELD.pop(path).close() for path in list(saved_starts.HELD)])
+        for patch in (mock.patch.object(saved_starts, "POLL", 0.01), mock.patch("builtins.print")):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def needs(self, tree, stale=(), recipe=None, **more):
+        """A tree's Needs: starts a, b (made from a), c, d (made with c by one run), e; each with a journal beside it.
+        With a `recipe`, a start is ready only where it was made with it, as each suite looks at its own: through
+        at(), with its journal, which must say "program" (a suite's walk)."""
+        saved = self.root / tree / "saved"
+
+        def kept(start):
+            return [saved.parent / "suite/journals" / f"{start}.journal"]
+
+        def problems(starts):
+            found = {start: "stale" for start in starts if start in stale}
+            for start in starts:
+                if recipe is not None and (why := saved_starts.recipe_problem(saved_starts.at(saved / f"{start}@dev"),
+                                                                              recipe)):
+                    found.setdefault(start, why)
+                journal = saved_starts.at(kept(start)[0])
+                if recipe is not None and "program" not in (journal.read_text(encoding="utf-8")
+                                                            if journal.exists() else ""):
+                    found.setdefault(start, "its journal does not walk")
+            return found
+        return saved_starts.Needs(
+            saved, lambda: "dev", lambda todo: {start: "prep" for start in "abcde"}, lambda start: f"{start}@dev",
+            {"prep": lambda starts: None}, "make {}".format, problems, sources={"b": "a"},
+            together=lambda: [{"c", "d"}], kept=more.pop("kept", kept), **more)
+
+    def make(self, needs, start, flash=b"made", recipe=None, journal="program"):
+        def fill(path):
+            path.mkdir(parents=True)
+            (path / "flash.bin").write_bytes(flash)
+            (path / "work/captures").mkdir(parents=True)
+            (path / "work/captures/run.log").write_text("a run", encoding="utf-8")
+        saved_starts.replace(needs.saved / f"{start}@dev", fill, recipe,
+                             source=needs.saved / f"{needs.sources[start]}@dev" if start in needs.sources else None)
+        kept = needs.kept(start)[0]
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        kept.write_text(f"#1 {journal} 0x0 {start}", encoding="utf-8")
+
+    def test_starts_are_grouped_by_what_each_is_made_from_and_with(self):
+        needs = self.needs("one")
+        self.assertEqual(saved_starts.made_apart(needs, needs.needed([])), [["a", "b"], ["c", "d"], ["e"]])
+
+    def test_only_takes_the_starts_named_and_those_they_are_made_from(self):
+        needs = self.needs("one")
+        self.assertEqual(list(saved_starts.chosen(needs, needs.needed([]), ["b", "e"])), ["a", "b", "e"])
+        self.assertEqual(list(saved_starts.chosen(needs, needs.needed([]), [])), list("abcde"))
+        with self.assertRaisesRegex(SystemExit, "no scenario begins from x"):
+            saved_starts.chosen(needs, needs.needed([]), ["x"])
+
+    def test_a_start_packed_in_one_tree_is_put_in_place_whole_in_another_with_what_is_kept_beside_it(self):
+        one, two = self.needs("one"), self.needs("two")
+        for start in "ab":
+            self.make(one, start)
+        packed = self.root / "starts.tar"
+        with open(packed, "wb") as out:
+            self.assertEqual(saved_starts.write(one, {"a": "prep", "b": "prep", "c": "prep"}, out), ["a", "b"],
+                             "c, not made, is not sent")
+        with open(packed, "rb") as source:
+            self.assertEqual(saved_starts.read(two, two.needed([]), source), (["a", "b"], {}))
+        for start in "ab":
+            for name in ("flash.bin", "work/captures/run.log", saved_starts.SOURCE_FILE):
+                if name != saved_starts.SOURCE_FILE or start == "b":
+                    self.assertEqual((two.saved / f"{start}@dev" / name).read_bytes(),
+                                     (one.saved / f"{start}@dev" / name).read_bytes())
+            self.assertEqual(two.kept(start)[0].read_text(encoding="utf-8"), f"#1 program 0x0 {start}")
+        self.assertEqual(saved_starts.unready(two, {"a": "prep", "b": "prep"}), {}, "ready as if made there")
+        self.assertEqual(sorted(path.name for path in two.saved.iterdir() if not path.name.startswith(".")),
+                         ["a@dev", "b@dev"], "nothing left half way")
+
+    def test_a_copy_keeps_each_files_and_folders_time_so_its_runs_are_in_the_same_order(self):
+        """runs.run_directories orders a device's runs by when each last wrote its state: a copy unpacked with
+        every file's time 'now' took the wrong run for the latest (left_on_esphome)."""
+        one, two = self.needs("one"), self.needs("two")
+        self.make(one, "a")
+        runs_at = one.saved / f"a@dev/work/captures/devices/{MAC.replace(':', '')}/{records.RUNS}"
+        # The first run by name wrote last, so neither the tar's order nor the names give the latest.
+        for name, when in (("run-1", 1_700_000_200.25), ("run-2", 1_700_000_100.5)):
+            (runs_at / name).mkdir(parents=True)
+            (runs_at / name / "autoflash-state.json").write_text("{}", encoding="utf-8")
+            os.utime(runs_at / name / "autoflash-state.json", (when, when))
+            os.utime(runs_at / name, (when + 1, when + 1))
+        os.utime(one.kept("a")[0], (1_700_000_300, 1_700_000_300))
+
+        def times(needs):
+            folder = needs.saved / "a@dev"
+            return ({path.relative_to(folder).as_posix(): path.stat().st_mtime for path in folder.rglob("*")},
+                    needs.kept("a")[0].stat().st_mtime)
+
+        def latest_first(needs):
+            with mock.patch.object(records, "CAPTURES", needs.saved / "a@dev/work/captures"):
+                return [path.name for path in reversed(runs.run_directories())]
+        packed = self.root / "starts.tar"
+        with open(packed, "wb") as out:
+            saved_starts.write(one, {"a": "prep"}, out)
+        time.sleep(0.05)   # so that a time not kept shows
+        with open(packed, "rb") as source:
+            self.assertEqual(saved_starts.read(two, {"a": "prep"}, source), (["a"], {}))
+        self.assertEqual(times(two), times(one))
+        self.assertEqual(latest_first(one), ["run-1", "run-2"])
+        self.assertEqual(latest_first(two), latest_first(one))
+
+    def test_a_copy_made_from_another_flash_than_the_trees_is_not_taken_and_the_trees_own_is_left(self):
+        """made-from.sha256 holds for a copy: one whose base in this tree differs is not ready, so not taken."""
+        one, two = self.needs("one"), self.needs("two")
+        for start in "ab":
+            self.make(one, start)
+        packed = self.root / "starts.tar"
+        with open(packed, "wb") as out:
+            saved_starts.write(one, {"b": "prep"}, out)
+        self.make(two, "a", flash=b"made otherwise")
+        self.make(two, "b", flash=b"made here")
+        with open(packed, "rb") as source:
+            taken, refused = saved_starts.read(two, {"b": "prep"}, source)
+        self.assertEqual((taken, list(refused)), ([], [("b", "a")]))
+        self.assertIn("b@dev: made from a@dev", refused[("b", "a")])
+        self.assertEqual((two.saved / "b@dev/flash.bin").read_bytes(), b"made here")
+        self.assertEqual(saved_starts.unready(two, {"a": "prep", "b": "prep"}), {})
+
+    def test_a_copy_not_ready_here_is_checked_before_it_takes_any_place_and_the_ready_start_is_left(self):
+        """Another recipe (another CA), or a journal that does not walk here: the copy is refused where it was
+        unpacked, the start here and its journal are left as they were, and starts --unpack exits non-zero
+        naming it and why; a copy ready here beside it is taken."""
+        one, two = self.needs("one"), self.needs("two", recipe="this-ca")
+        self.make(one, "c", recipe="other-ca")
+        self.make(one, "e", recipe="this-ca")
+        self.make(two, "c", flash=b"ready here", recipe="this-ca", journal="program here")
+        packed = self.root / "starts.tar"
+        with open(packed, "wb") as out:
+            self.assertEqual(saved_starts.write(one, {"c": "prep", "e": "prep"}, out), ["c", "e"])
+        with open(packed, "rb") as source:
+            taken, refused = saved_starts.read(two, {"c": "prep", "e": "prep"}, source)
+        self.assertEqual(taken, ["e"])
+        self.assertEqual(list(refused), [("c", "d")], "named by its group: c and d are made by one run")
+        self.assertIn("c@dev: made with other firmware", refused[("c", "d")])
+        self.assertEqual((two.saved / "c@dev/flash.bin").read_bytes(), b"ready here")
+        self.assertEqual(two.kept("c")[0].read_text(encoding="utf-8"), "#1 program here 0x0 c")
+        self.assertEqual(saved_starts.unready(two, {"c": "prep", "e": "prep"}), {})
+        self.assertEqual(sorted(path.name for path in two.saved.iterdir() if not path.name.startswith(".")),
+                         ["c@dev", "e@dev"], "no copy left beside them")
+        self.assertEqual(sorted(path.name for path in two.kept("c")[0].parent.iterdir()),
+                         ["c.journal", "e.journal"])
+        with mock.patch("builtins.print"), \
+                self.assertRaisesRegex(SystemExit, "not put in place.*c@dev .*other firmware"):
+            saved_starts.starts(two, [], None, False, False, only=["c", "e"], unpack=str(packed))
+        self.assertEqual((two.saved / "c@dev/flash.bin").read_bytes(), b"ready here")
+
+    def test_a_copy_whose_journal_does_not_walk_here_is_not_taken(self):
+        one, two = self.needs("one", recipe="this-ca"), self.needs("two", recipe="this-ca")
+        self.make(one, "e", recipe="this-ca")
+        packed = self.root / "starts.tar"
+        with open(packed, "wb") as out:
+            saved_starts.write(one, {"e": "prep"}, out)
+        rewritten = io.BytesIO()   # the same start, its journal one this tree's walk does not hold
+        with tarfile.open(packed) as tar, tarfile.open(fileobj=rewritten, mode="w") as out:
+            for member in tar:
+                data = tar.extractfile(member).read() if member.isfile() else None
+                if member.name.endswith("e.journal"):
+                    data = b"#1 erase 0x0 e"
+                    member.size = len(data)
+                out.addfile(member, io.BytesIO(data) if data is not None else None)
+        rewritten.seek(0)
+        self.assertEqual(saved_starts.read(two, {"e": "prep"}, rewritten),
+                         ([], {("e",): "e@dev: its journal does not walk"}))
+        self.assertFalse((two.saved / "e@dev").exists())
+        self.assertFalse(two.kept("e")[0].exists())
+
+    def test_starts_packed_at_another_commit_are_refused_and_nothing_put_in_place(self):
+        one, two = self.needs("one"), self.needs("two")
+        self.make(one, "e")
+        packed = self.root / "starts.tar"
+        with open(packed, "wb") as out, mock.patch.object(saved_starts, "commit", return_value="c0ffee" * 6):
+            saved_starts.write(one, {"e": "prep"}, out)
+        with open(packed, "rb") as source, mock.patch.object(saved_starts, "commit", return_value="beef" * 10), \
+                self.assertRaisesRegex(SystemExit, "packed in a tree at c0ffeec0ffee, and this one is at beefbeef"):
+            saved_starts.read(two, {"e": "prep"}, source)
+        self.assertFalse((two.saved / "e@dev").exists())
+        self.assertFalse(saved_starts.making(two.saved / "e@dev").exists())
+
+    def test_files_kept_outside_the_saved_starts_folder_are_refused_with_why(self):
+        outside = self.root / "elsewhere/e.journal"
+        one = self.needs("one", kept=lambda start: [outside])
+        one.saved.mkdir(parents=True)
+        for call in (lambda: saved_starts.write(one, {"e": "prep"}, io.BytesIO()),
+                     lambda: saved_starts.read(one, {"e": "prep"}, io.BytesIO())):
+            with self.subTest(), self.assertRaisesRegex(SystemExit, f"{outside} is kept beside a saved start, but "
+                                                                     f"is not under {one.saved.parent}"):
+                call()
+
+    def test_a_copy_cut_off_part_way_puts_nothing_in_place_and_leaves_the_start_there(self):
+        one, two = self.needs("one"), self.needs("two")
+        self.make(one, "a", flash=b"new" * 100000)
+        self.make(two, "a", flash=b"old")
+        packed = self.root / "starts.tar"
+        with open(packed, "wb") as out:
+            saved_starts.write(one, {"a": "prep"}, out)
+        cut = packed.read_bytes()[:150000]
+        with self.assertRaises(tarfile.ReadError):
+            saved_starts.read(two, {"a": "prep"}, io.BytesIO(cut))
+        self.assertEqual((two.saved / "a@dev/flash.bin").read_bytes(), b"old")
+        self.assertFalse(saved_starts.making(two.saved / "a@dev").exists())
+
+    def test_a_source_whose_taking_would_leave_a_ready_start_here_made_from_it_unready_is_refused_naming_it(self):
+        """A pack of a alone (as --only a packs it), into a tree with a and b ready: a is not taken, as b
+        here, made from a here, would be left unready; nothing here changes, and starts --unpack exits
+        non-zero naming the group."""
+        one, two = self.needs("one"), self.needs("two")
+        self.make(one, "a", flash=b"made in one")
+        self.make(two, "a", flash=b"made in two")
+        self.make(two, "b")
+        packed = self.root / "starts.tar"
+        with open(packed, "wb") as out:
+            self.assertEqual(saved_starts.write(one, {"a": "prep"}, out), ["a"])
+        with open(packed, "rb") as source:
+            taken, refused = saved_starts.read(two, two.needed([]), source)
+        self.assertEqual((taken, list(refused)), ([], [("a", "b")]))
+        self.assertIn("taking them would leave b@dev here, made from one of them, not ready", refused[("a", "b")])
+        self.assertEqual((two.saved / "a@dev/flash.bin").read_bytes(), b"made in two")
+        self.assertEqual(saved_starts.unready(two, {"a": "prep", "b": "prep"}), {})
+        with self.assertRaisesRegex(SystemExit, "not put in place, each group whole .*a@dev b@dev .*b@dev here"):
+            saved_starts.starts(two, [], None, False, False, unpack=str(packed))
+        self.assertEqual(saved_starts.unready(two, {"a": "prep", "b": "prep"}), {})
+        fresh = self.needs("three")   # where no b is ready, a is taken
+        with open(packed, "rb") as source:
+            self.assertEqual(saved_starts.read(fresh, fresh.needed([]), source), (["a"], {}))
+
+    def test_a_group_one_of_whose_copies_is_not_ready_here_is_not_taken_and_its_starts_here_stay_ready(self):
+        """a and b (made from a) both packed, b's copy not ready here (its journal does not walk): a's copy
+        would be ready, but taking it alone would leave b here unready, so neither is taken."""
+        one, two = self.needs("one"), self.needs("two", recipe={"v": 1})
+        self.make(one, "a", flash=b"one a", recipe={"v": 1})
+        self.make(one, "b", flash=b"one b", recipe={"v": 1}, journal="garbage")
+        self.make(two, "a", flash=b"two a", recipe={"v": 1})
+        self.make(two, "b", flash=b"two b", recipe={"v": 1})
+        packed = self.root / "starts.tar"
+        with open(packed, "wb") as out:
+            self.assertEqual(saved_starts.write(one, {"a": "prep", "b": "prep"}, out), ["a", "b"])
+        with open(packed, "rb") as source:
+            self.assertEqual(saved_starts.read(two, two.needed([]), source),
+                             ([], {("a", "b"): "b@dev: its journal does not walk"}))
+        self.assertEqual(saved_starts.unready(two, {"a": "prep", "b": "prep"}), {})
+        self.assertEqual((two.saved / "a@dev/flash.bin").read_bytes(), b"two a")
+
+    def test_a_group_not_ready_whole_is_not_packed_so_no_tree_is_given_a_source_alone(self):
+        """A machine whose b failed packs neither a nor b: every other tree is then left as it was, and
+        none refuses (and is named for) a lone a."""
+        one = self.needs("one")
+        self.make(one, "a")
+        self.make(one, "e")
+        packed = self.root / "starts.tar"
+        with open(packed, "wb") as out, mock.patch("builtins.print") as said:
+            self.assertEqual(saved_starts.write(one, {"a": "prep", "b": "prep", "e": "prep"}, out), ["e"])
+        self.assertIn("b@dev (not made), a@dev (its group is not ready whole)", said.call_args.args[0])
+
+    def left_over(self, needs):
+        """What a copy left beside the starts and their kept files: none of it is a start's or its journal's."""
+        return sorted(path.name for folder in (needs.saved, needs.kept("e")[0].parent) for path in folder.iterdir()
+                      if path.name.endswith((saved_starts.MAKING, saved_starts.OLD, ".sealed", ".part")))
+
+    def packed_e(self, one, two):
+        self.make(one, "e", flash=b"one's", journal="program from one")
+        self.make(two, "e", flash=b"two's", journal="program from two")
+        packed = self.root / "starts.tar"
+        with open(packed, "wb") as out:
+            saved_starts.write(one, {"e": "prep"}, out)
+        return packed
+
+    def e_of(self, needs):
+        return ((needs.saved / "e@dev/flash.bin").read_bytes(), needs.kept("e")[0].read_text(encoding="utf-8"))
+
+    def test_an_unpack_stopped_before_its_start_is_sealed_changes_nothing_and_leaves_nothing(self):
+        one, two = self.needs("one"), self.needs("two")
+        packed = self.packed_e(one, two)
+        with open(packed, "rb") as source, \
+                mock.patch.object(saved_starts, "seal", side_effect=KeyboardInterrupt), \
+                self.assertRaises(KeyboardInterrupt):
+            saved_starts.read(two, {"e": "prep"}, source)
+        self.assertEqual(self.e_of(two), (b"two's", "#1 program from two 0x0 e"))
+        self.assertEqual(self.left_over(two), [])
+
+    def test_an_unpack_stopped_part_way_through_its_swap_is_finished_whole_by_the_next_making(self):
+        """Its kept file moved, its folder not yet: the sealed copy is left, and recover puts the folder in
+        place to match, so the start and its journal are never of two trees."""
+        one, two = self.needs("one"), self.needs("two")
+        packed = self.packed_e(one, two)
+        real = os.replace
+
+        def stopped(source, target):
+            if Path(source) == saved_starts.making(two.saved / "e@dev"):
+                raise KeyboardInterrupt
+            real(source, target)
+        with open(packed, "rb") as source, mock.patch.object(saved_starts.os, "replace", side_effect=stopped), \
+                self.assertRaises(KeyboardInterrupt):
+            saved_starts.read(two, {"e": "prep"}, source)
+        self.assertTrue((saved_starts.making(two.saved / "e@dev") / saved_starts.SEALED).exists())
+        with saved_starts.exclusive(two.saved, "dev"):
+            pass
+        self.assertEqual(self.e_of(two), (b"one's", "#1 program from one 0x0 e"))
+        self.assertEqual(self.left_over(two), [])
+
+    def test_a_start_left_part_way_through_its_swap_is_not_ready_until_a_making_finishes_it(self):
+        """Its journal from the copy, its folder still this tree's: no batch uses it. A batch's ensure takes
+        the lock exclusive, whose recover finishes the swap, and runs no maker; --no-prep refuses it."""
+        one, two = self.needs("one"), self.needs("two")
+        packed = self.packed_e(one, two)
+        real = os.replace
+
+        def stopped(source, target):
+            if Path(source) == saved_starts.making(two.saved / "e@dev"):
+                raise KeyboardInterrupt
+            real(source, target)
+        with open(packed, "rb") as source, mock.patch.object(saved_starts.os, "replace", side_effect=stopped), \
+                self.assertRaises(KeyboardInterrupt):
+            saved_starts.read(two, {"e": "prep"}, source)
+        self.assertEqual(saved_starts.unready(two, {"e": "prep"}), {"e": saved_starts.MID_SWAP})
+        with self.assertRaisesRegex(SystemExit, "e@dev .left part way"):
+            saved_starts.ensure(dataclasses.replace(two, needed=lambda todo: {"e": "prep"}), [], build=False)
+        maker = mock.Mock()
+        saved_starts.ensure(dataclasses.replace(two, needed=lambda todo: {"e": "prep"}, makers={"prep": maker}), [])
+        maker.assert_not_called()
+        self.assertEqual(self.e_of(two), (b"one's", "#1 program from one 0x0 e"))
+        self.assertEqual(saved_starts.unready(two, {"e": "prep"}), {})
+
+    def test_an_unpack_killed_as_it_writes_a_seal_leaves_the_start_there_whole_and_its_own(self):
+        """Killed between the seal's open and its write: no finally runs, and the next making's recover finds
+        no seal whole, so removes the copy, never taking the copy's folder with this tree's journal."""
+        one, two = self.needs("one"), self.needs("two")
+        packed = self.packed_e(one, two)
+        child = os.fork()
+        if child == 0:
+            real = Path.write_text
+
+            def killed(path, text, **options):
+                if path.name == saved_starts.SEALED:
+                    real(path, "", **options)
+                    os._exit(0)
+                return real(path, text, **options)
+            with open(packed, "rb") as source, mock.patch.object(Path, "write_text", killed):
+                saved_starts.read(two, {"e": "prep"}, source)
+            os._exit(1)
+        self.assertEqual(os.waitpid(child, 0)[1], 0)
+        with saved_starts.exclusive(two.saved, "dev"):
+            pass
+        self.assertEqual(self.e_of(two), (b"two's", "#1 program from two 0x0 e"))
+        self.assertEqual(saved_starts.unready(two, {"e": "prep"}), {})
+        self.assertEqual(self.left_over(two), [])
+
+    def test_a_copy_killed_before_its_seal_is_removed_by_the_next_making_with_its_kept_files(self):
+        one, two = self.needs("one"), self.needs("two")
+        packed = self.packed_e(one, two)
+        child = os.fork()
+        if child == 0:   # killed once all is unpacked, before anything is checked: no finally runs
+            with open(packed, "rb") as source, mock.patch.object(saved_starts, "unready",
+                                                                 side_effect=lambda *_: os._exit(0)):
+                saved_starts.read(two, {"e": "prep"}, source)
+            os._exit(1)
+        self.assertEqual(os.waitpid(child, 0)[1], 0)
+        self.assertTrue(saved_starts.making(two.saved / "e@dev").exists())
+        with saved_starts.exclusive(two.saved, "dev"):
+            pass
+        self.assertEqual(self.e_of(two), (b"two's", "#1 program from two 0x0 e"))
+        self.assertEqual(self.left_over(two), [])
+
+    def packed_ab(self, one, two):
+        """a and b (made from a) ready in both trees, one's packed."""
+        for needs in (one, two):
+            self.make(needs, "a", flash=needs.saved.parent.name.encode() + b" a")
+            self.make(needs, "b", flash=needs.saved.parent.name.encode() + b" b")
+        packed = self.root / "starts.tar"
+        with open(packed, "wb") as out:
+            saved_starts.write(one, {"a": "prep", "b": "prep"}, out)
+        return packed
+
+    def ab_of(self, needs):
+        return [(needs.saved / f"{start}@dev/flash.bin").read_bytes() for start in "ab"]
+
+    def test_an_unpack_killed_between_two_seals_of_a_group_puts_none_of_it_in_place(self):
+        """Killed with a sealed and b not (no finally runs, as for the SIGHUP a spread's lost ssh gives): the
+        group was never sealed whole, so the next making removes both copies, and b, ready, stays ready."""
+        one, two = self.needs("one"), self.needs("two")
+        packed = self.packed_ab(one, two)
+        child = os.fork()
+        if child == 0:
+            real, seals = saved_starts.seal, []
+
+            def killed(*args, **options):
+                if seals:
+                    os._exit(0)
+                seals.append(1)
+                return real(*args, **options)
+            with open(packed, "rb") as source, mock.patch.object(saved_starts, "seal", killed):
+                saved_starts.read(two, {"a": "prep", "b": "prep"}, source)
+            os._exit(1)
+        self.assertEqual(os.waitpid(child, 0)[1], 0)
+        self.assertEqual(saved_starts.unready(two, {"a": "prep", "b": "prep"}), {})
+        with saved_starts.exclusive(two.saved, "dev"):
+            pass
+        self.assertEqual(self.ab_of(two), [b"two a", b"two b"])
+        self.assertEqual(saved_starts.unready(two, {"a": "prep", "b": "prep"}), {})
+        self.assertEqual(self.left_over(two), [])
+
+    def test_an_unpack_stopped_between_two_seals_of_a_group_removes_the_sealed_copy_too(self):
+        one, two = self.needs("one"), self.needs("two")
+        packed = self.packed_ab(one, two)
+        real, seals = saved_starts.seal, []
+
+        def stopped(*args, **options):
+            if seals:
+                raise KeyboardInterrupt
+            seals.append(1)
+            return real(*args, **options)
+        with open(packed, "rb") as source, mock.patch.object(saved_starts, "seal", stopped), \
+                self.assertRaises(KeyboardInterrupt):
+            saved_starts.read(two, {"a": "prep", "b": "prep"}, source)
+        self.assertEqual(self.left_over(two), [])
+        with saved_starts.exclusive(two.saved, "dev"):
+            pass
+        self.assertEqual(self.ab_of(two), [b"two a", b"two b"])
+
+    def test_what_is_no_start_of_this_trees_or_no_plain_file_is_refused_and_nothing_put_in_place(self):
+        two = self.needs("two")
+        for name, kind in (("saved/x@dev/flash.bin", tarfile.REGTYPE), ("saved/a@dev/../../escape", tarfile.REGTYPE),
+                           ("saved/a@dev/link", tarfile.SYMTYPE), ("kept/suite/journals/other.journal", tarfile.REGTYPE)):
+            with self.subTest(name=name):
+                packed = io.BytesIO()
+                with tarfile.open(fileobj=packed, mode="w") as tar:
+                    made_at = saved_starts.commit().encode()
+                    commit = tarfile.TarInfo(saved_starts.COMMIT_PART)
+                    commit.size = len(made_at)
+                    tar.addfile(commit, io.BytesIO(made_at))
+                    good = tarfile.TarInfo("saved/a@dev/flash.bin")
+                    good.size = 1
+                    tar.addfile(good, io.BytesIO(b"x"))
+                    bad = tarfile.TarInfo(name)
+                    bad.type, bad.linkname = kind, "/etc/passwd"
+                    tar.addfile(bad, io.BytesIO(b""))
+                packed.seek(0)
+                with self.assertRaisesRegex(SystemExit, "not a start's file this tree takes"):
+                    saved_starts.read(two, {"a": "prep"}, packed)
+                self.assertFalse((two.saved / "a@dev").exists())
+                self.assertFalse(saved_starts.making(two.saved / "a@dev").exists())
+                self.assertFalse((self.root / "escape").exists())
+
+    def test_starts_says_the_groups_and_packs_and_unpacks_through_files(self):
+        one, two = self.needs("one"), self.needs("two")
+        self.make(one, "e")
+        packed = self.root / "starts.tar"
+        with mock.patch("builtins.print") as said:
+            saved_starts.starts(one, [], None, False, False, groups=True)
+        self.assertEqual([call.args[0] for call in said.call_args_list], ["group: a b", "group: c d", "group: e"])
+        saved_starts.starts(one, [], None, False, False, only=["e"], pack=str(packed))
+        saved_starts.starts(two, [], None, False, False, only=["e"], unpack=str(packed))
+        self.assertEqual((two.saved / "e@dev/flash.bin").read_bytes(), b"made")
 
 
 class ResultsTests(unittest.TestCase):
