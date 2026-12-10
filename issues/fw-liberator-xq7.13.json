@@ -36,11 +36,15 @@
     {
       "text": "Review round 1: no bugs, 6 should-fix, 10 nits (findings kept locally). On 29404eb44 (earlier template names only for the S60): traced, a hand-flashed Tasmota with Blakadder's name is not harmed on main on either family (ESP32: L2 after consent, refused if the layout or identity is missing; ESP8266: M0 refuses, back-to-Sonoff only with identity or eWeLink record and consent), while the branch would leave supported ESP32 devices (MINIR4, Dual R3, ...) at a dead end with wrong advice. Decision: drop 29404eb44 and keep main's behaviour; the iFan02 doesn't need it.",
       "timestamp": "2026-12-10T02:25:10Z"
+    },
+    {
+      "text": "Review round 2: no bugs; a timed-out fan request was never resent (deadline 6 s under a 10 s socket timeout), fixed: resend until BACK_WITHIN; answered HTTP errors fail at once with their status; fan_key test now holds the applied call. Tip a828a0d21, suite OK. Next: proof (3.8.2 and 3.4.1 checks, mutation runs BASE 1 and speeds 2/3 swapped, Dual R2 and 4CH Pro R3 re-checks).",
+      "timestamp": "2026-12-10T03:25:53Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "IFAN02: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-10T02:25:10Z"
+  "updated_at": "2026-12-10T03:25:53Z"
 }
