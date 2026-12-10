@@ -753,6 +753,31 @@ check.
 - The device list names every named Sonoff product seen in readouts and on
   eWeLink accounts, each with a page of what is known of it and a "Not supported yet"
   status: the tool treats them as it does any device it does not know.
+- A run begun anew that finds no device on your network now looks for this
+  tool's installer on its own network, where a conversion this computer left
+  part way stopped it unable to join your Wi-Fi: a scan, of up to a minute,
+  made only where this computer has such a run. Before, it took the device
+  for one still on Sonoff's firmware, and got no further. It goes on from
+  the installer only where it is clearly the device the run is for: you
+  say so, shown the device's name and MAC, or the run names it with the new
+  `--device-mac` option. An unattended run that names none stops, nothing
+  done, as it may be for another device. Two devices whose installers give
+  their networks the same name stop an unattended run even with
+  `--device-mac`: run it with someone at the computer, to say which. The
+  network's name only says which device: it is joined as the route reaches
+  the installer, after what the run fetches from the internet, and the
+  installer is given your Wi-Fi there, as on any route. The run stops there,
+  nothing written, back to your usual Wi-Fi, where what answers is not this
+  tool's installer (the mover and Tasmota's Safeboot raise a network of the
+  same name) or the installer is on another device. Every run that reaches
+  the installer on its own network checks it is on the run's device first:
+  a device whose MAC ends as another's raises a network of the same name.
+  Given your Wi-Fi there, the installer is looked for on each network this
+  computer is on, never through a VPN. With `--device-mac`, the run is for
+  that device and no other: only its unfinished runs are carried on or
+  offered, and a backup read from another device's chip stops the run. With `--device-ip` and nothing answering there, the run
+  stops as before, and says where it saw the installer's network. Left
+  there by a readout, it is to be switched off and on, as the run says.
 
 ## 3.3.0
 

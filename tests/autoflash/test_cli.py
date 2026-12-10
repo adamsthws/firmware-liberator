@@ -165,6 +165,31 @@ class BeforeTheRunTests(unittest.TestCase):
             with self.subTest(more=more):
                 self.assertEqual(self.main(choosing=KeyboardInterrupt, more=["--replace-own-build", *more])[0], 130)
 
+    def test_a_device_named_by_its_mac_is_a_runs_alone_and_by_a_mac(self):
+        with mock.patch("sys.stderr", io.StringIO()) as said:
+            for command, more in (("run", ["--device-mac", "12:34:56:AB:CD:EF", "--device-ip", "192.0.2.50"]),
+                                  ("readout", ["--device-mac", "12:34:56:ab:cd:ef"]),
+                                  ("run", ["--device-mac", "autoflash-recovery-CDEF"])):
+                with self.subTest(command=command, more=more), self.assertRaises(SystemExit):
+                    self.main(choosing=AssertionError("went on"), command=command, more=more)
+        self.assertIn("is not a MAC", said.getvalue())
+        seen = []
+        self.main(choosing=lambda *args, **kwargs: seen.append(kwargs["device_mac"]) or (_ for _ in ()).throw(
+            KeyboardInterrupt), more=["--device-mac", "12-34-56-AB-CD-EF"])
+        self.assertEqual(seen, ["12:34:56:ab:cd:ef"])
+
+    def test_a_run_of_another_device_than_the_mac_given_is_refused_before_it_starts(self):
+        other = "devices/12-34-56-00-00-01/runs/20261013-031500"
+        with mock.patch.object(cli, "Context", side_effect=AssertionError("started")):
+            # As resolve_run_name refuses it (RunChoiceTests).
+            code, screen = self.main(choosing=lambda run, *_args, device_mac=None, **_kwargs:
+                                     cli.refused_for_another_device(run, device_mac) or run,
+                                     more=["--run", other, "--device-mac", "12:34:56:ab:cd:ef"])
+        self.assertEqual(code, 2)
+        self.assertIn(f"REFUSING: the run {other} is of another device, MAC 12:34:56:00:00:01", screen)
+        from tools.autoflash import failures
+        self.assertEqual(failures.classify(screen), "bad-option")
+
     def test_only_a_run_at_the_keyboard_waits_for_a_taller_window(self):
         # An unattended run has nobody to make the window taller: waiting
         # would hang it.
@@ -221,21 +246,24 @@ class AnotherDeviceTests(unittest.TestCase):
     sitting: a new run, found afresh, the eWeLink sign-in kept.  Not after
     one that stopped, nor in an unattended one."""
 
-    def main(self, *, codes, answers, command="run", more=(), became_readouts=(), unfinished=None):
+    def main(self, *, codes, answers, command="run", more=(), became_readouts=(), unfinished=None,
+             device=("--device-ip", "192.0.2.50")):
         """`unfinished`: the run "Convert another device" carries on, offered
-        back and chosen (resolve_run_name); else it starts a new one."""
+        back and chosen (resolve_run_name); else it starts a new one.
+        `device`: how the first run is told its device."""
         from types import SimpleNamespace
         made, names = [], iter(f"run-{number}" for number in range(2, 9))
         self.left_out = []
 
-        def resolved(requested, force_new, device_ip, ask=False, leave_out=None):
+        def resolved(requested, force_new, device_ip, ask=False, leave_out=None, device_mac=None):
             if leave_out is None:
                 return "run-1"   # as the tool starts
             self.left_out.append((leave_out, ask))
             return unfinished or next(names)
 
         def context(args):
-            ctx = SimpleNamespace(args=args, run=args.run, device_ip=args.device_ip, dir=Path("unused"),
+            ctx = SimpleNamespace(args=args, run=args.run, device_ip=args.device_ip, device_mac=args.device_mac,
+                                  dir=Path("unused"),
                                   state=mock.Mock(input=mock.Mock(return_value=None)), keep_sign_in=mock.Mock())
             made.append(ctx)
             return ctx
@@ -256,7 +284,7 @@ class AnotherDeviceTests(unittest.TestCase):
         self.applied, self.looked = mock.Mock(), mock.Mock(return_value="run-latest")
         with contextlib.ExitStack() as patches:
             for patch in (
-                    mock.patch("sys.argv", ["cli.py", command, "--device-ip", "192.0.2.50", *more]),
+                    mock.patch("sys.argv", ["cli.py", command, *device, *more]),
                     mock.patch("sys.stdout", io.StringIO()),
                     # What the sitting draws between its runs left as it found it,
                     # for the next test in this process (tests/run.py reuses them).
@@ -306,6 +334,12 @@ class AnotherDeviceTests(unittest.TestCase):
         self.assertEqual(asked.call_args.args, ("What next", ["Convert another device", "Read out a device"]))
         self.assertEqual(top.call_count, 1 + 2)   # each conversion at the top of the window
         self.assertEqual(self.applied.call_count, 3)   # each run's route settled at its start
+
+    def test_another_device_is_not_held_to_the_mac_the_last_was_named(self):
+        # Held to it, the next device's run found none but the last one, converted.
+        _, made, _, _ = self.main(codes=[0, 0], answers=[self.CONVERT, prompts.QuitRun("q")],
+                                  device=("--device-mac", "12:34:56:ab:cd:ef"))
+        self.assertEqual([ctx.device_mac for ctx in made], ["12:34:56:ab:cd:ef", None])
 
     def test_a_readout_is_read_out_and_a_conversion_converted(self):
         self.main(codes=[0, 0, 0], answers=[self.READ_OUT, self.CONVERT, KeyboardInterrupt()])
@@ -867,6 +901,55 @@ class RunChoiceTests(unittest.TestCase):
             self.assertNotEqual(cli.resolve_run_name(None, False, "10.0.0.99"), "half")
             self.assertEqual(cli.resolve_run_name(None, False, "10.0.0.54"), "half")
         menu.assert_not_called()
+
+    def test_not_asked_for_a_device_named_by_its_mac_only_its_run_is_carried_on(self):
+        from unittest import mock
+        self.device_run("half", "12:34:56:ab:cd:ef", ["A0"])
+        with mock.patch.object(prompts, "ask_choice") as menu:
+            self.assertNotEqual(cli.resolve_run_name(None, False, None, device_mac="12:34:56:00:00:01"), "half")
+            self.assertEqual(cli.resolve_run_name(None, False, None, device_mac="12:34:56:ab:cd:ef"), "half")
+        menu.assert_not_called()
+
+    def test_asked_for_a_device_named_by_its_mac_only_its_runs_are_offered(self):
+        from unittest import mock
+        self.device_run("other", "12:34:56:00:00:01", ["A0", "A5", "A1", "A2", "C2"])
+        self.device_run("mine", "12:34:56:ab:cd:ef", ["A0", "A5", "A1", "A2", "C2"])
+        with mock.patch.object(prompts, "ask_choice", return_value=0) as menu:
+            self.assertEqual(cli.resolve_run_name(None, False, None, ask=True, device_mac="12:34:56:ab:cd:ef"),
+                             "mine")
+        offered = menu.call_args.args[1]
+        self.assertEqual(len(offered), 3)   # its run, a new one, remove one
+        self.assertIn("12:34:56:ab:cd:ef", offered[0])
+        self.assertNotIn("12:34:56:00:00:01", " ".join(offered))
+        # Of another device alone: not offered, a new run.
+        with mock.patch.object(prompts, "ask_choice") as menu:
+            self.assertNotIn(cli.resolve_run_name(None, False, None, ask=True, device_mac="12:34:56:00:00:02"),
+                             ("mine", "other"))
+        menu.assert_not_called()
+
+    def test_a_run_named_of_another_device_than_the_mac_given_is_refused(self):
+        from unittest import mock
+        self.device_run("other", "12:34:56:00:00:01", ["A0"])
+        self.device_run("mine", "12:34:56:ab:cd:ef", ["A0"])
+        with mock.patch.object(records, "CAPTURES", self.root):
+            with self.assertRaisesRegex(cli.Abort, "the run other is of another device, MAC 12:34:56:00:00:01, "
+                                        "than the one given with --device-mac, 12:34:56:ab:cd:ef. Nothing was done"):
+                cli.refused_for_another_device("other", "12:34:56:ab:cd:ef")
+            cli.refused_for_another_device("mine", "12:34:56:ab:cd:ef")
+            cli.refused_for_another_device("other", None)
+            cli.refused_for_another_device("not-made-yet", "12:34:56:ab:cd:ef")
+        self.assertFalse((self.root / "not-made-yet").exists())
+
+    def test_a_run_named_of_another_device_is_refused_before_it_is_the_current_one(self):
+        # Remembered first, the next run unattended without --run carried that one on.
+        from unittest import mock
+        self.device_run("other", "12:34:56:00:00:01", ["A0"])
+        with mock.patch.object(records, "CAPTURES", self.root):
+            with self.assertRaisesRegex(cli.Abort, "the run other is of another device"):
+                cli.resolve_run_name("other", False, None, device_mac="12:34:56:ab:cd:ef")
+            self.assertEqual(self.remembered, [])
+            self.assertEqual(cli.resolve_run_name("other", False, None), "other")
+        self.assertEqual(self.remembered, ["other"])
 
     def test_other_commands_continue_without_asking(self):
         from unittest import mock

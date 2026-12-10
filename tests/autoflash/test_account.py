@@ -230,6 +230,21 @@ class FindAccountDeviceTests(unittest.TestCase):
         asked.assert_not_called()
         shown.assert_not_called()  # the stage line completing is all the screen needs
 
+    def test_named_by_its_mac_only_that_device_is_taken(self):
+        # --device-mac: an S61 answering beside it is never taken for it.
+        s60, s61 = account.account_device(S60), account.account_device(S61)
+        ctx = self.ctx()
+        ctx.device_mac_given = "12:34:56:ab:cd:ef"
+        with mock.patch.object(account, "sight_devices", side_effect=lambda supported: [
+                account.Sighting(device, {s60: "192.0.2.50", s61: "192.0.2.61"}[device]) for device in supported]), \
+             mock.patch.object(prompts, "ask_choice", side_effect=AssertionError("asked")), \
+             mock.patch.object(output, "tell"), mock.patch.object(output, "say"):
+            self.assertEqual(account.find_account_device(ctx, [S60, S61]), "192.0.2.61")
+            ctx.device_mac_given = "12:34:56:00:00:01"
+            with self.assertRaisesRegex(errors.NothingWritten, "has the MAC given with --device-mac, "
+                                        "12:34:56:00:00:01. Nothing was written"):
+                account.find_account_device(ctx, [S60, S61])
+
     def test_it_is_looked_for_again_by_itself_before_anyone_is_asked(self):
         # Just plugged in, or a busy Wi-Fi: it answers a moment later.
         device = account.account_device(S60)

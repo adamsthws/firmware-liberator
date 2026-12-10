@@ -309,6 +309,28 @@ class DeviceFinderTests(unittest.TestCase):
             self.assertEqual(finder.poll(), "10.0.0.9")
         self.assertEqual(moved, ["10.0.0.9"])
 
+    def test_with_no_address_yet_it_is_looked_for_on_this_computers_own_networks(self):
+        # A run begun on the installer up on its own network has none: given
+        # the Wi-Fi there, the installer joined the home network and was never
+        # found (seen in the ESP8266 suite: "not found on the Wi-Fi given").
+        # Each network this computer is on, not the default route's: that may
+        # be a VPN's, or a wired network's other than the Wi-Fi given.
+        from tools.autoflash import hostsys
+        finder, moved = self.finder({"device_mac": "aa:bb:cc:dd:ee:ff"})
+        with mock.patch.object(hostsys, "lan_networks", return_value={"10.0.0.2": 24, "192.168.99.20": 24,
+                                                                       "1.2.3.4": 24}), \
+             mock.patch.object(hostsys, "local_ip_towards", return_value="10.8.0.2"), \
+             mock.patch.object(hostsys, "find_by_mac", return_value="192.168.99.9") as sweep:
+            self.assertEqual(finder.poll(), "192.168.99.9")
+        # Private networks only: a public one is no home network's, and never swept.
+        sweep.assert_called_once_with("aa:bb:cc:dd:ee:ff", ["10.0.0.2", "192.168.99.20"])
+        self.assertEqual(moved, ["192.168.99.9"])
+        finder, _ = self.finder({"device_mac": "aa:bb:cc:dd:ee:ff"})
+        with mock.patch.object(hostsys, "lan_networks", return_value={}), \
+             mock.patch.object(hostsys, "find_by_mac") as sweep:
+            self.assertIsNone(finder.poll())
+        sweep.assert_not_called()
+
     def test_sweeps_are_rate_limited(self):
         from tools.autoflash import hostsys
         finder, _ = self.finder({"device_ip": "10.0.0.5", "device_mac": "aa:bb:cc:dd:ee:ff"})

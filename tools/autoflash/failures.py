@@ -68,7 +68,8 @@ PATTERNS = [(name, re.compile(pattern, re.IGNORECASE)) for name, pattern in (
                      r"|firmware files changed since|is on this tool's installer from an earlier run"
                      r"|is running Tasmota, not Sonoff's firmware|so the installer has to be sent again"
                      r"|a record of its run in format|bootloader is not ESPHome's"
-                     r"|part way back to its Sonoff firmware|its installer not yet restarted"),
+                     r"|part way back to its Sonoff firmware|its installer not yet restarted"
+                     r"|the network this tool's installer raises on|so it is not taken for this run's device"),
     ("backup", r"backup cannot be written back|backup could not be read|no backup of|found neither with a backup"
                r"|Sonoff's firmware cannot be put back|--simulate-backup-failure"
                r"|names no Sonoff firmware in a user slot|the backup is held to|chip seal was not made"
@@ -89,7 +90,8 @@ PATTERNS = [(name, re.compile(pattern, re.IGNORECASE)) for name, pattern in (
                         r"|readout firmware was not sent"),
     ("bad-option", r"--replace-own-build|needs to be told which firmware|cannot go to |cannot switch to"
                    r"|begun with an ESPHome build of its own"
-                   r"|not sent from a test run|^not from a test run|eWeLink account given"),
+                   r"|not sent from a test run|^not from a test run|eWeLink account given"
+                   r"|than the one given with --device-mac"),
     ("ewelink-account", r"eWeLink account|eWeLink query failed"),
     ("computer-network", r"this computer reaches|this computer's address|are all in use on this computer"
                          r"|--listen-ip|readout could not be sent|did not fetch the \S+ instructions"

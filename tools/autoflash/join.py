@@ -5,6 +5,7 @@ and how good its signal is.
 
 from __future__ import annotations
 
+import ipaddress
 import time
 from typing import Any, Callable, NamedTuple, TYPE_CHECKING
 
@@ -138,13 +139,26 @@ class DeviceFinder:
             seen = hostsys.neighbour_table().get(current)
             if not mac or seen in (None, mac):
                 return current
-        if mac and current and time.monotonic() - self.last_sweep > self.SWEEP_EVERY:
+        if mac and time.monotonic() - self.last_sweep > self.SWEEP_EVERY:
             self.last_sweep = time.monotonic()
-            found = hostsys.find_by_mac(mac, current)
+            # With no address yet - a run begun on the installer up on its own
+            # network, given the Wi-Fi there - the networks this computer is on.
+            near = current or self.these_networks()
+            found = hostsys.find_by_mac(mac, near) if near else None
             if found:
                 self.ctx.set_device_ip(found)
                 return found
         return None
+
+
+    @staticmethod
+    def these_networks() -> list[str]:
+        """This computer's addresses on its own Ethernet and Wi-Fi networks
+        (hostsys.lan_networks: no VPN's tunnel), private ones only, to sweep
+        where the device has no address yet: the home network the installer
+        was given is one, where the default route may be a VPN's or another
+        network's. Each is swept at most as wide as hostsys.SWEEP_WIDEST."""
+        return [address for address in hostsys.lan_networks() if ipaddress.ip_address(address).is_private]
 
 
 def locate_device(ctx: Context, *, timeout: float = 300.0, setup: bool = False) -> str:

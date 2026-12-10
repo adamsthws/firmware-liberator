@@ -195,6 +195,8 @@ def _back_up(ctx: Context, mac: str, read: Callable[[Callable[[int, int], None]]
         note_flash(ctx, False)
         return "unreadable"
     if found.lower() != mac.lower():
+        from tools.autoflash.routes import source as starts   # it reads the routes, which build on this module
+        starts.refuse_another_than_named(ctx, found)
         output.tell(f"    The data read names another device ({found}); no backup kept.")
         note_flash(ctx, False)
         return "unreadable"

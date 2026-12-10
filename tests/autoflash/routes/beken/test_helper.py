@@ -154,6 +154,31 @@ class InstallerCheckTests(BekenHelperTestCase):
         self.assertIn("installs from 0x286000+0x15a000", logged)
         self.assertIn("not one seen before", logged)
 
+    def test_begun_on_it_back_to_sonoffs_firmware_with_none_here_it_is_fetched_first(self):
+        # Its own network, which N1 may join, reaches no internet: Sonoff's
+        # firmware is fetched before, and B4 and N4 take it from the run.
+        from tools.autoflash import kinds
+
+        def fetched(kind, ctx):
+            if self.reached:
+                raise errors.Abort("Sonoff's firmware could not be fetched: no internet on its own network")
+            return b"RBL", "1.0.2"
+        for source, firmware, address, first in (("installer", "sonoff", None, True),
+                                                 ("installer", "sonoff", self.host, False),
+                                                 ("installer", "esphome", None, False),
+                                                 ("sonoff", "sonoff", None, False)):
+            with self.subTest(source=source, firmware=firmware, address=address):
+                self.reached.clear()
+                vars(self.ctx).pop("fetched_first", None)
+                for key, value in (("source", source), ("firmware", firmware), ("device_ip", address)):
+                    self.ctx.state.set_input(key, value)
+                with mock.patch.object(images, "fetched_rbl", side_effect=fetched) as fetch:
+                    helper.step_installer_check(self.ctx)
+                    self.assertEqual(fetch.call_count, int(first))
+                    if first:
+                        self.assertEqual(images.stock_rbl(kinds.SONOFF_S61, self.ctx), (b"RBL", "1.0.2"))
+                        fetch.assert_called_once()
+
     def test_the_s61s_table_is_one_seen_before(self):
         import dataclasses
         from tools.beken import layouts
@@ -359,6 +384,20 @@ class BackupTests(BekenHelperTestCase):
         self.assertTrue(self.record()[2].backup_taken)
         manifest = json.loads((saved.directory / records.BEKEN_MANIFEST).read_text(encoding="utf-8"))
         self.assertEqual(manifest["source"], arrived.INSTALLER_READ)
+
+    def test_another_chips_data_is_never_kept_and_stops_a_run_that_names_its_device(self):
+        # Its network's name is another device's too, where their MACs end alike.
+        twin = "12:34:56:01:cd:ef"
+        tlv = factory_tlv([(0x02, b"\x11\x11\x11", bytes.fromhex(twin.replace(":", "")))])
+        self.device.flash[0x3E0000:0x3E0000 + len(tlv)] = tlv
+        with mock.patch.object(images, "stock_rbl", return_value=(b"RBL", "1.0.2")):
+            self.assertEqual(helper.step_backup(self.ctx)["outcome"], "unreadable")
+            self.ctx.device_mac_given = MAC
+            with mock.patch("tools.autoflash.join.on_a_device_network", return_value=False), \
+                    self.assertRaisesRegex(errors.Abort, f"on the device with MAC {twin}, not on {MAC}, the one "
+                                           "given with --device-mac"):
+                helper.step_backup(self.ctx)
+        self.assertIsNone(records.find_backup(MAC))
 
     def test_a_range_that_never_arrives_as_the_device_has_it_is_tried_again_then_given_up(self):
         with mock.patch.object(helper_protocol.Helper, "read", return_value=b"\0" * helper.BACKUP_RANGE), \

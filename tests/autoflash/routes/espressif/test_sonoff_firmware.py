@@ -101,7 +101,8 @@ class SonoffFirmwareTests(unittest.TestCase):
         self.assertEqual(tokens, ["old", "new"])
 
     def test_the_stub_is_all_a_run_against_it_reaches(self):
-        ctx = SimpleNamespace(ewelink=Account(mock.Mock(side_effect=EwelinkError("not reached"))))
+        ctx = SimpleNamespace(ewelink=Account(mock.Mock(side_effect=EwelinkError("not reached"))),
+                              state=SimpleNamespace(input=lambda key: None))
         layout = images.layout_of(kinds.SONOFF_S60)
         with mock.patch.dict("os.environ", {"AUTOFLASH_EWELINK_API_BASE": "https://apia.example.test"}), \
                 mock.patch.object(sonoff_firmware.public_copies, "fetch", side_effect=AssertionError("not reached")):

@@ -86,6 +86,8 @@ class Context:
         self.firmware_given = "esphome" if esphome or self.replace_own_build else getattr(args, "firmware", None)
         if args.device_ip:
             self.state.set_input("device_ip", args.device_ip)
+        # --device-mac: the device the run is for, and no other (source.named_mac).
+        self.device_mac_given = getattr(args, "device_mac", None)
         # An account given in advance is checked now: eWeLink is not asked
         # with one that cannot be an account.
         for given in (args.email, credentials.get("EWELINK_EMAIL")):

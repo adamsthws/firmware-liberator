@@ -359,10 +359,19 @@ def stock_rbl_given_backup(kind: kinds.Kind, ctx: Context | None,
                            kept: tuple[bytes, str] | None) -> tuple[bytes, str]:
     """stock_rbl for a caller that has read the device's own backup already:
     `kept`, own_backup's result for `kind`, never read again here - None
-    where there is none, so eWeLink's file or the public copy is next."""
+    where there is none, so eWeLink's file or the public copy is next, as
+    the run fetched it first where it did (source.fetched_first)."""
+    from tools.autoflash.routes import source   # it reads the routes, which build on this module
     if kept is not None:
         output.log_only(f"    Sonoff's firmware {kept[1]}: from {BACKUP}")
         return kept[0], kept[1]
+    if ctx is None:
+        return fetched_rbl(kind, ctx)
+    return source.fetched_first(ctx, ("sonoff-firmware", kind.key), lambda: fetched_rbl(kind, ctx))
+
+
+def fetched_rbl(kind: kinds.Kind, ctx: Context | None) -> tuple[bytes, str]:
+    """stock_rbl_given_backup with no backup, fetched now."""
     offered = from_ewelink(ctx, kind)
     if offered is not None:
         output.log_only(f"    Sonoff's firmware {offered.version}: from {OFFERED}")

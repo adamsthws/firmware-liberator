@@ -107,12 +107,25 @@ def record_of(host: str) -> run_record.Record | None:
 
 
 def mac_said(helper: Helper, info: dict[str, str]) -> str:
-    """The chip's MAC, for the run's record on the helper to be held to: as
-    this computer's neighbour table has the helper's address (chip_mac);
-    else - on the helper's own network, where it answers from its access
-    point - the station MAC in the live SDK parameters, where its last three
-    bytes are the chip id /info says, as they are the chip's own. ValueError,
-    said, where neither tells it: the record is left out."""
+    """The chip's MAC, for the run's record on the helper to be held to
+    (installer_mac). ValueError, said, where it cannot be told: the record
+    is left out."""
+    try:
+        return installer_mac(helper, info)
+    except ValueError:
+        output.tell("    The device's MAC cannot be told here, so its record of a run is left out.")
+        raise
+
+
+def installer_mac(helper: Helper, info: dict[str, str]) -> str:
+    """The chip's MAC, as the helper's device says it: as this computer's
+    neighbour table has the helper's address (chip_mac); else - on the
+    helper's own network, where it answers from its access point - the
+    station MAC in the live SDK parameters, where its last three bytes are
+    the chip id /info says, as they are the chip's own. ValueError where
+    neither tells it. The run's record is held to it (mac_said), and a run
+    begun on the installer up on its own network the installer reached
+    (source.check_installer_reached)."""
     found = chip_mac(helper.host)
     if found:
         return found
@@ -123,7 +136,6 @@ def mac_said(helper: Helper, info: dict[str, str]) -> str:
             esp8266_boot.PARAMS_STATION_MAC:esp8266_boot.PARAMS_STATION_MAC + 6]
         if mac[3:] == int(chip, 16).to_bytes(3, "big"):
             return ":".join(f"{byte:02x}" for byte in mac)
-    output.tell("    The device's MAC cannot be told here, so its record of a run is left out.")
     raise ValueError("its MAC could not be told")
 
 
@@ -442,6 +454,8 @@ def keep_backup(ctx: Context, host: str, flash: bytes) -> str:
     if mac is None:
         output.tell("    The device's MAC could not be told, so the flash read is not kept as a backup.")
         return "failed"
+    from tools.autoflash.routes import source   # it reads the routes, which build on this module
+    source.refuse_another_than_named(ctx, mac)
     if known and records.folder_name(known) != records.folder_name(mac):
         output.say(f"    eWeLink reported {known} for the device; its chip says {mac}, which is used.")
     if hasattr(ctx, "file_under_device"):

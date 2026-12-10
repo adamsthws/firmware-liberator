@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from tools.autoflash import readout
-from tools.autoflash import detect, device, errors, esphome, hostsys, kinds, output, records, prompts, routes, runs
+from tools.autoflash import detect, device, errors, esphome, failures, hostsys, kinds, names, output, records, prompts, routes, runs
 from tools.autoflash import unlock
 from tools.autoflash.routes import source
 from tools.autoflash.routes.espressif import source as espressif_source
@@ -261,6 +261,7 @@ class FirmwareSearchCase(unittest.TestCase):
 
     def setUp(self):
         self.private = mock.Mock()
+        self.real_private = output.private
         for patch in (mock.patch.object(output, "say"), mock.patch.object(output, "tell"),
                       mock.patch.object(output, "show"),
                       mock.patch.object(prompts, "section"),
@@ -921,6 +922,502 @@ class InstallerFoundTests(FirmwareSearchCase):
                         mock.patch.object(RunState, "is_done", side_effect=lambda step: step == "H1"):
                     self.assertIsNone(source.last_run(here, "aa:bb:cc:dd:ee:ff"))   # finished
                 self.assertIsNone(source.last_run(here, "99:99:99:99:99:99"))
+
+
+
+class InstallerOnItsNetworkTests(FirmwareSearchCase):
+    """This tool's installer that could not join the home network raises its
+    own (names.installer_networks): a run begun anew finding nothing on the
+    network looks for it there, for a device this computer left part way,
+    and carries on from the installer - never taken for one on Sonoff's
+    firmware, which led nowhere (seen in the ESP8266 suite). Taken only
+    where the run is clearly for that device: named (--device-mac), or the
+    person says so, shown its name and MAC; never by a guess."""
+
+    MAC = "12:34:56:ab:cd:ef"
+    # Its MAC ends as MAC's does: its installer's network has the same name.
+    TWIN = "12:34:56:01:cd:ef"
+
+    def find(self, *, last="conversion", up=None, device_ip=None, kind=S61, named=None, answer=None,
+             unattended=False):
+        """Nothing is joined as the device is looked for: the route's first
+        contact with the installer joins it (InstallerReachedTests)."""
+        from tools.autoflash import join, setup_network
+        from tools.autoflash.routes.espressif import installer
+        self.scans = []
+        self.asked = []
+
+        def scan(wanted, timeout=20.0):
+            self.scans.append(wanted)
+            return next((network for network in up or () if network.startswith(wanted)), None)
+
+        def ask(question, options, **_):
+            self.asked.append((question, options))
+            if answer is None:
+                raise AssertionError("asked")
+            return answer
+        lasts = last if isinstance(last, dict) else {self.MAC: last}
+        with mock.patch.object(source, "known_macs", return_value=set(lasts)), \
+                mock.patch.object(source, "last_run", side_effect=lambda ctx, mac: lasts[mac]), \
+                mock.patch.object(source, "kind_left_part_way", return_value=kind), \
+                mock.patch.object(source, "kind_from_account", return_value="asked-the-account"), \
+                mock.patch.object(source, "device_runs", side_effect=lambda ctx, mac=None: iter(
+                    [mock.Mock(input={"device_kind": S61}.get)])), \
+                mock.patch.object(records, "read_device", side_effect=lambda mac: {
+                    "ewelink_name": f"Lamp {mac[-2:]}"}), \
+                mock.patch.object(runs, "file_device") as self.filed, \
+                mock.patch.object(prompts, "find_ssid", side_effect=scan), \
+                mock.patch.object(prompts, "ask_choice", side_effect=ask), \
+                mock.patch.object(prompts, "UNATTENDED", unattended), \
+                mock.patch.object(detect, "converted_devices", return_value=[]), \
+                mock.patch.object(detect, "identify", return_value=None), \
+                mock.patch.object(detect, "answers_as_tasmota", return_value=False), \
+                mock.patch.object(hostsys, "mac_of", return_value=None), \
+                mock.patch.object(installer, "bridge_answers", side_effect=AssertionError("asked")), \
+                mock.patch.object(installer, "ask_to_join_bridge") as self.join_asked, \
+                mock.patch.object(join, "wait_until_joined", side_effect=AssertionError("joined")), \
+                mock.patch.object(setup_network, "helper_answers", side_effect=AssertionError("asked")):
+            ctx = self.ctx(**({"device_ip": device_ip} if device_ip else {}))
+            ctx.device_mac_given = named
+            return source.find_current_firmware(ctx), ctx.state.input
+
+    def test_named_its_own_network_up_is_the_installers_route(self):
+        running, said = self.find(up=["home-wifi", names.interim_name(self.MAC)], named=self.MAC)
+        self.assertEqual(running, "installer")
+        self.assertEqual((said("device_mac"), said("device_kind")), (self.MAC, S61))
+        self.filed.assert_called_once_with(mock.ANY, self.MAC, None)
+        self.assertEqual(self.scans, [names.installer_networks(self.MAC)])
+        self.assertEqual(self.asked, [])
+        source.adopt_device.assert_not_called()
+        # Nothing joined (find's mocks fail where anything is): its name only
+        # says which device; the route's first contact joins it and checks it.
+        self.join_asked.assert_not_called()
+
+    def test_its_ewelink_name_is_kept_out_of_the_log(self):
+        # Said before the account is read, which would keep it out otherwise.
+        network = names.interim_name(self.MAC)
+        with mock.patch.dict(output._private), mock.patch.object(output, "private", self.real_private):
+            with self.assertRaises(errors.Abort) as stopped:
+                self.find(up=[network], unattended=True)
+            said = output.scrub(str(stopped.exception))
+        self.assertIn("'<device-name>'", said)
+        self.assertNotIn("Lamp", said)
+
+    def test_the_scan_is_on_screen_meanwhile(self):
+        with mock.patch.object(output, "working", wraps=output.working) as working:
+            self.find(up=[names.interim_name(self.MAC)], named=self.MAC)
+        self.assertIn(mock.call("Looking for this tool's installer on its own network..."), working.call_args_list)
+
+    def test_named_unattended_too(self):
+        running, said = self.find(up=[names.interim_name(self.MAC)], named=self.MAC, unattended=True)
+        self.assertEqual((running, said("device_mac")), ("installer", self.MAC))
+
+    def test_unnamed_the_person_is_asked_shown_its_name_and_mac(self):
+        network = names.interim_name(self.MAC)
+        running, said = self.find(up=[network], answer=0)
+        self.assertEqual((running, said("device_mac")), ("installer", self.MAC))
+        (question, options), = self.asked
+        self.assertEqual(question, source.CHOOSE)
+        self.assertIn(self.MAC, options[0])
+        self.assertIn("'Lamp ef'", options[0])
+        self.assertIn(network, options[0])
+        self.assertIn("Sonoff's firmware", options[1])
+
+    def test_unnamed_the_person_saying_another_device_is_sonoffs_firmware(self):
+        running, said = self.find(up=[names.interim_name(self.MAC)], answer=1)
+        self.assertEqual((running, said("device_mac")), ("sonoff", None))
+        self.filed.assert_not_called()
+
+    def test_unnamed_unattended_it_stops_taking_nothing(self):
+        network = names.interim_name(self.MAC)
+        with self.assertRaisesRegex(errors.Abort, f"{network}.*{self.MAC}.*Nothing has been done.*--device-mac "
+                                    f"{self.MAC}.*--device-ip"):
+            self.find(up=[network], unattended=True)
+        self.filed.assert_not_called()
+        self.assertEqual(self.made.state.input("device_mac"), None)
+
+    def test_by_an_earlier_installers_name_too(self):
+        earlier = names.installer_networks(self.MAC)[1]
+        self.assertEqual(self.find(up=[earlier], named=self.MAC)[0], "installer")
+
+    def test_its_kind_never_guessed(self):
+        # Asked of the account before anything is joined: eWeLink is reached
+        # from the home network alone (find's mocks fail where anything is joined).
+        running, said = self.find(up=[names.interim_name(self.MAC)], kind=None, named=self.MAC)
+        self.assertEqual(said("device_kind"), "asked-the-account")
+        self.join_asked.assert_not_called()
+
+    def test_with_its_address_given_and_nothing_there_it_is_said_never_taken(self):
+        network = names.interim_name(self.MAC)
+        with self.assertRaisesRegex(errors.Abort, f"nothing answers at 192.0.2.137.*{network}.*{self.MAC}.*"
+                                    "--device-mac and its MAC in place of --device-ip"):
+            self.find(up=[network], device_ip="192.0.2.137")
+        self.filed.assert_not_called()
+        self.assertEqual(self.made.state.input("device_mac"), None)
+        self.assertEqual(self.asked, [])
+
+    def test_none_up_is_sonoffs_firmware_as_before(self):
+        self.assertEqual(self.find(up=["home-wifi"])[0], "sonoff")
+        self.assertEqual(self.find(up=["home-wifi"], named=self.MAC)[0], "sonoff")
+        with self.assertRaisesRegex(errors.Abort, r"nothing answers at 192.0.2.137: check the device is switched "
+                                    r"on and on your Wi-Fi, then try again$"):
+            self.find(up=["home-wifi"], device_ip="192.0.2.137")
+
+    def test_another_devices_installer_is_not_this_runs(self):
+        other = "12:34:56:ab:01:02"
+        self.assertEqual(self.find(up=[names.interim_name(other)])[0], "sonoff")
+        # Of two this computer left, the one up, as the person says.
+        running, said = self.find(last={self.MAC: "conversion", other: "conversion"},
+                                  up=[names.interim_name(other)], answer=0)
+        self.assertEqual((running, said("device_mac")), ("installer", other))
+        self.assertIn(other, self.asked[0][1][0])
+
+    def test_named_another_devices_installer_is_never_looked_for(self):
+        other = "12:34:56:ab:01:02"
+        running, said = self.find(last={self.MAC: "conversion", other: "conversion"},
+                                  up=[names.interim_name(self.MAC)], named=other, unattended=True)
+        self.assertEqual((running, said("device_mac")), ("sonoff", None))
+        self.assertEqual(self.scans, [names.installer_networks(other)])
+
+    def test_two_whose_networks_share_a_name_are_never_picked_between(self):
+        network = names.interim_name(self.MAC)
+        self.assertEqual(network, names.interim_name(self.TWIN))
+        both = {self.MAC: "conversion", self.TWIN: "conversion"}
+        for named in (None, self.MAC, self.TWIN):
+            with self.subTest(named=named), \
+                    self.assertRaisesRegex(errors.Abort, f"{network}.*{self.TWIN}.*{self.MAC}.*cannot tell which"):
+                self.find(last=both, up=[network], named=named, unattended=True)
+            self.filed.assert_not_called()
+        # The person says which, shown both.
+        running, said = self.find(last=both, up=[network], answer=0)
+        self.assertEqual((running, said("device_mac")), ("installer", self.TWIN))
+        self.assertEqual(len(self.asked[0][1]), 3)
+        # Named, whether it is that device, never shown the other (--device-mac: that one and no other).
+        for answer, taken in ((0, self.MAC), (1, None)):
+            with self.subTest(answer=answer):
+                running, said = self.find(last=both, up=[network], named=self.MAC, answer=answer)
+                self.assertEqual(said("device_mac"), taken)
+                options = self.asked[0][1]
+                self.assertEqual(len(options), 2)
+                self.assertIn(self.MAC, options[0])
+                self.assertNotIn(self.TWIN, " ".join(options))
+
+    def test_looked_for_only_where_a_run_here_left_one(self):
+        # Finished, or none: no scan, which takes seconds.
+        self.assertEqual(self.find(last=None, up=[names.interim_name(self.MAC)], named=self.MAC)[0], "sonoff")
+        self.assertEqual(self.scans, [])
+
+    def test_a_readout_left_is_switched_off_and_on(self):
+        network = names.interim_name(self.MAC)
+        for how in ({"named": self.MAC}, {"answer": 0}):
+            with self.subTest(**how), self.assertRaisesRegex(
+                    errors.Abort, f"left by a readout stopped part way.*{network}.*switch the device off and on"):
+                self.find(last="readout", up=[network], **how)
+
+    def test_a_named_run_takes_no_other_device_found_on_the_network(self):
+        other = detect.Found("192.0.2.60", "tasmota", "12:34:56:ab:01:02")
+        with mock.patch.object(source, "known_macs", return_value=set()), \
+                mock.patch.object(detect, "converted_devices", return_value=[other]), \
+                mock.patch.object(prompts, "UNATTENDED", True):
+            ctx = self.ctx()
+            ctx.device_mac_given = self.MAC
+            self.assertEqual(source.find_current_firmware(ctx), "sonoff")
+            source.adopt_device.assert_not_called()
+            ctx.device_mac_given = "12:34:56:ab:01:02"
+            source.find_current_firmware(ctx)
+            source.adopt_device.assert_called_once_with(ctx, other)
+
+class InstallerReachedTests(unittest.TestCase):
+    """A run begun on the installer whose own network's name said which
+    device it is on (installer_on_its_network) joins it by its route's
+    first contact (installer.reach_bridge), never before: there it is held
+    to this tool's installer, on the run's device, before anything else -
+    then the join noted for the report and the installer given the Wi-Fi,
+    as on every route that reaches it there."""
+
+    MAC = "12:34:56:ab:cd:ef"
+    TWIN = "12:34:56:01:cd:ef"   # its installer's network has the same name
+    NETWORK = names.interim_name(MAC)
+
+    def setUp(self):
+        from tools.autoflash.routes.espressif import installer
+        self.installer = installer
+        self.inputs = {"source": "installer", "device_mac": self.MAC, "device_kind": S61}
+        self.ctx = SimpleNamespace(state=SimpleNamespace(input=self.inputs.get, set_input=self.inputs.__setitem__),
+                                   finder=SimpleNamespace(poll=lambda: None))
+        self.chip = self.MAC   # the MAC the installer reached says
+        self.read = []
+
+        def mac(helper, info):
+            self.read.append(helper)
+            if isinstance(self.chip, Exception):
+                raise self.chip
+            return self.chip
+        for patch in (mock.patch.object(output, "say"), mock.patch.object(output, "tell"),
+                      mock.patch.object(output, "log_only"), mock.patch.object(output, "event"),
+                      mock.patch.object(output, "progress"), mock.patch.object(output, "progress_clear"),
+                      mock.patch.object(prompts, "UNATTENDED", True),
+                      mock.patch.object(source, "described", side_effect=lambda ctx, mac: f"the device, MAC {mac}"),
+                      mock.patch.object(source, "installer_routes",
+                                        return_value=SimpleNamespace(installer_mac=mac)),
+                      mock.patch("tools.autoflash.helper_protocol.Helper", return_value=mock.Mock(info=dict)),
+                      mock.patch.object(installer, "back_to_usual_wifi")):
+            started = patch.start()
+            self.addCleanup(patch.stop)
+            if patch.attribute == "back_to_usual_wifi":
+                self.sent_home = started
+
+    def check(self):
+        from tools.autoflash import setup_network
+        source.check_installer_reached(self.ctx, self.NETWORK, setup_network.SETUP_HOST)
+
+    def test_on_the_runs_device_it_is_taken_once_a_run(self):
+        self.check()
+        self.assertFalse(source.checks_installer(self.ctx))
+        self.check()
+        self.assertEqual(len(self.read), 1)
+        self.sent_home.assert_not_called()
+
+    def test_on_another_device_nothing_is_written_and_the_person_is_sent_back(self):
+        # A twin's installer raises a network of the same name: the one joined may be its.
+        self.chip = self.TWIN
+        with self.assertRaisesRegex(errors.Abort, f"on {self.NETWORK} is on the device with MAC {self.TWIN}, so it "
+                                    f"is not taken for this run's device, the device, MAC {self.MAC}. Nothing has "
+                                    f"been written to the device: .*--device-mac {self.TWIN}$") as stopped:
+            self.check()
+        self.assertEqual(failures.classify(str(stopped.exception)), "unsafe-state")
+        self.sent_home.assert_called_once_with()
+        self.assertTrue(source.checks_installer(self.ctx))
+
+    def test_one_whose_mac_cannot_be_told_is_not_taken(self):
+        # The run cannot go on from it; Sonoff's firmware, where it is whole, can.
+        self.chip = ValueError("its MAC could not be told")
+        with self.assertRaisesRegex(errors.Abort, "a device whose MAC it did not say, so it is not taken.*Nothing "
+                                    "has been written to the device: switch the device off and on, which takes it "
+                                    "back to its Sonoff firmware where the installer has not written over it yet, "
+                                    "then run this again$"):
+            self.check()
+        self.sent_home.assert_called_once_with()
+
+    def test_a_run_not_begun_on_it_is_held_to_its_device_too(self):
+        # It joined the installer's network by the name its device's MAC
+        # gives: a twin's installer, left up, raises one of the same name.
+        for begun in ("sonoff", None, "tasmota"):
+            with self.subTest(begun=begun):
+                self.inputs["source"] = begun
+                vars(self.ctx).pop("installer_checked", None)
+                self.chip = self.TWIN
+                with self.assertRaisesRegex(errors.Abort, f"is on the device with MAC {self.TWIN}, so it is not "
+                                            f"taken for this run's device"):
+                    self.check()
+                # It sent the installer to the device it found: one that cannot say its MAC goes on, as before.
+                self.chip = ValueError("its MAC could not be told")
+                self.check()
+                self.assertFalse(source.checks_installer(self.ctx))
+        # A run that knows no MAC has none to hold it to.
+        vars(self.ctx).pop("installer_checked", None)
+        self.inputs["device_mac"] = None
+        self.read.clear()
+        self.check()
+        self.assertEqual(self.read, [])
+
+    def test_each_family_tells_its_installers_mac(self):
+        # Each family's own reading, held to the run's device: its chip's MAC
+        # where it says one, else a stop, never a traceback.
+        from tests.autoflash.test_records import efuse_with_mac
+        from tests.beken.test_backup import factory_tlv
+        from tools.autoflash.setup_network import SETUP_HOST
+        from tools.autoflash.routes.beken import helper as beken_helper
+        from tools.autoflash.routes.esp8266 import helper as esp8266_helper, images as esp8266_images
+        from tools.autoflash.routes.espressif import helper as espressif_helper
+        from tools.espressif import esp8266_boot
+        flash = bytearray(b"\xff" * 0x400000)
+        tlv = factory_tlv([(0x02, b"\x11\x11\x11", bytes.fromhex(self.MAC.replace(":", "")))])
+        flash[0x3E0000:0x3E0000 + len(tlv)] = tlv
+        layout = esp8266_images.LAYOUTS["esp8266-1m"]
+        params = layout.params[0] + esp8266_boot.PARAMS_STATION_MAC
+        flash[params:params + 6] = bytes.fromhex(self.MAC.replace(":", ""))
+        flash[layout.params[0] + 2 * 0x1000] = 0   # the first copy is the live one
+        blank = bytes(0x400000)
+        families = ((espressif_helper, {}, lambda read: mock.Mock(efuse=lambda: efuse_with_mac(self.MAC)),
+                     lambda read: mock.Mock(efuse=lambda: b"")),
+                    (beken_helper, {}, lambda read: mock.Mock(read=read), lambda read: mock.Mock(read=read)),
+                    (esp8266_helper, {"flash size": str(layout.size), "chip id": "0xabcdef"},
+                     lambda read: mock.Mock(host=SETUP_HOST, read=read),
+                     lambda read: mock.Mock(host=SETUP_HOST, read=read)))
+        for module, info, told, untold in families:
+            for helper, image, taken in ((told, flash, True), (untold, blank, False)):
+                with self.subTest(family=module.__name__, taken=taken), \
+                        mock.patch.object(source, "installer_routes", return_value=module), \
+                        mock.patch("tools.autoflash.helper_protocol.Helper") as made:
+                    made.return_value = helper(lambda at, size, image=image: bytes(image[at:at + size]))
+                    made.return_value.info.return_value = info
+                    vars(self.ctx).pop("installer_checked", None)
+                    if taken:
+                        self.check()
+                        self.assertFalse(source.checks_installer(self.ctx))
+                    else:
+                        with self.assertRaisesRegex(errors.Abort, "a device whose MAC it did not say"):
+                            self.check()
+
+    def waited(self, helper_answers=(), tasmota=False, port=True, counted=True, wants_tasmota=False):
+        """installer._wait_for_bridge, something answering on the installer's
+        address throughout (`port`, else as it says each look), the installer
+        only as `helper_answers` say, others counted (`counted`) as join_bridge
+        counts them where nothing answered there before it asked."""
+        from tools.autoflash import setup_network
+        answers = iter(helper_answers)
+        ports = iter(port) if not isinstance(port, bool) else None
+        with mock.patch.object(setup_network, "helper_answers", side_effect=lambda *a, **k: next(answers, False)), \
+                mock.patch.object(setup_network, "port_open",
+                                  side_effect=lambda *a, **k: port if ports is None else next(ports, True)) \
+                as self.port, \
+                mock.patch.object(setup_network, "tasmota_answers", return_value=tasmota), \
+                mock.patch.object(self.installer.time, "sleep"):
+            return self.installer._wait_for_bridge(self.ctx, self.NETWORK, timeout=3600, others_counted=counted,
+                                                   tasmota=wants_tasmota)
+
+    def test_what_answers_there_but_is_no_installer_is_never_taken(self):
+        # The mover, and Tasmota's Safeboot, raise a network of the same name:
+        # a run left past the mover's step, begun anew.
+        for tasmota, what in ((True, r"is Tasmota \(its Safeboot, say\), not this tool's installer"),
+                              (False, f"did not answer as this tool's installer, asked "
+                                      f"{source.NOT_THE_INSTALLER_LOOKS} times")):
+            for unattended, who in ((True, "run this again with someone at the computer and continue"),
+                                    (False, "run this again and continue")):
+                with self.subTest(tasmota=tasmota, unattended=unattended), \
+                        mock.patch.object(prompts, "UNATTENDED", unattended), self.assertRaisesRegex(
+                        errors.Abort, f"^what answers on {self.NETWORK}, the network this tool's installer raises "
+                        f"on the device, MAC {self.MAC}, {what}. Nothing has been written to the device: if a run "
+                        f"here left it part way, {who} that run where it is offered$") \
+                        as stopped:
+                    self.sent_home.reset_mock()
+                    self.waited(tasmota=tasmota)
+                self.assertEqual(failures.classify(str(stopped.exception)), "unsafe-state")
+                self.assertEqual(self.port.call_count, source.NOT_THE_INSTALLER_LOOKS)
+                self.sent_home.assert_called_once_with()
+
+    def test_one_look_is_no_proof(self):
+        # Its network goes for 20 s at a time until joined; the installer, slow to answer once, is still it.
+        self.assertIsNone(self.waited([False] * (source.NOT_THE_INSTALLER_LOOKS - 1) + [True]))
+        self.sent_home.assert_not_called()
+
+    def test_only_looks_in_a_row_count(self):
+        # Its network gone between them, as it goes for 20 s at a time, the count starts again.
+        looks = source.NOT_THE_INSTALLER_LOOKS - 1
+        self.assertIsNone(self.waited([False] * (3 * looks + 2) + [True],
+                                      port=([True] * looks + [False]) * 3 + [True]))
+        self.sent_home.assert_not_called()
+
+    def test_what_answered_there_before_this_computer_was_asked_to_join_is_never_counted(self):
+        # A home network on 192.168.4.0/24, its router's page at .1: the
+        # person not yet joined to the installer's, nothing is to be stopped.
+        from tools.autoflash import setup_network
+        with mock.patch.object(setup_network, "port_open", return_value=True), \
+                mock.patch.object(self.installer, "resend_if_gone_back", return_value=None), \
+                mock.patch.object(prompts, "find_ssid", return_value=self.NETWORK), \
+                mock.patch.object(self.installer, "ask_to_join_bridge"), \
+                mock.patch.object(output, "mark"), \
+                mock.patch.object(self.installer, "wait_for_bridge", return_value="192.0.2.52") as waited:
+            self.assertEqual(self.installer.join_bridge(self.ctx), "192.0.2.52")
+        self.assertFalse(waited.call_args.kwargs["others_counted"])
+        self.assertIsNone(self.waited([False] * 20 + [True], counted=False))
+        self.sent_home.assert_not_called()
+        with mock.patch.object(setup_network, "port_open", return_value=False), \
+                mock.patch.object(self.installer, "resend_if_gone_back", return_value=None), \
+                mock.patch.object(prompts, "find_ssid", return_value=self.NETWORK), \
+                mock.patch.object(self.installer, "ask_to_join_bridge"), \
+                mock.patch.object(output, "mark"), \
+                mock.patch.object(self.installer, "wait_for_bridge", return_value="192.0.2.52") as waited:
+            self.installer.join_bridge(self.ctx)
+        self.assertTrue(waited.call_args.kwargs["others_counted"])
+
+    def test_a_run_not_begun_on_it_waits_as_before(self):
+        self.inputs["source"] = "sonoff"
+        from tools.autoflash import setup_network
+        with mock.patch.object(setup_network, "port_open", side_effect=AssertionError("looked")), \
+                mock.patch.object(self.installer, "resend_if_gone_back", return_value=None), \
+                mock.patch.object(prompts, "find_ssid", return_value=self.NETWORK), \
+                mock.patch.object(self.installer, "ask_to_join_bridge"), \
+                mock.patch.object(output, "mark"), \
+                mock.patch.object(self.installer, "wait_for_bridge", return_value="192.0.2.52") as waited:
+            self.installer.join_bridge(self.ctx)
+        self.assertFalse(waited.call_args.kwargs["others_counted"])
+        self.assertIsNone(self.waited([False] * 20 + [True], counted=False))
+        self.port.assert_not_called()
+
+    def test_tasmota_there_is_not_the_installer_on_every_family(self):
+        # Espressif's way to the installer looks for an earlier release's
+        # interim Tasmota too (helper.reach): on a run begun on the installer
+        # its network is not the installer's, as the other families say.
+        from tools.autoflash import setup_network
+        from tools.autoflash.routes.espressif import helper
+        told = f"what answers on {self.NETWORK}.*is Tasmota \\(its Safeboot, say\\), not this tool's installer"
+        with self.assertRaisesRegex(errors.Abort, told):
+            self.waited(tasmota=True, wants_tasmota=True)
+        with mock.patch.object(self.installer, "bridge_answers", return_value=False), \
+                mock.patch.object(setup_network, "tasmota_answers", return_value=True), \
+                self.assertRaisesRegex(errors.Abort, told) as stopped:
+            helper.reach(self.ctx)
+        self.assertNotIn("--new", str(stopped.exception))
+        self.assertEqual(self.read, [])
+        # A run of an earlier release's, begun on Sonoff's firmware, is told so, as before.
+        self.inputs["source"] = "sonoff"
+        self.assertEqual(self.waited(tasmota=True, wants_tasmota=True, counted=False), self.installer.TASMOTA_THERE)
+
+    def reached(self, joined, gave="192.0.2.52"):
+        """installer.reach_bridge: this computer joined to the installer's
+        network already (`joined`), or asked to join it (join_bridge)."""
+        from tools.autoflash import join, setup_network
+        with mock.patch.object(self.installer, "bridge_answers", return_value=joined), \
+                mock.patch.object(setup_network, "port_open", return_value=False), \
+                mock.patch.object(self.installer, "bridge_on_home_network", return_value=None), \
+                mock.patch.object(self.installer, "resend_if_gone_back", return_value=None), \
+                mock.patch.object(prompts, "find_ssid", return_value=self.NETWORK), \
+                mock.patch.object(self.installer, "ask_to_join_bridge") as self.join_asked, \
+                mock.patch.object(self.installer, "wait_for_bridge", return_value=None), \
+                mock.patch.object(output, "mark"), mock.patch.object(output, "until_done", contextlib.nullcontext), \
+                mock.patch.object(self.installer, "give_installer_wifi", return_value=gave) as self.gave:
+            found = self.installer.reach_bridge(self.ctx)
+        self.assertEqual(self.inputs.get(join.OWN_NETWORK), [join.NOT_JOINED])   # noted once, for the report
+        return found
+
+    def test_joined_at_its_first_contact_it_is_checked_then_given_the_wifi(self):
+        self.assertEqual(self.reached(joined=False), "192.0.2.52")
+        self.join_asked.assert_called_once_with(self.NETWORK)
+        self.assertEqual(len(self.read), 1)
+        self.assertEqual(self.gave.call_args.args, (self.ctx, self.NETWORK))
+
+    def test_joined_by_hand_before_it_is_checked_and_given_the_wifi_all_the_same(self):
+        self.assertEqual(self.reached(joined=True, gave=None), "192.168.4.1")   # carried on through it
+        self.join_asked.assert_not_called()
+        self.assertEqual(len(self.read), 1)
+        self.gave.assert_called_once()
+
+    def test_another_devices_installer_is_never_given_the_wifi(self):
+        self.chip = self.TWIN
+        for joined in (False, True):
+            with self.subTest(joined=joined), self.assertRaises(errors.Abort):
+                self.reached(joined=joined)
+            self.gave.assert_not_called()
+
+    def test_a_backup_of_another_chip_than_the_one_named_is_never_taken(self):
+        # A sonoff-begun run too: --device-mac is that device and no other.
+        from tools.autoflash import join
+        self.inputs["source"] = "sonoff"
+        source.refuse_another_than_named(self.ctx, self.TWIN)   # none named: filed as the chip says
+        self.ctx.device_mac_given = self.MAC
+        source.refuse_another_than_named(self.ctx, self.MAC.upper())
+        for joined in (False, True):
+            self.sent_home.reset_mock()
+            with self.subTest(joined=joined), mock.patch.object(join, "on_a_device_network", return_value=joined), \
+                    self.assertRaisesRegex(errors.Abort, f"device with MAC {self.TWIN}, not on {self.MAC}, the one "
+                                           "given with --device-mac, so it is not taken for this run's device") \
+                    as stopped:
+                source.refuse_another_than_named(self.ctx, self.TWIN)
+            self.assertEqual(failures.classify(str(stopped.exception)), "unsafe-state")
+            # Read through the installer's own network: back to the usual Wi-Fi.
+            self.assertEqual(self.sent_home.called, joined)
 
 
 class EsphomeSafeModeTests(unittest.TestCase):

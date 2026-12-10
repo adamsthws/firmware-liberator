@@ -188,7 +188,19 @@ All in [`tools/autoflash/names.py`](../tools/autoflash/names.py) unless said:
   `TASMOTA_PREFIX` and `ESPHOME_PREFIX`; F4 gives Tasmota's the device name
   too (`DeviceName`).
 - `bridge_networks()`: the interim name and the installer's old ones, so a
-  device left on an earlier release's is recognised.
+  device left on an earlier release's is recognised; `installer_networks(mac)`
+  those that name the device, which a run begun anew that finds no device on
+  the network looks for, where this computer's last run of a device left it
+  part way (`source.installer_on_its_network`): an installer that could not
+  join the Wi-Fi raised its own network, and was taken for Sonoff's firmware.
+  The name alone is not taken for the installer: the mover and Tasmota's
+  Safeboot raise a network of the same name, and two devices whose MACs end
+  in the same two bytes give theirs the same name. So the name only says
+  which device the run is for - never picked between two: it asks, or
+  stops - and the route, joining it as it reaches the installer, goes on
+  only where this tool's installer answers there, on that device's chip
+  (`source.check_installer_reached`), as every run that knows the device's
+  MAC holds the installer it reaches there to it.
 - `setup_networks()`, `setup_network_hint()`: a Tasmota's own network -
   `tasmota-abcdef`, Tasmota's own `tasmota-ABCDEF-` and `ESP_ABCDF0`
   (`ESP_ABCDEF` on a classic ESP32 and an ESP8266: `default_network()`). Not

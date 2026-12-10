@@ -108,9 +108,17 @@ SIMULATE_NONE = False
 
 
 def official_app(ctx: Context, kind: kinds.Kind, identity: Identity | None, layout: Layout) -> tuple[bytes, str]:
-    """Sonoff's firmware for the device, and where it came from."""
+    """Sonoff's firmware for the device, and where it came from: as the run
+    fetched it first where it did (source.fetched_first)."""
+    from tools.autoflash.routes import source   # it reads the routes, which build on this module
     if SIMULATE_NONE:
         raise FirmwareError("Sonoff's firmware for this device could not be fetched (simulated)")
+    return source.fetched_first(ctx, ("sonoff-firmware", kind.key, identity.deviceid if identity else ""),
+                                lambda: fetched_app(ctx, kind, identity, layout))
+
+
+def fetched_app(ctx: Context, kind: kinds.Kind, identity: Identity | None, layout: Layout) -> tuple[bytes, str]:
+    """official_app, fetched now."""
     sources = [("the file eWeLink offers the device", lambda: offered(ctx, identity))]
     # A run against a stand-in for eWeLink (the emulator's) reaches nothing else.
     if not os.environ.get("AUTOFLASH_EWELINK_API_BASE"):

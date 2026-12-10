@@ -159,14 +159,29 @@ def superseded(directory: Path, directories: list[Path]) -> bool:
     wrote to it: the device is no longer as this run left it, so carrying this
     one on would take it for what it was - seen asking for the Wi-Fi to
     leave a Tasmota a later run had already replaced."""
-    def device(run: Path) -> str | None:
-        try:
-            return records.mac_of_run(run) or RunState.open(run).input("device_mac")
-        except (OSError, ValueError):
-            return None
-    mac = device(directory)
+    mac = device_of_run(directory)
     later = directories[directories.index(directory) + 1:]
-    return bool(mac) and any(device(run) == mac and wrote_to_device(run) for run in later)
+    return bool(mac) and any(device_of_run(run) == mac and wrote_to_device(run) for run in later)
+
+
+def device_of_run(run: Path) -> str | None:
+    """The MAC of the device `run` is of, where it is known: none of a run
+    not yet made."""
+    try:
+        return records.mac_of_run(run) or (RunState.open(run).input("device_mac")
+                                           if (run / "autoflash-state.json").is_file() else None)
+    except (OSError, ValueError):
+        return None
+
+
+def refused_for_another_device(run: str, device_mac: str | None) -> None:
+    """Abort, nothing done, where the run `run` is of another device than
+    the one --device-mac names (`device_mac`): the run is for that device and
+    no other, so never one of another device carried on (--run NAME)."""
+    other = device_of_run(records.CAPTURES / run) if device_mac else None
+    if other and other != device_mac:
+        raise Abort(f"the run {run} is of another device, MAC {other}, than the one given with --device-mac, "
+                    f"{device_mac}. Nothing was done: give the MAC of the device to convert, and leave out --run")
 
 
 def start_new_run(device_ip: str | None) -> str:
@@ -190,7 +205,7 @@ def log_run_choice() -> None:
 
 def resolve_run_name(
     requested: str | None, force_new: bool, device_ip: str | None, ask: bool = False,
-    leave_out: str | None = None,
+    leave_out: str | None = None, device_mac: str | None = None,
 ) -> str:
     """Work out which conversion this is, without asking for an identifier.
 
@@ -200,9 +215,13 @@ def resolve_run_name(
     last.  Nothing opaque is ever typed by the operator.
 
     `leave_out`: a run not to offer back - one that failed, just offered
-    again by What next.
+    again by What next. `device_mac` (--device-mac): only a run of that
+    device is carried on, or offered back; a run `requested` of another is
+    refused before it is remembered as the current run
+    (refused_for_another_device).
     """
     if requested:
+        refused_for_another_device(requested, device_mac)
         runs.remember_current(requested)
         return requested
     if force_new:
@@ -214,6 +233,8 @@ def resolve_run_name(
     if device_ip and not ask:
         # Not asked, for one device: only a run of that device is carried on.
         unfinished = [d for d in unfinished if RunState.open(d).input("device_ip") == device_ip]
+    if device_mac:
+        unfinished = [d for d in unfinished if device_of_run(d) == device_mac]
     if ask:
         # Offered back only once it has written to its device: one stopped
         # before - at a question, say, after "Convert another device" - loses
@@ -522,6 +543,11 @@ def _main() -> int:
     parser.add_argument("--new", action="store_true", help="start a fresh run, never resume")
     parser.add_argument("--manifest", type=Path, default=bundle.DEFAULT_MANIFEST)
     parser.add_argument("--device-ip")
+    parser.add_argument("--device-mac", metavar="MAC",
+                        help="with run: the Wi-Fi MAC of the device the run is for, and no other - only its "
+                        "runs are carried on, and a run unattended carries on from this tool's installer up on its "
+                        "own network (autoflash-recovery-CDEF), which it otherwise stops at, unless another "
+                        "device's has the same name")
     parser.add_argument(
         "--listen-ip",
         help="workstation address the device fetches from; derived from the device's "
@@ -589,6 +615,12 @@ def _main() -> int:
     args = parser.parse_args()
     if args.replace_own_build and (args.esphome or args.firmware not in (None, "esphome")):
         parser.error("--replace-own-build installs the published ESPHome, so goes with no other firmware")
+    if args.device_mac is not None:
+        if args.command != "run" or args.device_ip:
+            parser.error("--device-mac goes with run, and without --device-ip, which names the device already")
+        if not records.MAC_RE.match(args.device_mac):
+            parser.error(f"--device-mac {args.device_mac} is not a MAC: give it as 12:34:56:ab:cd:ef")
+        args.device_mac = hostsys.normalise_mac(args.device_mac)
     prompts.UNATTENDED = args.unattended
     installer.SIMULATED_BACKUP_FAILURES = 2 * installer.BACKUP_ROUNDS if args.simulate_backup_failure else 0
     helper.SIMULATED_RECORD_FAILURES = 1 if args.simulate_record_failure else 0
@@ -632,7 +664,8 @@ def _main() -> int:
             args.run = start_new_run(args.device_ip)  # never a conversion carried on
         else:
             args.run = resolve_run_name(args.run, args.new, args.device_ip,
-                                        ask=args.command == "run" and not args.unattended)
+                                        ask=args.command == "run" and not args.unattended,
+                                        device_mac=args.device_mac)
         ctx = Context(args)
         routes.apply_target(routes.recorded_firmware(ctx.state), routes.route_source(ctx.state),
                             routes.family_of(ctx.state))  # a run settles it at its start
@@ -770,8 +803,9 @@ def next_device(args: argparse.Namespace, previous: Context) -> Context:
     address the last was given - with the eWeLink account the last one signed
     in to: for a conversion, an unfinished one offered back first, as at the
     tool's start (resolve_run_name), but for the one just offered again; a
-    readout's always new."""
-    args.device_ip, args.new = None, True
+    readout's always new. Nor the device the last was named (--device-mac):
+    the next is another."""
+    args.device_ip, args.device_mac, args.new = None, None, True
     args.run = (resolve_run_name(None, False, None, ask=True, leave_out=previous.run) if args.command == "run"
                 else start_new_run(None))
     ctx = Context(args)

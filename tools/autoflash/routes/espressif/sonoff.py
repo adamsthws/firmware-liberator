@@ -168,6 +168,24 @@ def firmware_to_hand(ctx: Context) -> None:
     output.say(f"    Sonoff's firmware to put back: {where}, checked.")
 
 
+def fetched_first(ctx: Context) -> None:
+    """What a run begun on the installer, going back to Sonoff's firmware
+    with no backup on this computer, needs from the internet, fetched first
+    (source.fetches_first), as A5 checks it on a move (firmware_to_hand):
+    the device's account record and Sonoff's firmware for it, by the
+    identity rebuilt from that, which the run keeps (source.fetched_first);
+    the public copy, which public_copies keeps, where eWeLink offers none.
+    R1 then takes each from there where it is the one it asks for, in this
+    run of the tool. Nothing stops the run here: R1 may only restart into
+    Sonoff's firmware, or read the identity the device keeps, and what is
+    not to be had now is asked again where it is needed, which says so."""
+    kind = kinds.of_run(ctx.state)
+    try:
+        sonoff_firmware.official_app(ctx, kind, identity.from_account(ctx, kind), images.layout_of(kind))
+    except (sonoff_firmware.FirmwareError, identity.AccountUnreachable) as exc:
+        output.log_only(f"    Not fetched before the installer is joined: {exc}")
+
+
 # The choice offered where Sonoff's firmware cannot be put back here and the
 # device is not to be put back by restarting into the firmware it came from
 # (put_back): the firmware each option goes on to, None to stop.

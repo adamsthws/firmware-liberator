@@ -512,6 +512,20 @@ class BackupTests(Esp8266HelperTestCase):
         said = " ".join(str(call.args[0]) for call in output.say.call_args_list)
         self.assertIn(f"eWeLink reported {MAC} for the device; its chip says {chip}, which is used.", said)
 
+    def test_a_run_named_for_another_device_never_takes_its_backup(self):
+        # --device-mac: that device and no other - never filed under the chip
+        # read and gone on with, as eWeLink's misreported MAC is.
+        from tools.autoflash import failures
+        chip = "12:34:56:00:00:01"
+        self.ctx.device_mac_given = MAC
+        with mock.patch.object(hostsys, "mac_of", return_value=chip), \
+                mock.patch("tools.autoflash.join.on_a_device_network", return_value=False), self.assertRaisesRegex(
+                errors.Abort, f"MAC {chip}, not on {MAC}, the one given with --device-mac") as stopped:
+            helper.step_backup(self.ctx)
+        self.assertEqual(failures.classify(str(stopped.exception)), "unsafe-state")
+        self.assertIsNone(records.find_backup(chip))
+        self.assertIsNone(records.find_backup(MAC))
+
     def test_on_its_own_network_the_backup_is_filed_under_the_mac_ewelink_reported(self):
         # Its own network's address answers from its access point, whose MAC
         # is not the chip's: none is asked there.

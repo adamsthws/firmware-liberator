@@ -380,10 +380,21 @@ def reach_bridge(ctx: Context, *, tasmota: bool = False) -> str:
     With `tasmota`, a Tasmota found instead - the interim one an earlier
     release installed through the installer, part way to another firmware
     (helper.EARLIER_RUN): TASMOTA_HOME once it answers on the home network,
-    its address noted, or TASMOTA_THERE on its own network."""
+    its address noted, or TASMOTA_THERE on its own network. Not on a run
+    that has the installer by its network's name alone (source.taken_by_name):
+    that network is then not this tool's installer's (source.not_the_installer)."""
+    from tools.autoflash.routes import source   # it reads the routes, which build on this module
     if bridge_answers(setup_network.SETUP_HOST):
-        return setup_network.SETUP_HOST  # joined at C3, or by hand
+        if source.taken_by_name(ctx):
+            # Joined by hand before the run reached it: as join_bridge goes on once joined.
+            with output.until_done():
+                return on_its_network(ctx, names.our_setup_network(ctx))
+        # Joined at C3, or by hand: held to the run's device all the same.
+        source.check_installer_reached(ctx, names.our_setup_network(ctx), setup_network.SETUP_HOST)
+        return setup_network.SETUP_HOST
     if tasmota and setup_network.tasmota_answers():
+        if source.taken_by_name(ctx):
+            raise source.not_the_installer(ctx, names.our_setup_network(ctx), tasmota=True)
         return TASMOTA_THERE
     address = bridge_on_home_network(ctx, tasmota=tasmota)
     if address == TASMOTA_HOME:
@@ -404,9 +415,14 @@ def join_bridge(ctx: Context, *, tasmota: bool = False) -> str:
     off and on before its work is done - by design, so a power cut never
     strands it.  Waiting for the installer then waits for ever: looked for
     before the wait, and during it."""
+    from tools.autoflash.routes import source   # it reads the routes, which build on this module
     asked = said_back = False
     asked_at = None   # where the screen was as the person was asked to join it
     went: list[str | None] = []   # what it went back to, as last looked for
+    # What answers on the installer's address before this computer is asked
+    # to join its network is on the home network - a router at 192.168.4.1 -
+    # or one joined by hand: never counted as what answers on the installer's.
+    counted = source.taken_by_name(ctx) and not setup_network.port_open()
 
     def back() -> bool:
         went[:] = [gone_back(ctx)] if getattr(ctx, "bridge_sends", 0) < BRIDGE_SENDS else []
@@ -423,11 +439,9 @@ def join_bridge(ctx: Context, *, tasmota: bool = False) -> str:
             ask_to_join_bridge(bridge)
             asked = True
 
-        found = wait_for_bridge(ctx, bridge.split()[0], gone_back=back, tasmota=tasmota)
+        found = wait_for_bridge(ctx, bridge.split()[0], gone_back=back, tasmota=tasmota, others_counted=counted)
         if found is None:
-            found = give_installer_wifi(ctx, bridge.split()[0], gone_back=back,
-                                        stops=lambda helper: wifi_security.stops_for(ctx, helper)) \
-                or setup_network.SETUP_HOST
+            found = on_its_network(ctx, bridge.split()[0], gone_back=back, noted=True)
         if found != BACK_ON_SONOFF:
             return found
         # Back on Sonoff's firmware, the bridge's network has gone with it:
@@ -442,6 +456,24 @@ def join_bridge(ctx: Context, *, tasmota: bool = False) -> str:
             said_back = True
         else:
             output.say(f"    While waiting, the device went back to its {GONE_BACK_TO[back_to]} again.")
+
+
+def on_its_network(ctx: Context, network: str, gone_back: Callable[[], bool] | None = None,
+                   noted: bool = False) -> str:
+    """The installer reached on its own network `network`, this computer
+    joined to it: held to the run's device first where the run says so
+    (source.check_installer_reached, which stops it, nothing written, where
+    it is another device's), the join noted for the report unless it is
+    (`noted`), and given the home Wi-Fi (give_installer_wifi): its address
+    on the home network once it joined it, else SETUP_HOST, to carry on
+    through its own network; or BACK_ON_SONOFF, as give_installer_wifi says."""
+    from tools.autoflash.routes import source   # it reads the routes, which build on this module
+    source.check_installer_reached(ctx, network, setup_network.SETUP_HOST)
+    if not noted:
+        join.note_own_network(ctx, join.NOT_JOINED)   # it could not join the home network
+    return give_installer_wifi(ctx, network, gone_back=gone_back,
+                               stops=lambda helper: wifi_security.stops_for(ctx, helper)) \
+        or setup_network.SETUP_HOST
 
 
 # The step that sent the installer, by the firmware the device goes back to
@@ -1087,6 +1119,8 @@ def back_up_stock(ctx: Context, host: str) -> str:
         return read
     host, (flash, efuse, report) = read
     mac = records.mac_from_efuse(efuse)
+    from tools.autoflash.routes import source   # it reads the routes, which build on this module
+    source.refuse_another_than_named(ctx, mac)
     if known and records.folder_name(known) != records.folder_name(mac):
         output.say(f"    The network reported {known} for the device; its chip says {mac}, which is used.")
     if hasattr(ctx, "file_under_device"):
@@ -1154,29 +1188,41 @@ def heard_in_the_air(network: str) -> bool:
 
 
 def wait_for_bridge(ctx: Context, network: str, *, timeout: float | None = None,
-                    gone_back: Callable[[], bool] | None = None, tasmota: bool = False) -> str | None:
+                    gone_back: Callable[[], bool] | None = None, tasmota: bool = False,
+                    others_counted: bool = False) -> str | None:
     with interrupt.asking():  # waiting on the person: Ctrl-C stops at once
-        return _wait_for_bridge(ctx, network, timeout=timeout, gone_back=gone_back, tasmota=tasmota)
+        return _wait_for_bridge(ctx, network, timeout=timeout, gone_back=gone_back, tasmota=tasmota,
+                                others_counted=others_counted)
 
 
 def _wait_for_bridge(ctx: Context, network: str, *, timeout: float | None = None,
-                     gone_back: Callable[[], bool] | None = None, tasmota: bool = False) -> str | None:
+                     gone_back: Callable[[], bool] | None = None, tasmota: bool = False,
+                     others_counted: bool = False) -> str | None:
     """Wait for this computer to join the bridge's network, or for the bridge to
     turn up on the home network instead.  The bridge's address on the home
     network, or None once this computer has joined the bridge's own - or,
     with `tasmota`, TASMOTA_THERE or TASMOTA_HOME once Tasmota answers on it
-    or on the home network instead (reach_bridge).
+    or on the home network instead (reach_bridge). With `others_counted`
+    (join_bridge: nothing answered on the bridge's address before this
+    computer was asked to join its network), what answers there but is not
+    the bridge, NOT_THE_INSTALLER_LOOKS looks in a row, stops the run
+    (source.not_the_installer); so does Tasmota, on a run that has the
+    bridge by its network's name alone (source.taken_by_name).
 
     A bridge on a weak signal can take longer to join the home network than
     the first look allows; it then never raises its own network, so waiting
     only for that would wait forever.
     """
+    from tools.autoflash.routes import source   # it reads the routes, which build on this module
     if timeout is None:
         timeout = join.user_action_limit()
     started = time.monotonic()
     looked = started
     heard = started  # the last time anything answered at the device's address
     hinted = False
+    # The looks in a row that found something else answering on the
+    # installer's address (others_counted).
+    others = 0
     while time.monotonic() - started < timeout:
         host = ctx.state.input("device_ip")
         if host and hostsys.ping_ok(host):
@@ -1196,12 +1242,22 @@ def _wait_for_bridge(ctx: Context, network: str, *, timeout: float | None = None
                 return BACK_ON_SONOFF
         if tasmota and setup_network.tasmota_answers():
             output.progress_clear()
+            if source.taken_by_name(ctx):
+                raise source.not_the_installer(ctx, network, tasmota=True)
             return TASMOTA_THERE
         if setup_network.helper_answers(setup_network.SETUP_HOST, timeout=2.0):
             output.progress_clear()
             output.event("joined", network=network)
             output.say(f"    Connected to {network}.")
             return None
+        if others_counted:
+            # Something else answers there: the mover and Tasmota's Safeboot
+            # raise a network of the same name. Its network goes for up to
+            # 20 seconds at a time, and the looks start again.
+            others = others + 1 if setup_network.port_open() else 0
+            if others >= source.NOT_THE_INSTALLER_LOOKS:
+                output.progress_clear()
+                raise source.not_the_installer(ctx, network, tasmota=setup_network.tasmota_answers())
         address = ctx.finder.poll()
         if address:
             if setup_network.helper_answers(address, timeout=3.0):

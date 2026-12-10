@@ -297,6 +297,13 @@ def write_record(ctx: Context, helper: Helper, *, slot: int | None = None, requi
                     f"{'whole' if record.sonoff_whole else 'written over'}, {record.status}.")
 
 
+def installer_mac(helper: Helper, _info: dict[str, str]) -> str:
+    """The chip's MAC, from its eFuses as the helper serves them (/efuse): a
+    run begun on the installer up on its own network is held to it
+    (source.check_installer_reached), as its record is (record_of)."""
+    return records.mac_from_efuse(helper.efuse())
+
+
 def record_of(host: str) -> run_record.Record | None:
     """The run's record on the helper at `host`, checked against what the
     device says of itself (run_record.found_on); None where there is none,

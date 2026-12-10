@@ -122,6 +122,37 @@ class FetchTests(Fixture):
                 self.assertRaisesRegex(errors.Transient, "could not be fetched; nothing more has been written"):
             sonoff.flash_to_restore(ctx, reading(flash), layouts.SONOFF_DUAL_OTA)
 
+    def test_begun_on_the_installer_r1_takes_what_a5_fetched_first(self):
+        # The installer's own network, which C3 or R1 may join, reaches no
+        # internet: the account's record and Sonoff's firmware, fetched at A5
+        # on the home network, are R1's in this run of the tool.
+        ctx = self.ctx(b"", source="installer", firmware="sonoff")
+        joined = []
+        listed = {"deviceid": IDENTITY.deviceid, "params": {"staMac": MAC}}
+        ctx.account_devices = lambda: None if joined else [listed]   # None: eWeLink not reached
+
+        def fetched(*_):
+            if joined:
+                raise sonoff_firmware.FirmwareError("could not be fetched: no internet on its own network")
+            return SONOFF_APP, "the file eWeLink offers the device"
+        with mock.patch.object(identity.sonoff_identity, "from_account", return_value=IDENTITY) as rebuilt, \
+                mock.patch.object(sonoff_firmware, "fetched_app", side_effect=fetched) as fetch, \
+                mock.patch.object(helper, "tasmota_table_under", return_value=None):
+            sonoff.fetched_first(ctx)
+            joined.append(True)
+            restored, came_from = sonoff.flash_to_restore(ctx, reading(b"\xff" * 0x400000), layouts.SONOFF_DUAL_OTA)
+        self.assertEqual(came_from, "rebuilt")
+        self.assertEqual(rebuilt.call_args.args[0], listed)
+        fetch.assert_called_once()
+        self.assertEqual(ctx.state.data["captures"]["R1.rebuilt"]["identity"], "account")
+        # On a run begun elsewhere, nothing is kept: each asks again.
+        joined.clear()
+        ctx = self.ctx(b"", source="tasmota", firmware="sonoff")
+        with mock.patch.object(sonoff_firmware, "fetched_app", side_effect=fetched) as fetch:
+            sonoff_firmware.official_app(ctx, images.kinds.SONOFF_S60, IDENTITY, layouts.SONOFF_DUAL_OTA)
+            sonoff_firmware.official_app(ctx, images.kinds.SONOFF_S60, IDENTITY, layouts.SONOFF_DUAL_OTA)
+        self.assertEqual(fetch.call_count, 2)
+
     def test_at_a5_from_tasmota_by_the_identity_the_device_keeps(self):
         ctx = self.ctx(b"", source="tasmota", firmware="sonoff")
         with mock.patch.object(identity, "kept_in_sector", return_value=IDENTITY) as kept, \

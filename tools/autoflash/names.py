@@ -240,21 +240,20 @@ def our_setup_network(ctx: "Context") -> str:
     return interim_name(mac) if mac else f"{SETUP_SSID_PREFIX}XXXX"
 
 
-def our_setup_networks(ctx: "Context", *legacy: str) -> tuple[str, ...]:
-    """To look for: this device's network (any device's, its MAC not known), or
-    those of `legacy`, what the same firmware raised before."""
-    mac = ctx.state.input("device_mac")
-    return (our_setup_network(ctx) if mac else SETUP_SSID_PREFIX, *legacy)
-
-
-def legacy_setup_network(ctx: "Context") -> str:
-    """What the installer and the mover raised before 4.4.4 and 1.1.0."""
-    return named(ctx, LEGACY_SETUP_PREFIX) if ctx.state.input("device_mac") else LEGACY_SETUP_PREFIX
+def installer_networks(mac: str) -> tuple[str, ...]:
+    """The installer's own network on the device `mac`, by each name it has
+    had that says which device it is on: the interim name, and what the
+    installer and the mover raised before 4.4.4 and 1.1.0 (Sonoff-Setup-CDEF).
+    The installer's before 4.4.3 is S60-OTA-Bridge on any device
+    (bridge_networks)."""
+    return interim_name(mac), f"{LEGACY_SETUP_PREFIX}{_mac_tail(mac)[-4:]}"
 
 
 def bridge_networks(ctx: "Context") -> tuple[str, ...]:
-    """The installer's own network, by every name it has had."""
-    return our_setup_networks(ctx, legacy_setup_network(ctx), LEGACY_BRIDGE_PREFIX)
+    """The installer's own network, by every name it has had: this device's
+    (installer_networks), any device's where its MAC is not known."""
+    mac = ctx.state.input("device_mac")
+    return (*(installer_networks(mac) if mac else (SETUP_SSID_PREFIX, LEGACY_SETUP_PREFIX)), LEGACY_BRIDGE_PREFIX)
 
 
 def esphome_networks(ctx: "Context") -> tuple[str, ...]:

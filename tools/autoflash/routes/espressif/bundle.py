@@ -36,7 +36,9 @@ def step_check(ctx: Context) -> dict[str, Any]:
     """A5 - offline preconditions, building the bundle if there is none;
     and on a move to Sonoff's firmware with no backup on this computer,
     Sonoff's firmware fetched and checked before the move sends the helper
-    (sonoff.firmware_to_hand). Writes nothing to the device."""
+    (sonoff.firmware_to_hand), or on a run begun on the installer, fetched
+    before it is reached (sonoff.fetched_first). Writes nothing to the
+    device."""
     try:
         manifest = validate_official(ctx.manifest_path, current_only=True)
     except ValueError as exc:
@@ -59,10 +61,14 @@ def step_check(ctx: Context) -> dict[str, Any]:
     output.say("safety lock in place")
 
     mac = ctx.state.input("device_mac")
+    backed_up = bool(mac and records.find_backup(mac))
+    from tools.autoflash.routes import source   # it reads the routes, which build on this module
+    from tools.autoflash.routes.espressif import sonoff   # it builds on the route's modules
     if runs.run_firmware(ctx.state) == "sonoff" and runs.run_source(ctx.state) in run_record.MOVED_FROM \
-            and not (mac and records.find_backup(mac)):
-        from tools.autoflash.routes.espressif import sonoff   # it builds on the route's modules
+            and not backed_up:
         sonoff.firmware_to_hand(ctx)
+    elif source.fetches_first(ctx, backed_up):
+        sonoff.fetched_first(ctx)
     return {"mode": manifest.get("migration_mode", "official")}
 
 

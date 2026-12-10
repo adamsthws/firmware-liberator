@@ -229,11 +229,21 @@ DEVICE_ADDRESS = "The device's address"
 
 
 def find_account_device(ctx: Context, devices: list[dict[str, Any]]) -> str:
-    """The address of the device to convert, from the account's on this network."""
+    """The address of the device to convert, from the account's on this network:
+    with --device-mac, of the device it names alone (NothingWritten where
+    the account has no such device)."""
     started = time.monotonic()
     looked = 0
+    from tools.autoflash.routes import source   # it builds on the routes, which import this
+    named = source.named_mac(ctx)
     while True:
         supported = [device for device in map(account_device, devices) if device is not None]
+        if named and devices:
+            supported = [device for device in supported if device.mac == named]
+            if not supported:
+                raise NothingWritten(f"no device of a kind this tool converts in the eWeLink account {ctx.email()} "
+                                     f"has the MAC given with --device-mac, {named}. Nothing was written: check the "
+                                     "MAC, or that the device is in that account")
         if not supported:
             output.transient_begin()
             others = [f"- '{str(d.get('name') or '').strip() or d.get('deviceid')}' "

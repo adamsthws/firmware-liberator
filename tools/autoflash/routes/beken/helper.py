@@ -87,10 +87,18 @@ def keep_record(ctx: Context, helper: Helper, complete: bool = False) -> None:
     helper_steps.keep_record(ctx, helper, flash_size(ctx), complete)
 
 
+def installer_mac(helper: Helper, _info: dict[str, str]) -> str:
+    """The device's MAC, from its factory record read through the helper, as
+    it serves no /efuse: the run's record is held to it (record_of), and a
+    run begun on the installer up on its own network the installer reached
+    (source.check_installer_reached)."""
+    return backup.mac_from(helper.read)
+
+
 def record_of(host: str) -> run_record.Record | None:
     """The run's record on the helper at `host` (helper_steps.record_of),
-    its MAC from the device's factory record, as it serves no /efuse."""
-    return helper_steps.record_of(host, lambda helper, _info: backup.mac_from(helper.read))
+    its MAC as installer_mac tells it."""
+    return helper_steps.record_of(host, installer_mac)
 
 
 def record_on(ctx: Context, host: str) -> run_record.Record | None:
@@ -134,6 +142,23 @@ def bootloader_table(ctx: Context, helper: Helper, info: dict[str, str]) -> bool
     return known
 
 
+def fetched_first(ctx: Context) -> None:
+    """Sonoff's firmware a run begun on the installer, going back to it with
+    none in the device's backup on this computer, takes from the internet
+    (images.stock_rbl), fetched first (source.fetches_first), as the ESP8266
+    and Espressif routes' A5 fetch theirs: B4 and N4 then take it from the
+    run, in this run of the tool. Nothing stops the run here: one not to be
+    had now is asked again where it is needed, which says so."""
+    from tools.autoflash.routes import source   # it reads the routes, which build on this module
+    kind = kinds.of_run(ctx.state)
+    if not source.fetches_first(ctx, images.own_backup(kind, ctx) is not None):
+        return
+    try:
+        images.stock_rbl(kind, ctx)
+    except Abort as exc:
+        output.log_only(f"    Not fetched before the installer is joined: {exc}")
+
+
 @said_cut_off
 def step_installer_check(ctx: Context) -> dict[str, Any]:
     """N1 - the installer started and on the Wi-Fi: looked for on the home
@@ -146,6 +171,7 @@ def step_installer_check(ctx: Context) -> dict[str, Any]:
     sent = (ctx.state.data["steps"].get("B2") or {}).get("result") or {}
     if ctx.state.is_done("B2") and sent.get("firmware") != images.INSTALLER:
         raise Abort(EARLIER_RUN)
+    fetched_first(ctx)   # its own network may be joined next
     started = time.monotonic()
     wait_for_installer(ctx)
     helper = reach(ctx)

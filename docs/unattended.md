@@ -59,7 +59,21 @@ With `--unattended`:
 - PROCEED, before the point of no return, is taken as typed.
 - An unfinished run is carried on, as the menu's first option would (`--new`
   starts afresh), redoing, as any run does, an interrupted step the device
-  does not show finished.
+  does not show finished. With `--device-mac MAC`, only a run of that device.
+- A device left on this tool's installer, up on its own network
+  (`autoflash-recovery-CDEF`) because it could not join your Wi-Fi, is
+  carried on only where the run names it, `--device-mac 12:34:56:ab:cd:ef`:
+  a run that names no device stops there, as it may be for another one.
+  The run joins that network once its route reaches the installer, gives
+  the installer the Wi-Fi given in advance there, and stops, nothing
+  written, where what answers is not the installer (the mover and
+  Tasmota's Safeboot raise a network of the same name) or the installer is
+  on another device. Two devices whose installers give their networks the
+  same name (their MACs end alike) stop the run even with `--device-mac`:
+  run it with someone at the computer, to say which.
+- With `--device-mac` the run is for that device and no other: on your
+  network, in the eWeLink account, and in the unfinished runs it carries
+  on.
 - A yes/no question takes its cautious default, and so does a signal too
   weak to go on with unasked: the run stops there, where a person could
   choose "Proceed anyway".

@@ -13,7 +13,7 @@ from collections.abc import Iterator
 from types import ModuleType
 from typing import Callable, TYPE_CHECKING, TypeVar
 
-from tools.autoflash import detect, errors, esphome, hostsys, kinds, output, records, prompts, run_record, runs, unlock
+from tools.autoflash import detect, errors, esphome, hostsys, kinds, names, output, records, prompts, run_record, runs, unlock
 from tools.autoflash.errors import Abort, NothingWritten
 from tools.autoflash.routes.beken import source as beken_source
 from tools.autoflash.routes.espressif import source as espressif_source
@@ -38,8 +38,10 @@ def known_macs() -> set[str]:
 
 def find_current_firmware(ctx: Context) -> str:
     """What the device runs now: Tasmota, ESPHome or OpenBeken if it is one this
-    tool can find converted on the network, else Sonoff's firmware (found
-    later, through eWeLink).  With --device-ip, the device at that address."""
+    tool can find converted on the network; this tool's installer, there or
+    up on its own network (installer_on_its_network); else Sonoff's firmware
+    (found later, through eWeLink).  With --device-ip, the device at that
+    address; with --device-mac (named_mac), only the device it names."""
     given = ctx.state.input("device_ip")
     if given:
         running = identify_once_restarted(ctx, given)
@@ -76,9 +78,11 @@ def find_current_firmware(ctx: Context) -> str:
             # Sonoff's firmware to ask eWeLink about (seen on a real device switched
             # off: the run went on to ask eWeLink, and its report said it was
             # converting from Sonoff). Sonoff's firmware may answer nothing here
-            # but is on the network, so is still asked of eWeLink.
+            # but is on the network, so is still asked of eWeLink. An installer
+            # up on its own network is said, never taken: the address given is
+            # the device the run is for, and that one says nothing of it.
             raise Abort(f"nothing answers at {given}: check the device is switched on and on your Wi-Fi, "
-                        "then try again")
+                        f"then try again{installer_seen_instead(ctx)}")
         if running in ("tasmota", "esphome", "midway", "installer", "untemplated", "esphome-update"):
             adopt_device(ctx, detect.Found(given, running, mac))
             if mover or running == "esphome-update":
@@ -90,16 +94,21 @@ def find_current_firmware(ctx: Context) -> str:
     # Ethernet and Wi-Fi networks, read once, only if no device is there.
     lan = functools.cache(hostsys.lan_networks)
 
+    named = named_mac(ctx)
+
     def search() -> list[detect.Found]:
         try:
             # The web password goes to any neighbour that asks for one as
             # Tasmota or OpenBeken (detect._ask_neighbours): so a device of
             # yours already converted, with one, is found.
-            return detect.converted_devices(hostsys.local_ip_towards("192.0.2.1"), others=lan,
-                                          known_macs=known, password=ctx.web_password,
-                                          esphome_login=ctx.esphome_login)
+            found = detect.converted_devices(hostsys.local_ip_towards("192.0.2.1"), others=lan,
+                                           known_macs=known, password=ctx.web_password,
+                                           esphome_login=ctx.esphome_login)
         except OSError:
             return []
+        # Named (--device-mac), that device alone: never another found beside it.
+        return [device for device in found
+                if named is None or (device.mac and hostsys.normalise_mac(device.mac) == named)]
 
     def open_ones(found: list[detect.Found]) -> list[detect.Found]:
         return [device for device in found if device.firmware not in unlock.LOCKED]
@@ -135,7 +144,7 @@ def find_current_firmware(ctx: Context) -> str:
                      f"the {lock.firmware} at {', '.join(hosts)}. If it is the device, {lock.hint}.")
         locked = []
     if not found and not locked:
-        return "sonoff"
+        return installer_on_its_network(ctx) or "sonoff"
     stock = "A device still on Sonoff's firmware (it is set up in the eWeLink app)"
     if prompts.UNATTENDED and len(found) == 1:
         chosen = found[0]
@@ -308,6 +317,265 @@ def installer_routes(host: str) -> ModuleType:
         chip = ""
     families = {kind.family for kind in kinds.ALL if kind.chip == chip.strip().lower()}
     return beken_helper if "beken" in families else esp8266_helper if "esp8266" in families else espressif_helper
+
+
+# Said where this tool's installer is up on its own network, left there by a
+# readout: where it cannot join the Wi-Fi, this computer cannot restart it.
+INSTALLER_LEFT_ON_ITS_NETWORK = ("the device is on this tool's installer, left by {who}, which could not join your "
+                                 "Wi-Fi and raised its own network, {network}: switch the device off and on to go "
+                                 "back to Sonoff (settings kept), then try again")
+
+
+def named_mac(ctx: Context) -> str | None:
+    """The MAC the run was given for its device (--device-mac), as
+    hostsys.normalise_mac writes it; None where none was."""
+    named = getattr(ctx, "device_mac_given", None)
+    return named if isinstance(named, str) else None
+
+
+def left_part_way(ctx: Context) -> dict[str, str]:
+    """The devices this computer's latest run of left on this tool's
+    firmware, by MAC: what that run was (last_run), an unfinished
+    "conversion" or a "readout"."""
+    return {mac: last for mac in sorted(known_macs()) if (last := last_run(ctx, mac)) in ("conversion", "readout")}
+
+
+def installer_seen(left: dict[str, str]) -> tuple[str, list[str]] | None:
+    """A network up under the name the installer gives its own
+    (names.installer_networks) of a device in `left`, and every device there
+    whose installer names its network so: two whose MACs end in the same
+    two bytes have the same name. None where none is up. Seen by its name
+    alone, which the mover and Tasmota's Safeboot give theirs too: the
+    route, reaching it, checks what raised it (check_installer_reached). A
+    scan, of up to a minute (prompts.find_ssid), on screen meanwhile."""
+    if not left:
+        return None
+    with output.working("Looking for this tool's installer on its own network..."):
+        network = prompts.find_ssid(tuple(name for mac in left for name in names.installer_networks(mac)))
+    if not network:
+        return None
+    return network, [mac for mac in left if network.startswith(names.installer_networks(mac))]
+
+
+def described(ctx: Context, mac: str) -> str:
+    """The device `mac` as the person knows it: its kind, as this computer's
+    latest run of it recorded it, the name eWeLink gives it, and its MAC."""
+    record = records.read_device(mac)
+    kind = next((kinds.by_key(state.input("device_kind")) for state in device_runs(ctx, mac)
+                 if state.input("device_kind")), None)
+    name = str(record.get("ewelink_name") or "").strip()
+    # A name the person gave it, kept out of the log as the account's are
+    # (account.keep_account_private): this is said before eWeLink is asked.
+    output.private(name, "device-name")
+    quoted = f" '{name}'" if name else ""
+    return f"the {kind.name if kind else 'device'}{quoted}, MAC {mac}"
+
+
+def installer_seen_instead(ctx: Context) -> str:
+    """What --device-ip's stop where nothing answers says of an installer up
+    on its own network, of a device this computer left part way: never taken
+    for the device at the address given. Empty where none is up."""
+    seen = installer_seen(left_part_way(ctx))
+    if seen is None:
+        return ""
+    network, macs = seen
+    return (f". A network under the name this tool's installer gives its own, {network}, is up, of "
+            f"{' or '.join(described(ctx, mac) for mac in macs)}, left part way: if that is the device, run this "
+            "again with --device-mac and its MAC in place of --device-ip")
+
+
+def installer_on_its_network(ctx: Context) -> str | None:
+    """"installer", this run then for the device, where this tool's installer
+    is up on its own network (names.installer_networks) - it could not join
+    the home one - left there by this computer's latest run of it, a
+    conversion unfinished (last_run): found nowhere on the home network, it
+    was taken for one on Sonoff's firmware, which led nowhere. Every family's
+    installer names its network so (helper_core.c's BRIDGE_NAME_FORMAT), and
+    the installer's route reaches it there (installer.reach_bridge).
+
+    Taken only where the run is clearly for that device: the run names it
+    (--device-mac), or the person says so, shown its name and MAC (CHOOSE).
+    A run unattended that names none stops, saying how to name it, nothing
+    done: it may be for another device, on Sonoff's firmware. Two devices
+    whose networks have the same name are never told apart by a guess: the
+    person is asked which - of a run that names one, only whether it is that
+    one - or a run unattended stops, saying why. Abort where a readout left
+    the one taken (INSTALLER_LEFT_ON_ITS_NETWORK). Nothing is joined here:
+    the name only says which device the run is for, as the mover and
+    Tasmota's Safeboot raise a network of the same name, and a device whose
+    MAC ends alike another's raises one of its name. The route's first
+    contact with the installer joins it, gives it the Wi-Fi, and checks
+    first that it is this tool's installer, on this device
+    (check_installer_reached). Its kind is found now, on the home network,
+    eWeLink's record of it too where no run here says it. Looked for only
+    where such a run is (of the device named, if one is), a scan of up to a
+    minute; None where none is up, or the person says the run is for a
+    device on Sonoff's firmware."""
+    left = left_part_way(ctx)
+    named = named_mac(ctx)
+    seen = installer_seen({mac: last for mac, last in left.items() if named in (None, mac)})
+    if seen is None:
+        return None
+    network, _ = seen
+    # Of every device left, not only the one named: the name may be another's too.
+    macs = [mac for mac in left if network.startswith(names.installer_networks(mac))]
+    devices = {mac: described(ctx, mac) for mac in macs}
+    if named is not None and macs == [named]:
+        mac = named
+    elif prompts.UNATTENDED:
+        raise Abort(SHARED_NETWORK.format(network=network, devices=" and ".join(devices.values()))
+                    if len(macs) > 1 else
+                    UNNAMED_INSTALLER.format(network=network, device=devices[macs[0]], mac=macs[0]))
+    else:
+        # Named, that device alone is offered: never another whose network shares its name.
+        mac = ask_which_installer(network, {named: devices[named]} if named else devices)
+        if mac is None:
+            return None
+    if left[mac] == "readout":
+        raise Abort(INSTALLER_LEFT_ON_ITS_NETWORK.format(who="a readout stopped part way", network=network))
+    ctx.state.set_input("device_mac", mac)
+    # Held and filed under it, as adopt_device holds and files a device found
+    # on the network: no other run here acts on it meanwhile, and a run
+    # stopped part way is found as its own (last_run).
+    runs.file_device(ctx, mac, None)
+    # Its kind as adopt_device finds a part-way device's: never guessed.
+    kind = kind_left_part_way(ctx) or kind_from_account(ctx, detect.Found(network, "installer", mac))
+    ctx.state.set_input("device_kind", kind)
+    output.say(f"    This run is for the device on this tool's installer, which could not join your Wi-Fi and "
+               f"raised its own network, {network}; it is checked to be that device once this computer joins it.")
+    return "installer"
+
+
+# Where a run unattended finds an installer up on its own network that it was
+# not told is its device's (installer_on_its_network).
+UNNAMED_INSTALLER = ("nothing was found on your network, and a network under the name this tool's installer gives "
+                     "its own, {network}, is up, of {device}, left part way by a run on this computer. Nothing has "
+                     "been done: this "
+                     "run may be for another device. To carry on with that one, run this again with --device-mac "
+                     "{mac}; to convert another device, still on Sonoff's firmware, give its address with "
+                     "--device-ip")
+SHARED_NETWORK = ("nothing was found on your network, and a network under the name this tool's installer gives "
+                  "its own, {network}, is up: the name each of {devices} gives it (their MACs end alike), each "
+                  "left part way by a run on this computer, so this run cannot tell which device it is. Nothing "
+                  "has been done: run this again with someone at the computer, to say which; to convert another "
+                  "device, still on Sonoff's firmware, give its address with --device-ip")
+# How many looks at what answers on the installer's own address, where it is
+# not this tool's installer, before check_installer_reached stops the run: the
+# installer's own network goes for up to 20 seconds every three minutes, and
+# one look is no proof.
+NOT_THE_INSTALLER_LOOKS = 5
+# Where what answers on a network under the installer's name is not this
+# tool's installer (check_installer_reached): the mover, or Tasmota's
+# Safeboot, raise one of the same name.
+NOT_THE_INSTALLER = ("what answers on {network}, the network this tool's installer raises on {device}, {what}. "
+                     "Nothing has been written to the device: if a run here left it part way, run this "
+                     "again{who} and continue that run where it is offered")
+# Where the installer reached is on another device than the run's, or its
+# device cannot be told (check_installer_reached).
+ANOTHER_DEVICES = ("the installer on {network} is on {found}, so it is not taken for this run's device, {device}. "
+                   "Nothing has been written to the device{advice}")
+# What to do where the installer reached cannot say its device's MAC
+# (check_installer_reached): a run cannot carry on from it, but Sonoff's
+# firmware, while the installer has not written over it, starts again.
+UNTOLD_ADVICE = (": switch the device off and on, which takes it back to its Sonoff firmware where the installer "
+                 "has not written over it yet, then run this again")
+# Where the chip a backup reads is not the device the run names
+# (refuse_another_than_named).
+NOT_THE_NAMED = ("the installer reached is on the device with MAC {found}, not on {named}, the one given with "
+                 "--device-mac, so it is not taken for this run's device. Nothing is written to it")
+
+
+def checks_installer(ctx: Context) -> bool:
+    """Whether the installer about to be reached on its own network is to be
+    checked first (check_installer_reached): on every run that knows its
+    device's MAC, once in each run of the tool. The network is found by a
+    name that says only the MAC's last two bytes (names.installer_networks)."""
+    return bool(ctx.state.input("device_mac")) and not vars(ctx).get("installer_checked")
+
+
+def taken_by_name(ctx: Context) -> bool:
+    """Whether the installer about to be reached on its own network is the
+    run's by that network's name alone, not yet checked (checks_installer):
+    on a run begun on it (source "installer"), which never saw it anywhere
+    else. What answers there that is not this tool's installer, or is on a
+    device whose MAC cannot be told, stops such a run, nothing written
+    (not_the_installer, check_installer_reached)."""
+    return runs.run_source(ctx.state) == "installer" and checks_installer(ctx)
+
+
+def not_the_installer(ctx: Context, network: str, tasmota: bool) -> Abort:
+    """NOT_THE_INSTALLER, the person told to go back to their usual Wi-Fi:
+    what answers on `network` is Tasmota (`tasmota`) or not this tool's
+    installer, NOT_THE_INSTALLER_LOOKS times."""
+    from tools.autoflash.routes.espressif import installer
+    installer.back_to_usual_wifi()
+    what = ("is Tasmota (its Safeboot, say), not this tool's installer" if tasmota else
+            f"did not answer as this tool's installer, asked {NOT_THE_INSTALLER_LOOKS} times")
+    return Abort(NOT_THE_INSTALLER.format(network=network, device=described(ctx, str(ctx.state.input("device_mac"))),
+                                          what=what, who=" with someone at the computer" if prompts.UNATTENDED else ""))
+
+
+def refuse_another_than_named(ctx: Context, mac: str) -> None:
+    """Abort, nothing written, where the chip whose flash a backup read
+    (`mac`, its own MAC) is not the device the run names (--device-mac): the
+    run is for that device and no other, so never filed under another and
+    gone on with, as one eWeLink or the network misreported is. The person
+    is told to go back to their usual Wi-Fi where this computer is on a
+    device's own network (join.on_a_device_network)."""
+    named = named_mac(ctx)
+    if named and hostsys.normalise_mac(mac) != named:
+        from tools.autoflash import join
+        from tools.autoflash.routes.espressif import installer
+        if join.on_a_device_network():
+            installer.back_to_usual_wifi()
+        raise Abort(NOT_THE_NAMED.format(found=hostsys.normalise_mac(mac), named=named))
+
+
+def check_installer_reached(ctx: Context, network: str, host: str) -> None:
+    """The installer this computer reached on its own network `network`, at
+    `host`, held to the run's device where checks_installer says so: its
+    chip's MAC, as its family reads it (the helper modules' installer_mac),
+    is the run's (device_mac). Abort, nothing written, the person told to go
+    back to their usual Wi-Fi, where it is another device's - one whose MAC
+    ends alike raises a network of the same name - or, on a run that has it
+    by that name alone (taken_by_name), cannot be told. Another run sent the
+    installer to the device it found on the home network: one whose MAC
+    cannot be told is gone on with, as before."""
+    if not checks_installer(ctx):
+        return
+    by_name = taken_by_name(ctx)
+    from tools.autoflash import helper_protocol
+    from tools.autoflash.routes.espressif import installer
+    wanted = hostsys.normalise_mac(str(ctx.state.input("device_mac") or ""))
+    try:
+        helper = helper_protocol.Helper(host)
+        found = installer_routes(host).installer_mac(helper, helper.info())
+    except (helper_protocol.HelperError, helper_protocol.Refused, ValueError) as exc:
+        output.log_only(f"    The installer's MAC could not be told: {exc}")
+        found = None
+    if (found and hostsys.normalise_mac(found) == wanted) or (not found and not by_name):
+        ctx.installer_checked = True
+        return
+    installer.back_to_usual_wifi()
+    device = described(ctx, wanted)
+    raise Abort(ANOTHER_DEVICES.format(
+        network=network, device=device,
+        found=f"the device with MAC {hostsys.normalise_mac(found)}" if found else "a device whose MAC it did not say",
+        advice=f": if that device is the one to carry on, run this again with --device-mac "
+               f"{hostsys.normalise_mac(found)}" if found else UNTOLD_ADVICE))
+
+
+def ask_which_installer(network: str, devices: dict[str, str]) -> str | None:
+    """Which device, of `devices` (each as described says it, by MAC), the
+    installer up on its own network `network` is on, as the person says:
+    None where they say the run is for a device on Sonoff's firmware."""
+    output.transient_begin()
+    choice = prompts.ask_choice(CHOOSE, [
+        *(f"{device[0].upper()}{device[1:]}, on this tool's installer, up on its own network {network}"
+          for device in devices.values()),
+        "A device still on Sonoff's firmware (it is set up in the eWeLink app)"])
+    output.transient_end()
+    return list(devices)[choice] if choice < len(devices) else None
 
 
 def installer_back(ctx: Context, host: str, left_by: str) -> str:

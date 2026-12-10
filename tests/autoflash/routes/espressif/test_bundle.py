@@ -64,11 +64,35 @@ class StartChoiceTests(unittest.TestCase):
                         mock.patch.object(hostsys, "check_sha256sums", return_value=[]), \
                         mock.patch.object(bundle.records, "find_backup", return_value=backup) as found, \
                         mock.patch.object(sonoff, "firmware_to_hand") as fetched, \
+                        mock.patch.object(sonoff, "fetched_first"), \
                         self.locks_in_place(), mock.patch.object(output, "say"):
                     bundle.step_check(ctx)
                 self.assertEqual(fetched.call_args_list, [mock.call(ctx)] if checked else [])
                 if found.called:
                     found.assert_called_with("12:34:56:ab:cd:ef")
+
+    def test_a5_on_a_run_begun_on_the_installer_back_to_sonoff_with_no_backup_fetches_first(self):
+        # Before C3 or R1 reach the installer, whose own network reaches no
+        # internet: what R1 needs is fetched first (sonoff.fetched_first).
+        from tools.autoflash.routes.espressif import sonoff
+        for source, firmware, backup, address, first in (("installer", "sonoff", None, None, True),
+                                                         ("installer", "sonoff", object(), None, False),
+                                                         ("installer", "sonoff", None, "192.0.2.52", False),
+                                                         ("installer", "esphome", None, None, False),
+                                                         ("tasmota", "sonoff", None, None, False)):
+            with self.subTest(source=source, firmware=firmware, backup=bool(backup), address=address):
+                ctx = self.ctx()
+                for key, value in (("source", source), ("firmware", firmware), ("device_mac", "12:34:56:ab:cd:ef"),
+                                   ("device_ip", address)):
+                    ctx.state.set_input(key, value)
+                with mock.patch.object(bundle, "validate_official", return_value={}), \
+                        mock.patch.object(hostsys, "check_sha256sums", return_value=[]), \
+                        mock.patch.object(bundle.records, "find_backup", return_value=backup), \
+                        mock.patch.object(sonoff, "firmware_to_hand"), \
+                        mock.patch.object(sonoff, "fetched_first") as fetched, \
+                        self.locks_in_place(), mock.patch.object(output, "say"):
+                    bundle.step_check(ctx)
+                self.assertEqual(fetched.call_args_list, [mock.call(ctx)] if first else [])
 
     def test_a5_puts_back_a_lock_a_stopped_run_left_aside_before_checking_them(self):
         order = []
