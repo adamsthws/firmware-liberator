@@ -8,9 +8,15 @@
   "labels": [
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "How to take on the next device: docs/adding-a-device.md, 'Finding out about it' (sources to check and pin, decoding a Tasmota template, what each piece of evidence shows and does not, when to stop and keep a device listed) and 'An ESP8266 device (Espressif)' (the kind, the test copy and earlier apps via AUTOFLASH_ESP8266_EMU_STOCK_APP, ESPHome built once its config is final, the check through remote_tree.py fetched before removed, mutation runs, the pages). Landed 03fa2b9f4. Read them before starting a child.",
+      "timestamp": "2026-12-10T14:21:17Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "Every reachable listed device is Readout wanted, one device at a time",
   "type": "epic",
-  "updated_at": "2026-12-08T20:58:56Z"
+  "updated_at": "2026-12-10T14:21:17Z"
 }
