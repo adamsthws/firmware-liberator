@@ -18,6 +18,7 @@
     "emulator",
     "espressif"
   ],
+  "parent": "fw-liberator-n4q",
   "comments": [
     {
       "text": "From the design notes (esp8266-helper-study-2026-11-26.md), for a bad-image scenario at B2: Sonoff's 3.8.2 updater, read from its binary, reads the written slot back sector by sector, hashes it and compares the lower-case hex SHA-256 with the command's digest (strcmp). On a mismatch it sets its state to verify, sends error code 0x199, and does not switch slots. Whether anything else follows is unproven, so a spoilt-digest or spoilt-image scenario at B2 settles it; the expected verdict is Sonoff's firmware, still running. Each chunk it fetches must be at most 0x1000 bytes and answered 206 with a Content-Range total of at most 0x73000.",
@@ -184,5 +185,5 @@
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-10T17:53:51Z"
+  "updated_at": "2026-12-10T18:00:07Z"
 }
