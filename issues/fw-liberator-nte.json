@@ -41,11 +41,15 @@
     {
       "text": "FLAKE 2026-12-10 | tests: test_esp8266_emu_sh (temp-dir teardown) | test VM | esp8266-fault-suite a26fa283a (fw-liberator-grh) | OSError Errno 39 Directory not empty; passed on rerun",
       "timestamp": "2026-12-10T03:29:06Z"
+    },
+    {
+      "text": "FLAKE 2026-12-10 | tests: repo.test_emulator_cap.AdmitTests.test_threads_at_once_never_take_more_than_the_limit | s60vm3 | esp8266-fault-suite 249b49246 (fw-liberator-grh) | 'instance 81 already has a slot'; passed 3 times alone and in a full rerun (own issue fw-liberator-zpz)",
+      "timestamp": "2026-12-10T12:23:50Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-10T03:29:06Z"
+  "updated_at": "2026-12-10T12:23:50Z"
 }
