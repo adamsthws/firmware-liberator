@@ -38,6 +38,16 @@ The ESP8266 difference, why each step is as it is:
   (two stages). So the flash ends as the backup holds it, but for the
   installer's own image where the backup holds the installer, and its tail
   (the run's record and Wi-Fi sector).
+- **From wherever a stopped run left the installer.** R1 reads, each time,
+  where the installer runs, under which loader, what the boot parameter
+  starts and where Sonoff's firmware goes, and plans from that alone
+  (back_stages): Sonoff's firmware whole and next to start is only
+  restarted into; an installer whose own image overlaps Sonoff's slot
+  moves to the other user link first; under boot.bin sector 0 is never
+  written; under eboot at user2 or the high link (W1 or I1 written, never
+  restarted) boot.bin goes back first, or with no backup here nothing is
+  written and the firmware written is started (docs/espressif-research.md,
+  "Back to Sonoff's firmware from where a stopped run left the installer").
 """
 
 from __future__ import annotations
@@ -551,7 +561,9 @@ def step_files(ctx: Context) -> dict[str, Any]:
     from, checked before anything is written: the device's backup on this
     computer, as R1 checks it again (kept_backup); else what puts it
     together without one (firmware_to_hand), and where its identity came
-    from ("kept", "account"). On a run begun on the installer, it is asked as R1 asks it,
+    from ("kept", "account"); on a run begun on the installer, one with
+    neither says the device can still go on to Tasmota or ESPHome from
+    there. On a run begun on the installer, it is asked as R1 asks it,
     reached where it is - on its own network too, which B4 has joined: where
     it says Sonoff's firmware is whole and starts next (/info's fallback
     slot), nothing is to be checked, as R1 only restarts into it
@@ -571,7 +583,13 @@ def step_files(ctx: Context) -> dict[str, Any]:
         kept_backup(ctx)
         output.say("    Sonoff's firmware to put back: the device's backup on this computer, checked.")
         return {"from": "backup"}
-    return {"from": "rebuilt", **firmware_to_hand(ctx, installer)}
+    try:
+        return {"from": "rebuilt", **firmware_to_hand(ctx, installer)}
+    except NothingWritten as exc:
+        if runs.run_source(ctx.state) != "installer":
+            raise
+        raise NothingWritten(f"{exc}. The device stays on the installer, and can still go on to Tasmota or "
+                             "ESPHome (--firmware tasmota, or --firmware esphome)") from exc
 
 
 def restore_ranges(keep: tuple[int, int], end: int) -> list[tuple[int, int]]:
@@ -651,39 +669,60 @@ def sonoff_or_installer(ctx: Context) -> Helper | None:
 
 
 # R1's stages (back_stages), in the order it runs them: the installer moved
-# to user2 first, its link, the parameter naming it, and boot.bin back in
-# sector 0 over eboot before the restart into it (MOVE_USER2_BOOT_BIN); the
-# backup, all but the installer's own image and its tail (RESTORE); the boot
-# parameter naming Sonoff's slot (PARAMETER); boot.bin back over eboot
-# (BOOT_BIN). The last is the one the installer leaves after
-# (helper_steps.install).
-MOVE_USER2_BOOT_BIN, RESTORE, PARAMETER, BOOT_BIN = "move-user2+boot-bin", "restore", "parameter", "boot-bin"
+# to the user link Sonoff's firmware does not go into - its link, the
+# parameter naming it, the restart into it (MOVE_USER1, MOVE_USER2) - and,
+# from 0x1000 under eboot, boot.bin back in sector 0 before that restart
+# (MOVE_USER2_BOOT_BIN); the backup, all but the installer's own image and
+# its tail (RESTORE); the boot parameter naming Sonoff's slot (PARAMETER);
+# boot.bin back over eboot (BOOT_BIN), first where W1 or I1 wrote eboot
+# under the installer at user2 or its high link, else last. The last is the
+# one the installer leaves after (helper_steps.install).
+MOVE_USER1, MOVE_USER2, MOVE_USER2_BOOT_BIN = "move-user1", "move-user2", "move-user2+boot-bin"
+RESTORE, PARAMETER, BOOT_BIN = "restore", "parameter", "boot-bin"
+# Each move's link, and whether boot.bin goes back before its restart.
+MOVES = {MOVE_USER1: (images.USER1, False), MOVE_USER2: (images.USER2, False),
+         MOVE_USER2_BOOT_BIN: (images.USER2, True)}
 
 
-def back_stages(eboot: bool, running: int | None, own: tuple[int | None, int | None], stock: int,
-                layout: esp8266_boot.Layout, high: int) -> tuple[str, ...]:
-    """The stages R1 writes Sonoff's firmware back by, from what it read:
-    the loader in sector 0 (`eboot`, else boot.bin), the link the installer
-    runs from (`running`) and its own image (`own`, /info's), and the slot
-    Sonoff's firmware goes into (`stock`, stock_slot of what is written
-    back), on a device laid out as `layout` whose high link is at `high`.
-    Where the installer's own image overlaps Sonoff's slot, it moves to the
-    other user link first (under eboot, from 0x1000 to user2, boot.bin
-    written before the restart); else the backup goes on from where it
-    runs. ValueError, why, for any layout it does not list: R1 then writes
-    nothing. Not yet listed: the installer under boot.bin in user1, or
-    overlapping Sonoff's slot, or under eboot away from 0x1000."""
+def back_stages(eboot: bool, running: int | None, own: tuple[int | None, int | None], starts: int | None,
+                stock: int, layout: esp8266_boot.Layout, high: int) -> tuple[str, ...]:
+    """The stages R1 writes Sonoff's firmware back by, with a backup or what
+    was put together in its place, from what it read: the loader in sector 0
+    (`eboot`, else boot.bin), the link the installer runs from (`running`)
+    and its own image (`own`, /info's), what the live boot parameter starts
+    (`starts`, None where it is not read), and the slot Sonoff's firmware
+    goes into (`stock`, stock_slot of what is written back), on a device
+    laid out as `layout` whose high link is at `high`.
+
+    One rule: where the installer's own image overlaps Sonoff's slot, it
+    moves to the other user link first, then writes; else it writes from
+    where it runs. A move never overlaps the link it is made from: the user
+    links are at most LINK_MOST long and the high link starts past user1's,
+    so a move into user2 is only ever made from user1. Under eboot, a move
+    puts boot.bin back before its restart (the way back's own two stages),
+    and with none, boot.bin goes back last. Under eboot at user2 or the high
+    link - W1 or I1 written whole, the restart never made - boot.bin goes
+    back first, where the parameter starts the installer there (it pinned
+    itself before writing, and the backup's boot.bin is the one that started
+    it), then on as under boot.bin from that link. Under boot.bin sector 0 is
+    never written. ValueError, why, for any other layout: R1 then writes
+    nothing."""
     start, end = own
-    if running not in (esp8266_boot.USER1, layout.user2, high) or start is None or end is None:
+    user1, user2 = esp8266_boot.USER1, layout.user2
+    if running not in (user1, user2, high) or start is None or end is None:
         raise ValueError("it is at none of its links")
-    if eboot and running != esp8266_boot.USER1:
-        raise ValueError("under eboot it was started at 0x1000 alone")
-    overlaps = start < stock + helper.STOCK_SLOT and stock < end
-    if eboot:
-        return (MOVE_USER2_BOOT_BIN, RESTORE, PARAMETER) if overlaps else (RESTORE, PARAMETER, BOOT_BIN)
-    if overlaps or running == esp8266_boot.USER1:
-        raise ValueError("Sonoff's firmware goes back from there only once the installer has moved")
-    return RESTORE, PARAMETER
+    if eboot and running != user1:
+        if starts != running:
+            raise ValueError("the boot parameter does not start the installer where it runs, so boot.bin back "
+                             "would not start it again")
+        return (BOOT_BIN, *back_stages(False, running, own, starts, stock, layout, high))
+    if not (start < stock + helper.STOCK_SLOT and stock < end):
+        return (RESTORE, PARAMETER, BOOT_BIN) if eboot else (RESTORE, PARAMETER)
+    if stock == user2:
+        return MOVE_USER1, RESTORE, PARAMETER
+    if running != user1:
+        raise ValueError("a move into user2 is made from user1 alone")
+    return (MOVE_USER2_BOOT_BIN if eboot else MOVE_USER2), RESTORE, PARAMETER
 
 
 @said_cut_off
@@ -692,16 +731,15 @@ def step_sonoff_back(ctx: Context) -> dict[str, Any]:
     installer, once the backup is held to the chip and flash it says
     (seal_refusal); or, where the installer says Sonoff's firmware is whole
     and starts next, only a restart into it (into_whole_sonoff). What is
-    written, and in what order, is back_stages', from where the installer
-    runs and where Sonoff's firmware goes, read now: under eboot at 0x1000,
-    where Sonoff's firmware is in user2, all of the backup but the
-    installer's own image and tail, then the backup's boot parameter, then
-    boot.bin last, and the restart onto it; where Sonoff's firmware is in
-    user1, the installer first to user2 (its link, the parameter naming it,
-    boot.bin, the restart into it), then from there the rest and the
-    backup's boot parameter, and the restart. Each plan sends only what is
-    not right yet, so done again it carries on from where the installer
-    is."""
+    written, and in what order, is back_stages', from what is read now -
+    where the installer runs, under which loader, what the boot parameter
+    starts, and where Sonoff's firmware goes - never from the run or the
+    route: so it carries on from wherever a stopped run left the installer.
+    Under eboot at user2 or the high link with no backup on this computer,
+    nothing is written: the installer is restarted into the firmware W1 or
+    I1 wrote whole, and the way back goes from there (restart_written). Each
+    plan sends only what is not right yet, so done again it carries on from
+    where the installer is."""
     installer = sonoff_or_installer(ctx)
     if installer is None:
         output.say("The device runs its Sonoff firmware again: it is written back.")
@@ -711,6 +749,9 @@ def step_sonoff_back(ctx: Context) -> dict[str, Any]:
     whole = helper_protocol.fallback_address(info)
     if whole is not None:
         return into_whole_sonoff(ctx, installer, info, whole)
+    eboot, running = info.get("bootloader") == helper.EBOOT, helper_protocol.slot_address(info)
+    if eboot and running != esp8266_boot.USER1 and not backup_here(ctx):
+        raise restart_written(ctx, installer, info)
     flash, source = flash_to_restore(ctx, installer, info)
     stock = stock_slot(flash)
     why = seal_refusal(flash, *chip_of(info))
@@ -719,26 +760,24 @@ def step_sonoff_back(ctx: Context) -> dict[str, Any]:
     found = images.build(layout)
     read = {"loader": info.get("bootloader"), "installer": helper.link_name(info), "sonoff_into": f"0x{stock:x}"}
     try:
-        stages = back_stages(info.get("bootloader") == helper.EBOOT, helper_protocol.slot_address(info),
-                             helper_protocol.own_image(info), stock, layout, found.links[images.HIGH].at)
+        stages = back_stages(eboot, running, helper_protocol.own_image(info), starts_now(installer, layout),
+                             stock, layout, found.links[images.HIGH].at)
     except ValueError as exc:
         raise Abort(f"the installer runs from {helper.link_name(info)} on {info.get('bootloader', 'no loader')}, "
                     f"where it cannot write Sonoff's firmware back ({exc}). Nothing more has been written") from exc
-    param = backup_param(flash)
+    # Where sector 0 stays the device's own boot.bin and nothing is written
+    # back in its place, the parameter is in the form that boot.bin reads.
+    own_loader = source != "backup" and not eboot
     done: list[dict[str, Any]] = []
     for index, stage in enumerate(stages):
-        if stage == MOVE_USER2_BOOT_BIN:
-            output.say("    Moving the installer to user2 first: Sonoff's firmware goes back into user1, where it "
-                       "runs.")
-            helper.move(ctx, installer, info, "user2", found.links[images.USER2], layout.user2 + images.LINK_MOST,
-                        lambda now: esp8266_boot.normal(now, user2=True), helper.joined_wifi(ctx, installer, info),
-                        then=lambda moved: boot_bin_plan(flash, facts(moved.info())[2], layout))
-            installer = helper.started_at(ctx, {layout.user2})[0]
-            info = installer.info()
+        if stage in MOVES:
+            installer, info = move_first(ctx, installer, info, stage, flash, found)
             continue
         try:
             plan = (restore_plan(flash, helper_protocol.own_image(info), stock, facts(info)[2], layout)
-                    if stage == RESTORE else selecting_plan(ctx, installer, info, param) if stage == PARAMETER
+                    if stage == RESTORE else
+                    selecting_plan(ctx, installer, info, own_form(installer, layout, stock) if own_loader
+                                   else backup_param(flash)) if stage == PARAMETER
                     else boot_bin_plan(flash, facts(info)[2], layout))
         except plans.PlanError as exc:
             raise Abort(f"the backup cannot be written back: {exc}") from exc
@@ -746,6 +785,67 @@ def step_sonoff_back(ctx: Context) -> dict[str, Any]:
                     if index == len(stages) - 1 else helper_steps.run_plan(ctx, installer, plan))
         info = installer.info()
     return {"plans": done, "stock_in": f"0x{stock:x}", "from": source, "read": read, "stages": list(stages)}
+
+
+def starts_now(installer: Helper, layout: esp8266_boot.Layout) -> int | None:
+    """What the live boot parameter starts, read now (esp8266_boot.chosen);
+    None where its version is not one whose choice is known."""
+    try:
+        live = helper.live_copy(installer.read_checked(layout.params[0], 3 * SECTOR))
+        return esp8266_boot.chosen(live[:BOOT_HEADER], layout).start
+    except ValueError:
+        return None
+
+
+def own_form(installer: Helper, layout: esp8266_boot.Layout, stock: int) -> bytes:
+    """The device's own live boot parameter, read now, set to start Sonoff's
+    slot `stock` in normal mode (esp8266_boot.normal), the form its own
+    boot.bin reads, as a readout's sonoff_next sets it: what R1 makes live
+    with no backup where sector 0 stays the device's boot.bin, not the form
+    boot.bin 1.7 reads, which flash_of puts together with it. Abort,
+    nothing more written, where its version is not one known."""
+    live = helper.live_copy(installer.read_checked(layout.params[0], 3 * SECTOR))
+    try:
+        return esp8266_boot.normal(live, user2=stock == layout.user2)
+    except ValueError as exc:
+        raise Abort(f"the device's boot parameter cannot be set to start Sonoff's firmware: {exc}. Nothing more "
+                    "has been written: the device stays on the installer") from exc
+
+
+def move_first(ctx: Context, installer: Helper, info: dict[str, str], stage: str, flash: bytes,
+               found: images.Build) -> tuple[Helper, dict[str, str]]:
+    """R1's move of the installer (MOVES) off Sonoff's slot: its link beside
+    the one it runs from, the boot parameter naming it in normal mode, which
+    every boot.bin reads, and - under eboot - boot.bin back before the
+    restart into it (helper.move); then the installer, seen to come up
+    there (helper.started_at), and what it says."""
+    layout = helper.layout_of(ctx)
+    name, with_boot_bin = MOVES[stage]
+    link = found.links[name]
+    target = name.removesuffix(".bin")
+    output.say(f"    Moving the installer to {target} first: Sonoff's firmware goes back where it runs.")
+    helper.move(ctx, installer, info, target, link, link.at + images.LINK_MOST,
+                lambda now: esp8266_boot.normal(now, user2=name == images.USER2),
+                helper.joined_wifi(ctx, installer, info),
+                then=(lambda moved: boot_bin_plan(flash, facts(moved.info())[2], layout)) if with_boot_bin else None)
+    moved = helper.started_at(ctx, {link.at})[0]
+    return moved, moved.info()
+
+
+def restart_written(ctx: Context, installer: Helper, info: dict[str, str]) -> Abort:
+    """R1 under eboot at user2 or the high link - W1 or I1 written whole, the
+    restart never made - with no backup on this computer: no boot.bin is
+    written, as the device's own is not here to write and Espressif's 1.7
+    was never seen to start that link. The installer is restarted
+    (helper_steps.restart_helper), which writes nothing and starts the
+    firmware written whole, and the run stops: run anew (--new: this run's
+    route goes from the installer, gone now), the way back goes from that
+    firmware, with no backup, as from any converted device."""
+    output.say(f"    The installer runs from {helper.link_name(info)} under eboot, the firmware written whole below "
+               "it, and there is no backup here: restarting into that firmware, nothing written.")
+    helper_steps.restart_helper(installer, "the firmware written before", ctx.running_step)
+    return Abort("the firmware written before this run was whole, its installer not yet restarted: it has been "
+                 "started now, nothing written. Run this again with --new to go back to Sonoff's firmware from it")
 
 
 def into_whole_sonoff(ctx: Context, installer: Helper, info: dict[str, str], at: int) -> dict[str, Any]:

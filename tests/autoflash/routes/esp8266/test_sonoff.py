@@ -310,14 +310,154 @@ class FreshRunTests(SonoffBackTestCase):
         self.assertEqual((result["stock_in"], result["stages"]), ("0x81000", ["restore", "parameter", "boot-bin"]))
         self.assert_as_the_backup_but((0x1000, E9_END), TAIL)
 
-    def test_at_its_high_link_with_sonoffs_firmware_to_go_into_user2_it_is_refused_nothing_written(self):
-        # restore_ranges would leave the installer's own image out of the
-        # middle of Sonoff's app; the plan checks only the app's first sector.
-        self.device.flash[:SECTOR] = self.backup[:SECTOR]
-        self.device.running = 0xAD000
-        self.device.flash[0xAD000:0xAD002] = b"\xea\x04"
+
+HIGH = 0xAD000
+USER2 = LAYOUT.user2
+OWN = {0x1000: (0x1000, 0x51000), USER2: (USER2, USER2 + 0x50000), HIGH: (HIGH, RECORD_AT)}
+
+
+class BackStagesTests(unittest.TestCase):
+    """R1's one decision (back_stages) over every layout a stopped run leaves
+    the installer in, and every pair it must refuse."""
+
+    def stages(self, eboot, running, stock, starts=None, own=None):
+        return sonoff.back_stages(eboot, running, own or OWN[running], starts, stock, LAYOUT, HIGH)
+
+    def test_under_boot_bin_it_moves_off_sonoffs_slot_first_where_its_own_image_overlaps_it(self):
+        for running, stock, stages in (
+                (USER2, 0x1000, ("restore", "parameter")),                 # option A, W1 or I1 part written
+                (HIGH, 0x1000, ("restore", "parameter")),                  # L1 done, or W1 or I1 part written
+                (0x1000, USER2, ("restore", "parameter")),                 # Sonoff's in user2, L1 begun
+                (0x1000, 0x1000, ("move-user2", "restore", "parameter")),  # L1's first move done
+                (USER2, USER2, ("move-user1", "restore", "parameter")),    # W1's move into user2
+                (HIGH, USER2, ("move-user1", "restore", "parameter"))):    # Sonoff's in user2, L1 done
+            with self.subTest(running=hex(running), stock=hex(stock)):
+                self.assertEqual(self.stages(False, running, stock), stages)
+
+    def test_under_eboot_at_0x1000_the_way_backs_own_stages(self):
+        e9 = (0x1000, 0x41000)
+        self.assertEqual(self.stages(True, 0x1000, 0x1000, own=e9), ("move-user2+boot-bin", "restore", "parameter"))
+        self.assertEqual(self.stages(True, 0x1000, USER2, own=e9), ("restore", "parameter", "boot-bin"))
+
+    def test_under_eboot_written_and_never_restarted_boot_bin_first_then_as_under_boot_bin(self):
+        for running, stock in ((USER2, 0x1000), (HIGH, 0x1000), (USER2, USER2), (HIGH, USER2)):
+            with self.subTest(running=hex(running), stock=hex(stock)):
+                self.assertEqual(self.stages(True, running, stock, starts=running),
+                                 ("boot-bin", *self.stages(False, running, stock)))
+
+    def test_every_other_layout_is_refused(self):
+        for eboot, running, stock, starts, own in (
+                (True, HIGH, 0x1000, 0x1000, None),     # the parameter names another link
+                (True, USER2, 0x1000, None, None),      # a parameter whose choice is not known
+                (False, 0x2000, 0x1000, None, (0x2000, 0x3000)),   # at none of its links
+                (False, USER2, 0x1000, None, (None, None)),        # its own image not said
+                (False, USER2, 0x1000, None, (0x1000, USER2 + 0x50000))):   # into user2 not from user1
+            with self.subTest(eboot=eboot, running=hex(running)), self.assertRaises(ValueError):
+                self.stages(eboot, running, stock, starts, own)
+
+
+class HalfConvertedTestCase(SonoffBackTestCase):
+    """The device where a stopped run left it, its backup on this computer:
+    the installer at `running` under `loader`, the boot parameter naming
+    it as the installer pinned it, Sonoff's slot written over."""
+
+    def lay_out(self, running: int, eboot: bool = False) -> None:
+        stock = sonoff.stock_slot(self.backup)
+        flash = self.device.flash
+        flash[:SECTOR] = EBOOT if eboot else self.backup[:SECTOR]
+        flash[stock:stock + 0x10000] = b"\x33" * 0x10000
+        self.device.running = running
+        flash[running:running + 2] = b"\xea\x04"
+        for copy in LAYOUT.params:
+            param = bytes(flash[copy:copy + SECTOR])
+            flash[copy:copy + SECTOR] = esp8266_boot.enhanced(param, running, running) if running == HIGH else \
+                esp8266_boot.normal(param, user2=running == USER2)
+        self.sector0 = bytes(flash[:SECTOR])
+
+    def assert_back(self, running: int, restarts: list[int], stages: list[str]) -> dict:
+        """R1 run: Sonoff's firmware as the backup holds it, but for the
+        installer's own image where it ends and the tail; the restarts it
+        made; sector 0 the backup's, written only where it was eboot."""
+        result = sonoff.step_sonoff_back(self.ctx)
+        self.assertEqual(result["stages"], stages)
+        self.assertEqual(self.device.restarts, restarts)
+        self.assert_as_the_backup_but(OWN[self.device.running], TAIL)
+        self.assertEqual(bytes(self.device.flash[:SECTOR]), self.backup[:SECTOR])
+        if self.sector0 == self.backup[:SECTOR]:
+            self.assertNotIn(0, [at for at, _, _ in self.device.writes], "sector 0 never written under boot.bin")
+        return result
+
+
+class HalfConvertedUser1Tests(HalfConvertedTestCase):
+    """Sonoff's firmware into user1 (as on a fresh S20)."""
+
+    def test_installer_in_user2_it_writes_from_there(self):
+        self.lay_out(USER2)
+        self.assert_back(USER2, [], ["restore", "parameter"])
+
+    def test_installer_at_its_high_link_it_writes_from_there_all_but_its_own_image(self):
+        self.lay_out(HIGH)
+        self.assert_back(HIGH, [], ["restore", "parameter"])
+
+    def test_installer_in_user1_it_moves_to_user2_first(self):
+        self.lay_out(0x1000)
+        self.assert_back(USER2, [USER2], ["move-user2", "restore", "parameter"])
+
+    def test_written_and_never_restarted_at_its_high_link_boot_bin_goes_back_first(self):
+        self.lay_out(HIGH, eboot=True)
         writes = len(self.device.writes)
-        with self.assertRaisesRegex(errors.Abort, "cannot write Sonoff's firmware back"):
+        self.assert_back(HIGH, [], ["boot-bin", "restore", "parameter"])
+        first = [at for at, _, _ in self.device.writes[writes:] if not RECORD_AT <= at < images.TAIL_END][0]
+        self.assertEqual(first, 0, "boot.bin first: after it, boot.bin starts the installer again")
+
+    def test_each_stage_done_again_sends_only_what_is_not_right_yet(self):
+        self.lay_out(0x1000)
+        with mock.patch.object(sonoff, "selecting_plan", side_effect=errors.CutOff("made-up cut")), \
+                self.assertRaises(errors.CutOff):
+            sonoff.step_sonoff_back(self.ctx)
+        writes = len(self.device.writes)
+        self.assertEqual(sonoff.step_sonoff_back(self.ctx)["stages"], ["restore", "parameter"])
+        again = [at for at, _, _ in self.device.writes[writes:] if not RECORD_AT <= at < images.TAIL_END]
+        # The restore was whole already: only its commit, Sonoff's app's first
+        # sector, cleared and written last again (esp8266_restore).
+        self.assertEqual([at for at in again if at < LAYOUT.params[0]], [0x1000])
+        self.assert_as_the_backup_but(OWN[USER2], TAIL)
+
+    def test_a_move_whose_restart_comes_up_at_another_link_stops_the_run(self):
+        self.lay_out(0x1000)
+        with mock.patch.object(self.device, "restart_into", return_value=(200, b"Restarting.\n")), \
+                mock.patch.object(helper, "STARTS_WITHIN", 0), \
+                self.assertRaisesRegex(errors.Abort, "move did not take"):
+            sonoff.step_sonoff_back(self.ctx)
+
+
+class HalfConvertedUser2Tests(HalfConvertedTestCase):
+    """Sonoff's firmware into user2 (as after its own update)."""
+    stock_in_user2 = True
+
+    def test_installer_in_user1_it_writes_from_there(self):
+        self.lay_out(0x1000)
+        self.assert_back(0x1000, [], ["restore", "parameter"])
+
+    def test_installer_in_user2_it_moves_to_user1_first(self):
+        self.lay_out(USER2)
+        self.assert_back(0x1000, [0x1000], ["move-user1", "restore", "parameter"])
+
+    def test_installer_at_its_high_link_it_moves_to_user1_first(self):
+        self.lay_out(HIGH)
+        self.assert_back(0x1000, [0x1000], ["move-user1", "restore", "parameter"])
+
+    def test_written_and_never_restarted_in_user2_boot_bin_first_then_the_move(self):
+        self.lay_out(USER2, eboot=True)
+        self.assert_back(0x1000, [0x1000], ["boot-bin", "move-user1", "restore", "parameter"])
+
+    def test_under_eboot_a_parameter_naming_another_link_is_refused_nothing_written(self):
+        self.lay_out(HIGH, eboot=True)
+        for copy in LAYOUT.params:
+            self.device.flash[copy:copy + 8] = esp8266_boot.normal(bytes(self.device.flash[copy:copy + 8]),
+                                                                   user2=True)
+        writes = len(self.device.writes)
+        with self.assertRaisesRegex(errors.Abort, "does not start the installer where it runs"):
             sonoff.step_sonoff_back(self.ctx)
         self.assertEqual(self.device.writes[writes:], [])
 
@@ -445,6 +585,41 @@ class NoBackupTestCase(SonoffBackTestCase):
     def keep(self, kept: bytes, at: int = esp8266_identity.SETTINGS_AT) -> None:
         """The settings the firmware the device runs keeps, at `at`."""
         self.device.flash[at:at + SECTOR] = kept
+
+
+class HalfConvertedNoBackupTests(NoBackupTestCase):
+    """With no backup here: what is put together in its place, sector 0 never
+    written under boot.bin, the parameter in the device's own form."""
+
+    def lay_out(self, running: int, version: int = 7, eboot: bool = False) -> None:
+        flash = self.device.flash
+        flash[:SECTOR] = EBOOT if eboot else self.backup[:SECTOR]
+        self.device.running = running
+        flash[running:running + 2] = b"\xea\x04"
+        for copy in LAYOUT.params:
+            param = bytes([flash[copy], (flash[copy + 1] & 0xE0) | version]) + bytes(flash[copy + 2:copy + SECTOR])
+            flash[copy:copy + SECTOR] = esp8266_boot.enhanced(param, running, running) if running == HIGH else \
+                esp8266_boot.normal(param, user2=running == USER2)
+        self.keep(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY), S20_SAVED_ENTITIES))
+
+    def test_the_parameter_is_the_devices_own_set_to_user1_and_sector_0_is_never_written(self):
+        for version in (2, 7):
+            with self.subTest(version=version):
+                self.lay_out(USER2, version)
+                before = self.live()
+                writes = len(self.device.writes)
+                self.assertEqual(sonoff.step_sonoff_back(self.ctx)["stages"], ["restore", "parameter"])
+                self.assertNotIn(0, [at for at, _, _ in self.device.writes[writes:]])
+                self.assertEqual(self.live()[:8], esp8266_boot.normal(before, user2=False)[:8])
+                self.assertEqual(bytes(self.device.flash[0x1000:0x1000 + len(self.app)]), self.app)
+
+    def test_written_and_never_restarted_it_is_restarted_into_what_was_written_nothing_written(self):
+        self.lay_out(HIGH, eboot=True)
+        writes, restarts = len(self.device.writes), self.device.requests.count(("POST", "/restart"))
+        with self.assertRaisesRegex(errors.Abort, "started now, nothing written. Run this again with --new to go back"):
+            sonoff.step_sonoff_back(self.ctx)
+        self.assertEqual(self.device.writes[writes:], [])
+        self.assertEqual(self.device.requests.count(("POST", "/restart")), restarts + 1)
 
 
 class RebuiltTests(NoBackupTestCase):
@@ -789,7 +964,8 @@ class FilesFromInstallerTests(NoBackupTestCase):
         asked.assert_called_once()
 
     def test_a5_with_nothing_to_use_writes_nothing(self):
-        with self.assertRaisesRegex(errors.NothingWritten, "no Sonoff identity"):
+        with self.assertRaisesRegex(errors.NothingWritten, "no Sonoff identity(.|\n)*The device stays on the "
+                                   "installer, and can still go on to Tasmota or ESPHome"):
             sonoff.step_files(self.ctx)
 
     def test_on_its_own_network_what_it_uses_is_found_there_never_waited_for_at_no_address(self):

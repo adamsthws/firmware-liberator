@@ -2110,6 +2110,83 @@ then started again:
 Until sector 0, boot.bin still starts the app the parameters name, whatever
 is half written at 0x1000: it checks only the image it starts.
 
+### Back to Sonoff's firmware from where a stopped run left the installer (ESP8266)
+
+A conversion stopped in or after L1, W1 or I1 leaves the installer running
+over a flash whose Sonoff firmware is written over, in one of a handful of
+layouts. The way back (R1, `tools/autoflash/routes/esp8266/sonoff.py`)
+takes nothing from the run or the route: it reads, each time, before it
+plans, the installer's `/info` (the loader in sector 0, the link it runs
+from and its own image, its fallback slot), the SDK's parameters (what the
+live boot parameter starts, `esp8266_boot.chosen`), and of what is written
+back the slot Sonoff's firmware goes into. One function of those
+(`back_stages`) says what is written, and refuses any layout it does not
+list, nothing written.
+
+First, where the installer names a fallback slot - sector 0 boot.bin, the
+live parameter starting a slot other than its own that holds a whole `ea`
+image, CRC checked, that is not the installer (`work_out` in
+`layout_esp8266.c`) - Sonoff's firmware is whole and what starts next:
+R1 only restarts into it, nothing written, no backup needed. That is
+also R1 stopped between writing boot.bin or its boot parameter back and
+its restart.
+
+Otherwise one rule: where the installer's own image overlaps the slot
+Sonoff's firmware goes into, it moves to the other user link first (its
+link, the parameter naming it in normal mode, the restart into it), then
+writes.
+
+| Loader | Installer at | Sonoff's into | Left by | What R1 writes |
+|---|---|---|---|---|
+| boot.bin | user2 | user1 | option A: W1 or I1 part written | the backup into user1, then the parameter |
+| boot.bin | the high link | user1 | L1 done, or W1 or I1 part written | the backup into user1 from the high link (all but 0xAD000 to the record), then the parameter |
+| boot.bin | user1 | user2 | Sonoff's in user2: L1's high link begun | the backup into user2, then the parameter |
+| boot.bin | user1 | user1 | L1's first move done | a move to user2, then as the first row |
+| boot.bin | user2 | user2 | Sonoff's in user2, option A: W1's move into user2 | a move to user1, then as the third row |
+| boot.bin | the high link | user2 | Sonoff's in user2: L1 done | a move to user1, then as the third row |
+| eboot | 0x1000 | user1 | the way back's own (L2, X3) | a move to user2, boot.bin back before its restart, then the backup and the parameter |
+| eboot | 0x1000 | user2 | the way back's own | the backup, the parameter, boot.bin last |
+| eboot | user2 or the high link | either | W1 or I1 done to sector 0, the restart never made | with the backup: boot.bin back first, then as under boot.bin from that link; with none, nothing |
+
+A move never overlaps the link it is made from: the user links are at most
+`LINK_MOST` long and the high link starts past user1's, so a move into user2
+is made from user1 alone. Under boot.bin sector 0 is never written: it is
+the device's own boot.bin already. With no backup on this computer, what is
+put together in its place carries Espressif's boot.bin 1.7, left unwritten
+there too, and the boot parameter made live is the device's own, set to
+user1 in normal mode (`esp8266_boot.normal`, as a readout sets it), not the
+1.7 form. Under eboot away from 0x1000, boot.bin goes back first only where
+the live parameter names the link the installer runs from (it pinned itself
+there before W1 or I1 wrote, and the backup's boot.bin is the one that
+started it there); after that one write boot.bin starts the installer again,
+whatever is cut next. With no backup there, nothing is written: the
+installer is restarted into the firmware W1 or I1 wrote whole, and the way
+back then goes from that firmware, as from any converted device (the
+maintainer's choice: Espressif's 1.7 was never seen to start that link).
+
+The brick windows, by layout:
+
+- **Under boot.bin: none**, backup or not. Each move writes a link
+  complete last, then the parameter (`esp8266_selecting`: the copy not
+  live, whole, then the flag, its first word last); the restore writes
+  Sonoff's app's first sector last, then the parameter the same way;
+  before its first write over what is not its own, the installer pins its
+  own link as the next start. A cut anywhere starts the installer again,
+  or, once the parameter names it, Sonoff's firmware whole.
+- **Under eboot at 0x1000**: the way back's own two, eboot's copy at L2 or
+  X3 and boot.bin in R1.
+- **Under eboot at user2 or the high link, with the backup: one**, boot.bin
+  over eboot, one sector, its first bytes last. Sonoff's firmware needs
+  boot.bin in sector 0; the other way - restart into the written firmware
+  and go back from it - costs two, one of them eboot's copy of a whole
+  upload.
+
+Before this, R1's one layout test let through the installer at its high
+link with Sonoff's firmware to go into user2: the restore would have left
+the installer's own image out of the middle of Sonoff's app, as
+`esp8266_restore` checks only the app's first sector. No route reached it
+until the route from the installer; it is now a move to user1 first.
+
 ## Probing an unknown boot.bin (ESP8266)
 
 A Sonoff whose boot.bin is not Sonoff's boot_v1.7 gets option A, which writes

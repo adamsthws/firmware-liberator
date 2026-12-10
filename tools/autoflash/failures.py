@@ -105,7 +105,7 @@ PATTERNS = [(name, re.compile(pattern, re.IGNORECASE)) for name, pattern in (
     ("unexpected-layout", r"not laid out as this tool expects|partition table|memory could not be read"
                           r"|laid out as no Tasmota this tool moves from|did not say how its memory is laid out"
                           r"|short read of the device's flash|bytes were read|not one of this device's app slots"
-                          r"|the installer refused"),
+                          r"|the installer refused|boot parameter cannot be set to start"),
     ("not-taken", r"did not take|did not hold|still running from slot|kept running its old firmware"
                   r"|keeps going back to the startup firmware"
                   r"|still answers as the firmware it was to leave|was not seen running"

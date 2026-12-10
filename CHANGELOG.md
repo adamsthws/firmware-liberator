@@ -166,7 +166,13 @@ check.
   firmwares: it backs the device up only where the installer says Sonoff's
   firmware is still whole, never from memory already written over; and
   where Sonoff's firmware is whole and starts next, going back to it is only
-  a restart, with no backup needed. A way back stopped just before its last
+  a restart, with no backup needed. Going back to Sonoff's firmware works
+  from wherever a stopped conversion left the installer: the tool reads
+  where the installer and Sonoff's firmware are, moves the installer out of
+  the way first where it must, and never writes the device's own boot
+  loader again; where the new firmware was written whole but not yet
+  started, it puts the boot loader back first, or with no backup on the
+  computer starts that firmware and goes back from it. A way back stopped just before its last
   restart restarts when run again, where before it asked for the device to
   be switched off and on.
 - The Sonoff S20 is now **Readout wanted**: a readout reads it out in full,
