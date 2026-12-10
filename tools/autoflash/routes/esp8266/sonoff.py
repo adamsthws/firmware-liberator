@@ -513,8 +513,8 @@ def firmware_to_hand(ctx: Context, installer: Helper | None = None) -> dict[str,
     result."""
     source = "kept"
     try:
-        found = identity.its_own(ctx, identity.kept_in_settings(ctx)) if runs.run_source(ctx.state) == "tasmota" \
-            else None
+        found = identity.its_own(ctx, identity.kept_in_settings(ctx)) \
+            if runs.run_source(ctx.state) in ("tasmota", "untemplated") else None
     except (DeviceError, OSError, IdentityError) as exc:
         output.log_only(f"    Tasmota did not say the identity it keeps ({exc}).")
         found = None

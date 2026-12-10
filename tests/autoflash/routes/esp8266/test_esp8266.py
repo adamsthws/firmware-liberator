@@ -41,8 +41,13 @@ class RouteTests(unittest.TestCase):
         self.assertIs(dict((step, run) for step, _, run in esp8266.steps_for("sonoff", "installer"))["A5"],
                       esp8266.sonoff.step_files)
 
+    def test_from_a_tasmota_without_its_template_on_as_from_tasmota(self):
+        self.assertEqual([step for step, _, _ in esp8266.steps_for("tasmota", "untemplated")], ["A5", "W2", "F4"])
+        self.assertEqual([step for step, _, _ in esp8266.steps_for("sonoff", "untemplated")], ["A5", "L2", "R1", "R2"])
+        self.assertEqual(esp8266.steps_for("esphome", "untemplated"), [esp8266.MOVE_NOT_BUILT])
+
     def test_from_a_converted_device_back_to_sonoff_through_the_installer_and_no_move_yet(self):
-        self.assertEqual(esp8266.SOURCES, ("sonoff", "tasmota", "esphome", "installer"))
+        self.assertEqual(esp8266.SOURCES, ("sonoff", "tasmota", "esphome", "installer", "untemplated"))
         self.assertEqual([step for step, _, _ in esp8266.steps_for("sonoff", "tasmota")], ["A5", "L2", "R1", "R2"])
         self.assertEqual([step for step, _, _ in esp8266.steps_for("sonoff", "esphome")], ["A5", "X3", "R1", "R2"])
         self.assertEqual(esp8266.steps_for("esphome", "tasmota"), [esp8266.MOVE_NOT_BUILT])

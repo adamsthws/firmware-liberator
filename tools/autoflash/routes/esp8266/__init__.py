@@ -30,6 +30,11 @@ routes/esp8266/sonoff.py. Between Tasmota and ESPHome
 no move is built: a run asked for one stops before anything is written
 (MOVE_NOT_BUILT).
 
+A Tasmota a stopped run left without the device's template
+("untemplated", found by its MAC as one this computer converted) goes on
+to Tasmota by W2 and F4, its files fetched first; back to Sonoff's
+firmware as from Tasmota.
+
 A device a stopped run left on the installer ("installer": found as one,
 and carried on as a conversion, source.installer_left_by) goes on from the
 installer with the steps there are: to Tasmota or ESPHome as from Sonoff's
@@ -66,10 +71,11 @@ Steps = list[tuple[str, str, Callable[["Context"], dict[str, Any]]]]
 FIRMWARES = {"tasmota": "Tasmota", "esphome": "ESPHome", "sonoff": "Sonoff"}
 # What a device of this family may be running when a run starts: Sonoff's
 # firmware, or the Tasmota or ESPHome a run of this tool's put on it, or this
-# tool's installer, where a stopped run left it. A run stopped part way is
-# carried on by this computer's record of it; a run begun anew on the
-# installer goes on from there.
-SOURCES = ("sonoff", "tasmota", "esphome", "installer")
+# tool's installer, where a stopped run left it, or a Tasmota of a run's not
+# given the device's template yet ("untemplated", a run stopped at W2 or F4).
+# A run stopped part way is carried on by this computer's record of it; a
+# run begun anew on either goes on from there.
+SOURCES = ("sonoff", "tasmota", "esphome", "installer", "untemplated")
 # After this step the device no longer runs its Sonoff firmware.
 POINT_OF_NO_RETURN = "B2"
 # The steps a dry run goes through (--dry-run): those that only read, before
@@ -124,6 +130,8 @@ HELPER_FROM: dict[str, tuple[str, str, Callable[["Context"], dict[str, Any]]]] =
     "tasmota": ("L2", "The installer, uploaded to Tasmota as its update", sonoff.step_helper_from_tasmota),
     "esphome": ("X3", "The installer, sent to ESPHome as an update", sonoff.step_helper_from_esphome),
 }
+# A Tasmota without the device's template is left as from Tasmota.
+HELPER_FROM["untemplated"] = HELPER_FROM["tasmota"]
 SONOFF_FILES_STEP = ("A5", "Sonoff's firmware to put back, checked", sonoff.step_files)
 SONOFF_STEPS: Steps = [
     ("R1", "The device's own Sonoff firmware, written back", sonoff.step_sonoff_back),
@@ -163,6 +171,10 @@ def steps_for(firmware: str, source: str = "sonoff") -> Steps:
         # nothing to check, as R1 restarts into it. No N1, as R1 reaches the
         # installer and keeps the run's record itself.
         return [SONOFF_FILES_STEP, BACKUP_STEP] + SONOFF_STEPS
+    if source == "untemplated" and firmware == "tasmota":
+        # Lite or the full build, as a stopped run's W2 or F4 left it: lite
+        # sent the full build (W2, its files fetched first), then set up.
+        return [TASMOTA_FILES_STEP, *(step for step in TASMOTA_STEPS if step[0] in ("W2", "F4"))]
     if source in HELPER_FROM:
         return [SONOFF_FILES_STEP, HELPER_FROM[source]] + SONOFF_STEPS if firmware == "sonoff" else [MOVE_NOT_BUILT]
     raise ValueError(f"no route from {source}")
@@ -286,7 +298,8 @@ def sonoff_without_backup(ctx: Context, source: str) -> str | None:
             kept = False  # only what a run would use is said here
     else:
         try:
-            kept = source == "tasmota" and identity.its_own(ctx, identity.kept_in_settings(ctx)) is not None
+            kept = source in ("tasmota", "untemplated") and \
+                identity.its_own(ctx, identity.kept_in_settings(ctx)) is not None
         except (DeviceError, OSError, IdentityError):
             kept = False  # only what a run would use is said here
     if kept:

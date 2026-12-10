@@ -3,15 +3,18 @@ its files fetched first (A5), written by the installer, eboot last (W1),
 started, through lite to the full build where it goes that way (W2).
 Against the ESP8266 helper's stand-in of test_helper.py; made-up images and
 a made-up settings template throughout: no firmware is here."""
+import contextlib
 import struct
 import re
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
 from tests.autoflash.routes.esp8266.test_helper import LAYOUT, RECORD_AT, Esp8266HelperTestCase, PlansMade
 from tests.autoflash.routes.esp8266.test_images import LINKS
-from tests.espressif.test_esp8266_identity import IDENTITY
+from tests.espressif.test_esp8266_identity import FACTORY, IDENTITY
 from tests.espressif.test_esp8266_image import eboot_image
 from tests.espressif.test_esp8266_stores import SETTINGS
 from tools.autoflash import device as tasmota_device, errors, join, names, plans, run_record, tasmota_settings
@@ -358,6 +361,77 @@ class ConfigureTests(unittest.TestCase):
         self.assertEqual(self.rule3, kept)
         self.assertIsNone(self.ctx.state.input(tasmota.KEPT_IDENTITY), "dropped once put back")
 
+    MAC = "12:34:56:ab:cd:ef"
+
+    @contextlib.contextmanager
+    def earlier_runs(self, *kept):
+        """This computer's earlier runs of the device, oldest first, each
+        with the identity `kept` in its state (None: none), as runs.py keeps
+        them; this run among them, last."""
+        from tools.autoflash import records, runs
+        from tools.autoflash.state import RunState
+        with tempfile.TemporaryDirectory() as tmp:
+            made = []
+            for number, identity in enumerate(kept):
+                state = RunState.open(Path(tmp) / str(number))
+                state.set_input("device_kind", "sonoff-s20")
+                if identity is not None:
+                    state.set_input(tasmota.KEPT_IDENTITY, sonoff_identity.to_text(identity).decode())
+                made.append(Path(tmp) / str(number))
+            self.ctx.dir = Path(tmp) / "now"
+            self.ctx.state.set_input("device_mac", self.MAC)
+            with mock.patch.object(runs, "run_directories", return_value=[*made, self.ctx.dir]), \
+                    mock.patch.object(records, "mac_of_run", return_value=self.MAC):
+                yield
+
+    def test_begun_anew_after_the_reset_the_identity_comes_from_the_last_runs_state(self):
+        # A run stopped once F4's Reset 4 cleared Rule3, begun again on the
+        # Tasmota it left without its template: that run's state kept it.
+        kept = sonoff_identity.to_text(IDENTITY).decode()
+        with self.earlier_runs(IDENTITY):
+            self.assertEqual(self.configured()["identity_kept"], True)
+        self.assertEqual(self.rule3, kept)
+
+    def test_stopped_again_before_f4_the_identity_comes_from_the_run_that_kept_it(self):
+        # Run 1 cut after its Reset 4 kept it; run 2, begun anew, stopped
+        # before F4 kept anything: run 3 takes run 1's, never none.
+        with self.earlier_runs(IDENTITY, None):
+            self.assertEqual(self.configured()["identity_kept"], True)
+        self.assertEqual(esp8266_identity.find(self.rule3.encode()), IDENTITY)
+
+    def test_what_is_found_elsewhere_is_kept_in_this_run_before_the_reset(self):
+        # So a stop after this run's reset loses it no more than run 1's did.
+        for found in ("an earlier run", "the backup"):
+            with self.subTest(found=found):
+                self.ctx.state = Inputs()
+                tasmota.identity.from_backup.return_value = IDENTITY if found == "the backup" else None
+                with self.earlier_runs(IDENTITY if found == "an earlier run" else None), \
+                        self.assertRaisesRegex(errors.Abort, "cut off"):
+                    self.configured(cut_off=True)
+                self.assertEqual(esp8266_identity.find(self.ctx.state.input(tasmota.KEPT_IDENTITY).encode()),
+                                 IDENTITY)
+
+    def test_this_runs_state_comes_before_the_last_run_and_the_backup_after_both(self):
+        other = sonoff_identity.from_factory({**FACTORY, "deviceid": "10000ab002"})
+        self.ctx.state = Inputs({tasmota.KEPT_IDENTITY: sonoff_identity.to_text(IDENTITY).decode()})
+        with self.earlier_runs(other):
+            self.assertEqual(tasmota.kept_elsewhere(self.ctx), IDENTITY)
+        self.ctx.state = Inputs()
+        tasmota.identity.from_backup.return_value = other
+        with self.earlier_runs(None):
+            self.assertEqual(tasmota.kept_elsewhere(self.ctx), other)
+
+    def test_rule3_not_read_and_kept_nowhere_stops_before_the_reset_last_run_or_not(self):
+        def silent(text, timeout=None):
+            if text == "Rule3":
+                raise OSError("made-up timeout")
+            return self.answering(text)
+        self.ctx.device.command = silent
+        for kept in ((), (None,)):
+            with self.subTest(runs=len(kept)), self.earlier_runs(*kept), \
+                    self.assertRaisesRegex(errors.Abort, "did not say the device's Sonoff identity"):
+                tasmota.kept_before_reset(self.ctx)
+
     def test_rule3_not_kept_stops_the_step_to_be_done_again(self):
         self.rule3 = sonoff_identity.to_text(IDENTITY).decode()
         self.answering = lambda text: {"Rule3": {"Rules": ""}} if text.startswith("Rule3") else self.answer
@@ -530,6 +604,15 @@ class StartedTests(unittest.TestCase):
 
     def slept(self, seconds):
         self.device.uptime += seconds
+
+    def test_in_a_run_begun_on_a_tasmota_without_its_template_lite_or_the_full_build_alike(self):
+        # Nothing of W2 is read from the run: begun anew on what a stopped
+        # run left, it finds lite, which it updates, or the full build.
+        self.ctx.state = SimpleNamespace(input={"device_ip": "192.0.2.50", "source": "untemplated"}.get)
+        self.assertEqual(tasmota.step_started(self.ctx)["started"], "lite")
+        self.assertEqual(self.device.build, "tasmota")
+        self.assertEqual(tasmota.step_started(self.ctx)["started"], "tasmota")
+        self.assertEqual(len(self.device.uploads), 1)
 
     def test_lite_takes_the_full_build_once_its_power_cycle_erase_has_passed(self):
         result = tasmota.step_started(self.ctx)

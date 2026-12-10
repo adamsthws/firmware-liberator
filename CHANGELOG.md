@@ -162,8 +162,10 @@ check.
   official Tasmota through its own Firmware Upgrade page, by its OTA URL,
   which takes Tasmota minimal on the way by itself if it must.
 - On the S20 (in the emulator, as above), a run stopped part way and begun
-  again anew goes on from the installer it left the device on, to any of its
-  firmwares: it backs the device up only where the installer says Sonoff's
+  again anew goes on from where it left the device: from Tasmota not yet
+  given the device's template, on to the full Tasmota set up (keeping the
+  device's Sonoff identity the stopped run read), or back to Sonoff's
+  firmware; and from the installer, to any of its firmwares: it backs the device up only where the installer says Sonoff's
   firmware is still whole, never from memory already written over; and
   where Sonoff's firmware is whole and starts next, going back to it is only
   a restart, with no backup needed. Going back to Sonoff's firmware works

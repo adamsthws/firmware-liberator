@@ -889,6 +889,15 @@ class FilesBackTests(NoBackupTestCase):
         self.assertIsNone(esp8266.sonoff_without_backup(self.ctx, "tasmota"))
         self.assertIsNone(esp8266.sonoff_without_backup(self.ctx, "esphome"))
 
+    def test_from_a_tasmota_without_its_template_as_from_tasmota(self):
+        # A run begun anew on the Tasmota a stopped one left: its Rule3 too.
+        from tools.autoflash.routes import esp8266
+        self.ctx.state.set_input("source", "untemplated")
+        self.record = None
+        self.tasmota_keeps(sonoff_identity.to_text(sonoff_identity.from_factory(FACTORY)).decode())
+        self.assertEqual(sonoff.step_files(self.ctx), {"from": "rebuilt", "identity": "kept"})
+        self.assertIn("identity the device keeps", esp8266.sonoff_without_backup(self.ctx, "untemplated"))
+
     def test_ewelink_not_reached_once_chosen_stops_saying_so(self):
         from tools.autoflash.routes import esp8266
         self.tasmota_keeps("")

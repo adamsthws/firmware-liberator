@@ -148,7 +148,8 @@ class FamilyTests(unittest.TestCase):
                 (routes.beken, "esphome", set()),
                 (routes.esp8266, "sonoff", {"tasmota", "esphome"}),
                 (routes.esp8266, "installer", {"tasmota", "esphome", "sonoff"}),
-                (routes.esp8266, "tasmota", {"sonoff"})):
+                (routes.esp8266, "tasmota", {"sonoff"}),
+                (routes.esp8266, "untemplated", {"sonoff"})):
             with self.subTest(family=family.__name__, source=source):
                 ran = {firmware for firmware in family.FIRMWARES
                        if (source != "outdated" or firmware in family.UPDATE_STEPS)

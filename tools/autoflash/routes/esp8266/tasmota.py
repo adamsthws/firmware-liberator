@@ -416,8 +416,10 @@ def step_configure(ctx: Context) -> dict[str, Any]:
     them, so the device's Sonoff identity W1 kept there is read first
     (identity.kept_in_settings) and kept in the run's state (KEPT_IDENTITY)
     before the reset - done again after it, it is read from there, else
-    from the backup on this computer - and put back after (keep_in_rule),
-    then dropped from the state. A read that fails, where neither holds
+    from this computer's latest run of the device that kept it, else from
+    the backup on this computer (kept_elsewhere), and kept in the run's
+    state so too - and put back after (keep_in_rule), then dropped from the
+    state. A read that fails, where neither holds
     it, stops the step before the reset, as it may be the only copy there
     is (kept_before_reset)."""
     kept = kept_before_reset(ctx)
@@ -433,26 +435,41 @@ def step_configure(ctx: Context) -> dict[str, Any]:
 
 def kept_before_reset(ctx: Context) -> Identity | None:
     """The identity F4 puts back after its Reset 4 (step_configure): what
-    Tasmota's Rule3 holds, kept in the run's state first (KEPT_IDENTITY),
-    else what the state holds from F4 before, else the backup's. Only a
-    read that answered goes on with none of them: Abort, safe to do again,
-    where the read failed - Tasmota not answering, or two records in Rule3
-    that differ - and neither the state nor a backup holds the identity, as
-    the reset would erase the only copy."""
+    Tasmota's Rule3 holds, else what is kept elsewhere (kept_elsewhere) -
+    either kept in the run's state first (KEPT_IDENTITY), so this run holds
+    it however often it stops after. Only a read that answered goes on
+    with none of them: Abort, safe to do again, where the read failed -
+    Tasmota not answering, or two records in Rule3 that differ - and nothing
+    else holds the identity, as the reset would erase the only copy."""
     try:
         kept = identity.kept_in_settings(ctx)
     except (tasmota_device.DeviceError, OSError, IdentityError) as exc:
-        kept = esp8266_identity.find(str(ctx.state.input(KEPT_IDENTITY) or "").encode()) \
-            or identity.from_backup(ctx)
+        kept = kept_elsewhere(ctx)
         if kept is None:
             raise Abort(f"Tasmota did not say the device's Sonoff identity its {esp8266_identity.TASMOTA_RULE_NAME} "
                         f"keeps ({exc}), which its settings' reset would erase; nothing has been changed, and it "
                         "is safe to do this step again") from exc
-        return kept
+    if kept is None:
+        kept = kept_elsewhere(ctx)
     if kept is not None:
         ctx.state.set_input(KEPT_IDENTITY, esp8266_identity.tasmota_text(kept).decode())
-        return kept
-    return esp8266_identity.find(str(ctx.state.input(KEPT_IDENTITY) or "").encode()) or identity.from_backup(ctx)
+    return kept
+
+
+def kept_elsewhere(ctx: Context) -> Identity | None:
+    """The identity F4 kept before a Reset 4 that has since cleared Rule3:
+    this run's state (KEPT_IDENTITY, F4 cut off after the reset and done
+    again); else the latest of this computer's runs of the device to keep
+    it (source.device_runs: a run stopped there, then others begun anew on
+    the Tasmota it left without its template, stopped before their own F4
+    kept it); else the backup's. None where none holds it."""
+    from tools.autoflash.routes import source   # it builds on the families' routes
+    found = esp8266_identity.find(str(ctx.state.input(KEPT_IDENTITY) or "").encode())
+    for run in () if found else source.device_runs(ctx):
+        found = esp8266_identity.find(str(run.input(KEPT_IDENTITY) or "").encode())
+        if found:
+            break
+    return found or identity.from_backup(ctx)
 
 
 # Where F4 keeps the device's Sonoff identity, as its record, between reading
