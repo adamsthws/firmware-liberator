@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-10T11:41:21Z",
+  "description": "The Sonoff MICRO (devices/sonoff-micro/), a 5 V USB adapter, firmware model CKA-DM4-GL, chip not known. Find its chip and board from public sources and its update file, and whether a route of the tool can take it. Done when: a child task for its readout is filed, or why none can be is on its page.",
+  "id": "fw-liberator-xq7.32",
+  "labels": [
+    "ewelink"
+  ],
+  "parent": "fw-liberator-xq7",
+  "priority": 3,
+  "status": "open",
+  "title": "MICRO: what chip and route the Sonoff MICRO (CKA-DM4-GL) has",
+  "type": "research",
+  "updated_at": "2026-12-10T11:41:21Z"
+}
