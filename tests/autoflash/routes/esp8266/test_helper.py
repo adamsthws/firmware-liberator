@@ -11,7 +11,9 @@ import dataclasses
 import hashlib
 import json
 import re
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from tests.autoflash.routes.esp8266.test_images import LINKS, link_image
@@ -19,11 +21,11 @@ from tests.autoflash.routes.esp8266.test_stock import MAC, Esp8266TestCase
 from tests.autoflash.test_helper_protocol import StandIn, serve
 from tests.espressif.test_esp8266_identity import FACTORY
 from tests.espressif.test_esp8266_stores import KEY, SETTINGS, app
-from tools.autoflash import errors, helper_protocol, hostsys, output, plans, prompts, records, run_record
+from tools.autoflash import errors, helper_protocol, hostsys, output, plans, prompts, records, run_record, runs
 from tools.autoflash.routes import helper_steps
 from tools.autoflash.routes.espressif import images as espressif_images, installer
 from tools.autoflash.routes.esp8266 import helper, images
-from tools.autoflash.state import DONE
+from tools.autoflash.state import DONE, RunState
 from tools.espressif import esp8266_boot, esp8266_stores
 
 SECTOR = plans.SECTOR
@@ -373,9 +375,81 @@ class InstallerCheckTests(Esp8266HelperTestCase):
         with mock.patch.object(self.device, "info", lambda: Esp8266StandIn.info(self.device).replace(
                 "chip: esp8266", "chip: esp32")), self.assertRaisesRegex(errors.Abort, "not the Sonoff S20's esp8266"):
             helper.step_installer_check(self.ctx)
+        # A readout's own check says its own words (it never meets an
+        # installer under eboot that it sent).
         with mock.patch.object(self.device, "info", lambda: Esp8266StandIn.info(self.device).replace(
                 "boot.bin", "eboot")), self.assertRaisesRegex(errors.Abort, "sector 0 holds no boot.bin"):
+            helper.checked(self.ctx, helper.reach(self.ctx))
+
+    def under_eboot(self, running: int) -> str:
+        """N1's stop on the installer under eboot at `running`, and how many
+        restarts it asked for, nothing written."""
+        self.device.running = running
+        self.device.flash[running:running + 2] = b"\xea\x04"
+        writes = len(self.device.writes)
+        with mock.patch.object(self.device, "info", lambda: Esp8266StandIn.info(self.device).replace(
+                "boot.bin", "eboot")), self.assertRaises(errors.Abort) as stopped:
             helper.step_installer_check(self.ctx)
+        self.assertEqual(self.device.writes[writes:], [])
+        return str(stopped.exception)
+
+    def test_under_eboot_at_0x1000_it_is_the_way_back_s_own_and_nothing_is_restarted(self):
+        said = self.under_eboot(0x1000)
+        self.assertIn("part way back to its Sonoff firmware", said)
+        self.assertIn("run this again with --firmware sonoff to finish", said)
+        self.assertNotIn("switch the device off and on", said)
+        self.assertNotIn(("POST", "/restart"), self.device.requests)
+
+    @contextlib.contextmanager
+    def earlier_runs(self, *made):
+        """This computer's earlier runs of the device, oldest first: each the
+        firmware it went to and the steps it began, as runs.py keeps them."""
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = []
+            for number, (firmware, began) in enumerate(made):
+                state = RunState.open(Path(tmp) / str(number))
+                state.set_input("device_kind", "sonoff-s20")
+                state.set_input("firmware", firmware)
+                for step in began:
+                    state.mark(step, DONE)
+                paths.append(Path(tmp) / str(number))
+            self.ctx.dir = Path(tmp) / "now"
+            with mock.patch.object(runs, "run_directories", return_value=paths), \
+                    mock.patch.object(records, "mac_of_run", return_value=MAC):
+                yield
+
+    def test_under_eboot_away_from_0x1000_what_was_written_is_started_and_the_run_stops(self):
+        # W1 or I1 wrote its firmware whole, eboot last, and the run stopped
+        # before its restart: restarted now, to be run again from it.
+        for running in (LAYOUT.user2, 0xAD000):
+            with self.subTest(running=running), self.earlier_runs():
+                restarts = self.device.requests.count(("POST", "/restart"))
+                said = self.under_eboot(running)
+                self.assertIn("started now, nothing written. Run this again with --new to carry on from it", said)
+                self.assertEqual(self.device.requests.count(("POST", "/restart")), restarts + 1)
+
+    def test_under_eboot_the_other_firmware_written_needs_sonoffs_back_first(self):
+        with self.earlier_runs(("esphome", ("N1", "L1", "I1"))):
+            said = self.under_eboot(0xAD000)
+        self.assertIn("ESPHome was written whole before this run", said)
+        self.assertIn("Going on to Tasmota needs Sonoff's firmware back first (run this again with --new "
+                      "--firmware sonoff)", said)
+
+    def test_under_eboot_the_firmware_written_is_the_last_run_to_write_ones(self):
+        # A run in between that wrote nothing - stopped at N1's own restart,
+        # unattended - asked for Tasmota, as this run does: ESPHome is written.
+        with self.earlier_runs(("esphome", ("N1", "L1", "I1")), ("tasmota", ("A5",))):
+            said = self.under_eboot(0xAD000)
+        self.assertIn("ESPHome was written whole before this run", said)
+
+    def test_n1_on_a_run_begun_on_the_installer_does_not_wait_for_it_to_start(self):
+        # It runs already, maybe up on its own network: reach finds it there.
+        self.ctx.state.set_input("source", "installer")
+        helper.step_installer_check(self.ctx)
+        helper_steps.wait_for_installer.assert_not_called()
+        self.ctx.state.set_input("source", "sonoff")
+        helper.step_installer_check(self.ctx)
+        helper_steps.wait_for_installer.assert_called_once_with(self.ctx, helper.STARTS_WITHIN)
 
 
 class BackupTests(Esp8266HelperTestCase):
@@ -448,6 +522,82 @@ class BackupTests(Esp8266HelperTestCase):
         with mock.patch.object(helper, "chip_mac", return_value=None):
             self.assertEqual(helper.step_backup(self.ctx)["outcome"], "saved")
         self.assertIsNotNone(records.find_backup(MAC))
+
+
+class InstallerBackupTests(Esp8266HelperTestCase):
+    """B4 on a run begun on the installer (a stopped run left it there): the
+    device's Sonoff backup only ever a read of a flash whose Sonoff firmware
+    is whole, and one kept never written again."""
+
+    def setUp(self):
+        super().setUp()
+        self.ctx.state.set_input("source", "installer")
+
+    def test_no_fallback_slot_named_nothing_is_read_and_it_is_not_taken(self):
+        with mock.patch.object(helper, "read_flash", side_effect=AssertionError("read")):
+            self.assertEqual(helper.step_backup(self.ctx)["outcome"], "not taken")
+        self.assertIsNone(records.find_backup(MAC))
+
+    def test_a_fallback_slot_named_the_flash_is_read_and_kept(self):
+        self.device.tells_fallback = True
+        self.assertEqual(helper.step_backup(self.ctx)["outcome"], "saved")
+        kept = records.find_backup(MAC)
+        self.assertEqual((kept.directory / "flash.bin").read_bytes()[:RECORD_AT], bytes(self.device.flash[:RECORD_AT]))
+
+    def test_the_slot_named_holding_no_sonoff_image_in_the_bytes_read_fails_and_the_run_stops(self):
+        with mock.patch.object(self.device, "fallback", return_value=LAYOUT.user2), \
+                self.assertRaises(errors.Abort):
+            helper.step_backup(self.ctx)
+        self.assertEqual(self.ctx.state.input("backup_outcome"), "failed")
+        self.assertIsNone(records.find_backup(MAC))
+        self.assertIn("holds no whole Sonoff image", output.tell.call_args.args[0])
+
+    def test_with_a_backup_here_it_is_existing_and_the_file_unchanged(self):
+        self.device.tells_fallback = True
+        helper.step_backup(self.ctx)
+        kept = records.find_backup(MAC).directory / "flash.bin"
+        before = hashlib.sha256(kept.read_bytes()).hexdigest()
+        self.device.tells_fallback = False
+        self.device.flash[0x1000] = 0
+        self.ctx.state.set_input("stock_backup", None)
+        self.assertEqual(helper.step_backup(self.ctx)["outcome"], "existing")
+        self.assertEqual(hashlib.sha256(kept.read_bytes()).hexdigest(), before)
+
+    def test_begun_on_sonoffs_firmware_an_installer_naming_no_fallback_is_backed_up_as_ever(self):
+        # One whose boot parameter it cannot read names none, though Sonoff's
+        # firmware is whole: only a run begun on the installer asks.
+        self.ctx.state.set_input("source", "sonoff")
+        self.assertEqual(helper.step_backup(self.ctx)["outcome"], "saved")
+        flash = bytes(self.device.flash)
+        self.assertEqual(helper.keep_backup(self.ctx, self.host, flash), "saved")   # a readout's, as ever
+
+
+class FreshLinkTests(Esp8266HelperTestCase):
+    """L1 in a run begun on the installer: it reads where the installer is,
+    as its run has no state of its own, and writes only what is not right."""
+
+    def setUp(self):
+        super().setUp()
+        self.ctx.state.set_input("source", "installer")
+        self.ctx.state.set_input("backup_outcome", "not taken")
+
+    def test_at_the_high_link_it_writes_nothing(self):
+        self.device.running = 0xAD000
+        self.device.flash[0xAD000:0xAD002] = b"\xea\x04"
+        writes = len(self.device.writes)
+        self.assertEqual(helper.step_link(self.ctx)["plan"], "high")
+        self.assertEqual([at for at, _, _ in self.device.writes[writes:] if not RECORD_AT <= at < images.TAIL_END], [])
+
+    def test_in_user1_after_its_move_it_goes_on_to_the_high_link(self):
+        self.device.running = 0x1000
+        self.device.flash[0x1000:0x1002] = b"\xea\x04"
+        self.assertEqual(helper.step_link(self.ctx)["plan"], "high")
+        self.assertEqual(self.device.restarts, [0xAD000])
+
+    def test_on_a_boot_bin_not_probed_it_is_option_a(self):
+        self.device.flash[0x100] ^= 1
+        self.assertEqual(helper.step_link(self.ctx)["plan"], "option-a")
+        self.assertEqual(self.device.restarts, [])
 
 
 class BackupNeededTests(Esp8266HelperTestCase):

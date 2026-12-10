@@ -118,6 +118,15 @@ class WriteTests(EsphomeTestCase):
         self.assertEqual(failures.class_of(stopped.exception), "preparation")
         self.assertEqual(len(self.device.writes), writes)
 
+    def test_in_a_run_begun_on_the_installer_over_a_flash_part_written_it_writes_the_rest(self):
+        # A stopped run's I1 left part of ESPHome written; this run's L1
+        # recorded its plan as the installer runs from the high link.
+        self.ctx.state.set_input("source", "installer")
+        self.on(HIGH, "high")
+        self.device.flash[SECTOR:len(IMAGE) // 2] = b"\0" * (len(IMAGE) // 2 - SECTOR)
+        self.assertEqual(esphome.step_write(self.ctx)["route"], "high")
+        self.assertTrue(imprint.derived_from(self.written(0, len(IMAGE)), IMAGE))
+
     def test_a_block_spoilt_as_asked_is_refused_and_sent_again_whole(self):
         # --simulate-bad-image I1: once a run, by the installer's own check.
         self.on(HIGH, "high")

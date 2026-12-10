@@ -147,6 +147,7 @@ class FamilyTests(unittest.TestCase):
                 (routes.beken, "openbeken", set()),
                 (routes.beken, "esphome", set()),
                 (routes.esp8266, "sonoff", {"tasmota", "esphome"}),
+                (routes.esp8266, "installer", {"tasmota", "esphome", "sonoff"}),
                 (routes.esp8266, "tasmota", {"sonoff"})):
             with self.subTest(family=family.__name__, source=source):
                 ran = {firmware for firmware in family.FIRMWARES
@@ -427,6 +428,30 @@ class BekenTargetTests(unittest.TestCase):
                     else:
                         with self.assertRaises(routes.NothingToDo):
                             routes.settle_route(ctx)
+
+    def test_an_s20_found_on_the_installer_goes_on_from_there(self):
+        # Left there by a run stopped part way (source.installer_left_by): to
+        # any of its firmwares, by the steps there are; back to Sonoff's with
+        # no backup here where the installer says Sonoff's firmware is whole.
+        from tools.autoflash.routes import esp8266
+        for given, fallback in (("tasmota", False), ("esphome", False), ("sonoff", True)):
+            with self.subTest(given=given):
+                state = RunState.open(Path(self.tmp.name) / f"s20-installer-{given}")
+                state.set_input("device_kind", kinds.SONOFF_S20.key)
+                state.set_input("device_mac", "12:34:56:ab:cd:ef")
+                state.set_input("device_ip", "192.0.2.50")
+                ctx = SimpleNamespace(state=state, replace_own_build=False, firmware_given=given, esphome_firmware=None)
+                with mock.patch.object(routes.source, "find_current_firmware", return_value="installer"), \
+                        mock.patch.object(routes.records, "find_backup", return_value=None), \
+                        mock.patch.object(esp8266, "Helper") as installer, \
+                        mock.patch.object(esp8266, "fallback_address", return_value=0x1000 if fallback else None), \
+                        mock.patch.object(esp8266.identity, "account_record", side_effect=AssertionError("asked")), \
+                        mock.patch.object(routes.output, "say") as said:
+                    self.assertEqual(routes.settle_route(ctx), (given, "installer"))
+                self.assertTrue(esp8266.steps_for(given, "installer"))
+                if given == "sonoff":
+                    self.assertIn("its Sonoff firmware, still whole on the device", said.call_args_list[0].args[0])
+                    installer.return_value.info.assert_called_once_with()   # each ask may wait a minute
 
     def test_an_s60_with_no_backup_needs_its_identity(self):
         # On Tasmota, kept in its sector; failing that, or from ESPHome (whose

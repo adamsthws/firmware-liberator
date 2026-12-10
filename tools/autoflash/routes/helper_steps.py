@@ -202,22 +202,35 @@ def reach(ctx: Context, as_sent: Callable[[Context, str, bytes], bytes] | None =
 # ------------------------------------------------------ the helper's steps
 
 
-def said_cut_off(step: Callable[[Context], dict[str, Any]]) -> Callable[[Context], dict[str, Any]]:
+# What said_cut_off says of a helper that failed at what a step asked of it:
+# a write it did not take, as on every family's steps that write
+# (failures.py classes it "not-taken"); or what it was asked to read, as A5
+# on the ESP8266 asks it (sonoff.step_files), a helper that did not answer it.
+DID_NOT_TAKE = "did not take the write"
+DID_NOT_ANSWER = "did not answer what it was asked"
+Step = Callable[["Context"], dict[str, Any]]
+
+
+def said_cut_off(step: Step | None = None, *, failed: str = DID_NOT_TAKE) -> Any:
     """`step`, its helper errors said as what they are, for the runner, which
     tries a step again on their kind alone (every write is safe to send
     again): a helper that stops answering part way (a power cut, the Wi-Fi
     going) a transfer cut off, which it also explains (errors.CutOff); one
-    that failed to write, or wrote what does not read back right, worth
-    another go (errors.Transient)."""
-    @functools.wraps(step)
-    def run(ctx: Context) -> dict[str, Any]:
-        try:
-            return step(ctx)
-        except helper_protocol.NoAnswer as exc:
-            raise errors.CutOff(f"the transfer to the installer stopped part way: {exc}") from exc
-        except helper_protocol.HelperError as exc:
-            raise errors.Transient(f"the installer did not take the write: {exc}") from exc
-    return run
+    that failed at what it was asked (`failed`: DID_NOT_TAKE, or for a step
+    that only reads through it DID_NOT_ANSWER), or wrote what does not read
+    back right, worth another go (errors.Transient). Used bare, or given
+    `failed`."""
+    def wrapped(step: Step) -> Step:
+        @functools.wraps(step)
+        def run(ctx: Context) -> dict[str, Any]:
+            try:
+                return step(ctx)
+            except helper_protocol.NoAnswer as exc:
+                raise errors.CutOff(f"the transfer to the installer stopped part way: {exc}") from exc
+            except helper_protocol.HelperError as exc:
+                raise errors.Transient(f"the installer {failed}: {exc}") from exc
+        return run
+    return wrapped(step) if step is not None else wrapped
 
 
 def facts(info: dict[str, str]) -> tuple[str, int | None, str]:

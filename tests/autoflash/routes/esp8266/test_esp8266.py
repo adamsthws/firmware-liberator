@@ -28,8 +28,21 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(esp8266.published_version(kinds.SONOFF_S20, "esphome"),
                          esp8266.espressif_images.image_pin(kinds.SONOFF_S20)["version"])
 
+    def test_from_the_installer_as_from_sonoffs_firmware_less_what_put_it_there(self):
+        # A run stopped part way left it there: N1, B4 and L1 again, as W1
+        # and I1 read L1's choice from the run; back to Sonoff's, no N1, A5
+        # first, as on every route: what it fetches, fetched before the
+        # installer's own network is joined (sonoff.step_files).
+        self.assertEqual([step for step, _, _ in esp8266.steps_for("tasmota", "installer")],
+                         ["A5", "N1", "B4", "L1", "W1", "W2", "F4"])
+        self.assertEqual([step for step, _, _ in esp8266.steps_for("esphome", "installer")],
+                         ["A5", "N1", "B4", "L1", "I1", "I2"])
+        self.assertEqual([step for step, _, _ in esp8266.steps_for("sonoff", "installer")], ["A5", "B4", "R1", "R2"])
+        self.assertIs(dict((step, run) for step, _, run in esp8266.steps_for("sonoff", "installer"))["A5"],
+                      esp8266.sonoff.step_files)
+
     def test_from_a_converted_device_back_to_sonoff_through_the_installer_and_no_move_yet(self):
-        self.assertEqual(esp8266.SOURCES, ("sonoff", "tasmota", "esphome"))
+        self.assertEqual(esp8266.SOURCES, ("sonoff", "tasmota", "esphome", "installer"))
         self.assertEqual([step for step, _, _ in esp8266.steps_for("sonoff", "tasmota")], ["A5", "L2", "R1", "R2"])
         self.assertEqual([step for step, _, _ in esp8266.steps_for("sonoff", "esphome")], ["A5", "X3", "R1", "R2"])
         self.assertEqual(esp8266.steps_for("esphome", "tasmota"), [esp8266.MOVE_NOT_BUILT])

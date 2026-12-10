@@ -121,6 +121,24 @@ class ClassifyTests(unittest.TestCase):
                          "raise a stop to act on (an Abort), or say in CAUGHT what catches it")
         self.assertEqual(sorted(set(CAUGHT) - found), [], "in CAUGHT, but raised no more")
 
+    def test_a_helper_step_that_fails_is_classed_as_what_it_failed_at(self) -> None:
+        # said_cut_off, on every family's helper steps: a write not taken is
+        # "not-taken" (as before A5's read was wrapped too), and A5's read on
+        # the ESP8266 is no write.
+        from tools.autoflash import errors, helper_protocol
+        from tools.autoflash.routes import helper_steps
+
+        def failing(ctx: object) -> dict:
+            raise helper_protocol.HelperError("0x1000 reads back as 00")
+        for wrapped, said, cls in (
+                (helper_steps.said_cut_off(failing), "the installer did not take the write: ", "not-taken"),
+                (helper_steps.said_cut_off(failed=helper_steps.DID_NOT_ANSWER)(failing),
+                 "the installer did not answer what it was asked: ", "device-no-answer")):
+            with self.subTest(cls), self.assertRaises(errors.Transient) as failed:
+                wrapped(None)
+            self.assertEqual(str(failed.exception), said + "0x1000 reads back as 00")
+            self.assertEqual(failures.class_of(failed.exception), cls)
+
     def test_each_pattern_names_a_class(self) -> None:
         self.assertLessEqual({name for name, _ in failures.PATTERNS}, set(failures.CLASSES))
         self.assertEqual(failures.classify(""), "other")

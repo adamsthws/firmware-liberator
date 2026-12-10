@@ -161,6 +161,14 @@ check.
   has and how much the installer needs, and to update it first to the
   official Tasmota through its own Firmware Upgrade page, by its OTA URL,
   which takes Tasmota minimal on the way by itself if it must.
+- On the S20 (in the emulator, as above), a run stopped part way and begun
+  again anew goes on from the installer it left the device on, to any of its
+  firmwares: it backs the device up only where the installer says Sonoff's
+  firmware is still whole, never from memory already written over; and
+  where Sonoff's firmware is whole and starts next, going back to it is only
+  a restart, with no backup needed. A way back stopped just before its last
+  restart restarts when run again, where before it asked for the device to
+  be switched off and on.
 - The Sonoff S20 is now **Readout wanted**: a readout reads it out in full,
   as it does the MINIR4, through this project's installer for its chip,
   published with the tool. The installer goes into its spare firmware slot

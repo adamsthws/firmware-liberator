@@ -113,14 +113,21 @@ def not_to_be_had_now(exc: Exception) -> errors.Transient:
                             "again later")
 
 
+# What the account's devices are kept as where the run fetches them first
+# (source.fetched_first).
+ACCOUNT_DEVICES = "account_devices"
+
+
 def account_record(ctx: Context, identity: Identity | None = None, mac: str | None = None) -> dict[str, Any] | None:
     """The device's record in its eWeLink account: by its id where that is known,
     else by its Wi-Fi MAC (`mac`, else the run's), which the record carries.
     None where it is not there; AccountUnreachable where eWeLink could not
-    be reached to say."""
+    be reached to say. The account's devices as the run fetched them first
+    where it did (source.fetched_first)."""
+    from tools.autoflash.routes import source   # it reads the routes, which build on this module
     if SIMULATE_NONE:
         return None
-    devices = ctx.account_devices()
+    devices = source.fetched_first(ctx, ACCOUNT_DEVICES, ctx.account_devices)
     if devices is None:
         raise AccountUnreachable(UNREACHABLE)
     mac = hostsys.normalise_mac(str(mac or ctx.state.input("device_mac") or ""))

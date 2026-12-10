@@ -21,6 +21,7 @@ from there (option A).
 from __future__ import annotations
 
 import re
+import struct
 import time
 from typing import Any, Callable, TYPE_CHECKING
 
@@ -33,8 +34,8 @@ from tools.autoflash.routes.esp8266 import identity, images
 from tools.autoflash.routes.esp8266.identity import STOCK_SLOT
 from tools.autoflash.routes.espressif import identity as espressif_identity, images as espressif_images
 from tools.autoflash.routes.helper_steps import facts, found_running, said_cut_off
-from tools.autoflash.state import ATTEMPTED, DONE
-from tools.espressif import dump_stock_flash, esp8266_boot, esp8266_stores, sonoff_identity
+from tools.autoflash.state import ATTEMPTED, DONE, PENDING
+from tools.espressif import dump_stock_flash, esp8266_boot, esp8266_image, esp8266_stores, sonoff_identity
 from tools.espressif.sonoff_identity import Identity, IdentityError
 
 if TYPE_CHECKING:
@@ -46,8 +47,9 @@ SECTOR = plans.SECTOR
 # Wi-Fi - well under a minute in the emulator - with room for a slow router.
 # Only then is its own network looked for (installer.reach_bridge).
 STARTS_WITHIN = 180.0
-# What /info says sector 0 holds where it is boot.bin (plat_info_chip).
-BOOT_BIN = "0x0 boot.bin"
+# What /info says sector 0 holds where it is boot.bin (plat_info_chip), and
+# where it is eboot, once Tasmota or ESPHome was written or ran.
+BOOT_BIN, EBOOT = "0x0 boot.bin", "0x0 eboot"
 # The most read from the helper at once: each range is checked against the
 # helper's hash of it, and one that fails is read again, costing no more than
 # this. Reads of 0x40000 come whole in the emulator.
@@ -161,6 +163,46 @@ def checked(ctx: Context, helper: Helper) -> dict[str, str]:
     return info
 
 
+def under_eboot(ctx: Context, helper: Helper) -> Abort:
+    """N1's stop on an installer under eboot, which no step to Tasmota or
+    ESPHome writes from, and where switching the device off and on would
+    not start Sonoff's firmware. At 0x1000, where eboot started it, it is
+    the way back's own (L2, X3): nothing has been written, and the way back
+    finishes it. At user2 or its high link, W1 or I1 wrote the firmware
+    whole below it, eboot last, and the run stopped before its restart: the
+    installer is asked to restart (helper_steps.restart_helper), which
+    writes nothing and starts that firmware, and the run stops, to be run
+    anew from it (--new: this run's route goes from the installer, gone
+    now) - going on to the firmware not written there needs
+    Sonoff's firmware back first, as no move between Tasmota and ESPHome is
+    built. The one written is that of this computer's latest run of the
+    device to have begun W1 or I1 (written_last)."""
+    if helper_protocol.slot_address(helper.info()) == esp8266_boot.USER1:
+        return Abort("the device is part way back to its Sonoff firmware, on the installer it was sent. Nothing has "
+                     "been written: run this again with --firmware sonoff to finish")
+    written = written_last(ctx)
+    helper_steps.restart_helper(helper, "the firmware written before", ctx.running_step)
+    going = ctx.state.input("firmware")
+    if written in (going, None) or going == "sonoff":
+        return Abort("the firmware written before this run was whole, its installer not yet restarted: it has been "
+                     "started now, nothing written. Run this again with --new to carry on from it")
+    names = {"tasmota": "Tasmota", "esphome": "ESPHome"}
+    return Abort(f"{names.get(written, written)} was written whole before this run, its installer not yet "
+                 f"restarted: it has been started now, nothing written. Going on to {names.get(going, going)} "
+                 "needs Sonoff's firmware back first (run this again with --new --firmware sonoff), as no move "
+                 "between Tasmota and ESPHome "
+                 "is built on this device")
+
+
+def written_last(ctx: Context) -> str | None:
+    """The firmware this computer's latest run of the device to have begun
+    W1 or I1 went to - the one whose firmware is written there - never a
+    later run's that stopped before writing any; None where there is none."""
+    from tools.autoflash.routes import source   # it builds on the families' routes
+    return next((run.input("firmware") for run in source.device_runs(ctx)
+                 if any(run.status(step) != PENDING for step in ("W1", "I1"))), None)
+
+
 # The steps whose writes through the installer a test may have sent spoilt
 # (--simulate-bad-image STEP): those writing the firmware a run goes to, or
 # Sonoff's back. Not L1's moves of the installer itself, nor N1's record.
@@ -179,14 +221,20 @@ def reach(ctx: Context) -> Helper:
 @said_cut_off
 def step_installer_check(ctx: Context) -> dict[str, Any]:
     """N1 - the installer started and on the Wi-Fi, found as every family's
-    is (helper_steps.wait_for_installer, reach), its record of the run
-    written on it; then checked: this kind's chip, boot.bin in sector 0,
+    is (helper_steps.wait_for_installer - but on a run begun on it, where it
+    runs already - and reach), its record of the run written on it; then
+    checked: this kind's chip, boot.bin in sector 0,
     and running from one of its links. Where it said so, Sonoff's firmware
     starts after a power cycle: the helper selected it again as it started,
     and nothing has written over it."""
     started = time.monotonic()
-    helper_steps.wait_for_installer(ctx, STARTS_WITHIN)
+    if runs.run_source(ctx.state) != "installer":
+        # One the run began on runs already: up on its own network, the wait
+        # would look for it on the home one for nothing (reach looks there once).
+        helper_steps.wait_for_installer(ctx, STARTS_WITHIN)
     helper = reach(ctx)
+    if helper.info().get("bootloader") == EBOOT:
+        raise under_eboot(ctx, helper)
     info = checked(ctx, helper)
     keep_record(ctx, helper)
     version = helper_protocol.version_of(info.get("name", ""))
@@ -321,13 +369,14 @@ def chip_mac(host: str) -> str | None:
     return hostsys.mac_of(host)
 
 
-def back_up_stock(ctx: Context, host: str) -> str:
+def back_up_stock(ctx: Context, host: str, held: Callable[[bytes], str | None] | None = None) -> str:
     """The device's whole flash, Sonoff's firmware and all, kept before
     anything writes over it, as the Espressif route's C3 keeps it: read in
     rounds, the person asked whether to go on without one where it will not
     come (installer.read_in_rounds), and never written again once kept
-    (records.save_esp8266_backup). Returns how it went, a
-    records.BACKUP_OUTCOMES key."""
+    (records.save_esp8266_backup). `held`, where given: why what was read is
+    not to be kept, checked before it is ("failed" then). Returns how it
+    went, a records.BACKUP_OUTCOMES key."""
     from tools.autoflash.routes.espressif import installer   # it builds on the shared steps
     output.event("phase", phase="backup")
     output.say("Backing up the device's Sonoff firmware - about a minute...")
@@ -337,7 +386,39 @@ def back_up_stock(ctx: Context, host: str) -> str:
     if isinstance(read, str):
         return read
     host, flash = read
+    why = held(flash) if held is not None else None
+    if why:
+        output.tell(f"    The flash read is not kept as a backup: {why}.")
+        return "failed"
     return keep_backup(ctx, host, flash)
+
+
+def back_up_from_installer(ctx: Context, helper: Helper) -> str:
+    """B4 on a run begun on the installer, with no backup of the device on
+    this computer: the device's Sonoff backup is only ever a read of a flash
+    whose Sonoff firmware is whole. A run begun there has none of its own
+    steps to say whether L1, W1 or I1 wrote over it, so the installer is
+    asked: only where it names a fallback slot (restarts_into_sonoff's
+    answer, work_out in layout_esp8266.c) is the flash read, and kept only
+    where that slot holds a whole Sonoff image in the bytes read
+    (whole_sonoff_at) - else "failed", and the run stops before anything is
+    written. Where it names none, Sonoff's firmware is written over already:
+    "not taken", nothing read, as within one run."""
+    at = helper_protocol.fallback_address(helper.info())
+    if at is None:
+        output.say("    Its Sonoff firmware is written over already, so there is no backup to take.")
+        return "not taken"
+    return back_up_stock(ctx, helper.host, held=lambda flash: whole_sonoff_at(flash, at))
+
+
+def whole_sonoff_at(flash: bytes, at: int) -> str | None:
+    """Why `flash` holds no whole Sonoff image at `at`, the slot the installer
+    named as Sonoff's (esp8266_image.ea_size), or None where it does."""
+    try:
+        size = esp8266_image.ea_size(flash, at)
+    except (ValueError, struct.error) as exc:
+        return f"the slot the installer named, 0x{at:x}, holds no whole Sonoff image in what was read ({exc})"
+    return None if size <= STOCK_SLOT else f"the image at 0x{at:x} is longer than Sonoff's slot"
 
 
 def keep_backup(ctx: Context, host: str, flash: bytes) -> str:
@@ -395,7 +476,8 @@ def step_backup(ctx: Context) -> dict[str, Any]:
     else:
         helper = reach(ctx)
         keep_record(ctx, helper)
-        outcome = back_up_stock(ctx, helper.host)
+        outcome = back_up_from_installer(ctx, helper) if runs.run_source(ctx.state) == "installer" else \
+            back_up_stock(ctx, helper.host)
     ctx.state.set_input("backup_outcome", outcome)
     if outcome == "saved":
         keep_record(ctx, reach(ctx))

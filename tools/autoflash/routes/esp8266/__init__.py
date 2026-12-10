@@ -29,6 +29,17 @@ boot.bin last (R1), and Sonoff's firmware is found back in eWeLink (R2):
 routes/esp8266/sonoff.py. Between Tasmota and ESPHome
 no move is built: a run asked for one stops before anything is written
 (MOVE_NOT_BUILT).
+
+A device a stopped run left on the installer ("installer": found as one,
+and carried on as a conversion, source.installer_left_by) goes on from the
+installer with the steps there are: to Tasmota or ESPHome as from Sonoff's
+firmware but for B1 and B2 - N1, B4, L1 again, as W1 and I1 read L1's
+choice from the run - and back to Sonoff's firmware by A5, B4, R1 and R2,
+R1 finding where the installer and Sonoff's firmware are before it writes
+anything. Each fetches what it needs from the internet before this computer
+joins the installer's own network (A5 first). B4 on such a run reads a
+backup only where the installer says Sonoff's firmware is whole
+(helper.step_backup).
 """
 
 from __future__ import annotations
@@ -39,6 +50,7 @@ from tools.autoflash import kinds
 from tools.autoflash.device import DeviceError
 from tools.autoflash.routes import helper_steps
 from tools.autoflash.errors import NothingWritten
+from tools.autoflash.helper_protocol import Helper, HelperError, Refused, fallback_address
 from tools.autoflash.routes.esp8266 import esphome, helper, identity, sonoff, stock, tasmota
 from tools.autoflash.routes.espressif import arrived, images as espressif_images
 from tools.espressif.sonoff_identity import IdentityError
@@ -53,9 +65,11 @@ Steps = list[tuple[str, str, Callable[["Context"], dict[str, Any]]]]
 # (wifi_security.JOINS' ESP8266 entries).
 FIRMWARES = {"tasmota": "Tasmota", "esphome": "ESPHome", "sonoff": "Sonoff"}
 # What a device of this family may be running when a run starts: Sonoff's
-# firmware, or the Tasmota or ESPHome a run of this tool's put on it. A run
-# stopped part way is carried on by this computer's record of it.
-SOURCES = ("sonoff", "tasmota", "esphome")
+# firmware, or the Tasmota or ESPHome a run of this tool's put on it, or this
+# tool's installer, where a stopped run left it. A run stopped part way is
+# carried on by this computer's record of it; a run begun anew on the
+# installer goes on from there.
+SOURCES = ("sonoff", "tasmota", "esphome", "installer")
 # After this step the device no longer runs its Sonoff firmware.
 POINT_OF_NO_RETURN = "B2"
 # The steps a dry run goes through (--dry-run): those that only read, before
@@ -78,9 +92,10 @@ STOCK_STEPS: Steps = [
 ]
 # Once the installer runs, it backs the device up and moves to the link the
 # firmware to come is written from, planned on this computer (helper.py).
+BACKUP_STEP = ("B4", "Back up the device's Sonoff firmware, through the installer", helper.step_backup)
 INSTALLER_STEPS: Steps = [
     ("N1", "The installer started and on the Wi-Fi", helper.step_installer_check),
-    ("B4", "Back up the device's Sonoff firmware, through the installer", helper.step_backup),
+    BACKUP_STEP,
     ("L1", "The installer at the link the firmware is written from", helper.step_link),
 ]
 # To Tasmota: its files first, while nothing is written; then, once the
@@ -132,11 +147,22 @@ def steps_for(firmware: str, source: str = "sonoff") -> Steps:
     after the start every route shares (routes.steps_for)."""
     if firmware == source:
         return []
-    if source == "sonoff":
+    if source in ("sonoff", "installer"):
+        # From the installer, as from Sonoff's firmware but for B1 and B2,
+        # which put it there.
+        stock = STOCK_STEPS if source == "sonoff" else []
         if firmware == "tasmota":
-            return [TASMOTA_FILES_STEP] + STOCK_STEPS + INSTALLER_STEPS + TASMOTA_STEPS
+            return [TASMOTA_FILES_STEP] + stock + INSTALLER_STEPS + TASMOTA_STEPS
         if firmware == "esphome":
-            return [ESPHOME_FILES_STEP] + STOCK_STEPS + INSTALLER_STEPS + ESPHOME_STEPS
+            return [ESPHOME_FILES_STEP] + stock + INSTALLER_STEPS + ESPHOME_STEPS
+    if source == "installer" and firmware == "sonoff":
+        # What it is written back from checked first, as on every route
+        # back, what that needs from the internet fetched before the
+        # installer's own network is joined (sonoff.step_files); then its
+        # backup, read only where Sonoff's firmware is whole - where A5 has
+        # nothing to check, as R1 restarts into it. No N1, as R1 reaches the
+        # installer and keeps the run's record itself.
+        return [SONOFF_FILES_STEP, BACKUP_STEP] + SONOFF_STEPS
     if source in HELPER_FROM:
         return [SONOFF_FILES_STEP, HELPER_FROM[source]] + SONOFF_STEPS if firmware == "sonoff" else [MOVE_NOT_BUILT]
     raise ValueError(f"no route from {source}")
@@ -215,6 +241,13 @@ STEP_VERIFIERS: dict[str, Callable[["Context"], tuple[bool, str]]] = {}
 SONOFF_FROM_BACKUP = True
 
 
+# What going back uses where the installer is up on its own network: what it
+# finds there (sonoff_without_backup).
+INSTALLER_DECIDES = ("what the installer finds on the device once this computer joins its network: its Sonoff "
+                     "firmware, if still whole, else the Sonoff identity the device keeps, or your eWeLink "
+                     "account's record of it, with Sonoff's firmware as eWeLink offers it")
+
+
 def sonoff_without_backup(ctx: Context, source: str) -> str | None:
     """What going back to Sonoff's firmware uses for a device with no backup
     on this computer, once it is chosen - before anything is written - in
@@ -232,11 +265,30 @@ def sonoff_without_backup(ctx: Context, source: str) -> str | None:
     Espressif route's policy, and why: its official firmware is always to
     be had, so what the device keeps is counted on unread. An identity
     that is another device's is not said (identity.its_own), as A5 and R1 do
-    not use it."""
-    try:
-        kept = source == "tasmota" and identity.its_own(ctx, identity.kept_in_settings(ctx)) is not None
-    except (DeviceError, OSError, IdentityError):
-        kept = False  # only what a run would use is said here
+    not use it. On the installer, it is asked as R1 asks it: where it says
+    Sonoff's firmware is whole and starts next (/info's fallback slot),
+    nothing is needed, as R1 restarts into it; else the identity R1 reads
+    through it counts (sonoff.kept_on_installer). Up on its own network,
+    which this computer joins only once a step reaches it, nothing is asked
+    now: A5 asks it there, and stops the run, nothing written, where there
+    is nothing (INSTALLER_DECIDES)."""
+    if source == "installer":
+        host = str(ctx.state.input("device_ip") or "")
+        if not host:
+            return INSTALLER_DECIDES
+        try:
+            installer = Helper(host)
+            info = installer.info()   # asked once: each may wait a minute
+            if fallback_address(info) is not None:
+                return "its Sonoff firmware, still whole on the device"
+            kept = sonoff.kept_on_installer(ctx, installer, info) is not None
+        except (HelperError, Refused, NothingWritten):
+            kept = False  # only what a run would use is said here
+    else:
+        try:
+            kept = source == "tasmota" and identity.its_own(ctx, identity.kept_in_settings(ctx)) is not None
+        except (DeviceError, OSError, IdentityError):
+            kept = False  # only what a run would use is said here
     if kept:
         return "the Sonoff identity the device keeps, with Sonoff's firmware as eWeLink offers it"
     try:

@@ -115,6 +115,18 @@ class WriteTests(TasmotaTestCase):
         record = run_record.latest(self.written(RECORD_AT, run_record.SIZE))[2]
         self.assertEqual(record.status, run_record.COMPLETE)
 
+    def test_in_a_run_begun_on_the_installer_over_a_flash_part_written_it_writes_the_rest(self):
+        # A stopped run's W1 left part of Tasmota written; this run's L1
+        # recorded its plan as the installer runs from the high link.
+        self.ctx.state.set_input("source", "installer")
+        self.on(HIGH, "high")
+        image = FILES["app"]
+        self.device.flash[2 * SECTOR:len(image) // 2] = image[2 * SECTOR:len(image) // 2]
+        writes = len(self.device.writes)
+        self.assertEqual(tasmota.step_write(self.ctx)["route"], "direct")
+        self.assertEqual(self.written(0, len(image)), image)
+        self.assertNotIn(2 * SECTOR, [at for at, _, _ in self.device.writes[writes:]], "what was right is not sent")
+
     def test_a_block_spoilt_as_asked_is_refused_and_sent_again_whole(self):
         # --simulate-bad-image W1: once a run, by the installer's own check.
         self.on(HIGH, "high")

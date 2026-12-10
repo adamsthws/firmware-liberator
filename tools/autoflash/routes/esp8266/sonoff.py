@@ -69,8 +69,6 @@ if TYPE_CHECKING:
 SECTOR = plans.SECTOR
 # The boot parameter's bytes boot.bin reads, at the head of the live copy.
 BOOT_HEADER = 8
-# What /info says sector 0 holds once Tasmota or ESPHome ran (plat_info_chip).
-EBOOT = "0x0 eboot"
 # What the installer's file is called as Tasmota's update page is given it.
 HELPER_FILE = "autoflash-installer.bin"
 # The eboot sector L2 and X3 send ahead of the installer: the pinned
@@ -478,11 +476,13 @@ def step_helper_from_esphome(ctx: Context) -> dict[str, Any]:
 CHECKED_APP = "sonoff_app_sha256"
 
 
-def firmware_to_hand(ctx: Context) -> dict[str, Any]:
+def firmware_to_hand(ctx: Context, installer: Helper | None = None) -> dict[str, Any]:
     """A5's check on a run to Sonoff's firmware with no backup on this
     computer, as the Espressif route's firmware_to_hand: the identity R1
     puts Sonoff's firmware together with is there to be had - kept by
-    Tasmota, which says it (identity.kept_in_settings), or its eWeLink
+    Tasmota, which says it (identity.kept_in_settings), or on a run begun
+    on the installer (`installer`) kept where R1 reads it through the
+    installer (kept_on_installer), or its eWeLink
     account's record - else the run stops, nothing written (NO_IDENTITY),
     never the installer sent for R1 to find nothing; then Sonoff's firmware
     for the device, as eWeLink offers it by that identity, and Espressif's
@@ -508,6 +508,8 @@ def firmware_to_hand(ctx: Context) -> dict[str, Any]:
     except (DeviceError, OSError, IdentityError) as exc:
         output.log_only(f"    Tasmota did not say the identity it keeps ({exc}).")
         found = None
+    if found is None and installer is not None:
+        found = kept_on_installer(ctx, installer, installer.info())
     try:
         if found is None:
             source, found = "account", identity.from_account(ctx)
@@ -523,17 +525,53 @@ def firmware_to_hand(ctx: Context) -> dict[str, Any]:
     return {"identity": source}
 
 
+def fetched_first(ctx: Context) -> None:
+    """What a run begun on the installer, going back to Sonoff's firmware
+    with no backup on this computer, needs from the internet, fetched first
+    (source.fetches_first): the device's account record and Sonoff's
+    firmware eWeLink offers it by the identity rebuilt from that, which
+    the run keeps (source.fetched_first), and Espressif's SDK files, which
+    public_copies keeps. A5 and R1 then take each from there where it is
+    the one they ask for, in this run of the tool. Nothing stops the run
+    here: what is not to be had now is asked again where it is needed,
+    which says so."""
+    try:
+        found = identity.from_account(ctx)
+        if found is not None:
+            official_app(ctx, found)
+        for name in public_copies.SDK_FILES:
+            public_copies.sdk_file(name)
+    except (sonoff_firmware.FirmwareError, public_copies.Unavailable, identity.AccountUnreachable) as exc:
+        output.log_only(f"    Not fetched before the installer is joined: {exc}")
+
+
+@said_cut_off(failed=helper_steps.DID_NOT_ANSWER)   # the installer's answers, on a run begun on it
 def step_files(ctx: Context) -> dict[str, Any]:
     """A5 - on the way back to Sonoff's firmware, what it is written back
     from, checked before anything is written: the device's backup on this
     computer, as R1 checks it again (kept_backup); else what puts it
     together without one (firmware_to_hand), and where its identity came
-    from ("kept", "account")."""
+    from ("kept", "account"). On a run begun on the installer, it is asked as R1 asks it,
+    reached where it is - on its own network too, which B4 has joined: where
+    it says Sonoff's firmware is whole and starts next (/info's fallback
+    slot), nothing is to be checked, as R1 only restarts into it
+    (into_whole_sonoff), so a device with no backup and no account record
+    is not refused that; and the identity R1 reads through it counts
+    (kept_on_installer)."""
+    installer = None
+    if runs.run_source(ctx.state) == "installer":
+        from tools.autoflash.routes import source   # it reads the routes, which build on this module
+        if source.fetches_first(ctx, backup_here(ctx)):
+            fetched_first(ctx)   # its own network may be joined next
+        installer = reach(ctx)
+        if helper_protocol.fallback_address(installer.info()) is not None:
+            output.say("    Sonoff's firmware to put back: its own, still whole on the device.")
+            return {"from": "device"}
     if backup_here(ctx):
         kept_backup(ctx)
         output.say("    Sonoff's firmware to put back: the device's backup on this computer, checked.")
         return {"from": "backup"}
-    return {"from": "rebuilt", **firmware_to_hand(ctx)}
+    return {"from": "rebuilt", **firmware_to_hand(ctx, installer)}
 
 
 def restore_ranges(keep: tuple[int, int], end: int) -> list[tuple[int, int]]:
@@ -612,19 +650,58 @@ def sonoff_or_installer(ctx: Context) -> Helper | None:
     return reach(ctx)
 
 
+# R1's stages (back_stages), in the order it runs them: the installer moved
+# to user2 first, its link, the parameter naming it, and boot.bin back in
+# sector 0 over eboot before the restart into it (MOVE_USER2_BOOT_BIN); the
+# backup, all but the installer's own image and its tail (RESTORE); the boot
+# parameter naming Sonoff's slot (PARAMETER); boot.bin back over eboot
+# (BOOT_BIN). The last is the one the installer leaves after
+# (helper_steps.install).
+MOVE_USER2_BOOT_BIN, RESTORE, PARAMETER, BOOT_BIN = "move-user2+boot-bin", "restore", "parameter", "boot-bin"
+
+
+def back_stages(eboot: bool, running: int | None, own: tuple[int | None, int | None], stock: int,
+                layout: esp8266_boot.Layout, high: int) -> tuple[str, ...]:
+    """The stages R1 writes Sonoff's firmware back by, from what it read:
+    the loader in sector 0 (`eboot`, else boot.bin), the link the installer
+    runs from (`running`) and its own image (`own`, /info's), and the slot
+    Sonoff's firmware goes into (`stock`, stock_slot of what is written
+    back), on a device laid out as `layout` whose high link is at `high`.
+    Where the installer's own image overlaps Sonoff's slot, it moves to the
+    other user link first (under eboot, from 0x1000 to user2, boot.bin
+    written before the restart); else the backup goes on from where it
+    runs. ValueError, why, for any layout it does not list: R1 then writes
+    nothing. Not yet listed: the installer under boot.bin in user1, or
+    overlapping Sonoff's slot, or under eboot away from 0x1000."""
+    start, end = own
+    if running not in (esp8266_boot.USER1, layout.user2, high) or start is None or end is None:
+        raise ValueError("it is at none of its links")
+    if eboot and running != esp8266_boot.USER1:
+        raise ValueError("under eboot it was started at 0x1000 alone")
+    overlaps = start < stock + helper.STOCK_SLOT and stock < end
+    if eboot:
+        return (MOVE_USER2_BOOT_BIN, RESTORE, PARAMETER) if overlaps else (RESTORE, PARAMETER, BOOT_BIN)
+    if overlaps or running == esp8266_boot.USER1:
+        raise ValueError("Sonoff's firmware goes back from there only once the installer has moved")
+    return RESTORE, PARAMETER
+
+
 @said_cut_off
 def step_sonoff_back(ctx: Context) -> dict[str, Any]:
     """R1 - the device's own Sonoff firmware back from its backup, by the
     installer, once the backup is held to the chip and flash it says
-    (seal_refusal) - or, where the installer says Sonoff's firmware is whole
-    and starts next, only a restart into it (into_whole_sonoff): where it is user1 under eboot and Sonoff's firmware is
-    in user2, all of the backup but the installer's own image and tail, then
-    the backup's boot parameter, then boot.bin last, and the restart onto
-    it; where Sonoff's firmware is in user1, the installer first to user2
-    (its link, the parameter naming it, boot.bin, the restart into it), then
-    from there the rest and the backup's boot parameter, and the restart.
-    Each plan sends only what is not right yet, so done again it carries on
-    from where the installer is."""
+    (seal_refusal); or, where the installer says Sonoff's firmware is whole
+    and starts next, only a restart into it (into_whole_sonoff). What is
+    written, and in what order, is back_stages', from where the installer
+    runs and where Sonoff's firmware goes, read now: under eboot at 0x1000,
+    where Sonoff's firmware is in user2, all of the backup but the
+    installer's own image and tail, then the backup's boot parameter, then
+    boot.bin last, and the restart onto it; where Sonoff's firmware is in
+    user1, the installer first to user2 (its link, the parameter naming it,
+    boot.bin, the restart into it), then from there the rest and the
+    backup's boot parameter, and the restart. Each plan sends only what is
+    not right yet, so done again it carries on from where the installer
+    is."""
     installer = sonoff_or_installer(ctx)
     if installer is None:
         output.say("The device runs its Sonoff firmware again: it is written back.")
@@ -639,35 +716,36 @@ def step_sonoff_back(ctx: Context) -> dict[str, Any]:
     why = seal_refusal(flash, *chip_of(info))
     if why:
         raise Abort(f"{why}. Nothing has been written: the device stays on the installer", failure="backup")
-    running = helper_protocol.slot_address(info)
-    under_eboot = info.get("bootloader") == EBOOT
+    found = images.build(layout)
+    read = {"loader": info.get("bootloader"), "installer": helper.link_name(info), "sonoff_into": f"0x{stock:x}"}
+    try:
+        stages = back_stages(info.get("bootloader") == helper.EBOOT, helper_protocol.slot_address(info),
+                             helper_protocol.own_image(info), stock, layout, found.links[images.HIGH].at)
+    except ValueError as exc:
+        raise Abort(f"the installer runs from {helper.link_name(info)} on {info.get('bootloader', 'no loader')}, "
+                    f"where it cannot write Sonoff's firmware back ({exc}). Nothing more has been written") from exc
     param = backup_param(flash)
     done: list[dict[str, Any]] = []
-    if under_eboot and stock == esp8266_boot.USER1:
-        found = images.build(layout)
-        output.say("    Moving the installer to user2 first: Sonoff's firmware goes back into user1, where it runs.")
-        helper.move(ctx, installer, info, "user2", found.links[images.USER2], layout.user2 + images.LINK_MOST,
-                    lambda now: esp8266_boot.normal(now, user2=True), helper.joined_wifi(ctx, installer, info),
-                    then=lambda moved: boot_bin_plan(flash, facts(moved.info())[2], layout))
-        installer, running = helper.started_at(ctx, {layout.user2})
+    for index, stage in enumerate(stages):
+        if stage == MOVE_USER2_BOOT_BIN:
+            output.say("    Moving the installer to user2 first: Sonoff's firmware goes back into user1, where it "
+                       "runs.")
+            helper.move(ctx, installer, info, "user2", found.links[images.USER2], layout.user2 + images.LINK_MOST,
+                        lambda now: esp8266_boot.normal(now, user2=True), helper.joined_wifi(ctx, installer, info),
+                        then=lambda moved: boot_bin_plan(flash, facts(moved.info())[2], layout))
+            installer = helper.started_at(ctx, {layout.user2})[0]
+            info = installer.info()
+            continue
+        try:
+            plan = (restore_plan(flash, helper_protocol.own_image(info), stock, facts(info)[2], layout)
+                    if stage == RESTORE else selecting_plan(ctx, installer, info, param) if stage == PARAMETER
+                    else boot_bin_plan(flash, facts(info)[2], layout))
+        except plans.PlanError as exc:
+            raise Abort(f"the backup cannot be written back: {exc}") from exc
+        done.append(helper_steps.install(ctx, installer, plan, "sonoff", "its Sonoff firmware")
+                    if index == len(stages) - 1 else helper_steps.run_plan(ctx, installer, plan))
         info = installer.info()
-        under_eboot = False
-    if under_eboot != (running == esp8266_boot.USER1) or running == stock:
-        raise Abort(f"the installer runs from {helper.link_name(info)} on {info.get('bootloader', 'no loader')}, "
-                    "where it cannot write Sonoff's firmware back. Nothing more has been written")
-    try:
-        body = restore_plan(flash, helper_protocol.own_image(info), stock, facts(info)[2], layout)
-    except plans.PlanError as exc:
-        raise Abort(f"the backup cannot be written back: {exc}") from exc
-    done.append(helper_steps.run_plan(ctx, installer, body))
-    info = installer.info()
-    last = selecting_plan(ctx, installer, info, param)
-    if under_eboot:
-        done.append(helper_steps.run_plan(ctx, installer, last))
-        info = installer.info()
-        last = boot_bin_plan(flash, facts(info)[2], layout)
-    done.append(helper_steps.install(ctx, installer, last, "sonoff", "its Sonoff firmware"))
-    return {"plans": done, "stock_in": f"0x{stock:x}", "from": source}
+    return {"plans": done, "stock_in": f"0x{stock:x}", "from": source, "read": read, "stages": list(stages)}
 
 
 def into_whole_sonoff(ctx: Context, installer: Helper, info: dict[str, str], at: int) -> dict[str, Any]:
@@ -715,14 +793,7 @@ def rebuilt_from(ctx: Context, installer: Helper, info: dict[str, str]) -> bytes
     the one A5 checked (CHECKED_APP); and the rest from Espressif's SDK and
     the device itself (flash_of). Says which; NothingWritten where there is
     no identity, or two that differ."""
-    chip = chip_of(info)[0]
-    try:
-        kept = identity.in_settings(lambda at, length: helper.read_span(installer, at, length),
-                                    identity.chips(ctx, chip)) \
-            or identity.its_own(ctx, factory_kept(ctx, installer), chip)
-    except IdentityError as exc:
-        raise NothingWritten(f"{exc}, so Sonoff's firmware cannot be put together. Nothing more has been "
-                             "written: the device stays on the installer") from exc
+    kept = kept_on_installer(ctx, installer, info)
     where = ("the Sonoff identity the device kept" if kept else
              "its eWeLink account's record of it (its id, key, model and kind)")
     try:
@@ -745,6 +816,23 @@ def rebuilt_from(ctx: Context, installer: Helper, info: dict[str, str]) -> bytes
     ctx.state.capture("R1.rebuilt", {"firmware": source, "identity": "kept" if kept else "account"})
     ctx.state.capture("R1.identity", "kept" if kept else "account")
     return flash
+
+
+def kept_on_installer(ctx: Context, installer: Helper, info: dict[str, str]) -> Identity | None:
+    """The Sonoff identity the device keeps, read through the installer: in
+    its firmware's settings (identity.in_settings), else in Sonoff's own
+    factory store, where an R1 cut off part way wrote it (factory_kept) -
+    either only where it is this device's (identity.chips,
+    identity.its_own): one another device's, restored with its settings, is
+    left out. None where there is none; NothingWritten where two differ."""
+    chip = chip_of(info)[0]
+    try:
+        return identity.in_settings(lambda at, length: helper.read_span(installer, at, length),
+                                    identity.chips(ctx, chip)) \
+            or identity.its_own(ctx, factory_kept(ctx, installer), chip)
+    except IdentityError as exc:
+        raise NothingWritten(f"{exc}, so Sonoff's firmware cannot be put together. Nothing more has been "
+                             "written: the device stays on the installer") from exc
 
 
 def factory_kept(ctx: Context, installer: Helper) -> Identity | None:
@@ -795,9 +883,17 @@ def official_app(ctx: Context, found: Identity) -> tuple[bytes, str]:
     its id (the Espressif route's sonoff_firmware.offered): its user1 file,
     checked (checked_app); and where it came from. The one place the tool
     takes it from: it does not yet fall back to the copy of the S20's 3.8.2
-    FlashDumps publishes (routes.public_copies, as the other routes do)."""
+    FlashDumps publishes (routes.public_copies, as the other routes do).
+    As the run fetched it first where it did (source.fetched_first)."""
+    from tools.autoflash.routes import source   # it reads the routes, which build on this module
     if sonoff_firmware.SIMULATE_NONE:
         raise sonoff_firmware.FirmwareError("Sonoff's firmware for this device could not be fetched (simulated)")
+    return source.fetched_first(ctx, ("sonoff-firmware", found.deviceid, found.model),
+                                lambda: offered_app(ctx, found))
+
+
+def offered_app(ctx: Context, found: Identity) -> tuple[bytes, str]:
+    """official_app, fetched now."""
     try:
         data = sonoff_firmware.offered(ctx, found)  # type: ignore[arg-type]
     except (OSError, ValueError) as exc:

@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import functools
 import time
+from collections.abc import Iterator
 from types import ModuleType
-from typing import TYPE_CHECKING
+from typing import Callable, TYPE_CHECKING, TypeVar
 
 from tools.autoflash import detect, errors, esphome, hostsys, kinds, output, records, prompts, run_record, runs, unlock
 from tools.autoflash.errors import Abort, NothingWritten
@@ -20,6 +21,8 @@ from tools.autoflash.state import RunState
 
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
+
+T = TypeVar("T")
 
 
 # The question when more than one device answers on the network; the
@@ -366,17 +369,33 @@ def kind_left_part_way(ctx: Context) -> str | None:
     Tasmota, a Tasmota without the device's template - looks the same on every
     kind of device, and says nothing; a run taking one for the first
     kind the tool knows sent it that chip's firmware."""
-    mac = ctx.state.input("device_mac")
+    last = last_run_of(ctx)
+    return last.input("device_kind") if last is not None else None
+
+
+def last_run_of(ctx: Context) -> RunState | None:
+    """This computer's latest run of the device, but this one, that recorded
+    its kind: the run that left it part way, whose kind
+    (kind_left_part_way) and what it wrote say where a run begun anew on
+    what it left goes on from. None where there is none, or the device's MAC
+    is not known."""
+    return next((state for state in device_runs(ctx) if state.input("device_kind")), None)
+
+
+def device_runs(ctx: Context, mac: str | None = None) -> Iterator[RunState]:
+    """This computer's runs of the device `mac` - this run's device where
+    none is given - but this one, newest first: none where the MAC is not
+    known. One that cannot be read is passed over."""
+    mac = mac or ctx.state.input("device_mac")
+    if not mac:
+        return
     for directory in reversed(runs.run_directories()):
         if directory.resolve() == ctx.dir.resolve() or records.mac_of_run(directory) != mac:
             continue
         try:
-            kind = RunState.open(directory).input("device_kind")
+            yield RunState.open(directory)
         except (OSError, ValueError):
             continue
-        if kind:
-            return kind
-    return None
 
 
 def kind_from_account(ctx: Context, found: "detect.Found") -> str:
@@ -445,3 +464,38 @@ def adopt_device(ctx: Context, found: "detect.Found") -> None:
     output.say(f"    This run is for {found.describe()}.")
     if record is not None:
         run_record.take(ctx, record, found.firmware)
+
+
+# Where a run begun on the installer keeps what going back to Sonoff's
+# firmware needs from the internet once fetched (fetched_first), by what it is.
+FETCHED_FIRST = "fetched_first"
+
+
+def fetches_first(ctx: Context, backed_up: bool) -> bool:
+    """Whether the run, begun on the installer and going back to Sonoff's
+    firmware with no backup of the device on this computer (`backed_up`, as
+    its family tells it), fetches what that needs from the internet before
+    its first contact with the installer (each family's A5, or the Beken
+    route's N1), while this computer is on the home network: that contact
+    may join the installer's own network, which reaches no internet. Not
+    where the run has the installer's address on the home network."""
+    return (runs.run_source(ctx.state) == "installer" and runs.run_firmware(ctx.state) == "sonoff"
+            and not backed_up and not ctx.state.input("device_ip"))
+
+
+def fetched_first(ctx: Context, key: object, fetch: Callable[[], T]) -> T:
+    """fetch()'s result, something going back to Sonoff's firmware needs from
+    the internet, by `key`: on a run begun on the installer, kept for the
+    rest of this run of the tool once fetched - None is fetched again - so
+    that what it fetched first, on the home network (fetches_first), is
+    taken from there once this computer may have joined the installer's own
+    network."""
+    if runs.run_source(ctx.state) != "installer":
+        return fetch()
+    kept = vars(ctx).setdefault(FETCHED_FIRST, {})
+    if key not in kept:
+        found = fetch()
+        if found is None:
+            return found
+        kept[key] = found
+    return kept[key]

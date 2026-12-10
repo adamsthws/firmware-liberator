@@ -253,6 +253,75 @@ class WholeAlreadyTwoStagesTests(WholeAlreadyTestCase):
         self.assert_restarted_writing_nothing(0x1000)
 
 
+class FromInstallerTests(Esp8266HelperTestCase):
+    """Back to Sonoff's firmware from a device a stopped run left on the
+    installer, Sonoff's firmware still whole and next to start (/info's
+    fallback slot), no backup on this computer: nothing to check at A5,
+    nothing written at R1, but its restart."""
+
+    def setUp(self):
+        super().setUp()
+        self.ctx.state.set_input("source", "installer")
+        self.ctx.state.set_input("device_ip", self.host)
+        self.device.tells_fallback = True
+
+    def test_a5_has_nothing_to_check_and_asks_no_account(self):
+        with mock.patch.object(identity, "from_account", side_effect=AssertionError("asked")):
+            self.assertEqual(sonoff.step_files(self.ctx), {"from": "device"})
+
+    def test_a5_failing_at_a_read_is_never_said_to_be_a_write(self):
+        from tools.autoflash import errors, helper_protocol
+        with mock.patch.object(helper_protocol.Helper, "info", side_effect=helper_protocol.HelperError("said 500")), \
+                self.assertRaises(errors.Transient) as failed:
+            sonoff.step_files(self.ctx)
+        self.assertNotIn("write", str(failed.exception))
+        self.assertIn("said 500", str(failed.exception))
+
+    def test_up_on_its_own_network_it_is_asked_there(self):
+        # No address: this computer reaches it on its own network, as B4 did.
+        from tools.autoflash.routes import esp8266
+        self.ctx.state.set_input("device_ip", None)
+        self.assertEqual(esp8266.sonoff_without_backup(self.ctx, "installer"), esp8266.INSTALLER_DECIDES)
+        with mock.patch.object(identity, "from_account", side_effect=AssertionError("asked")):
+            self.assertEqual(sonoff.step_files(self.ctx), {"from": "device"})
+        self.ctx.state.set_input("device_ip", self.host)
+        self.assertIn("still whole", esp8266.sonoff_without_backup(self.ctx, "installer"))
+
+    def test_r1_restarts_into_it_writing_nothing(self):
+        writes = [at for at, _, _ in self.device.writes]
+        self.assertEqual(sonoff.step_sonoff_back(self.ctx)["restarted"], True)
+        self.assertEqual([at for at, _, _ in self.device.writes if not RECORD_AT <= at < images.TAIL_END],
+                         [at for at in writes if not RECORD_AT <= at < images.TAIL_END])
+        self.assertIn(("POST", "/restart"), self.device.requests)
+
+
+class FreshRunTests(SonoffBackTestCase):
+    """R1 in a run begun on the installer, its route A5, B4, R1, R2: it reads
+    where the installer is and where Sonoff's firmware goes, nothing taken
+    from the run."""
+    stock_in_user2 = True
+
+    def setUp(self):
+        super().setUp()
+        self.ctx.state.set_input("source", "installer")
+
+    def test_under_eboot_it_carries_on_as_any_way_back(self):
+        result = sonoff.step_sonoff_back(self.ctx)
+        self.assertEqual((result["stock_in"], result["stages"]), ("0x81000", ["restore", "parameter", "boot-bin"]))
+        self.assert_as_the_backup_but((0x1000, E9_END), TAIL)
+
+    def test_at_its_high_link_with_sonoffs_firmware_to_go_into_user2_it_is_refused_nothing_written(self):
+        # restore_ranges would leave the installer's own image out of the
+        # middle of Sonoff's app; the plan checks only the app's first sector.
+        self.device.flash[:SECTOR] = self.backup[:SECTOR]
+        self.device.running = 0xAD000
+        self.device.flash[0xAD000:0xAD002] = b"\xea\x04"
+        writes = len(self.device.writes)
+        with self.assertRaisesRegex(errors.Abort, "cannot write Sonoff's firmware back"):
+            sonoff.step_sonoff_back(self.ctx)
+        self.assertEqual(self.device.writes[writes:], [])
+
+
 class RefusalTests(SonoffBackTestCase):
     def test_a_backup_sealed_for_another_chip_or_flash_is_refused_nothing_written(self):
         for line in (f"chip id: 0x{esp8266_seal.chip_id(MAC) ^ 1:06x}\nflash id: 0x{FLASH_ID:06x}\n",
@@ -340,6 +409,8 @@ FOREIGN = sonoff_identity.from_factory({**FACTORY, "deviceid": "10000ab0f0", "st
                                         "sap_mac": "16:34:56:0a:0b:0c"})
 # The account's record as eWeLink unreachable leaves it (ctx.account_devices None).
 UNREACHABLE = object()
+# The account's record of the device as the route looks it up, before a test stands in for it.
+ACCOUNT_RECORD = identity.espressif_identity.account_record
 
 
 class NoBackupTestCase(SonoffBackTestCase):
@@ -662,6 +733,76 @@ class FilesBackTests(NoBackupTestCase):
                 flash.chmod(0o600)
                 flash.write_bytes(self.backup[:length])
                 self.assertIsNone(identity.from_backup(self.ctx))
+
+
+class FilesFromInstallerTests(NoBackupTestCase):
+    """A5, and what going back is said to use once chosen
+    (sonoff_without_backup), on a run begun on the installer with no backup
+    here and no account record: what R1 can really use counts - Sonoff's
+    firmware whole and next to start, or the identity it reads through the
+    installer - asked of the installer where it is, up on its own network
+    too, where the run has no address for it."""
+
+    def setUp(self):
+        super().setUp()
+        self.ctx.state.set_input("source", "installer")
+        self.ctx.state.set_input("firmware", "sonoff")
+        self.ctx.state.set_input("device_ip", None)   # up on its own network
+        self.record = None
+
+    def test_a5_counts_the_identity_the_installer_reads(self):
+        self.keep(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY), S20_SAVED_ENTITIES))
+        self.assertEqual(sonoff.step_files(self.ctx), {"from": "rebuilt", "identity": "kept"})
+        self.assertEqual(self.ctx.state.input(sonoff.CHECKED_APP), plans.sha256(self.app))
+
+    def test_a5_fetches_what_it_needs_before_this_computer_joins_the_installers_network(self):
+        # Its own network reaches no internet: joined first (B4 did, before
+        # A5), eWeLink's record and its firmware were out of reach there.
+        from tools.autoflash.routes.espressif import installer
+        joined = []
+        listed = {**ACCOUNT, "params": {"staMac": MAC}}
+
+        def offered(ctx, found):
+            if joined:
+                raise OSError("no internet on the installer's own network")
+            return self.app
+        # The account's devices, as eWeLink lists them: none where it is not reached.
+        self.ctx.account_devices = lambda: None if joined else [listed]
+        with mock.patch.object(installer, "reach_bridge", side_effect=lambda ctx, **_: joined.append(1) or self.host), \
+                mock.patch.object(sonoff.sonoff_firmware, "offered", side_effect=offered), \
+                mock.patch.object(identity.espressif_identity, "account_record", ACCOUNT_RECORD):
+            self.assertEqual(sonoff.step_files(self.ctx), {"from": "rebuilt", "identity": "account"})
+            self.assertTrue(joined)
+            # R1 takes them from the run as well, in this run of the tool.
+            found = identity.from_account(self.ctx)
+            self.assertEqual(identity.account_record(self.ctx, found), listed)
+            self.assertEqual(sonoff.official_app(self.ctx, found)[0], sonoff.checked_app(self.app, found.model))
+            # Another device's, never.
+            self.ctx.state.set_input("device_mac", "12:34:56:00:00:01")
+            self.assertIsNone(identity.account_record(self.ctx))
+
+    def test_a5_with_nothing_to_fetch_first_goes_on_as_before(self):
+        # No account record: what the installer reads counts, as before.
+        self.keep(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY), S20_SAVED_ENTITIES))
+        with mock.patch.object(sonoff.sonoff_firmware, "offered", side_effect=lambda ctx, found: self.app) as asked:
+            self.assertEqual(sonoff.step_files(self.ctx), {"from": "rebuilt", "identity": "kept"})
+        asked.assert_called_once()
+
+    def test_a5_with_nothing_to_use_writes_nothing(self):
+        with self.assertRaisesRegex(errors.NothingWritten, "no Sonoff identity"):
+            sonoff.step_files(self.ctx)
+
+    def test_on_its_own_network_what_it_uses_is_found_there_never_waited_for_at_no_address(self):
+        from tools.autoflash.routes import esp8266
+        with mock.patch.object(helper, "restarts_into_sonoff", side_effect=AssertionError("asked")):
+            self.assertEqual(esp8266.sonoff_without_backup(self.ctx, "installer"), esp8266.INSTALLER_DECIDES)
+
+    def test_on_the_home_network_the_installer_is_asked_as_r1_asks_it(self):
+        from tools.autoflash.routes import esp8266
+        self.ctx.state.set_input("device_ip", self.host)
+        self.assertIsNone(esp8266.sonoff_without_backup(self.ctx, "installer"))
+        self.keep(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY), S20_SAVED_ENTITIES))
+        self.assertIn("identity the device keeps", esp8266.sonoff_without_backup(self.ctx, "installer"))
 
 
 class FromTasmotaTests(SonoffBackTestCase):
