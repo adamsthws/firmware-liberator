@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-10T11:41:21Z",
+  "description": "4CH Pro R2 (devices/sonoff-4chpror2/), firmware model PSF-B04-GL, ESP8285; a first stage sent in shows 3.4.1. The 4CH Pro R3 (devices/sonoff-4chpror3/, 0c072afb4) is on the same firmware, and Blakadder's sonoff_4CH_Pro template and ESPHome's Sonoff-4CH-Pro-R2 page give it the R3's pins. Steps: a kind as the 4CH Pro R3's (esphome_saved_entities for its four relays), its ESPHome, the check on 3.8.2 and on the 4CH Pro's public 3.4.1, its page off devices/listed.json. Done when: its status is readout-wanted, its readout proven in the emulator, with tests.",
+  "id": "fw-liberator-xq7.30",
+  "labels": [
+    "emulator",
+    "espressif"
+  ],
+  "parent": "fw-liberator-xq7",
+  "priority": 3,
+  "status": "open",
+  "title": "4CHPROR2: Readout wanted, its readout proven in the emulator",
+  "type": "task",
+  "updated_at": "2026-12-10T11:41:21Z"
+}
