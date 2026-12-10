@@ -191,11 +191,15 @@
     {
       "text": "2026-12-10: readout reader's missing chip check filed as fw-liberator-voo (maintainer approved).",
       "timestamp": "2026-12-10T21:36:21Z"
+    },
+    {
+      "text": "2026-12-10: maintainer's go on the order: prep speed-up (build), review round 8 (covering round 7's fixes and the speed-up), fixes, proof, land.",
+      "timestamp": "2026-12-10T21:38:57Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-10T21:36:21Z"
+  "updated_at": "2026-12-10T21:38:57Z"
 }
