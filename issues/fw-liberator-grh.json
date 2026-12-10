@@ -203,11 +203,15 @@
     {
       "text": "2026-12-10: review round 8 (Opus) on 3896e1399: round 7's fixes hold. 2 bugs in fast prep (an unpacked copy is put in place before it is checked, so a copy not ready in the receiving tree replaces a ready start and --unpack exits 0; remote_tree.py prep --with stops the whole spread on one machine's failure or timeout, leaving others' preps unwatched), 3 should-fix (the spread's per-machine wait has no deadline; docs example uses the test VMs' real host names; prep-update and make_start still wait unbounded via emulator_cap.holding), 6 nits. Findings attached (grh-review-8.md). Fix round 8 next.",
       "timestamp": "2026-12-10T22:57:18Z"
+    },
+    {
+      "text": "2026-12-10: fix round 8 done, tip 952a4f5bc (25 signed). A copied start is unpacked beside its place, checked with the same unready() (saved_starts.at/looking_at), and put in place only if ready; refused copies named, --unpack exits non-zero. Spread bounded per step (STEP_LIMIT, PREP_LIMIT=MAKER_WAIT, GATHER_LIMIT; ssh ConnectTimeout/ServerAlive); a Failures record per machine; a given-up prep stopped by its own PID; ends 'failed on: HOST'. emulator_cap.holding removed (all makers use admitted). Packs carry their commit. Nits fixed. Unit 8279 OK. Spread over three VMs 761 s; an unpack failure and a prep killed mid-making on one VM each left the others' starts landed and named the failed machine. Review round 9 next.",
+      "timestamp": "2026-12-10T23:35:06Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-10T22:57:18Z"
+  "updated_at": "2026-12-10T23:35:06Z"
 }
