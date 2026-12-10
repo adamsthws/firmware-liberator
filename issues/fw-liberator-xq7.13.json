@@ -32,11 +32,15 @@
     {
       "text": "Built (branch ifan02-kind, 7 commits): 86c638cc7 (found along the way: test_report_upload kept a report dated 2026-11-09 while begin/announce prune by the real date, so two tests failed on main from today; landed ahead), 81bc991be Kind.tasmota_base, b4ae06de3 Kind.tasmota_options, 3fc60f518 shared fan.yaml, 275154621 the check's fan step, 29404eb44 earlier releases' template names only for the S60 (Blakadder's 'Sonoff iFan02' was taken for the tool's own Tasmota), b60b26388 the device. Emulator check on 3.8.2: 12/12, FanSpeed works on BASE 44, SetOption1 OFF then ON after F4. ESPHome reserves the fan's saved-state slot whatever its restore mode: room of 6 entities (256 bytes). Next: adversarial review.",
       "timestamp": "2026-12-10T02:12:08Z"
+    },
+    {
+      "text": "Review round 1: no bugs, 6 should-fix, 10 nits (findings kept locally). On 29404eb44 (earlier template names only for the S60): traced, a hand-flashed Tasmota with Blakadder's name is not harmed on main on either family (ESP32: L2 after consent, refused if the layout or identity is missing; ESP8266: M0 refuses, back-to-Sonoff only with identity or eWeLink record and consent), while the branch would leave supported ESP32 devices (MINIR4, Dual R3, ...) at a dead end with wrong advice. Decision: drop 29404eb44 and keep main's behaviour; the iFan02 doesn't need it.",
+      "timestamp": "2026-12-10T02:25:10Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "IFAN02: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-10T02:12:08Z"
+  "updated_at": "2026-12-10T02:25:10Z"
 }
