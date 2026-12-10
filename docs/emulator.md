@@ -925,7 +925,11 @@ accepts, from `work/captures/`. Its readouts go to the API's own code, as the
 (`autoflash-beken-emu-api`, `autoflash-beken-emu-N-api`), started with the
 first computer and gone with the device, so a second readout finds the first's;
 what it was asked and kept is in the state's `api/`. `beken-emu.sh --no-api
-computer` keeps them unsent.
+computer` keeps them unsent. Once its command ends, it stays on the network
+until that command's connections are closed (up to 30 s), as a person's
+computer stays on after the tool ends and its system closes them: a
+container gone at once would leave them open on the device
+([computer.sh](../tools/beken/emulator/computer.sh)).
 
 **Restarts.** Sonoff's firmware, having fetched, staged and CRC-checked a new
 image, restarts a second later and the bootloader installs it, as on a real

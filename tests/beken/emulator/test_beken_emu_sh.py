@@ -247,6 +247,87 @@ class ComputerHandOverTests(unittest.TestCase):
         self.assertEqual(calls, "")
 
 
+
+@unittest.skipIf(shutil.which("bash") is None or shutil.which("awk") is None, "no bash or awk")
+class ComputerClosesItsConnectionsTests(unittest.TestCase):
+    """computer.sh, once its command ends, stays until that command's
+    connections are closed, as a person's computer does (seen: a run's
+    computer gone with an upload open left an ESP8266's Tasmota serving
+    nothing for minutes); the command gets its Ctrl-C, stdin and exit status
+    as with exec, and a TERM to the shell. Run as your user, its system's
+    files stood in for."""
+
+    CLOSING = "   1: 3E3DA8C6:CA9E 3B3DA8C6:0050 04 0000782D:00000000 01:00000020 00000000  1000 0 1 1\n"
+
+    def run_computer(self, *command, tcp="", close_within=None, stdin=None, signal_after=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            text = (ROOT / "tools/beken/emulator/computer.sh").read_text(encoding="utf-8")
+            Path(tmp, "roots.crt").write_text("roots\n", encoding="utf-8")
+            Path(tmp, "ca.crt").write_text("ca\n", encoding="utf-8")
+            table = Path(tmp, "tcp")
+            table.write_text("  sl  local_address rem_address   st\n" + tcp, encoding="utf-8")
+            for real, stand_in in (("/etc/ssl/certs/ca-certificates.crt", f"{tmp}/roots.crt"),
+                                   ("/device/ca.crt", f"{tmp}/ca.crt"), ("/tmp/ca-bundle.pem", f"{tmp}/bundle.pem"),
+                                   ("/proc/net/tcp", str(table))):
+                self.assertIn(real, text)
+                text = text.replace(real, stand_in)
+            if close_within is not None:
+                self.assertIn("CLOSE_WITHIN=30\n", text)
+                text = text.replace("CLOSE_WITHIN=30\n", f"CLOSE_WITHIN={close_within}\n")
+            Path(tmp, "computer.sh").write_text(text, encoding="utf-8")
+            Path(tmp, "python").write_text(f"#!/bin/sh\nexec {sys.executable} \"$@\"\n", encoding="utf-8")
+            Path(tmp, "python").chmod(0o755)
+            env = {**{k: v for k, v in os.environ.items() if k != "HOST_UID"},
+                   "PATH": f"{tmp}:{os.environ['PATH']}", "TABLE": str(table)}
+            started = time.monotonic()
+            # Ctrl-C as the container's shell has it, not as this test's
+            # process may: one started ignoring it cannot reset it (seen under
+            # tests/run.py, where a test before had left it ignored).
+            process = subprocess.Popen(["bash", f"{tmp}/computer.sh", *command], stdin=subprocess.PIPE,
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
+                                       preexec_fn=default_ctrl_c)
+            if signal_after:
+                time.sleep(signal_after[1])
+                process.send_signal(signal_after[0])
+            out, err = process.communicate(stdin, timeout=60)
+            return process.returncode, out, err, time.monotonic() - started
+
+    def test_it_ends_with_its_command_where_nothing_is_closing(self):
+        code, out, err, _ = self.run_computer("-c", "import sys; print(sys.stdin.read()); sys.exit(3)", stdin="typed")
+        self.assertEqual((code, out.strip()), (3, "typed"), err)
+
+    def test_it_stays_while_a_connection_is_closing(self):
+        # The command's connection in FIN-WAIT-1, closed a second after it ends.
+        script = ("import os, subprocess, sys; "
+                  "subprocess.Popen(['sh', '-c', 'sleep 1; echo \"  sl  st\" > ' + os.environ['TABLE']])")
+        code, _, err, took = self.run_computer("-c", script, tcp=self.CLOSING)
+        self.assertEqual(code, 0, err)
+        self.assertGreaterEqual(took, 1.0)
+        self.assertEqual(err, "")
+
+    def test_it_stays_no_longer_than_its_bound(self):
+        code, _, err, took = self.run_computer("-c", "pass", tcp=self.CLOSING, close_within=1)
+        self.assertEqual(code, 0)
+        self.assertGreaterEqual(took, 1.0)
+        self.assertIn("connections still closing after 1 s", err)
+
+    def test_its_command_gets_ctrl_c_and_a_term_to_the_shell(self):
+        import signal
+        handled = "import signal, sys; sys.exit(0 if signal.getsignal(signal.SIGINT) is signal.default_int_handler else 9)"
+        self.assertEqual(self.run_computer("-c", handled)[0], 0)
+        waits = ("import signal, sys, time; signal.signal(signal.SIGTERM, lambda *_: sys.exit(7)); "
+                 "print('ready', flush=True); time.sleep(30)")
+        code, out, err, took = self.run_computer("-c", waits, signal_after=(signal.SIGTERM, 1.0))
+        self.assertEqual((code, out.strip()), (7, "ready"), err)
+        self.assertLess(took, 20)
+
+def default_ctrl_c():
+    """Ctrl-C and Ctrl-\\ at their defaults, in a child about to start."""
+    import signal
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    signal.signal(signal.SIGQUIT, signal.SIG_DFL)
+
+
 def checkout(tmp):
     """What beken-emu.sh needs of this checkout, copied under `tmp`."""
     for name in ("tools/beken/emulator/beken-emu.sh", "tools/beken/emulator/folders.py",

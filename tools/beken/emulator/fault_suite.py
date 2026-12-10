@@ -1399,7 +1399,10 @@ def inject(instance: Instance, fault: str, arg, notes: dict, target: str = "",
     elif fault == "crash":
         must(notes, "kill", instance.computer)
     elif fault == "ctrlc":
-        must(notes, "kill", "--signal", "INT", instance.computer)
+        # To the tool itself, as every other Ctrl-C here: the computer's own
+        # process, its shell (computer.sh), waits for the tool's connections
+        # to close, and passes on no Ctrl-C a terminal already gave the tool.
+        signal_tool(instance, "INT", notes)
 
 
 class DeviceBricked(Exception):

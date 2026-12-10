@@ -210,6 +210,31 @@ suite's first scenarios showed, each once:
   found it back on Sonoff's firmware at N1 and sent the installer again,
   whole, and converted the device, on the way to Tasmota and to ESPHome.
 
+**An upload left open holds Tasmota's web server.** Stopped by Ctrl-C as
+Tasmota took the installer at L2, a run begun anew at once found nothing
+for its 45 s of looking (twice, 10 December 2026: `tasmota>sonoff:L2:cancel-new`
+BAD-NAME, the device left on Tasmota). Tasmota's serial output stopped at
+`UPL: File autoflash-installer.bin`, nothing served after. Tasmota 16.0.0's
+core (its fork of the ESP8266 Arduino core, 2.7.8) reads an upload's bytes
+while the connection is open with no time limit (`_uploadReadByte`), serving
+nothing else meanwhile; the ESP32's Arduino core gives up after the client's
+timeout. Neither of Tasmota's fixes this project sent (#25367, #25369) is
+about that wait. In the emulator, the same upload cut part way:
+
+- **its sender stopped, the computer kept** (SIGINT, as Ctrl-C): the
+  computer's system sent what was queued and closed the connection, and
+  Tasmota answered within a second;
+- **the computer gone with it** (its container removed, as each run's
+  computer was with its run): nothing closed it, and Tasmota answered
+  nothing for 213 s, until the emulated device halted (an unsupported write
+  at 0x0, its PC in the ROM) and started again. Its clock went at some 4 s a
+  minute meanwhile, so how long a real one stays held is not shown.
+
+So Ctrl-C on a computer that stays on leaves no such hold, as far as the
+emulator shows; the emulator's computer, gone at once, did, and now stays
+until its connections are closed
+([emulator.md](../../docs/emulator.md#using-it-beken), computer.sh).
+
 ## Its own 3.8.2 in the emulator
 
 The S20's build checks the device's

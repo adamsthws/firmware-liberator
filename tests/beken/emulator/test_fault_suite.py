@@ -3946,6 +3946,11 @@ class HandlingFaultTests(unittest.TestCase):
         self.assertNotIn("not_applied", notes)
         asked, _ = self.inject("hangup", "continue")
         self.assertEqual(asked, [["docker", "exec", "pc", "pkill", "-HUP", "-f", fault_suite.TOOL]])
+        # Once too: sent to the computer's own process, its shell, it never
+        # reached the tool (ctrlc-once NOT-FIRED on both suites).
+        asked, notes = self.inject("ctrlc", "once")
+        self.assertEqual(asked, [["docker", "exec", "pc", "pkill", "-INT", "-f", fault_suite.TOOL]])
+        self.assertNotIn("not_applied", notes)
 
     def test_the_second_ctrl_c_lands_in_the_countdown_the_first_asks(self):
         asked, notes = self.inject("ctrlc", "countdown", log="-- You pressed Ctrl-C\n")
