@@ -314,6 +314,35 @@ NOT_RESTARTED = ("the installer did not restart into {into} ({why}): switch the 
 # ------------------------------------------------- the run's record of itself
 
 
+def record_of(host: str, mac: Callable[[Helper, dict[str, str]], str | None]) -> run_record.Record | None:
+    """The run's record on the helper at `host`, where /info says it goes,
+    checked against what the device says of itself (run_record.found_on):
+    its chip, flash size and table from /info, and its MAC as the family
+    tells it (`mac`, given the helper and its /info; ValueError where it
+    cannot be told, which leaves the record out), for a family whose helper
+    serves no /efuse (Beken's, the ESP8266's). None where there is none, or
+    none that is this device's run, which is said."""
+    helper = Helper(host)
+    try:
+        if not helper.writes():
+            return None
+        info = helper.info()
+    except (helper_protocol.HelperError, helper_protocol.Refused) as exc:
+        output.log_only(f"    The device's record of its run could not be read: {exc}")
+        return None
+
+    def said(_: run_record.Record) -> dict[str, Any]:
+        chip, size, table = facts(info)
+        return {"chip": chip, "flash_size": size, "table": table, "mac": mac(helper, info)}
+
+    def area() -> bytes:
+        at = helper_protocol.record_place(info)
+        if at is None:
+            raise ValueError("the installer did not say where the run's record goes")
+        return helper.read(at, run_record.SIZE)
+    return run_record.found_on(area, said, (helper_protocol.HelperError, helper_protocol.Refused, ValueError))
+
+
 def this_record(ctx: Context, info: dict[str, str], flash_size: int, complete: bool = False) -> run_record.Record:
     """This run's record, with what the helper says of the device (facts):
     its flash's size from /info, else `flash_size`, the kind's layout's."""

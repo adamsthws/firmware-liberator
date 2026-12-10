@@ -292,18 +292,19 @@ def installer_left_by(ctx: Context, host: str, mac: str | None) -> str | None:
 def installer_routes(host: str) -> ModuleType:
     """The routes through the installer at `host`, of its chip's family -
     each reads the run's record and knows where the device restarts to its
-    own way (routes/espressif/helper.py, routes/beken/helper.py) - by the
-    chip its /info names; Espressif's where it names none, as an earlier
-    bridge's did not."""
+    own way (routes/espressif/helper.py, routes/beken/helper.py,
+    routes/esp8266/helper.py) - by the chip its /info names; Espressif's
+    where it names none, as an earlier bridge's did not."""
     from tools.autoflash import helper_protocol
     from tools.autoflash.routes.beken import helper as beken_helper   # they build on this module
+    from tools.autoflash.routes.esp8266 import helper as esp8266_helper
     from tools.autoflash.routes.espressif import helper as espressif_helper
     try:
         chip = helper_protocol.Helper(host, timeout=10.0).info().get("chip", "")
     except (helper_protocol.HelperError, helper_protocol.Refused):
         chip = ""
-    found = kinds.on_chip(chip)
-    return beken_helper if found and found[0].family == "beken" else espressif_helper
+    families = {kind.family for kind in kinds.ALL if kind.chip == chip.strip().lower()}
+    return beken_helper if "beken" in families else esp8266_helper if "esp8266" in families else espressif_helper
 
 
 def installer_back(ctx: Context, host: str, left_by: str) -> str:

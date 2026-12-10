@@ -7,6 +7,7 @@ the run's record and Wi-Fi sector in the tail, and /restart?into= only into
 a link the boot parameter starts, where boot.bin then starts what it reads.
 A made-up device and made-up images throughout: no firmware is here."""
 import contextlib
+import dataclasses
 import hashlib
 import json
 import re
@@ -285,6 +286,79 @@ class PlansMade(contextlib.ExitStack):
         if len(self.ran) != len(self.made) or any(ran is not made for ran, made in zip(self.ran, self.made)):
             return None
         return [plan.name for plan in self.ran]
+
+
+class RecordTests(Esp8266HelperTestCase):
+    """A run found on the installer by the device's own record of it
+    (source.installer_left_by): read back as the ESP8266's helper says it,
+    held to the chip, its MAC told without /efuse."""
+
+    def setUp(self):
+        super().setUp()
+        chip = int(MAC.replace(":", "")[6:], 16)
+        original = self.device.info
+        self.device.info = lambda: original() + f"chip id: 0x{chip:06x}\nflash id: 0x1440ef\n"
+
+    def record(self):
+        return run_record.latest(bytes(self.device.flash[RECORD_AT:RECORD_AT + run_record.SIZE]))
+
+    def plant(self, **claims) -> run_record.Record:
+        info = helper_protocol.Helper(self.host).info()
+        planted = dataclasses.replace(helper_steps.this_record(self.ctx, info, LAYOUT.size), **claims)
+        self.device.flash[RECORD_AT:RECORD_AT + SECTOR] = run_record.encode(planted, 1)
+        return planted
+
+    def test_the_run_finds_an_esp8266_installers_record_its_own_way(self):
+        from tools.autoflash.routes import source
+        self.assertIs(source.installer_routes(self.host), helper)
+
+    def test_read_back_its_mac_from_the_neighbour_table_or_else_the_sdks_parameters(self):
+        helper.keep_record(self.ctx, helper.reach(self.ctx))
+        mine = self.record()[2]
+        # On its own network: the station MAC in the live parameters, its last
+        # three bytes the chip id /info says.
+        self.assertEqual(helper.record_of(self.host), mine)
+        with mock.patch.object(hostsys, "mac_of", return_value=MAC):
+            self.assertEqual(helper.record_of(self.host), mine)
+        with mock.patch.object(hostsys, "mac_of", return_value="12:34:56:00:00:01"):
+            self.assertIsNone(helper.record_of(self.host))
+        self.assertIn("another device's MAC", output.tell.call_args.args[0])
+
+    def test_no_mac_to_be_told_the_record_is_left_out_and_said(self):
+        helper.keep_record(self.ctx, helper.reach(self.ctx))
+        self.device.info = lambda: Esp8266StandIn.info(self.device) + "chip id: 0x000001\n"
+        self.assertIsNone(helper.record_of(self.host))
+        self.assertIn("MAC cannot be told", output.tell.call_args.args[0])
+
+    def test_one_of_another_chip_or_over_is_left_out_and_a_later_format_stops_the_run(self):
+        self.plant(chip="esp32c3")
+        self.assertIsNone(helper.record_of(self.host))
+        self.assertIn("written for a esp32c3", output.tell.call_args.args[0])
+        self.plant(status=run_record.COMPLETE)
+        self.assertIsNone(helper.record_of(self.host))
+        self.assertIn(run_record.OVER, output.log_only.call_args.args[0])
+        sector = bytearray(run_record.encode(self.plant(), 1))
+        sector[8] = run_record.FORMAT + 1
+        end = run_record.HEADER.size + int.from_bytes(sector[10:12], "little")
+        sector[end:end + 32] = hashlib.sha256(bytes(sector[:end])).digest()
+        self.device.flash[RECORD_AT:RECORD_AT + SECTOR] = sector
+        with self.assertRaisesRegex(errors.Abort, "format"):
+            helper.record_of(self.host)
+
+    def test_carried_on_it_is_taken_unless_asked_otherwise(self):
+        planted = self.plant()
+        self.ctx.firmware_given = None
+        self.assertEqual(helper.record_on(self.ctx, self.host), planted)
+        self.ctx.firmware_given = "esphome"
+        self.assertIsNone(helper.record_on(self.ctx, self.host))
+
+    def test_it_restarts_into_sonoff_only_where_it_names_a_fallback_slot(self):
+        self.assertFalse(helper.restarts_into_sonoff(self.host))   # says none
+        self.device.tells_fallback = True
+        self.assertTrue(helper.restarts_into_sonoff(self.host))   # Sonoff's user1, selected
+        self.device.flash[0x1000:0x2000] = b"\xff" * SECTOR
+        self.assertFalse(helper.restarts_into_sonoff(self.host))   # written over
+        self.assertFalse(helper.restarts_into_sonoff("127.0.0.1:1"))   # nothing answering
 
 
 class InstallerCheckTests(Esp8266HelperTestCase):

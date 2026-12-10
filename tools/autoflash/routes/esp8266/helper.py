@@ -95,6 +95,52 @@ def link_name(info: dict[str, str], line: str = "running slot") -> str:
 UNKNOWN_LINK = "an unknown link"
 
 
+# ------------------------------------------- a run found on the installer
+
+
+def record_of(host: str) -> run_record.Record | None:
+    """The run's record on the helper at `host` (helper_steps.record_of),
+    its MAC as mac_said tells it: the ESP8266's helper serves no /efuse."""
+    return helper_steps.record_of(host, mac_said)
+
+
+def mac_said(helper: Helper, info: dict[str, str]) -> str:
+    """The chip's MAC, for the run's record on the helper to be held to: as
+    this computer's neighbour table has the helper's address (chip_mac);
+    else - on the helper's own network, where it answers from its access
+    point - the station MAC in the live SDK parameters, where its last three
+    bytes are the chip id /info says, as they are the chip's own. ValueError,
+    said, where neither tells it: the record is left out."""
+    found = chip_mac(helper.host)
+    if found:
+        return found
+    layout = next((layout for layout in images.LAYOUTS.values() if layout.size == facts(info)[1]), None)
+    chip = info.get("chip id", "")
+    if layout is not None and re.fullmatch(r"0x[0-9a-f]{6}", chip):
+        mac = live_copy(helper.read(layout.params[0], 3 * SECTOR))[
+            esp8266_boot.PARAMS_STATION_MAC:esp8266_boot.PARAMS_STATION_MAC + 6]
+        if mac[3:] == int(chip, 16).to_bytes(3, "big"):
+            return ":".join(f"{byte:02x}" for byte in mac)
+    output.tell("    The device's MAC cannot be told here, so its record of a run is left out.")
+    raise ValueError("its MAC could not be told")
+
+
+def record_on(ctx: Context, host: str) -> run_record.Record | None:
+    """The run's record on the helper at `host` to carry on (record_of,
+    run_record.to_carry_on)."""
+    return run_record.to_carry_on(ctx, record_of(host))
+
+
+def restarts_into_sonoff(host: str) -> bool:
+    """Whether the installer at `host` would restart into Sonoff's own
+    firmware: where /info names a fallback slot (work_out in
+    layout_esp8266.c), Sonoff's firmware whole and what starts next."""
+    try:
+        return helper_protocol.fallback_address(Helper(host).info()) is not None
+    except (helper_protocol.HelperError, helper_protocol.Refused):
+        return False
+
+
 # ------------------------------------------------------------------- N1
 
 

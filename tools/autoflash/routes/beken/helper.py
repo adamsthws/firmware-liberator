@@ -88,31 +88,9 @@ def keep_record(ctx: Context, helper: Helper, complete: bool = False) -> None:
 
 
 def record_of(host: str) -> run_record.Record | None:
-    """The run's record on the helper at `host`, checked against what the
-    device says of itself (run_record.found_on): its chip, flash and
-    bootloader's table from /info, its MAC from its factory record, as it
-    serves no /efuse. None where there is none, or none that is this
-    device's run, which is said."""
-    helper = Helper(host)
-    try:
-        if not helper.writes():
-            return None
-        info = helper.info()
-    except (helper_protocol.HelperError, helper_protocol.Refused) as exc:
-        output.log_only(f"    The device's record of its run could not be read: {exc}")
-        return None
-
-    def said(_: run_record.Record) -> dict[str, Any]:
-        chip, size, table = facts(info)
-        return {"chip": chip, "flash_size": size, "table": table,
-                "mac": backup.mac_from(helper.read)}
-
-    def area() -> bytes:
-        at = helper_protocol.record_place(info)
-        if at is None:
-            raise ValueError("the installer did not say where the run's record goes")
-        return helper.read(at, run_record.SIZE)
-    return run_record.found_on(area, said, (helper_protocol.HelperError, helper_protocol.Refused, ValueError))
+    """The run's record on the helper at `host` (helper_steps.record_of),
+    its MAC from the device's factory record, as it serves no /efuse."""
+    return helper_steps.record_of(host, lambda helper, _info: backup.mac_from(helper.read))
 
 
 def record_on(ctx: Context, host: str) -> run_record.Record | None:
