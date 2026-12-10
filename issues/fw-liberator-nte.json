@@ -57,6 +57,10 @@
     {
       "text": "FLAKE 2026-12-10 | tests: repo.test_emulator_cap.AdmitTests.test_threads_at_once_never_take_more_than_the_limit | s60vm2 | esp8266-fault-suite 952a4f5bc (fw-liberator-grh) | 'instance 81 already has a slot'; passed on rerun (own issue fw-liberator-zpz)",
       "timestamp": "2026-12-10T23:35:06Z"
+    },
+    {
+      "text": "FLAKE 2026-12-10 | harness: remote_tree.py send (ssh ConnectTimeout=20) | s60vm3 | esp8266-fault-suite 952a4f5bc (fw-liberator-grh) | 'Connection timed out during banner exchange'; succeeded on retry",
+      "timestamp": "2026-12-10T23:35:06Z"
     }
   ],
   "priority": 3,
