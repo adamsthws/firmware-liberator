@@ -165,11 +165,15 @@
     {
       "text": "2026-12-10: review round 6 (Opus) on 2b46a5763: 1 bug, 4 should-fix, 5 nits; four of five from installer_answers joining the installer's network during source detection (the installer is never given the home Wi-Fi since reach_bridge returns early; internet steps A5/eWeLink run while joined; the joined installer is not checked against the chosen device's MAC; the join is not noted for the report). Also: the said_cut_off rewording drops it to class 'other'. Direction for fix round 6 (orchestrator, simpler design): no join during detection; the name only nominates the device, and the route's own reach_bridge step (which gives the Wi-Fi and notes the join) verifies it is this tool's installer on the chosen MAC, stopping with nothing written otherwise. Findings attached (grh-review-6.md).",
       "timestamp": "2026-12-10T14:58:45Z"
+    },
+    {
+      "text": "2026-12-10: fix round 6 done, tip c2fcb3d12 (23 signed, on main 2d80b3c43). Simpler design taken: detection joins nothing; the route's first contact (installer.on_its_network) checks it is this tool's installer on the chosen chip MAC (installer_mac per family), notes the join, gives the Wi-Fi; else stops with nothing written. Internet steps before the join (ESP8266 installer\u003esonoff is A5 B4 R1 R2; A5 fetches first). said_cut_off keeps its class. B4/C3 refuse a chip other than --device-mac. Emulator found and fixed: ctrlc-once NOT-FIRED was this branch's (computer.sh shell as PID 1 ignored INT; the suite now signals the tool; main PASS, before fix NOT-FIRED, after PASS); DeviceFinder swept by MAC only with a device address. Unit 8216 OK. Possible follow-up: Espressif's write-back without a backup fetches again at write time (main, outside this topic).",
+      "timestamp": "2026-12-10T17:26:39Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-10T14:58:45Z"
+  "updated_at": "2026-12-10T17:26:39Z"
 }
