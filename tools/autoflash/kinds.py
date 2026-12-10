@@ -234,6 +234,11 @@ class Kind:
     # (esp8266_identity.esphome_room). tests/repo/test_esp8266_identity_room.py
     # counts them in its config.
     esphome_saved_entities: int = 2
+    # For a fan: the relays on at each of its speeds, by number (1 the first),
+    # off first. Only the emulator's check asks (emulator_check.Device.fan_problem):
+    # Tasmota's module and the kind's ESPHome each hold the table themselves,
+    # and the kinds' test holds both to this.
+    fan_speeds: tuple[tuple[int, ...], ...] = ()
 
     @property
     def status(self) -> Status:
@@ -249,6 +254,12 @@ class Kind:
     def folder(self) -> str:
         """Its own folder, from the repository's root, whatever its status."""
         return device_folder(self.key)
+
+    @property
+    def fan_relays(self) -> tuple[int, ...]:
+        """The relays its fan drives at any of its speeds (fan_speeds), by
+        number, in order; none for a kind with no fan."""
+        return tuple(sorted({n for relays in self.fan_speeds for n in relays}))
 
     def product_of(self, product_model: str | None) -> str:
         """`product_model` as eWeLink gives it, if it is one of this kind's; else ""."""

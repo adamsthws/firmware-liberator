@@ -27,7 +27,8 @@ for every device the tool converts, so a new one has it by being added.
         its app from AUTOFLASH_ESP8266_EMU_APP
         (tools/espressif/emulator/esp8266/check.py). On the firmware each
         way ends on, the device's button and wall switches are pressed, each
-        to switch its relay (Device.inputs_problem). An ESP8266 device not
+        to switch its relay (Device.inputs_problem), and a fan set to each
+        of its speeds (Device.fan_problem). An ESP8266 device not
         ready yet is checked too, asked for by its key (CHECKED), though list
         leaves it out until it is ready.
     .venv/bin/python -I tools/repo/emulator_check.py DEVICE --motor [COPY] [--instances N,M]
@@ -61,8 +62,10 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -553,7 +556,10 @@ class Device:
     def __init__(self, address: str, firmware: str, note=lambda text: None) -> None:
         self.address, self.firmware, self.note = address, firmware, note
 
-    def get(self, path: str, post: bool = False) -> str | None:
+    def get(self, path: str, post: bool = False, errors: bool = False) -> str | int | None:
+        """The page at `path`; None where no answer came within 10 s, or
+        where it answered an HTTP error - with `errors`, the error's status
+        instead (404), as an answer all the same."""
         # Tasmota answers a page but its first only to a request whose Referer
         # names it, as a browser's does.
         request = urllib.request.Request(f"http://{self.address}{path}", data=b"" if post else None,
@@ -561,6 +567,8 @@ class Device:
         try:
             with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=10) as reply:
                 return reply.read().decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as error:
+            return error.code if errors else None
         except OSError:
             return None
 
@@ -657,6 +665,75 @@ class Device:
                 if self.relay(relay) != after:
                     return f"relay {relay} switched back as push button {relay} was let go (GPIO{pin})"
             time.sleep(BETWEEN_PRESSES)
+        return None
+
+    def set_fan(self, speed: int) -> int | None:
+        """The fan set to `speed`, 0 off: Tasmota's FanSpeed, ESPHome's fan
+        named Fan. The HTTP status of the answer, 200 where it is a page (as
+        a Tasmota without the command answers too); None where none came."""
+        if self.firmware == "esphome":
+            answer = self.get("/fan/Fan/" + (f"turn_on?speed_level={speed}" if speed else "turn_off"),
+                              post=True, errors=True)
+        else:
+            answer = self.get("/cm?" + urllib.parse.urlencode({"cmnd": f"FanSpeed {speed}"}), errors=True)
+        return 200 if isinstance(answer, str) else answer
+
+    def fan(self) -> int | None:
+        """The fan's speed as the firmware says, 0 off; None where it cannot
+        be read."""
+        if self.firmware != "esphome":
+            speed = self.tasmota("FanSpeed").get("FanSpeed")
+            return speed if isinstance(speed, int) else None
+        body = self.get("/fan/Fan")
+        try:
+            found = json.loads(body) if body else {}
+        except ValueError:
+            return None
+        state, level = (found.get("state"), found.get("speed_level")) if isinstance(found, dict) else (None, None)
+        if state == "OFF":
+            return 0
+        return level if state == "ON" and isinstance(level, int) and level > 0 else None
+
+    def fan_problem(self, kind: kinds.Kind, lines: Callable[[], dict[int, bool] | None]) -> str | None:
+        """What is wrong with how the firmware drives `kind`'s fan; None if
+        nothing. Set to each of its speeds (Kind.fan_speeds: the relays on at
+        each, by number, off first) in turn, then off - the request sent
+        again while no answer comes, refused or timed out, until BACK_WITHIN
+        has passed since the first; an HTTP error answered fails at once - it
+        must say that speed and have exactly that speed's relays on -
+        `lines`: whether each of the fan's relays is on, by number, as the
+        emulator reads its pins, None where it cannot - within SHOWS_WITHIN
+        of the answer; and relay 1, which is not the fan's, must stay as it
+        was, read until it answers."""
+        speeds = kind.fan_speeds
+        light = self.relay_becomes(1)
+        if light is None:
+            return "relay 1 could not be read before the fan was set"
+        for speed in (*range(1, len(speeds)), 0):
+            wanted = {n: n in speeds[speed] for n in kind.fan_relays}
+            started = time.monotonic()
+            # Past get's 10 s timeout, so a request that timed out is sent again.
+            while (answer := self.set_fan(speed)) is None:
+                if time.monotonic() - started > BACK_WITHIN:
+                    return f"set to speed {speed}, the request never got through"
+                time.sleep(LOOK_EVERY)
+            if answer != 200:
+                return f"set to speed {speed}, the firmware answered HTTP {answer}"
+            started = time.monotonic()
+            while True:
+                said, found = self.fan(), lines()
+                if said == speed and found == wanted:
+                    break
+                if time.monotonic() - started > SHOWS_WITHIN:
+                    on = "its relays could not be read" if found is None else (
+                        "relays " + ", ".join(str(n) for n in kind.fan_relays if found[n]) + " on"
+                        if any(found.values()) else "none of its relays on")
+                    return f"set to speed {speed}, the fan said {'nothing' if said is None else f'speed {said}'}, {on}"
+                time.sleep(LOOK_EVERY)
+            after = self.relay_becomes(1, light)
+            if after != light:
+                how = "could not be read" if after is None else "changed"
+                return f"relay 1 {how} as the fan was set to speed {speed}"
         return None
 
 

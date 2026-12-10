@@ -3,6 +3,7 @@
 import dataclasses
 import hashlib
 import io
+import itertools
 import os
 import re
 import tempfile
@@ -948,6 +949,221 @@ class InputsCheckTests(unittest.TestCase):
         self.assertIsNone(device.relay(2))
         device.tasmota = lambda command: {"POWER2": "OFF"}
         self.assertIs(device.relay(2), False)
+
+
+# A fan's relays at each speed, off first: the iFan02's (Tasmota's kIFan02Speed),
+# on a kind wired as the 4CH Pro R3, relays 2 to 4 its fan's.
+FAN_SPEEDS = ((), (2,), (2, 3), (2, 4))
+FAN_KIND = dataclasses.replace(kinds.SONOFF_4CHPROR3, fan_speeds=FAN_SPEEDS)
+
+
+class Fan:
+    """A firmware's fan and light, as Device asks them through its page, and
+    the fan's lines as the emulator reads them: `table` the relays it has on
+    at each speed set, `says` the speed it answers once set to one (as set by
+    default), `light_follows` whether setting it switches the light too,
+    `dropped` how many requests to set it get no answer before one does,
+    each after Device.get's 10 s timeout."""
+
+    def __init__(self, table=FAN_SPEEDS, says=None, light_follows=False, dropped=0):
+        self.speed, self.light, self.table, self.says, self.light_follows = 0, True, table, says or {}, light_follows
+        self.set_to, self.dropped = [], dropped
+
+    def set(self, speed):
+        """Whether the request to set it got through."""
+        if self.dropped:
+            self.dropped -= 1
+            check.time.sleep(10)
+            return False
+        self.speed = speed
+        self.set_to.append(speed)
+        if self.light_follows:
+            self.light = not self.light
+        return True
+
+    def said(self):
+        return self.says.get(self.speed, self.speed)
+
+    def lines(self):
+        return {n: n in self.table[self.speed] for n in (2, 3, 4)}
+
+
+class FanCheckTests(unittest.TestCase):
+    """A fan set to each of its speeds through the firmware's page, its relays
+    read at their pins (Device.fan_problem)."""
+
+    def device(self, firmware, fan):
+        device = check.Device("127.0.0.1:8081", firmware)
+        device.paths = []
+        if firmware == "esphome":
+            def get(path, post=False, errors=False):
+                device.paths.append(path)
+                if path.startswith("/fan/Fan/turn_on?speed_level="):
+                    return "" if fan.set(int(path.rsplit("=", 1)[1])) else None
+                if path == "/fan/Fan/turn_off":
+                    return "" if fan.set(0) else None
+                if path == "/fan/Fan":
+                    said = fan.said()
+                    return None if said is None else json.dumps(
+                        {"state": "ON" if said else "OFF", "value": bool(said), "speed_level": said or 1})
+                if path == "/switch/Relay":
+                    return json.dumps({"value": fan.light})
+                return ""
+        else:
+            def get(path, post=False, errors=False):
+                command = check.urllib.parse.parse_qs(path.split("?", 1)[1])["cmnd"][0]
+                device.paths.append(command)
+                if command.startswith("FanSpeed "):
+                    return json.dumps({"FanSpeed": fan.said()}) if fan.set(int(command.split()[1])) else None
+                if command == "FanSpeed":
+                    return "{}" if fan.said() is None else json.dumps({"FanSpeed": fan.said()})
+                return json.dumps({"POWER1": "ON" if fan.light else "OFF"} if command == "Power1" else {})
+        device.get = get
+        return device
+
+    def run_check(self, device, lines):
+        """`device`'s fan_problem, on a clock that moves only as it sleeps."""
+        clock = [0.0]
+        with mock.patch.object(check.time, "sleep", side_effect=lambda seconds: clock.__setitem__(0, clock[0] + seconds)), \
+                mock.patch.object(check.time, "monotonic", side_effect=lambda: clock[0]):
+            return device.fan_problem(FAN_KIND, lines)
+
+    def problem(self, firmware, fan, lines=None):
+        return self.run_check(self.device(firmware, fan), lines or fan.lines)
+
+    def test_each_speed_then_off_drives_its_relays_and_leaves_the_light(self):
+        for firmware in ("tasmota", "esphome"):
+            with self.subTest(firmware):
+                fan = Fan()
+                self.assertIsNone(self.problem(firmware, fan))
+                self.assertEqual(fan.set_to, [1, 2, 3, 0])
+
+    def test_each_firmware_is_set_through_its_own_page(self):
+        fan = Fan()
+        device = self.device("esphome", fan)
+        self.run_check(device, fan.lines)
+        self.assertEqual([path for path in device.paths if path.startswith("/fan/Fan/")],
+                         ["/fan/Fan/turn_on?speed_level=1", "/fan/Fan/turn_on?speed_level=2",
+                          "/fan/Fan/turn_on?speed_level=3", "/fan/Fan/turn_off"])
+        fan = Fan()
+        device = self.device("tasmota", fan)
+        self.run_check(device, fan.lines)
+        self.assertEqual([path for path in device.paths if path.startswith("FanSpeed ")],
+                         ["FanSpeed 1", "FanSpeed 2", "FanSpeed 3", "FanSpeed 0"])
+
+    def test_a_request_that_did_not_get_through_is_sent_again(self):
+        # Each timed out, past SHOWS_WITHIN.
+        for firmware in ("tasmota", "esphome"):
+            with self.subTest(firmware):
+                fan = Fan(dropped=2)
+                self.assertIsNone(self.problem(firmware, fan))
+                self.assertEqual(fan.set_to, [1, 2, 3, 0])
+
+    def test_one_that_never_gets_through_fails_saying_so(self):
+        # Not as a wrong speed: the fan was never asked.
+        for firmware in ("tasmota", "esphome"):
+            with self.subTest(firmware):
+                fan = Fan(dropped=10 ** 6)
+                self.assertEqual(self.problem(firmware, fan), "set to speed 1, the request never got through")
+                self.assertEqual(fan.set_to, [])
+
+    def test_an_http_error_answered_fails_saying_so_at_once(self):
+        # As an ESPHome with no fan named Fan, or a Tasmota with a web
+        # password, answers: not taken as no answer, nor sent again.
+        fan = Fan()
+        device = self.device("esphome", fan)
+        get = device.get
+
+        def refusing(path, post=False, errors=False):
+            if path.startswith("/fan/Fan/"):
+                device.paths.append(path)
+                return 404 if errors else None
+            return get(path, post, errors)
+        device.get = refusing
+        self.assertEqual(self.run_check(device, fan.lines), "set to speed 1, the firmware answered HTTP 404")
+        self.assertEqual([path for path in device.paths if path.startswith("/fan/Fan/")],
+                         ["/fan/Fan/turn_on?speed_level=1"])
+
+    def test_a_tasmota_without_fanspeed_has_answered_and_fails_on_its_speed(self):
+        # As one whose template is not on its iFan02 module answers.
+        fan = Fan()
+        device = self.device("tasmota", fan)
+        device.get = lambda path, post=False, errors=False: json.dumps(
+            {"POWER1": "ON"} if "Power1" in path else {"Command": "Unknown"})
+        self.assertEqual(self.run_check(device, fan.lines), "set to speed 1, the fan said nothing, none of its relays on")
+
+    def test_a_relay_wrong_at_one_speed_fails_naming_it(self):
+        # Speeds 2 and 3 swapped, as a build from a wrong table would have them.
+        swapped = (FAN_SPEEDS[0], FAN_SPEEDS[1], FAN_SPEEDS[3], FAN_SPEEDS[2])
+        for firmware in ("tasmota", "esphome"):
+            with self.subTest(firmware):
+                self.assertEqual(self.problem(firmware, Fan(table=swapped)),
+                                 "set to speed 2, the fan said speed 2, relays 2, 4 on")
+
+    def test_a_fan_saying_another_speed_fails(self):
+        self.assertEqual(self.problem("tasmota", Fan(says={3: 2})), "set to speed 3, the fan said speed 2, relays 2, 4 on")
+        self.assertEqual(self.problem("esphome", Fan(says={1: 0})),
+                         "set to speed 1, the fan said speed 0, relays 2 on")
+
+    def test_a_fan_left_on_when_set_off_fails(self):
+        self.assertEqual(self.problem("tasmota", Fan(table=FAN_SPEEDS[:3] + ((2, 4),), says={0: 3})),
+                         "set to speed 0, the fan said speed 3, none of its relays on")
+
+    def test_one_that_says_nothing_or_whose_relays_cannot_be_read_fails(self):
+        self.assertEqual(self.problem("tasmota", Fan(says={1: None})),
+                         "set to speed 1, the fan said nothing, relays 2 on")
+        self.assertEqual(self.problem("esphome", Fan(), lines=lambda: None),
+                         "set to speed 1, the fan said speed 1, its relays could not be read")
+
+    def test_a_slow_fan_is_waited_for_within_shows_within(self):
+        fan = Fan()
+        reads = []
+
+        def lines():
+            reads.append(None)
+            return fan.lines() if len(reads) > 3 else None
+        self.assertIsNone(self.problem("esphome", fan, lines=lines))
+
+    def test_the_light_switched_with_the_fan_fails(self):
+        self.assertEqual(self.problem("tasmota", Fan(light_follows=True)),
+                         "relay 1 changed as the fan was set to speed 1")
+
+    def test_the_light_is_read_again_until_it_answers(self):
+        # A firmware busy with the fan may miss a read: not taken as the
+        # light switched.
+        fan = Fan()
+        device = self.device("tasmota", fan)
+        light = itertools.chain([True, None, None], itertools.repeat(True))
+        device.relay = lambda n: next(light)
+        self.assertIsNone(self.run_check(device, fan.lines))
+        fan = Fan()
+        device = self.device("tasmota", fan)
+        light = itertools.chain([True], itertools.repeat(None))
+        device.relay = lambda n: next(light)
+        self.assertEqual(self.run_check(device, fan.lines), "relay 1 could not be read as the fan was set to speed 1")
+
+    def test_a_light_that_cannot_be_read_first_fails_before_the_fan_is_set(self):
+        fan = Fan()
+        device = self.device("tasmota", fan)
+        device.relay = lambda n: None
+        self.assertEqual(self.run_check(device, fan.lines), "relay 1 could not be read before the fan was set")
+        self.assertEqual(fan.set_to, [])
+
+    def test_esphomes_fan_reads_as_its_speed_or_off(self):
+        device = check.Device("127.0.0.1:8081", "esphome")
+        for body, speed in (('{"state": "OFF", "value": false, "speed_level": 2}', 0),
+                            ('{"state": "ON", "value": true, "speed_level": 2}', 2),
+                            ('{"state": "ON", "value": true}', None), ("not json", None), (None, None), ("[]", None)):
+            with self.subTest(body):
+                device.get = lambda path, post=False: body
+                self.assertEqual(device.fan(), speed)
+
+    def test_no_esp32_kind_has_a_fan_to_set(self):
+        # The ESP32's check (check_public_dump: espressif_inputs_problem) sets
+        # no fan; the ESP8266's does (tools/espressif/emulator/esp8266/check.py),
+        # and the Beken suite's test says the same of its kinds. An ESP32 kind
+        # given one needs its check taught to set it first.
+        self.assertFalse([kind.key for kind in kinds.EVERY if kind.family == "espressif" and kind.fan_speeds])
 
 
 class PublicDumpInputsTests(unittest.TestCase):

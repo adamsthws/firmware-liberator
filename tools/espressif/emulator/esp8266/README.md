@@ -222,7 +222,16 @@ Tasmota and ESPHome each push button on a switch's pin
 each press to switch its own relay once. On
 Sonoff's firmware the button pressed is the one it switches relay 1 from
 (`SONOFF_BUTTON` in `check.py`): on the Dual R2, the header's GPIO0, as its
-3.8.2 follows a 4CH's buttons. Between Tasmota and ESPHome no
+3.8.2 follows a 4CH's buttons. On a device with a fan (`Kind.fan_speeds`),
+Tasmota and ESPHome then set it to each speed and off through their pages
+(`FanSpeed`, the `Fan` fan), each to say that speed and have exactly that
+speed's relays on, read from their pins on the control port, and relay 1
+left as it was (`fan_problem`); a request that gets no answer, refused or
+timed out (10 s), is sent again until 240 s (`BACK_WITHIN`) have passed,
+then fails as never got through, and one answered with an HTTP error fails
+naming it. Sonoff's firmware has no page
+to set a fan through, so on it the button alone is pressed
+(`FAN_FIRMWARES`), and any speeds it has go unchecked. Between Tasmota and ESPHome no
 move is built on the ESP8266, so no way takes one.
 
 The device runs the 3.8.2 published for its model (`flash.py --device`),

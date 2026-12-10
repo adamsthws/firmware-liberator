@@ -734,6 +734,23 @@ class TasmotaSettingsTests(unittest.TestCase):
                     self.assertRegex(option, r"^SetOption\d+ \d+$")
 
 
+class FanSpeedsTests(unittest.TestCase):
+    def test_a_fans_speeds_start_off_and_name_only_relays_its_template_has(self):
+        for kind in kinds.EVERY:
+            if kind.fan_speeds:
+                from tools.espressif.emulator.board import RELAY1
+                relays = {code - RELAY1 + 1 for code in kind.tasmota_gpio if RELAY1 <= code < RELAY1 + 8}
+                with self.subTest(kind.key):
+                    self.assertEqual(kind.fan_speeds[0], ())
+                    self.assertLessEqual(set(kind.fan_relays), relays)
+                    self.assertEqual(len(set(kind.fan_speeds)), len(kind.fan_speeds), "each speed its own relays")
+
+    def test_a_fans_relays_are_those_any_speed_has_on(self):
+        fan = dataclasses.replace(kinds.SONOFF_4CHPROR3, fan_speeds=((), (2,), (2, 3), (2, 4)))
+        self.assertEqual(fan.fan_relays, (2, 3, 4))
+        self.assertEqual(kinds.SONOFF_4CHPROR3.fan_relays, ())
+
+
 class MotorModeTests(unittest.TestCase):
     def test_only_the_dual_r3_has_a_motor_mode_and_a_build_for_it(self):
         self.assertEqual([kind.key for kind in kinds.EVERY if kind.motor_mode], ["sonoff-dualr3"])

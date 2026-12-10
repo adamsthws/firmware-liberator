@@ -646,6 +646,12 @@ def identity_problem(state: dict, firmware: str) -> str | None:
     return None
 
 
+# The firmwares whose fan the check sets at each of its speeds (check_way):
+# none, as no Beken kind has a fan (Kind.fan_speeds), so this suite has no
+# fan_problem. The ESP8266's check has its own (check.py).
+FAN_FIRMWARES: tuple[str, ...] = ()
+
+
 class Instance:
     """One emulated device, its Wi-Fi and its computer."""
 
@@ -2660,8 +2666,9 @@ def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
     Instance (whose name_problems judges the names by its kind), OUT (where
     its logs go), STATS_DEVICE (its kind), meter_demand, identity_problem,
     board_inputs and inputs_problem (tools/espressif/emulator/esp8266/check.py, the
-    ESP8266's), and copy_problem, which judges the readout's kept copy
-    with the device off.
+    ESP8266's), FAN_FIRMWARES and fan_problem, which set a fan
+    (Kind.fan_speeds) to each speed on the firmwares that have them, and
+    copy_problem, which judges the readout's kept copy with the device off.
     What a run is given and how it is judged stay this module's, for every
     suite alike: RUN_LIMIT, RECOVERY_RUNS, converted and fault_verdicts."""
     suite = suite or sys.modules[__name__]
@@ -2720,6 +2727,12 @@ def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
                 problem = suite.inputs_problem(instance, ends_on)
                 print(f"{'FAIL' if problem else 'PASS'}  {route}, its button: "
                       f"{problem or 'each press switched its relay'}", flush=True)
+                if problem:
+                    return 1
+            if suite.STATS_DEVICE.fan_speeds and ends_on in suite.FAN_FIRMWARES:
+                problem = suite.fan_problem(instance, ends_on)
+                print(f"{'FAIL' if problem else 'PASS'}  {route}, its fan: "
+                      f"{problem or 'each speed switched its relays'}", flush=True)
                 if problem:
                     return 1
         return 0

@@ -227,6 +227,60 @@ class RelayTests(unittest.TestCase):
         asked.assert_not_called()
 
 
+class FanTests(unittest.TestCase):
+    """A fan's speeds on Tasmota and ESPHome, its relays read at their pins
+    (fan_problem): none on Sonoff's firmware, the four-channel build."""
+
+    # A kind wired as the 4CH Pro R3, relays 2 to 4 its fan's.
+    KIND = dataclasses.replace(kinds.SONOFF_4CHPROR3, fan_speeds=((), (2,), (2, 3), (2, 4)))
+
+    def test_each_relays_pin_is_its_templates(self):
+        self.assertEqual(check.relay_pins(kinds.SONOFF_4CHPROR3), {1: 12, 2: 5, 3: 4, 4: 15})
+        self.assertEqual(check.relay_pins(kinds.SONOFF_S20), {1: 12})
+        self.assertEqual(check.fan_lines(self.KIND), {2: 5, 3: 4, 4: 15})
+        self.assertEqual(check.fan_lines(kinds.SONOFF_4CHPROR3), {})
+
+    def test_the_output_pins_are_read_on_the_control_port(self):
+        instance = check.Instance(4)
+        for said, levels in (("ok high=0x8030 enabled=0x9030", 0x8030), ("no answer", None)):
+            with self.subTest(said):
+                instance.sh = mock.Mock(return_value=mock.Mock(stdout=said))
+                self.assertEqual(check.output_levels(instance), levels)
+        instance.sh.assert_called_with("control", "outputs", timeout=60)
+
+    def test_only_tasmota_and_esphome_have_its_speeds(self):
+        self.assertEqual(set(check.FAN_FIRMWARES), {"tasmota", "esphome"})
+        self.assertNotIn("sonoff", check.FAN_FIRMWARES)
+
+    def test_the_fan_is_set_through_the_firmwares_page_and_its_relays_read_at_their_pins(self):
+        from tools.repo import emulator_check
+        instance = check.Instance(4)
+        levels = iter([0x20, None])   # GPIO5: relay 2 alone; then unread
+        instance.sh = lambda *args, **options: mock.Mock(stdout="" if (level := next(levels)) is None
+                                                         else f"ok high={level:#x} enabled=0x9030")
+        found = []
+        with mock.patch.object(check, "STATS_DEVICE", self.KIND), \
+                mock.patch.object(instance, "lease", return_value="192.0.2.53"), \
+                mock.patch.object(check, "tasmota_settled") as settled, \
+                mock.patch.object(emulator_check.Device, "answers", return_value=True), \
+                mock.patch.object(emulator_check.Device, "fan_problem",
+                                  side_effect=lambda kind, lines: found.extend([kind, lines(), lines()])):
+            self.assertIsNone(check.fan_problem(instance, "tasmota"))
+        settled.assert_called_once_with("192.0.2.53")
+        self.assertEqual(found, [self.KIND, {2: True, 3: False, 4: False}, None])
+
+    def test_a_device_with_no_address_or_no_answer_fails(self):
+        from tools.repo import emulator_check
+        instance = check.Instance(4)
+        with mock.patch.object(check, "STATS_DEVICE", self.KIND), \
+                mock.patch.object(instance, "lease", return_value=None):
+            self.assertEqual(check.fan_problem(instance, "esphome"), "the device has no address")
+        with mock.patch.object(check, "STATS_DEVICE", self.KIND), \
+                mock.patch.object(instance, "lease", return_value="192.0.2.53"), \
+                mock.patch.object(emulator_check.Device, "answers", return_value=False):
+            self.assertEqual(check.fan_problem(instance, "esphome"), "the device did not answer")
+
+
 def readout_tar(flash_bin: bytes) -> bytes:
     """A readout.tar keeping `flash_bin` as a readout keeps it."""
     out = io.BytesIO()

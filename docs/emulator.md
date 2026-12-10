@@ -593,6 +593,11 @@ the ESP8266's too; [Beken](../tools/beken/emulator/board.py)). `emulator_check.p
 on every firmware a check ends on: the button toggles the relay, each wall
 switch its own relay each time it changes, and on a Dual R3 in motor mode (`--motor`) wall switch 1 opens and 2 closes,
 each stopping the motor when opened again, and the button starts and stops it.
+On an ESP8266 device with a fan (`Kind.fan_speeds`), Tasmota and ESPHome
+have it set to each speed and off through their pages, each to say that
+speed and drive exactly that speed's relays (`Device.fan_problem`). Only
+the ESP8266's check sets a fan: no ESP32 or Beken kind has one, and a test
+for each family says so, so that one given a fan is not left unchecked.
 A press is held as long as each firmware needs to see it (`HELD` in
 `tools/repo/emulator_check.py` says why for each): the POWCT's Tasmota missed
 every 0.1 s press in the emulator, where the other devices' Tasmota took

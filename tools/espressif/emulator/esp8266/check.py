@@ -25,7 +25,8 @@ and the networks it put out, as every suite judges them
 left and its button pressed, which must switch its relay each time - read
 from Tasmota or ESPHome as the Beken check reads them, and on Sonoff's
 firmware, which has no page, from the relay's pin, pressing the button it
-switches relay 1 from (relay_problem, SONOFF_BUTTON). The two
+switches relay 1 from (relay_problem, SONOFF_BUTTON); and a fan's set to each
+speed on Tasmota and ESPHome, its relays read at their pins (fan_problem). The two
 ways run side by side, on the emulators numbered, else on two free ones,
 claimed while they run. Between Tasmota and ESPHome no move is built on the
 ESP8266 (tools/autoflash/routes/esp8266/__init__.py), so no way takes one.
@@ -204,9 +205,22 @@ def board_inputs(kind: kinds.Kind) -> dict[str, tuple[int, ...]]:
     return board.inputs(kind)
 
 
+def relay_pins(kind: kinds.Kind) -> dict[int, int]:
+    """The GPIO of each of `kind`'s relays, by number (1 the first), from its
+    Tasmota template."""
+    return {code - board.RELAY1 + 1: gpio for gpio, code in zip(board.TEMPLATE_GPIOS[kind.chip], kind.tasmota_gpio)
+            if board.RELAY1 <= code < board.RELAY1 + 8}
+
+
 def relay_pin(kind: kinds.Kind) -> int:
     """The GPIO of `kind`'s first relay, from its Tasmota template."""
-    return next(gpio for gpio, code in zip(board.TEMPLATE_GPIOS[kind.chip], kind.tasmota_gpio) if code == board.RELAY1)
+    return relay_pins(kind)[1]
+
+
+def fan_lines(kind: kinds.Kind) -> dict[int, int]:
+    """The GPIO of each relay of `kind`'s fan (Kind.fan_speeds), by number,
+    from its Tasmota template."""
+    return {n: gpio for n, gpio in relay_pins(kind).items() if n in kind.fan_relays}
 
 
 # The button Sonoff's firmware switches relay 1 from, by the model the
@@ -232,17 +246,24 @@ RELAY_FOLLOWS_WITHIN, RELAY_LOOK_EVERY = 6.0, 0.25
 PRESS_HELD = 0.3
 
 
+def output_levels(instance: Instance) -> int | None:
+    """Which of the device's output pins are high, a bit for each GPIO, read
+    on bekensim's control port (outputs); None where it cannot be read."""
+    said = instance.sh("control", "outputs", timeout=60).stdout.split()
+    high = next((word.split("=", 1)[1] for word in said if word.startswith("high=")), None)
+    return None if high is None else int(high, 16)
+
+
 def relay_problem(instance: Instance) -> str | None:
     """What is wrong with how Sonoff's firmware follows the device's button
-    (sonoff_button): two presses, each of which must change its relay's pin, read on
-    bekensim's control port (outputs); None if nothing."""
+    (sonoff_button): two presses, each of which must change its relay's pin
+    (output_levels); None if nothing."""
     pin, button = relay_pin(STATS_DEVICE), sonoff_button(STATS_DEVICE)
     buttons = state_board.buttons(instance.state)
 
     def relay() -> bool | None:
-        said = instance.sh("control", "outputs", timeout=60).stdout.split()
-        high = next((word.split("=", 1)[1] for word in said if word.startswith("high=")), None)
-        return None if high is None else bool(int(high, 16) >> pin & 1)
+        levels = output_levels(instance)
+        return None if levels is None else bool(levels >> pin & 1)
 
     for _ in range(2):
         before = relay()
@@ -299,6 +320,36 @@ def inputs_problem(instance: Instance, firmware: str) -> str | None:
     if firmware == "tasmota" and address:
         tasmota_settled(address)
     return fault_suite.inputs_problem(instance, firmware, board_inputs(STATS_DEVICE))
+
+
+# The firmwares whose fan the check sets at each of its speeds, on a kind
+# with one (Kind.fan_speeds): those with a page to set it through. Sonoff's
+# firmware has none here (relay_problem reads its pins after a press), so on
+# any fan kind only its button is pressed, and speeds its Sonoff firmware
+# has go unchecked.
+FAN_FIRMWARES = ("tasmota", "esphome")
+
+
+def fan_problem(instance: Instance, firmware: str) -> str | None:
+    """What is wrong with how the device's fan follows `firmware`, one of
+    FAN_FIRMWARES, set through its page (emulator_check.Device.fan_problem),
+    its relays read at their pins (fan_lines, output_levels); None if
+    nothing."""
+    from tools.repo import emulator_check
+    address = instance.lease()
+    if not address:
+        return "the device has no address"
+    if firmware == "tasmota":
+        tasmota_settled(address)
+    device = emulator_check.Device(address, firmware)
+    if not device.answers(ANSWERS_WITHIN):
+        return "the device did not answer"
+    pins = fan_lines(STATS_DEVICE)
+
+    def lines() -> dict[int, bool] | None:
+        levels = output_levels(instance)
+        return None if levels is None else {n: bool(levels >> pin & 1) for n, pin in pins.items()}
+    return device.fan_problem(STATS_DEVICE, lines)
 
 
 # How long the readout's kept copy runs (bekensim's EMU_MAX_INSNS): Sonoff's

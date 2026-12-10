@@ -1645,6 +1645,51 @@ class CheckTests(unittest.TestCase):
         self.assertEqual({call.kwargs["device"] for call in recorded.call_args_list}, {"sonoff-s20"})
         self.assertIn("PASS  tasmota>sonoff, its button: each press switched its relay", out.getvalue())
 
+    def fan_way(self, fan=None):
+        """The ESP8266 check's two routes of a way on a kind with a fan, its
+        suite's fan_problem finding `fan` (nothing wrong by default)."""
+        import dataclasses
+        import io
+        import types
+        from contextlib import redirect_stdout
+        from tools.autoflash import kinds
+        log = "[10:00:00] === run started ===\n[10:00:02]     Checks passed: True\n"
+        device = mock.Mock(all_runs=list, last_state=dict, name_problems=mock.Mock(return_value=[]),
+                           last_log=lambda: log)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite, "converted", return_value=True), \
+                mock.patch.object(fault_suite.emulator_stats, "check_run"), redirect_stdout(io.StringIO()) as out:
+            suite = types.SimpleNamespace(
+                Instance=mock.Mock(return_value=device), OUT=Path(tmp),
+                STATS_DEVICE=dataclasses.replace(kinds.SONOFF_4CHPROR3, fan_speeds=((), (2,), (2, 3), (2, 4))),
+                meter_demand=mock.Mock(return_value=None), identity_problem=mock.Mock(return_value=None),
+                board_inputs=lambda kind: {"buttons": (0,), "switches": ()},
+                inputs_problem=mock.Mock(return_value=None), FAN_FIRMWARES=("tasmota", "esphome"),
+                fan_problem=mock.Mock(return_value=fan))
+            status = fault_suite.check_way(5, ("sonoff>tasmota", "tasmota>sonoff"), suite=suite)
+        return status, out.getvalue(), device, suite
+
+    def test_a_fans_speeds_are_set_after_its_button_on_the_firmwares_that_have_them(self):
+        status, said, device, suite = self.fan_way()
+        self.assertEqual(status, 0, said)
+        # On Tasmota, not on Sonoff's firmware back again.
+        suite.fan_problem.assert_called_once_with(device, "tasmota")
+        self.assertEqual(said.splitlines(), ["PASS  sonoff>tasmota", "PASS  sonoff>tasmota, its button: each press "
+                                             "switched its relay", "PASS  sonoff>tasmota, its fan: each speed switched "
+                                             "its relays", "PASS  tasmota>sonoff", "PASS  tasmota>sonoff, its button: "
+                                             "each press switched its relay"])
+
+    def test_a_way_whose_fan_did_not_follow_its_speeds_has_failed(self):
+        status, said, device, suite = self.fan_way("set to speed 2, the fan said speed 2, relays 2, 4 on")
+        self.assertEqual(status, 1)
+        self.assertTrue(said.endswith("FAIL  sonoff>tasmota, its fan: set to speed 2, the fan said speed 2, "
+                                      "relays 2, 4 on\n"), said)
+        self.assertEqual(device.tool.call_count, 1, "the way stops there")
+
+    def test_no_beken_kind_has_a_fan_to_set(self):
+        from tools.autoflash import kinds
+        self.assertEqual(fault_suite.FAN_FIRMWARES, ())
+        self.assertFalse([kind.key for kind in kinds.EVERY if kind.family == "beken" and kind.fan_speeds])
+
     def test_a_way_whose_report_says_the_identity_was_not_kept_has_failed(self):
         import io
         import types
