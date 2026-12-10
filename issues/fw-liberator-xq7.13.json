@@ -40,11 +40,15 @@
     {
       "text": "Review round 2: no bugs; a timed-out fan request was never resent (deadline 6 s under a 10 s socket timeout), fixed: resend until BACK_WITHIN; answered HTTP errors fail at once with their status; fan_key test now holds the applied call. Tip a828a0d21, suite OK. Next: proof (3.8.2 and 3.4.1 checks, mutation runs BASE 1 and speeds 2/3 swapped, Dual R2 and 4CH Pro R3 re-checks).",
       "timestamp": "2026-12-10T03:25:53Z"
+    },
+    {
+      "text": "Proved and landed on main: 770b8022b (blank lines), e658b4cc5 Kind.tasmota_base, 8f619f16f Kind.tasmota_options, 16e24e1f1 shared fan.yaml, a38b61e75 the check's fan step, c6a3841f6 the iFan02 (86c638cc7 landed earlier). Proof: emulator_check sonoff-ifan02 on 3.8.2 and on the 4CH Pro's 3.4.1 (dbd9ac4d...6ba7): all 12 results pass each; mutation BASE 1: Tasmota fan fails (said nothing at speed 1); speeds 2/3 swapped in fan_speeds: fails on both firmwares at speed 2; Dual R2 and 4CH Pro R3 re-checked: all pass. Proof logs were not kept (removed before fetch); the builder's 3.8.2 run is kept. Full suite on c6a3841f6: OK. Follow-up: fw-liberator-6vk (options from W1) before Testers wanted.",
+      "timestamp": "2026-12-10T04:08:14Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "IFAN02: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-10T03:25:53Z"
+  "updated_at": "2026-12-10T04:08:14Z"
 }
