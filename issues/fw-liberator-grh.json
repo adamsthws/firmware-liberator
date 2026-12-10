@@ -121,11 +121,15 @@
     {
       "text": "2026-12-09: installer-route plan revised (re-attached): R1 reads the layout each time and moves the installer off Sonoff's slot first (six layouts, no new plan maker, no sector 0 write under boot.bin); untemplated route; B4 guard only on runs begun on the installer; R1 window closed (own bug-fix commit); backup_whole wrong for the ESP8266 (reads Beken's regions), runner asks the suite; R1 layout-test bug (installer at the high link could restore into user2). Eight new saved starts, seven new write sequences. Lists: full 777, quick 617, gate ~682, gate small ~86, write cuts 191 (~+11 emulator-hours full).",
       "timestamp": "2026-12-09T23:24:19Z"
+    },
+    {
+      "text": "2026-12-10 maintainer's decisions on the installer-route plan's questions: (1) written but never restarted (eboot in sector 0 after W1, installer still running), going back to Sonoff with no backup on this computer: write nothing, restart into the firmware already written, then go back from it by the normal way (proven paths); (2) --simulate-lost-restart STEP added as a hidden testing option. Build round C next.",
+      "timestamp": "2026-12-10T00:01:40Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-09T23:24:19Z"
+  "updated_at": "2026-12-10T00:01:40Z"
 }
