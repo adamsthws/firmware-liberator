@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-10T11:41:21Z",
+  "description": "The Orb Socket's Type E (devices/sonoff-ws01tpe-e/), firmware model SN-BK7238-WS01-01 on a BK7238. The tool converts the Type F (devices/sonoff-ws01tpf-e/) on pins read from the Type F's firmware and turns the Type E down, as its firmware has not been seen. Find whether the Type E's firmware or update file is public or held from a first stage, and whether its pins are the Type F's. Done when: its readout is proven in the Beken emulator and its status is readout-wanted, or why it cannot be is on its page.",
+  "id": "fw-liberator-xq7.31",
+  "labels": [
+    "beken",
+    "emulator"
+  ],
+  "parent": "fw-liberator-xq7",
+  "priority": 3,
+  "status": "open",
+  "title": "WS01TPE-E: Readout wanted, on the Beken route as the Type F is",
+  "type": "task",
+  "updated_at": "2026-12-10T11:41:21Z"
+}
