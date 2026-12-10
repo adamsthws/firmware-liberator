@@ -141,11 +141,15 @@
     {
       "text": "2026-12-10: build round D done, tip 249b49246 (23 signed, on main c6a3841f6). Gap 1 cause: not upstream. Tasmota 16.0.0's ESP8266 core (fork 2.7.8) reads an upload with no time limit while the connection is open (_uploadReadByte); the emulated computer's container was removed with the run, so the cut upload's connection was never closed. A real Ctrl-C closes it (Tasmota answered within 1 s with the computer kept). Fixed in the harness: computer.sh stays until its connections close (max 30 s); no tool wait added. Gap 2: names.installer_networks shared; source.installer_on_its_network scans when nothing answers, for an unfinished conversion or a readout; stopped-user2 is a saved start again; prep's runs get the simulated person. L2 cancel-new PASS twice; stopped-user2 found on its own network and converted; Beken check 8/8. Unit 8163 OK. Open risk: a real computer dropping off mid-L2 could hold an ESP8266 Tasmota (OsWatch restarts after 120 s per source, unshown).",
       "timestamp": "2026-12-10T12:23:50Z"
+    },
+    {
+      "text": "2026-12-10: L2 open risk (computer dropping off mid-upload holds an ESP8266 Tasmota) tracked as fw-liberator-2no with the maintainer's approval; no upstream PR yet.",
+      "timestamp": "2026-12-10T12:34:17Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-10T12:23:50Z"
+  "updated_at": "2026-12-10T12:34:17Z"
 }
