@@ -37,11 +37,15 @@
     {
       "text": "FLAKE 2026-12-09 | tests: test_emulator_cap AdmitTests.test_threads_at_once_never_take_more_than_the_limit | laptop (full suite, detached worktree) | 7fd825f53 (fw-liberator-xq7.11) | 'espressif emulator instance 84 already has a slot'; passed on a full rerun. Seen twice or more: its own issue is fw-liberator-zpz.",
       "timestamp": "2026-12-09T18:32:03Z"
+    },
+    {
+      "text": "FLAKE 2026-12-10 | tests: test_esp8266_emu_sh (temp-dir teardown) | test VM | esp8266-fault-suite a26fa283a (fw-liberator-grh) | OSError Errno 39 Directory not empty; passed on rerun",
+      "timestamp": "2026-12-10T03:29:06Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-09T18:32:03Z"
+  "updated_at": "2026-12-10T03:29:06Z"
 }
