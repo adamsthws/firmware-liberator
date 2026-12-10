@@ -59,7 +59,7 @@ Counts: 1 bug, 4 should-fix, 5 nits.
 
 - **Where:** `tools/autoflash/routes/helper_steps.py:220`, `tools/autoflash/failures.py:111`, `website/api/report-schema.json:99`.
 - **Claim:** The old text "the installer did not take the write: ..." matched not-taken's `did not take`. The new text "the installer failed at what it was asked: ..." matches no class. Once a helper step's Transient uses up its tries, its report (`report_data.py:328-332`) is now classed `other`. That covers Espressif, Beken and ESP8266 helper writes alike. Nothing says so: neither the commit message of f1b149c11 nor the CHANGELOG mentions it, and `tests/autoflash/test_failures.py` has no example of either wording.
-- **Shows it:** `/home/adam/Git/SonoffS60OTA/.venv/bin/python -c "import sys; sys.path.insert(0,'.'); from tools.autoflash import failures; print(failures.classify('the installer did not take the write: x reads back as 00'), failures.classify('the installer failed at what it was asked: x reads back as 00'))"`. This prints `not-taken other`.
+- **Shows it:** `.venv/bin/python -c "import sys; sys.path.insert(0,'.'); from tools.autoflash import failures; print(failures.classify('the installer did not take the write: x reads back as 00'), failures.classify('the installer failed at what it was asked: x reads back as 00'))"`. This prints `not-taken other`.
 - **Fix:** Add the new wording to a class in `failures.py` and in `report-schema.json`. Use `not-taken` for a write, or give A5's read its own wording or class. Add both texts to `test_failures.py`.
 
 ### S3. The installer joined is never checked to be the device chosen, so `--device-mac` "and no other" can still convert a twin
@@ -87,7 +87,7 @@ Counts: 1 bug, 4 should-fix, 5 nits.
 
 - **Where:** `tools/espressif/emulator/esp8266/fault_suite.py:698-700` and `:1052-1059`; `docs/testing.md:2492-2500`.
 - **Claim:** `scenarios()` holds exactly one stopped-user2 scenario, the unnamed one; its write cuts are taken on another route. So the `sc["named"] = True` loop marks nothing, and `run_scenario` never sets `instance.named` True. Only prep's run and the unnamed scenario's second run name the device. Yet testing.md says "each run of its scenarios is given `--device-mac` ... (`NAMED_STARTS`, the runner's `named`)", and the comment at 1052 says the same. The test admits it ("stopped-user2 has none but its own").
-- **Shows it:** `/home/adam/Git/SonoffS60OTA/.venv/bin/python -c "import sys; sys.path.insert(0,'.'); from tools.espressif.emulator.esp8266 import fault_suite as f; s=f.scenarios(); print(len(s), sum(1 for x in s if f.start_of(x['route'])=='stopped-user2'), sum(1 for x in s if x.get('named')))"`. This prints `773 1 0`.
+- **Shows it:** `.venv/bin/python -c "import sys; sys.path.insert(0,'.'); from tools.espressif.emulator.esp8266 import fault_suite as f; s=f.scenarios(); print(len(s), sum(1 for x in s if f.start_of(x['route'])=='stopped-user2'), sum(1 for x in s if x.get('named')))"`. This prints `773 1 0`.
 - **Fix:** Say what is true: one scenario there, unnamed, then named; prep's run named. Either drop the loop or keep it with a comment that it marks none today.
 
 ### N2. NOT_THE_INSTALLER's words do not fit every case it is raised in
