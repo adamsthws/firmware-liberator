@@ -45,11 +45,15 @@
     {
       "text": "FLAKE 2026-12-10 | tests: repo.test_emulator_cap.AdmitTests.test_threads_at_once_never_take_more_than_the_limit | s60vm3 | esp8266-fault-suite 249b49246 (fw-liberator-grh) | 'instance 81 already has a slot'; passed 3 times alone and in a full rerun (own issue fw-liberator-zpz)",
       "timestamp": "2026-12-10T12:23:50Z"
+    },
+    {
+      "text": "FLAKE 2026-12-10 | tests: test_esp8266_emu_sh ComputerTests.test_its_readouts_go_to_the_api_beside_the_device | test VM | esp8266-fault-suite d2d240348 and 2c7a1856b (fw-liberator-grh) | temp dir ENOTEMPTY at cleanup, twice in full runs; passed 3 of 3 alone",
+      "timestamp": "2026-12-10T17:26:39Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-10T12:23:50Z"
+  "updated_at": "2026-12-10T17:26:39Z"
 }
