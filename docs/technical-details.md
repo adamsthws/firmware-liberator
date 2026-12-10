@@ -188,6 +188,18 @@ which then joins the strongest access point as it starts, and stays `OFF`
 where its scan was made to miss the network
 ([the research notes](espressif-research.md#setoption56-and-a-hidden-network)).
 
+## Settings a device needs beyond its template
+
+A template gives Tasmota a device's pins, and nothing of how Tasmota acts on
+them. Where a device needs more - switches that are push buttons, given their
+`SwitchMode`, or an option of Tasmota's such as `SetOption1` - its kind says
+so (`tasmota_settings` in `tools/autoflash/kinds.py`). The tool gives them as
+it sets up official Tasmota (F4), after the template, and asks for each until
+Tasmota answers with it (`give_kind_settings` in
+`tools/autoflash/routes/espressif/tasmota.py`); an option that is on or
+off, such as `SetOption1`, answers `ON` or `OFF` for `1` or `0`. A Tasmota you installed yourself, given only its
+template, keeps the settings you chose.
+
 ## How weak a signal stops a run
 
 A weak Wi-Fi signal does not by itself stop a run: the tool resends what is

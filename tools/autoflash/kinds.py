@@ -221,6 +221,10 @@ class Kind:
     # firmware has them: a template holds no switch's mode, so Tasmota is
     # given it after the template (tasmota_settings).
     push_button_switches: bool = False
+    # Tasmota's options it is given beyond its template, each a command and
+    # its value ("SetOption1 1"), why written beside the kind: given with its
+    # switches' modes (tasmota_settings).
+    tasmota_options: tuple[str, ...] = ()
     # The Tasmota module its template is on (its BASE): TASMOTA_BASIC unless
     # the device needs a driver of Tasmota's own that only its module runs.
     tasmota_base: int = TASMOTA_BASIC
@@ -297,12 +301,10 @@ class Kind:
     def tasmota_settings(self) -> tuple[str, ...]:
         """What Tasmota is set to beyond its template, as commands of one
         setting each: for push_button_switches, each switch's SwitchMode
-        TASMOTA_PUSH_BUTTON. None for most kinds."""
-        if not self.push_button_switches:
-            return ()
+        TASMOTA_PUSH_BUTTON; then its tasmota_options. None for most kinds."""
         switches = sorted(code - TASMOTA_SWITCH1 for code in self.tasmota_gpio
-                          if TASMOTA_SWITCH1 <= code < TASMOTA_SWITCH1 + 8)
-        return tuple(f"SwitchMode{n + 1} {TASMOTA_PUSH_BUTTON}" for n in switches)
+                          if TASMOTA_SWITCH1 <= code < TASMOTA_SWITCH1 + 8) if self.push_button_switches else []
+        return tuple(f"SwitchMode{n + 1} {TASMOTA_PUSH_BUTTON}" for n in switches) + self.tasmota_options
 
     def names_its_tasmota(self, template_name: str | None) -> bool:
         """Whether a Tasmota's template, by its name, is the one the tool gives

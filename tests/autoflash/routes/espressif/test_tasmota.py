@@ -1,6 +1,7 @@
 """Official Tasmota's steps (tools/autoflash/routes/espressif/tasmota.py):
 official Tasmota installed, seen and configured, Tasmota put back on its own
 safeboot (T1), and an earlier release updated from its safeboot (U5, U6)."""
+import dataclasses
 import shutil
 import tempfile
 import time
@@ -580,11 +581,13 @@ class MotorSetUpTests(unittest.TestCase):
 
 class KindSettingsTests(unittest.TestCase):
     """F4 gives a kind's settings beyond its template (Kind.tasmota_settings),
-    and sees them taken: the Dual R2's header as push buttons."""
+    and sees them taken: the Dual R2's header as push buttons, a kind's
+    options."""
 
     def device(self, modes):
-        """A Tasmota answering SwitchMode1 and SwitchMode2 with `modes`, which
-        its Backlog sets."""
+        """A Tasmota answering SwitchMode1, SwitchMode2 and SetOptions with
+        `modes`, which its Backlog sets: a SwitchMode as a number, a SetOption
+        as ON or OFF, as Tasmota answers them."""
         from unittest import mock
         modes = dict(modes)
         sent = []
@@ -594,9 +597,9 @@ class KindSettingsTests(unittest.TestCase):
             if text.startswith("Backlog "):
                 for setting in text[len("Backlog "):].split("; "):
                     name, value = setting.split(" ")
-                    modes[name] = int(value)
+                    modes[name] = ("ON" if int(value) else "OFF") if name.startswith("SetOption") else int(value)
                 return {}
-            return {text: modes.get(text, 0)}
+            return {text: modes.get(text, "OFF" if text.startswith("SetOption") else 0)}
         return mock.Mock(command=mock.Mock(side_effect=command)), sent
 
     def run_it(self, kind, device):
@@ -632,10 +635,28 @@ class KindSettingsTests(unittest.TestCase):
                 self.assertRaisesRegex(tasmota.Abort, "did not take the device's settings.*safe to do this step again"):
             self.run_it(tasmota.kinds.SONOFF_DUALR2, device)
 
+    def test_an_option_is_given_and_seen_taken_from_its_on_answer(self):
+        kind = dataclasses.replace(tasmota.kinds.SONOFF_S20, tasmota_options=("SetOption1 1",))
+        device, sent = self.device({})
+        self.assertEqual(self.run_it(kind, device), {"kind_settings": "set"})
+        self.assertIn("Backlog SetOption1 1", sent)
+        self.assertEqual(sent[-1], "SetOption1")   # read back after: ON
+        device, sent = self.device({"SetOption1": "ON"})
+        self.assertEqual(self.run_it(kind, device), {"kind_settings": "in place"})
+        self.assertEqual(sent, ["SetOption1"])
+
+    def test_an_option_answering_on_or_off_is_its_value_one_or_zero(self):
+        from unittest import mock
+        for answer, value, in_force in (("ON", "1", True), ("on", "1", True), ("OFF", "0", True),
+                                        ("OFF", "1", False), ("ON", "0", False), (1, "1", True), (None, "1", False)):
+            with self.subTest(answer=answer, value=value):
+                device = mock.Mock(command=mock.Mock(return_value={"SetOption1": answer}))
+                self.assertIs(tasmota.kind_settings_in_force(device, (f"SetOption1 {value}",)), in_force)
+
     def test_a_kind_with_none_is_sent_nothing(self):
         from unittest import mock
         device = mock.Mock()
-        for kind in (k for k in tasmota.kinds.EVERY if not k.push_button_switches):
+        for kind in (k for k in tasmota.kinds.EVERY if not k.push_button_switches and not k.tasmota_options):
             with self.subTest(kind.key):
                 self.assertEqual(kind.tasmota_settings(), ())
                 self.assertEqual(self.run_it(kind, device), {})

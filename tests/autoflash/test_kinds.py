@@ -718,6 +718,22 @@ class TasmotaBaseTests(unittest.TestCase):
         self.assertEqual(json.loads(other.tasmota_template())["GPIO"], list(kinds.SONOFF_S20.tasmota_gpio))
 
 
+class TasmotaSettingsTests(unittest.TestCase):
+    """What a kind's Tasmota is set to beyond its template (Kind.tasmota_settings)."""
+
+    def test_its_switches_modes_come_first_then_its_options(self):
+        kind = dataclasses.replace(kinds.SONOFF_DUALR2, tasmota_options=("SetOption1 1", "SetOption13 1"))
+        self.assertEqual(kind.tasmota_settings(), ("SwitchMode1 3", "SwitchMode2 3", "SetOption1 1", "SetOption13 1"))
+        self.assertEqual(dataclasses.replace(kinds.SONOFF_S20, tasmota_options=("SetOption1 1",)).tasmota_settings(),
+                         ("SetOption1 1",))
+
+    def test_each_option_is_a_command_and_its_value(self):
+        for kind in kinds.EVERY:
+            for option in kind.tasmota_options:
+                with self.subTest(kind=kind.key, option=option):
+                    self.assertRegex(option, r"^SetOption\d+ \d+$")
+
+
 class MotorModeTests(unittest.TestCase):
     def test_only_the_dual_r3_has_a_motor_mode_and_a_build_for_it(self):
         self.assertEqual([kind.key for kind in kinds.EVERY if kind.motor_mode], ["sonoff-dualr3"])

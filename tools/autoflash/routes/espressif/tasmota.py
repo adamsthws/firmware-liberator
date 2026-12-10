@@ -776,6 +776,12 @@ def give_template(device: device.Device, template: str, hostname: str | None, *,
 SETTINGS_TAKE, SETTINGS_LOOK = 30.0, 1.0
 
 
+def setting_value(value: object) -> str:
+    """A Tasmota setting's value as a command gives it: an option answers
+    ON or OFF (SetOption1), given as 1 or 0."""
+    return {"ON": "1", "OFF": "0"}.get(str(value).upper(), str(value))
+
+
 def kind_settings_in_force(device: device.Device, settings: tuple[str, ...]) -> bool:
     """Whether a Tasmota has each of `settings` (Kind.tasmota_settings, each
     a command and its value), as it answers each command asked alone."""
@@ -783,7 +789,7 @@ def kind_settings_in_force(device: device.Device, settings: tuple[str, ...]) -> 
         for setting in settings:
             name, value = setting.split(" ", 1)
             answer = device.command(name, timeout=SLOW_COMMAND)
-            if not isinstance(answer, dict) or str(answer.get(name)) != value:
+            if not isinstance(answer, dict) or setting_value(answer.get(name)) != setting_value(value):
                 return False
     except (DeviceError, OSError):
         return False
@@ -792,7 +798,7 @@ def kind_settings_in_force(device: device.Device, settings: tuple[str, ...]) -> 
 
 def give_kind_settings(ctx: Context) -> dict[str, Any]:
     """What the device's kind sets in Tasmota beyond its template
-    (Kind.tasmota_settings: the Dual R2's header as push buttons), once the
+    (Kind.tasmota_settings: switches' modes and options), once the
     template is in place, and seen taken; a Tasmota that has them already
     left as it is. Nothing for a kind with none. F4 alone gives them, after
     its reset: a run on a device kept on Tasmota leaves them as they are, so
