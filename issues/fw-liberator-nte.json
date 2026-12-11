@@ -89,11 +89,15 @@
     {
       "text": "FLAKE 2026-12-11 | scenario: espressif sonoff\u003etasmota:C2:token-login (S60, stand-in cloud) | test VM | esp8266-fault-suite 3048b5ac4 (fw-liberator-grh) | EMULATOR-RESTARTED; PASS alone on rerun",
       "timestamp": "2026-12-11T19:22:41Z"
+    },
+    {
+      "text": "FLAKE 2026-12-11 | tests: test_esp8266_emu_sh ComputerTests.test_its_readouts_go_to_the_api_beside_the_device | test VM | esp8266-fault-suite 79dcf10e6 and 3048b5ac4 (fw-liberator-grh) | temp dir ENOTEMPTY, twice; passed on next run",
+      "timestamp": "2026-12-11T19:22:42Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-11T19:22:41Z"
+  "updated_at": "2026-12-11T19:22:42Z"
 }
