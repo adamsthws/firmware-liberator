@@ -215,11 +215,15 @@
     {
       "text": "2026-12-10 maintainer's decision: the ESP32 suite joins the spread in fix round 9, for stand-in-cloud starts only (both stub-cloud and stub-cloud-rsa certificates shared across trees and recorded in each start's recipe); real-eWeLink starts stay made on one machine.",
       "timestamp": "2026-12-10T23:59:39Z"
+    },
+    {
+      "text": "2026-12-11: fix round 9 done, tip 7fbbf45f9 (26 signed). starts options checked in one shared place every suite's main uses; an unpack refuses a copy that would leave a start made from it unready (STALE); unpack whole or not at all (kept files inside .making, moves sealed, swap shared with recover); remote waits reconnect (Remote.follow, offset, 900 s without contact) and report the command's own exit, shared by run, prep and the spread; Ctrl-C of a spread stops its preps by PID; START refused recorded as not started. ESP32 joins the spread for stand-in-cloud starts (both CAs shared, recorded in recipes; image tag unchanged); real-cloud spreads refused. Found bug, own commit: remote_tree prep ran suites with the VM's python3, not the tree's .venv (Espressif prep failed on every VM; on main before the branch). Unit 8293 OK. Runs: ESP8266 spread 755 s; run with ssh killed reconnected, output not repeated, exit 7; silent 11 min wait exit 5; ESP32 stub spread 196 s, a scenario from a gathered start PASS. Short review round 10 of this round's diff next.",
+      "timestamp": "2026-12-11T00:32:28Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-10T23:59:39Z"
+  "updated_at": "2026-12-11T00:32:28Z"
 }
