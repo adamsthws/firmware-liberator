@@ -239,11 +239,15 @@
     {
       "text": "2026-12-11: fix round 11 done, tip cdb8cf8c4 (26 signed): a group file sealed atomically after every copy is the commit point (kill or Ctrl-C between seals removes the copies); a differing stub CA is not replaced while a command of that tree runs (machine named, others go on), else replaced under make_ca's lock with ca.key moved before ca.crt; nits fixed (kept CA is the one most trees share). +307/-69 in the five prep files, mostly tests. Unit 8310 OK; ESP8266 spread 758 s. Decision (maintainer away): no further review; the fixes stayed small and inside the prep tooling the proof exercises. Proof next (Sonnet, once): ESP8266 full list over the VMs, the S20 attended scenarios, the Beken small gate and S61 attended on the branch, the Espressif small gate on the stand-in cloud, and the plan's break table. Decision: a FAIL is rerun once; passing on rerun is logged as a flake on fw-liberator-nte, failing twice stops the proof for a fix round.",
       "timestamp": "2026-12-11T02:17:52Z"
+    },
+    {
+      "text": "2026-12-11: proof (Sonnet) on cdb8cf8c4: done-when NOT met. ESP8266 full list 773: 698 PASS, 33 EXPECTED-BRICK (sector 0 window 24/24; eboot-copy window 9 of 11, 2 recovered), 3 NO-TRAFFIC, 39 real failures (failed twice): readdress-new NOT-FIRED 17 (address never changed); double-* NOT-FIRED 7; SDK-parameter write cuts NOT-FIRED 3 (armed, never came); badimage-once FAIL 6 at W1/I1/R1 (sent_again false: spoilt image taken, converted with no resend); end-check outage FAIL-CHECKS 4 (relay could not be checked); sonoff\u003etasmota:F4:outage-5 FAIL; tasmota\u003esonoff:L2:corrupt-once FAIL. Flakes 2 (logged on nte). Clean: S20 attended 43/44 (+1 flake), Beken gate small 61/61, S61 attended 48/48, Espressif gate small (stub) 111 PASS + 1 EXPECTED-BRICK. Breaks shown failing then passing for: missed cut (NOT-FIRED, MISTIMED), brick outside the window, revive without its ask, via-lite and user2 starts not holding, journal walk both ways, kept copy seal, other chip, unnamed adopt, B2 bad image, two attended rows, gate and coverage tests. Not shown to fail: the attended engine-wait break (PASS broken). Prep spread 18.5 min. Decision (maintainer away): fix round for the 39 (fix the tool or harness; a scenario leaves the list only where it truly cannot apply to the ESP8266, with its reason in the coverage table, never by weakening a verdict), then re-prove those 39 plus the touched families' small gates.",
+      "timestamp": "2026-12-11T13:27:37Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-11T02:17:52Z"
+  "updated_at": "2026-12-11T13:27:37Z"
 }
