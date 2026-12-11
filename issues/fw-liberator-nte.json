@@ -85,11 +85,15 @@
     {
       "text": "FLAKE 2026-12-11 | tests: repo.test_emulator_cap.AdmitTests.test_threads_at_once_never_take_more_than_the_limit | s60vm3 (under load) | esp8266-fault-suite 3d53ce7e1 (fw-liberator-grh) | [True]x5; passed 3 of 3 alone and on a full rerun (own issue fw-liberator-zpz)",
       "timestamp": "2026-12-11T16:04:24Z"
+    },
+    {
+      "text": "FLAKE 2026-12-11 | scenario: espressif sonoff\u003etasmota:C2:token-login (S60, stand-in cloud) | test VM | esp8266-fault-suite 3048b5ac4 (fw-liberator-grh) | EMULATOR-RESTARTED; PASS alone on rerun",
+      "timestamp": "2026-12-11T19:22:41Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-11T16:04:24Z"
+  "updated_at": "2026-12-11T19:22:41Z"
 }
