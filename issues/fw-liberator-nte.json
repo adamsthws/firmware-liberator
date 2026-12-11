@@ -73,11 +73,15 @@
     {
       "text": "FLAKE 2026-12-11 | scenario: esp8266 tasmota\u003esonoff:R1:outage-180 | s60vm3 | esp8266-fault-suite cdb8cf8c4 (fw-liberator-grh proof) | FAIL-CHECKS 'Relay: did not switch'; PASS on rerun",
       "timestamp": "2026-12-11T13:27:36Z"
+    },
+    {
+      "text": "FLAKE 2026-12-11 | scenario: esp8266 esphome\u003esonoff:R1:double-outage-30 | s60vm2 | esp8266-fault-suite cdb8cf8c4 (fw-liberator-grh proof) | FAIL-CHECKS 'Relay: did not switch'; PASS on rerun on s60vm",
+      "timestamp": "2026-12-11T13:27:37Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-11T13:27:36Z"
+  "updated_at": "2026-12-11T13:27:37Z"
 }
