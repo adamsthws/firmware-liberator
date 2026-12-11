@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fw-liberator-grh"
+  ],
   "blocks": [],
   "created": "2026-12-11T16:04:25Z",
   "description": "Found by fw-liberator-grh's proof (tasmota\u003esonoff:L2:corrupt-once, failing twice). The corrupt fault changes a packet with its TCP checksum made good. Tasmota 16 on an ESP8266 took the spoilt installer whole ('UPL: Successful'), eboot copied it over 0x0, and the installer then restarted by watchdog over and over (3,768 times), answering nothing: only a serial cable recovers the device. Why it gets through: Tasmota's upload page on an ESP8266 never calls Update.setMD5, and eboot 2.7.4 copies without any check. W2's lite-to-full upload has the same exposure. A design traced in the sources (not yet tried): send the image by Tasmota's update from a URL (OtaUrl + Upgrade 1, the core's ESP8266HTTPUpdate) from the tool's own HTTP server with an x-MD5 header, so Update.end fails before eboot's copy is armed and Tasmota keeps running and retries. Pitfalls: Tasmota tries up to 9 downloads and the later ones ask for \u003curl\u003e.gz; plain HTTP only; the expected MD5 stays set within the same boot. No ESP8266 kind is ready for real conversions yet, so no one meets it today. Done when: a spoilt upload at L2 and W2 is refused with Tasmota still running, and tasmota\u003esonoff:L2:corrupt-once (and a W2 counterpart) pass in the ESP8266 fault suite.",
