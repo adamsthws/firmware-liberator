@@ -9,10 +9,11 @@ these are; this module holds only the ESP8266's tables and what differs.
     fault_suite.py prep [--first-instance N]
                                         the starting devices: on Tasmota, on ESPHome, and
                                         on Tasmota from Sonoff's firmware in user2, each
-                                        converted by the tool from a fresh test flash, and
-                                        each other route run once with no fault; every
-                                        run's flash journal held to the write table
-                                        (walk), stopping where it is stale
+                                        converted by the tool from a fresh test flash; on
+                                        the installer where a run stopped part way leaves
+                                        it (STOPPED); and each other route run once with no
+                                        fault; every whole run's flash journal held to the
+                                        write table (walk), stopping where it is stale
     fault_suite.py starts [FILE] [--first-instance N] [--again] [--check]
                                         the starting devices FILE's scenarios begin from
                                         (every scenario's without), those not made, made
@@ -43,6 +44,8 @@ Sonoff's app in user1 under a boot.bin the probe was run on, `sonoff`; the
 same with boot.bin one the probe has not seen, `unprobed`, which goes by
 option A and Tasmota lite; and both with Sonoff's firmware in user2, as
 after its own update, `sonoff2` and `unprobed2`), a saved one otherwise -
+among them the installer where a stopped conversion left it (STOPPED) - or
+made live as each scenario begins, the installer running on (LIVE) -
 the fault at a point of the step under test, then the tool run again as a
 person would until the device is converted or RECOVERY_RUNS runs fail. The
 routes are ROUTES; the faults are the Beken suite's core, timing, handling,
@@ -144,6 +147,11 @@ CUT_ROUTES = {
     "sonoff2>tasmota": ("B2", "N1", "B4", "L1"),
     "unprobed2>tasmota": ("W1",),
     "tasmota2>sonoff": ("R1",),
+    # Back to Sonoff's firmware from where a stopped conversion left the
+    # installer (STOPPED), a run begun anew there (routes/esp8266's
+    # "installer" source: A5, B4, R1, R2): R1's writes alone.
+    **{f"{start}>sonoff": ("R1",) for start in ("stopped-user1", "stopped-high", "stopped2-user1", "stopped2-high",
+                                                 "stopped-user2", "stopped2-user2", "written-high", "written-user2")},
 }
 # The steps that move no data - waits, and on a route by option A, L1 - by
 # route: a fault there lands as the step begins (point), as a fault at 40% of
@@ -180,6 +188,27 @@ FAULT_POINTS = {("N1", "ownnet"): [{"serial": INSTALLER_STARTS}]}
 # Not L2 or W2: what Tasmota checks of an upload there is not known yet
 # (fw-liberator-tem).
 BAD_IMAGE_STEPS = {"B2", *helper.SPOILT_WRITES}
+# The installer refusing a write whose bytes are not its SHA-256
+# (firmware/helper/core/helper_core.c's write handler): nothing of it
+# written, and the run's Helper.write sends it again at once, in the same
+# step - no "again" event, which only a step sent back to tells.
+SPOILT_REFUSED = re.compile(rb"The bytes arrived as [0-9a-f]{64}, not [0-9a-f]{64}\. Nothing was written\.")
+
+
+def sent_again(instance, sc: dict, runs: int) -> bool:
+    """Whether a bad image's runs sent it again (the runner's
+    bad_image_scenario): at B2 as the Beken suite judges it; at the
+    installer's writes (helper.SPOILT_WRITES), the installer refused the
+    spoilt block in its serial output since the device was started for the
+    scenario, and the run that spoilt it converted the device itself
+    (runs == 1), so it sent the block again (seen: one refusal each at W1,
+    I1 and R1, the same address written next, converted - judged FAIL by the
+    Beken rule, which looks only for an "again" event)."""
+    if sc["step"] not in helper.SPOILT_WRITES:
+        return runner.sent_again(instance, sc, runs)
+    return runs == 1 and bool(SPOILT_REFUSED.search(serial_since(instance, instance.serial_from)))
+
+
 # A double's second fault comes as its step's data moves again after the
 # first (the runner's second_cut, fault_points.moving_again); at a step that
 # moves none (STILL_STEPS, STILL_ON), as the step goes on to this, by
@@ -255,7 +284,9 @@ class Part:
     own, then armed and landed by its step), the brick window it is in, and
     which of its cuts a routine run has (`quick`). `optional`: a write that
     may not come (the helper writes only what is not right yet, and pins
-    its link only where the parameters do not say so already)."""
+    its link only where the parameters do not say so already). `at`: where
+    in its span its cut is, where not its middle - the part of a restore
+    the run is sure to write, as the rest may be right already."""
     name: str
     cls: str
     span: tuple[int, int]
@@ -264,6 +295,7 @@ class Part:
     window: str | None = None
     quick: tuple[str, ...] = ()
     optional: bool = False
+    at: tuple[int, int] | None = None
 
 
 def padded(size: int) -> int:
@@ -313,35 +345,39 @@ def wifi_sector() -> tuple[int, bytes]:
     return images.RECORD_AT + run_record.SIZE, helper_protocol.wifi_sector(*public_dump.HOME_WIFI)
 
 
-def link_parts(name: str, link: images.Link, end: int, wifi: bool = True, pin: bool = False) -> list[Part]:
+def link_parts(name: str, link: images.Link, end: int, wifi: bool = True, pin: bool = False,
+               pin_parameters: bool = False, body: bool = True) -> list[Part]:
     """A move of the installer to `link` (helper.link_plan): its Wi-Fi
     sector - `wifi`: cut, as it is written; else left as it is, the same
     (the helper writes only what is not right yet) - then where `pin` the
     helper's pin of its own link before writing over what is not its own
-    (pin_parts), its first sector cleared, its body, and its first sector,
-    the commit."""
+    (pin_parts; `pin_parameters`, with a parameter copy, as from the high
+    link), its first sector cleared, its body - `body`: cut, as it is
+    written; else the same already, the link Sonoff's updater put there at
+    B2, and left - and its first sector, the commit."""
     plan = helper.link_plan(name, link, end, wifi_sector(), "", LAYOUT)
-    parts = plan_parts(plan, {"wifi": ("during",) if wifi else (), "erase": ("erased",), name: ("during",),
-                              f"{name}_head": ("erased", "during")},
+    parts = plan_parts(plan, {"wifi": ("during",) if wifi else (), "erase": ("erased",),
+                              name: ("during",) if body else (), f"{name}_head": ("erased", "during")},
                        {f"{name}_head": ("erased", "during")},
                        {"wifi": "wifi", "erase": "clear", name: "link-body", f"{name}_head": "link-head"},
-                       optional=() if wifi else ("wifi",))
-    return [parts[0], *(pin_parts(name, f"{name}-erase", parameters=False) if pin else []), *parts[1:]]
+                       optional=(*(() if wifi else ("wifi",)), *(() if body else (name,))))
+    return [parts[0], *(pin_parts(name, f"{name}-erase", parameters=pin_parameters) if pin else []), *parts[1:]]
 
 
-def start_parts(name: str, parameters: bool = True) -> list[Part]:
+def start_parts(name: str, parameters: bool = True, maybe: bool = False) -> list[Part]:
     """A boot parameter made live (helper.link_start_plan, and
     sonoff.sonoff_start_plan's alike): the copy the flag does not name -
     `parameters`: cut, as it is written; else the same as the parameter
-    already, and left - then the flag, its first word last, the commit.
-    Which copy is read off the device's flash as the cut is armed
-    (fault_points.chosen_cut)."""
+    already, and left; `maybe`: cut, but on one route written and on
+    another the same already (the copy's history is the route's) - then
+    the flag, its first word last, the commit. Which copy is read off the
+    device's flash as the cut is armed (fault_points.chosen_cut)."""
     plan = helper.link_start_plan(name, b"\xff" * 3 * SECTOR, b"\xff" * SECTOR, "", LAYOUT)
     copy, flag = plan_parts(plan, {"parameters": ("during",) if parameters else (),
                                    "parameter_flag": ("erased", "during", "last")},
                             {"parameter_flag": ("erased", "last")},
                             {"parameters": "parameters", "parameter_flag": "flag"},
-                            optional=() if parameters else ("parameters",))
+                            optional=("parameters",) if maybe or not parameters else ())
     return [dataclasses.replace(copy, span=(LAYOUT.params[0], LAYOUT.params[1] + SECTOR)), flag]
 
 
@@ -357,7 +393,7 @@ def pin_parts(name: str, event: str | None, parameters: bool, optional: bool = F
     if parameters:
         first = LAYOUT.params[0]
         found.insert(0, Part(f"{name}_pin-parameters", "parameters", (first, first + 2 * SECTOR), ("during",),
-                             event=event))
+                             event=event, optional=optional))
     return found
 
 
@@ -460,6 +496,10 @@ def sequences() -> dict[str, tuple[str, list[Part]]]:
     user1_end, user2_end = esp8266_boot.USER1 + images.LINK_MOST, LAYOUT.user2 + images.LINK_MOST
     # The installer as eboot starts it at user1 (L2, X3) runs from its e9 image's sectors alone.
     under_eboot = (esp8266_boot.USER1, esp8266_boot.USER1 + padded(len(sonoff.installer_e9(found))))
+    # What of Sonoff's slot in user1 its installer's user1 link wrote over, past
+    # the app's first sector (L1's first move from user2): what a way back
+    # from the high link surely writes again.
+    over_user1 = (esp8266_boot.USER1 + SECTOR, user1.at + padded(len(user1.data)))
 
     # The installer's pin before W1 or I1 writes over what is not its own: from
     # the high link, which the probe's parameter names with user1 to fall back
@@ -476,16 +516,22 @@ def sequences() -> dict[str, tuple[str, list[Part]]]:
         return [*pin_parts("esphome", "esphome-erase", parameters=link == high.at, optional=link != high.at),
                 *eboot_parts(esphome.esphome_plan(esp, public_dump.HOME_WIFI, settings, link, "", LAYOUT), "esphome")]
 
-    def restore(stock: int, keep: tuple[int, int]) -> list[Part]:
+    def restore(stock: int, keep: tuple[int, int], written: tuple[int, int] | None = None) -> list[Part]:
         """The backup back over everything but `keep` (sonoff.restore_plan): its
-        ranges each a write, only the first - Sonoff's app - cut, half way."""
+        ranges each a write, one cut half way: the first, or where `written`
+        is given, the one holding it - what the run surely writes again, the
+        rest maybe right already (the helper writes only what is not) - cut
+        half way through `written`."""
         parts = plan_parts(sonoff.restore_plan(bytes(backup), keep, stock, "", LAYOUT),
                            {"erase": ("erased",), "sonoff_head": ("erased", "during")},
                            {"sonoff_head": ("erased", "during")},
                            {"erase": "clear", "backup": "backup", "sonoff_head": "app-head"},
-                           optional=("backup",))
-        first = next(index for index, part in enumerate(parts) if part.name == "sonoff-backup")
-        parts[first] = dataclasses.replace(parts[first], kinds=("during",), optional=False)
+                           # Sonoff's app's first sector is cleared first where it is not
+                           # already: by option A, W1 cleared it before it was stopped.
+                           optional=("backup", "erase"))
+        cut = next(index for index, part in enumerate(parts) if part.name == "sonoff-backup"
+                   and (written is None or part.span[0] <= written[0] and written[1] <= part.span[1]))
+        parts[cut] = dataclasses.replace(parts[cut], kinds=("during",), optional=False, at=written)
         return parts
 
     return {
@@ -532,11 +578,41 @@ def sequences() -> dict[str, tuple[str, list[Part]]]:
         "back-user2-under-eboot": ("R1", [*link_parts("user2", user2, user2_end), *start_parts("user2"),
                                           *boot_bin_parts(sonoff.boot_bin_plan(bytes(backup), "", LAYOUT))]),
         "back-sonoff-user1": ("R1", [*restore(esp8266_boot.USER1, (LAYOUT.user2, user2_end)),
-                                     *start_parts("sonoff")]),
+                                     *start_parts("sonoff", maybe=True)]),
         # R1 in one stage (Sonoff's firmware in user2, the installer in user1
         # under eboot): the backup, its parameter, boot.bin last.
         "back-sonoff-user2": ("R1", [*restore(LAYOUT.user2, under_eboot), *start_parts("sonoff"),
                                      *boot_bin_parts(sonoff.boot_bin_plan(bytes(backup), "", LAYOUT))]),
+        # R1 from where a stopped conversion left the installer, under
+        # boot.bin (sonoff.back_stages): sector 0 never written. A move off
+        # Sonoff's slot first - to user2 from user1, to user1 from user2 or
+        # the high link, its Wi-Fi sector the same already, and its body the
+        # link Sonoff's updater put in that slot at B2, only its first
+        # sector cleared and written again; its parameter, as user1's at
+        # L1, the copy there already, only the flag written (seen in prep's
+        # journals) - then the backup from where it runs and its parameter;
+        # from the high link the installer first pins itself, its probe's
+        # parameter falling back to user1 (as W1's from there), which a run
+        # that wrote W1's pin already does not. Sonoff's parameter copy may
+        # be the one there already: written on tasmota>sonoff, not on
+        # stopped-user1>sonoff (prep's journals), so cut where it comes.
+        "back-user2-from-user1": ("R1", [*link_parts("user2", user2, user2_end, wifi=False, body=False),
+                                         *start_parts("user2", parameters=False)]),
+        "back-sonoff-user1-from-high": ("R1", [*pin_parts("sonoff", "sonoff-erase", parameters=True, optional=True),
+                                               *restore(esp8266_boot.USER1, (high.at, images.RECORD_AT),
+                                                        written=over_user1),
+                                               *start_parts("sonoff", maybe=True)]),
+        "back-sonoff-user2-from-user1": ("R1", [*restore(LAYOUT.user2, (esp8266_boot.USER1, user1_end),
+                                                         written=(high.at, found.links_end)),
+                                                *start_parts("sonoff", maybe=True)]),
+        "back-user1-from-high": ("R1", [*link_parts("user1", user1, user1_end, wifi=False, pin=True,
+                                                    pin_parameters=True, body=False), *start_parts("user1")]),
+        "back-user1-from-user2": ("R1", [*link_parts("user1", user1, user1_end, wifi=False, body=False),
+                                         *start_parts("user1", parameters=False)]),
+        # Under eboot, W1 written whole and never restarted: boot.bin back
+        # first, the one brick window, from the high link or from user2.
+        "back-boot-bin-from-high": ("R1", boot_bin_parts(sonoff.boot_bin_plan(bytes(backup), "", LAYOUT))),
+        "back-boot-bin-from-user2": ("R1", boot_bin_parts(sonoff.boot_bin_plan(bytes(backup), "", LAYOUT))),
     }
 
 
@@ -556,7 +632,26 @@ ROUTE_WRITES = {
                         "tasmota-direct-from-high"),
     "unprobed2>tasmota": ("updater-user1", "record-N1", "user2-from-user1", "tasmota-lite-from-user2", "lite-stage"),
     "tasmota2>sonoff": ("tasmota-stage", "back-sonoff-user2"),
+    "stopped-user1>sonoff": ("back-user2-from-user1", "back-sonoff-user1"),
+    "stopped-high>sonoff": ("back-sonoff-user1-from-high",),
+    "written-high>sonoff": ("back-boot-bin-from-high", "back-sonoff-user1-from-high"),
+    "stopped2-user1>sonoff": ("back-sonoff-user2-from-user1",),
+    "stopped2-high>sonoff": ("back-user1-from-high", "back-sonoff-user2-from-user1"),
+    "stopped-user2>sonoff": ("back-sonoff-user1",),
+    "written-user2>sonoff": ("back-boot-bin-from-user2", "back-sonoff-user1"),
+    "stopped2-user2>sonoff": ("back-user1-from-user2", "back-sonoff-user2-from-user1"),
 }
+
+
+# A part one route's run writes and another's finds right already
+# (Part.optional), cut on a later route than its sequence's first, where its
+# write comes (prep's journals): Sonoff's parameter copy after R1's restore
+# from user1 is the one there already on stopped2-user1>sonoff - the copy
+# Sonoff's update left as B2 put the installer in user1, naming Sonoff's
+# firmware in user2 - so only the flag is written; on stopped2-high>sonoff,
+# whose R1 first moved the installer to user1 with a copy of its own, it is
+# written. The walk holds a part cut on a route to be written there.
+CUT_ON = {("back-sonoff-user2-from-user1", "sonoff_start-parameters"): "stopped2-high>sonoff"}
 
 
 def sequence_routes() -> dict[str, str]:
@@ -585,9 +680,10 @@ def writes() -> tuple[dict, ...]:
     whether a routine run has it (`quick`)."""
     found = []
     table = sequences()
-    for key, route in sequence_routes().items():
+    for key, first in sequence_routes().items():
         step, parts = table[key]
         for part in parts:
+            route = CUT_ON.get((key, part.name), first)
             for kind in part.kinds:
                 found.append(dict(id=f"{route}:{step}{part.name}@{kind}:deviceoff-5", route=route, step=step,
                                   fault="deviceoff", arg=5, at=kind, write=part.cls, part=part.name,
@@ -603,7 +699,9 @@ REVIVE_STEPS = {"L2", "W2"}
 # restart begins (the restart's own event), as any timed cut.
 AFTER_COMMIT = {"sonoff>tasmota": {"L1": ("user1-restart", "high-restart"), "W1": ("tasmota-restart",)},
                 "sonoff>esphome": {"I1": ("esphome-restart",)},
-                "tasmota>sonoff": {"R1": ("user2-restart", "sonoff-restart")}}
+                "tasmota>sonoff": {"R1": ("user2-restart", "sonoff-restart")},
+                "stopped-user1>sonoff": {"R1": ("user2-restart", "sonoff-restart")},
+                "stopped2-high>sonoff": {"R1": ("user1-restart", "sonoff-restart")}}
 
 
 def switch_offered(route: str, step: str) -> bool:
@@ -614,6 +712,12 @@ def switch_offered(route: str, step: str) -> bool:
 
 def sid(route: str, step: str, fault: str, arg, at=40) -> str:
     return runner.sid(route, step, fault, arg, at)
+
+
+def after_commit(route: str) -> list[dict]:
+    """`route`'s cuts after each commit (AFTER_COMMIT), as its restart begins."""
+    return [dict(id=sid(route, f"{step}@{event}", "deviceoff", 5), route=route, step=step, fault="deviceoff", arg=5,
+                 at=event) for step, events in AFTER_COMMIT.get(route, {}).items() for event in events]
 
 
 def scenarios(quick: bool = False) -> list[dict]:
@@ -651,10 +755,9 @@ def scenarios(quick: bool = False) -> list[dict]:
         for step in [step for step in steps if step in BAD_IMAGE_STEPS]:
             found.append(dict(id=sid(route, step, "badimage", "once"), route=route, step=step, fault="badimage",
                               arg="once", at=40))
-        for step, events in AFTER_COMMIT.get(route, {}).items():
-            for event in events:
-                found.append(dict(id=sid(route, f"{step}@{event}", "deviceoff", 5), route=route, step=step,
-                                  fault="deviceoff", arg=5, at=event))
+        found += after_commit(route)
+    for route in CUT_ROUTES:
+        found += after_commit(route)
     found += fault_points.end_check_scenarios(DEVICE.family, sid, quick, QUICK_OUTAGES)
     for sc in writes():
         if sc["quick"] or not quick:
@@ -666,14 +769,25 @@ def scenarios(quick: bool = False) -> list[dict]:
             found[-1].pop("quick"), found[-1].pop("sequence")
     found.append(dict(id=sid("sonoff>readout", "start", "none", "unattended"), route="sonoff>readout",
                       step="start", fault="none", arg="unattended", at=40))
+    # A scenario that starts where the installer is up on its own network
+    # names the device: none does today, as stopped-user2's writes are cut on
+    # another route (CUT_ROUTES), so only UNNAMED_ROUTE's below starts there.
+    for sc in found:
+        if start_of(sc["route"]) in NAMED_STARTS:
+            sc["named"] = True
+    # And once as a person's usually is, naming none: it stops, then named converts.
+    found.append(dict(id=sid(UNNAMED_ROUTE, "start", runner.UNNAMED, "stop"), route=UNNAMED_ROUTE, step="start",
+                      fault=runner.UNNAMED, arg="stop", at=40))
     return [sc for sc in found if sc["id"] not in NOT_YET]
 
 
 def part_of(sc: dict) -> tuple[str, Part]:
-    """A write cut's sequence and part."""
+    """A write cut's sequence and part: of the parts its name may name - a
+    restore's ranges are each `sonoff-backup` - the one cut (Part.kinds)."""
     found = next(write for write in writes() if write["route"] == sc["route"] and write["step"] == sc["step"]
                  and write["part"] == sc["part"])
-    return found["sequence"], next(part for part in sequences()[found["sequence"]][1] if part.name == sc["part"])
+    return found["sequence"], next(part for part in sequences()[found["sequence"]][1]
+                                   if part.name == sc["part"] and part.kinds)
 
 
 def point(route: str, step: str, at, fault: str | None = None) -> tuple[list, list]:
@@ -728,7 +842,7 @@ def cut_address(part: Part, kind: str, flash_bytes: bytes) -> int | None:
     (the SDK's flag word). The run's record is in the place not holding the
     latest as its step begins, read off `flash_bytes`; a parameter copy is
     None here, chosen as the cut is armed, at its first byte (cut_of)."""
-    start, end = part.span
+    start, end = part.at or part.span
     if part.cls == "parameters":
         return None
     if part.cls == "record" and len(flash_bytes) == LAYOUT.size:
@@ -927,7 +1041,36 @@ def start_held(instance, sc: dict) -> str | None:
         stock = (results.get("R1") or {}).get("stock_in")
         if stock is not None and stock != f"0x{LAYOUT.user2:x}":
             return f"R1 wrote Sonoff's firmware back into {stock}, not user2"
+    if source in LEFT_BY:
+        read = (results.get("R1") or {}).get("read")
+        found = read and (read.get("loader"), read.get("installer"), read.get("sonoff_into"),
+                          tuple(results["R1"].get("stages") or ()))
+        if found and found not in LEFT_BY[source]:
+            return (f"R1 read the installer at {read.get('installer')} under {read.get('loader')}, Sonoff's firmware "
+                    f"into {read.get('sonoff_into')}, and ran {', '.join(found[3])}: not the layout {source} leaves")
     return None
+
+
+# The layouts R1 reads from where a stopped conversion left the installer
+# (its result's `read` and `stages`), by start: the one the start leaves,
+# and each a stage of R1's own leaves it in for an R1 done again after a cut.
+# Any other is a start that was not what it means (start_held). Where R1
+# found Sonoff's firmware whole and next to start (into_whole_sonoff), it
+# read nothing to judge.
+BOOT_BIN, EBOOT = helper.BOOT_BIN, helper.EBOOT
+TO_USER1, TO_USER2 = f"0x{esp8266_boot.USER1:x}", f"0x{LAYOUT.user2:x}"
+WRITE = (sonoff.RESTORE, sonoff.PARAMETER)
+LEFT_BY = {
+    "stopped-user1": ((BOOT_BIN, "user1", TO_USER1, (sonoff.MOVE_USER2, *WRITE)), (BOOT_BIN, "user2", TO_USER1, WRITE)),
+    "stopped-high": ((BOOT_BIN, "high", TO_USER1, WRITE),),
+    "stopped-user2": ((BOOT_BIN, "user2", TO_USER1, WRITE),),
+    "stopped2-user1": ((BOOT_BIN, "user1", TO_USER2, WRITE),),
+    "stopped2-high": ((BOOT_BIN, "high", TO_USER2, (sonoff.MOVE_USER1, *WRITE)), (BOOT_BIN, "user1", TO_USER2, WRITE)),
+    "stopped2-user2": ((BOOT_BIN, "user2", TO_USER2, (sonoff.MOVE_USER1, *WRITE)),
+                       (BOOT_BIN, "user1", TO_USER2, WRITE)),
+    "written-high": ((EBOOT, "high", TO_USER1, (sonoff.BOOT_BIN, *WRITE)), (BOOT_BIN, "high", TO_USER1, WRITE)),
+    "written-user2": ((EBOOT, "user2", TO_USER1, (sonoff.BOOT_BIN, *WRITE)), (BOOT_BIN, "user2", TO_USER1, WRITE)),
+}
 
 
 def backup_whole(instance) -> bool:
@@ -982,8 +1125,24 @@ OWN_WRITES = {
     # leaves the record before it whole (run_record).
     "installer": ((images.RECORD_AT, images.TAIL_END), INSTALLER_WIFI_UNDER_EBOOT),
 }
+# The starts on the installer where a stopped conversion left it, saved
+# (STOPPED) or made live (LIVE), whose firmware is the installer's.
+STOPPED_STARTS = ("stopped-user1", "stopped-high", "stopped-user2", "stopped2-user1", "stopped2-high", "stopped2-user2")
+# The starts whose installer is up on its own network, its Wi-Fi unread: a run
+# unattended begun anew there carries on only where it names the device
+# (--device-mac, source.installer_on_its_network), so prep's run from there
+# does, and any scenario's from there would (the runner's `named`). The one
+# scenario there is UNNAMED_ROUTE's: its first run names none, as a person's
+# usually does, and must stop; its second, named, converts. Until a run
+# gives its installer the Wi-Fi and it joins the home network, it asks DHCP
+# for no name: its network's name is judged as its interim one then (the
+# runner's own_network_start, fault_verdicts.name_problems).
+NAMED_STARTS = {"stopped-user2"}
+UNNAMED_ROUTE = "stopped-user2>sonoff"
+LIVE_STARTS = ("written-high", "written-user2")
 # The firmware a start runs, where its name is not that.
-FIRMWARE_OF = {"unprobed": "sonoff", "sonoff2": "sonoff", "unprobed2": "sonoff", "tasmota2": "tasmota"}
+FIRMWARE_OF = {"unprobed": "sonoff", "sonoff2": "sonoff", "unprobed2": "sonoff", "tasmota2": "tasmota",
+               **{start: "installer" for start in (*STOPPED_STARTS, *LIVE_STARTS)}}
 JOURNAL_LINE = re.compile(r"#(\d+) (erase|program) 0x([0-9a-fA-F]+) (\d+)")
 
 
@@ -1006,7 +1165,7 @@ def walk(route: str, journal: str) -> list[str]:
     written has erased already, as a part written again is another write -
     or of what the firmware the device runs then writes of its own
     (OWN_WRITES); and every part that is not optional must have been
-    written. The first change that is none of these is named, with where
+    written, and every part cut on this route (writes(), CUT_ON) too. The first change that is none of these is named, with where
     the walk was: the table is stale there. Empty where it holds."""
     expected = route_parts(route)
     source, target = route.split(">")
@@ -1049,10 +1208,14 @@ def walk(route: str, journal: str) -> list[str]:
             break
         if change == "erase":
             erased.add(address)
-    for index, (step, _, part) in enumerate(expected):
+    cut_here = {(write["sequence"], write["part"]) for write in writes() if write["route"] == route}
+    for index, (step, key, part) in enumerate(expected):
         if index not in seen and not part.optional and not problems:
             problems.append(f"{step} {part.name} (0x{part.span[0]:06x}-0x{part.span[1]:06x}) never written: "
                             "the table lists a write the run does not make")
+        elif index not in seen and part.kinds and (key, part.name) in cut_here and not problems:
+            problems.append(f"{step} {part.name} (0x{part.span[0]:06x}-0x{part.span[1]:06x}) never written, "
+                            "though its cut is on this route: its cut would never come (CUT_ON)")
     return problems
 
 
@@ -1076,26 +1239,82 @@ def walk_problem(route: str) -> str | None:
 # flash, esp8266-emu.sh flash's options): Sonoff's app in user1 or user2, under
 # a boot.bin the probe was or was not run on.
 FRESH = {"sonoff": (), "unprobed": ("--unprobed",), "sonoff2": ("--user2",), "unprobed2": ("--user2", "--unprobed")}
-STARTS = {"tasmota": "prep", "esphome": "prep", "tasmota2": "prep"}
-# What prep runs for each saved start: chains, each from a fresh device taken
-# by the tool to each target in turn, saved as a start where named; every run
-# with no fault, its journal kept and walked. The routes no start needs (from
-# unprobed, unprobed2) are run beside the start whose firmware they end on.
+STARTS = {"tasmota": "prep", "esphome": "prep", "tasmota2": "prep", **{start: "prep" for start in STOPPED_STARTS}}
+# Where a run to Tasmota is stopped (its computer killed, the device saved)
+# to leave the installer where a stopped conversion leaves it (STOPPED), as
+# the Beken suite's `installer` start is made: the point it is stopped at,
+# as fault_points marks it, and the layout it leaves (loader; the
+# installer's link, the slot Sonoff's firmware goes back into).
+STOPPED = {
+    # From Sonoff's firmware in user1: L1 moved the installer into user1 and
+    # its high link's plan begins (boot.bin; user1, user1); or L1 done
+    # (boot.bin; high, user1).
+    "stopped-user1": [{"event": "began", "step": "L1"}, {"event": "phase", "phase": "high-wifi"}],
+    "stopped-high": [{"event": "done", "step": "L1"}],
+    # From `unprobed`, by option A: W1 with lite's body written (boot.bin;
+    # user2, user1). Started again, the installer in user2 can read no Wi-Fi
+    # from Sonoff's settings, whose firmware's key W1 wrote over, and raises
+    # its own network (the suite's start waits for that too, Instance.ready),
+    # where a run begun anew finds it, naming the device (Instance.tool,
+    # source.installer_on_its_network).
+    "stopped-user2": [{"event": "began", "step": "W1"}, {"event": "phase", "phase": "tasmota-tasmota_head"}],
+    # From Sonoff's firmware in user2: L1's high link written, its
+    # parameter not yet (boot.bin; user1, user2); L1 done (boot.bin; high,
+    # user2); by option A, W1's move into user2 done, its restart begun
+    # (boot.bin; user2, user2) - stopped as it restarts, not as lite's plan
+    # begins, whose first write, 0x1000 cleared, a kill may or may not come
+    # before (seen: the way back's move to user1 then erased it once, not
+    # twice).
+    "stopped2-user1": [{"event": "began", "step": "L1"}, {"event": "phase", "phase": "high-high_head"}],
+    "stopped2-high": [{"event": "done", "step": "L1"}],
+    "stopped2-user2": [{"event": "began", "step": "W1"}, {"event": "phase", "phase": "user2-restart"}],
+}
+# The starts made live as each scenario begins (Instance.start), never
+# saved: a run to Tasmota begun anew from a start, stopped once it reaches
+# its point, its computer killed, the installer running on - begun anew,
+# found as any run finds it: a saved run carried on looks for the device
+# where it last was, and a saved device started again may be given another
+# address (seen: its W1 found no installer). Each start, what its run is
+# given, and where it is stopped.
+#
+# W1 written whole and never restarted (eboot; the high link or user2):
+# saved, started again, the device would start what W1 wrote - eboot, its
+# copy's command gone, starts 0x1000 - so the layout lasts only while the
+# installer runs on; made with the restart at W1 never sent
+# (--simulate-lost-restart W1), stopped once W2 begins.
+MADE_LIVE = [{"event": "began", "step": "W2"}]
+LIVE = {"written-high": ("stopped-high", ("--simulate-lost-restart", "W1"), MADE_LIVE),
+        "written-user2": ("unprobed", ("--simulate-lost-restart", "W1"), MADE_LIVE)}
+# What prep runs for each saved start: chains, each from a fresh device -
+# or a start made already, saved or live - taken by the tool to each target
+# in turn, saved as a start where named; every run with no fault, its
+# journal kept and walked, but a run stopped (STOPPED) at its point. The
+# routes no start needs (from unprobed, unprobed2, written-*) are run
+# beside the start they go from or end on.
 PREP = {
     "tasmota": (("sonoff", (("tasmota", "tasmota"), ("sonoff", None))),
-                ("unprobed", (("tasmota", None),)), ("unprobed2", (("tasmota", None),))),
+                ("unprobed", (("tasmota", None),)), ("unprobed2", (("tasmota", None),)),
+                ("written-user2", (("sonoff", None),))),
     "esphome": (("sonoff", (("esphome", "esphome"), ("sonoff", None))), ("unprobed", (("esphome", None),))),
     "tasmota2": (("sonoff2", (("tasmota", "tasmota2"), ("sonoff", None))),),
+    "stopped-user1": (("sonoff", (("tasmota", "stopped-user1"), ("sonoff", None))),),
+    "stopped-high": (("sonoff", (("tasmota", "stopped-high"), ("sonoff", None))), ("written-high", (("sonoff", None),))),
+    "stopped-user2": (("unprobed", (("tasmota", "stopped-user2"), ("sonoff", None))),),
+    "stopped2-user1": (("sonoff2", (("tasmota", "stopped2-user1"), ("sonoff", None))),),
+    "stopped2-high": (("sonoff2", (("tasmota", "stopped2-high"), ("sonoff", None))),),
+    "stopped2-user2": (("unprobed2", (("tasmota", "stopped2-user2"), ("sonoff", None))),),
 }
 
 
 def chain_routes(start: str) -> list[str]:
-    """The routes prep runs for `start`."""
+    """The routes prep runs for `start` whose journals it walks: every run of
+    its chains but one stopped part way (STOPPED)."""
     found = []
     for fresh, steps in PREP[start]:
         source = fresh
         for target, saved_as in steps:
-            found.append(f"{source}>{target}")
+            if saved_as not in STOPPED:
+                found.append(f"{source}>{target}")
             source = saved_as or target
     return found
 
@@ -1108,6 +1327,11 @@ def saved(start: str) -> Path:
     return SAVED / saved_starts.name(start, STATS_DEVICE, flash.otp_mac(CHIP))
 
 
+def base_of(start: str) -> str:
+    """The start a live one (LIVE) is made from; any other, itself."""
+    return LIVE[start][0] if start in LIVE else start
+
+
 def whose() -> str:
     return saved_starts.device(STATS_DEVICE, flash.otp_mac(CHIP))
 
@@ -1117,8 +1341,9 @@ def recipe_of(start: str) -> object:
     pinned Tasmota, this checkout's ESPHome, the installer's pin, the Sonoff
     release and the slot its app is in."""
     pin = images.published(LAYOUT)
+    user2 = start.endswith("2") or start.startswith("stopped2")
     return {"tasmota": latest("tasmota"), "esphome": latest("esphome"), "bridge": pin.version,
-            "sonoff": flash.release(STATS_DEVICE).version, "slot": "user2" if start.endswith("2") else "user1"}
+            "sonoff": flash.release(STATS_DEVICE).version, "slot": "user2" if user2 else "user1"}
 
 
 def start_problem(start: str) -> str | None:
@@ -1139,7 +1364,7 @@ def needed_starts(todo: list[dict]) -> dict[str, str]:
     write cut (one with a `part`) the one whose prep walks its route
     (walked_by): a cut from a fresh device needs no saved start, but its
     table is held to its route's journal all the same (start_problem)."""
-    wanted = {start_of(sc["route"]) for sc in todo} & set(STARTS)
+    wanted = {base_of(start_of(sc["route"])) for sc in todo} & set(STARTS)
     wanted |= {walked_by(sc["route"]) for sc in todo if sc.get("part")} - {None}
     return {start: STARTS[start] for start in sorted(wanted)}
 
@@ -1190,34 +1415,81 @@ def prep(first: int = 1, slot=emulator_cap.holding, crew=None, only: set[str] | 
             for start in wanted:
                 for fresh, steps in PREP[start]:
                     instance.reset(fresh)
-                    if not instance.start("sonoff"):
+                    if not instance.start(fresh):
                         raise SystemExit(f"the device on {fresh} did not come online")
                     source = fresh
                     for target, saved_as in steps:
                         route = f"{source}>{target}"
-                        log = OUT / f"prep-{route.replace('>', '-')}.log"
+                        log = OUT / f"prep-{(saved_as if saved_as in STOPPED else route).replace('>', '-')}.log"
                         journal = instance.state / "flash.journal"
                         before = journal.stat().st_size if journal.exists() else 0
                         instance.before = {fault_verdicts.filed_as(path) for path in instance.all_runs()}
-                        instance.tool(target, log, new=True).wait(timeout=RUN_LIMIT)
-                        if not runner.converted(log):
-                            raise SystemExit(f"the run of {route} did not convert the device with no fault: see {log}")
-                        time.sleep(5)   # the firmware's own first writes, as it starts
-                        with open(journal, "rb") as whole:
-                            whole.seek(before)
-                            journal_of(route).write_bytes(whole.read())
-                        problems = walk(route, journal_of(route).read_text(encoding="utf-8"))
-                        if problems:
-                            raise SystemExit(f"{route}'s write table is stale: {problems[0]} "
-                                             f"(the run's journal: {journal_of(route)})")
-                        print(f"{route}: its journal holds the write table", flush=True)
+                        # A person at the computer, as in a scenario: the run from a start on the
+                        # installer's own network (stopped-user2) asks this computer to join it.
+                        person = runner.Person(instance, {}, log)
+                        with person.silence.helping(person, person.done, say=person.say):
+                            run = instance.tool(target, log, new=True, named=source in NAMED_STARTS)
+                            if saved_as in STOPPED:
+                                stop_at(instance, run, STOPPED[saved_as], log)
+                            else:
+                                run.wait(timeout=RUN_LIMIT)
+                        if saved_as not in STOPPED:
+                            if not runner.converted(log):
+                                raise SystemExit(f"the run of {route} did not convert the device with no fault: "
+                                                 f"see {log}")
+                            time.sleep(5)   # the firmware's own first writes, as it starts
+                            with open(journal, "rb") as whole:
+                                whole.seek(before)
+                                journal_of(route).write_bytes(whole.read())
+                            problems = walk(route, journal_of(route).read_text(encoding="utf-8"))
+                            if problems:
+                                raise SystemExit(f"{route}'s write table is stale: {problems[0]} "
+                                                 f"(the run's journal: {journal_of(route)})")
+                            print(f"{route}: its journal holds the write table", flush=True)
                         if saved_as:
                             instance.starts.starting()
                             runner.save(instance, saved_as)
-                            instance.start(target)
+                            if not instance.start(saved_as):
+                                raise SystemExit(f"the device saved as {saved_as} did not come up on "
+                                                 f"{FIRMWARE_OF.get(saved_as, saved_as)}")
                         source = saved_as or target
         finally:
             emulator_harness.cleaned_up(print, instance.finish)
+
+
+def stop_at(instance, run, marks: list, log: Path) -> None:
+    """The run `run` stopped once it reaches `marks` (the runner's at_point):
+    its computer killed, as the Beken suite's prep stops its run on the
+    installer, the device left as the run left it. SystemExit where the run
+    ends or goes past them first: the start is not what it is meant to be."""
+    reached = runner.at_point(instance, marks, [], run, time.time())
+    emulator_harness.answered("kill", instance.computer)
+    run.wait(timeout=60)
+    if reached != "reached":
+        raise SystemExit(f"the run never reached {fault_points.describe(marks)}, where it is stopped: see {log}")
+
+
+def serial_size(instance) -> int:
+    """How long the device's serial output is now, 0 where there is none."""
+    try:
+        return (instance.state / "serial.log").stat().st_size
+    except OSError:
+        return 0
+
+
+def serial_since(instance, at: int) -> bytes:
+    """The device's serial output from `at` on, empty where there is none."""
+    try:
+        with open(instance.state / "serial.log", "rb") as serial:
+            serial.seek(at)
+            return serial.read()
+    except OSError:
+        return b""
+
+
+# The installer's own network up, in its serial output (helper_core.c's
+# own_network): where it could not join the home Wi-Fi.
+OWN_NETWORK_UP = re.compile(rb"AP ready")
 
 
 # -- the device ------------------------------------------------------------------
@@ -1231,15 +1503,54 @@ class Instance(check.Instance):
     def __init__(self, n: int, crew=None):
         super().__init__(n, crew)
         self.env[CHIP_SETTING] = str(CHIP)
+        self.serial_from = 0   # where its serial output was as it last started (ready)
 
     def mac(self) -> str | None:
         return flash.otp_mac(CHIP)
 
     def start(self, firmware: str, wait: float = runner.ONLINE_WITHIN) -> bool:
         """The device started and waited for on the firmware a start runs
-        (FIRMWARE_OF: Sonoff's on `unprobed`, `sonoff2`, `unprobed2`), as a
-        route's source names its start."""
+        (FIRMWARE_OF: Sonoff's on `unprobed`, `sonoff2`, `unprobed2`; the
+        installer on a stopped one), as a route's source names its start;
+        a live start (LIVE) then made from it (make_live)."""
+        if firmware in LIVE:
+            return self.start(base_of(firmware), wait) and self.make_live(firmware)
+        self.serial_from = serial_size(self)
         return super().start(FIRMWARE_OF.get(firmware, firmware), wait)
+
+    def ready(self, firmware: str, wait: float = runner.ONLINE_WITHIN) -> bool:
+        """As the runner's, but the installer is ready on its own network
+        too (OWN_NETWORK_UP since this start): one by option A whose Sonoff
+        firmware W1 wrote over can read no Wi-Fi from its settings, as a
+        person's then raises its network, and the run finds it there."""
+        if firmware != "installer":
+            return super().ready(firmware, wait)
+        deadline = time.monotonic() + wait
+        while time.monotonic() < deadline:
+            if self.answering() or OWN_NETWORK_UP.search(serial_since(self, self.serial_from)):
+                return True
+            time.sleep(3)
+        return False
+
+    def make_live(self, start: str) -> bool:
+        """The live start `start` (LIVE) made from the device on the start it
+        is made from: a run to Tasmota begun anew, given what LIVE gives it,
+        its computer killed once it reaches LIVE's point, the installer
+        running on. That run is none of the scenario's (before). Whether it
+        got there."""
+        _, given, marks = LIVE[start]
+        log = self.state / f"{start}.log"
+        run = self.tool("tasmota", log, new=True, more=given)
+        reached = runner.at_point(self, marks, [], run, time.time())
+        emulator_harness.answered("kill", self.computer)
+        run.wait(timeout=60)
+        self.before = {fault_verdicts.filed_as(path) for path in self.all_runs()}
+        return reached == "reached"
+
+    def reset(self, start: str) -> None:
+        """As check.Instance's, a live start (LIVE) reset to the start it is
+        made from, as each scenario on it begins (start then makes it)."""
+        super().reset(base_of(start))
 
     def place(self, start: str, dry: bool = False) -> None:
         if start in self.FRESH:

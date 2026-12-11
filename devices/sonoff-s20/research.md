@@ -210,6 +210,37 @@ suite's first scenarios showed, each once:
   found it back on Sonoff's firmware at N1 and sent the installer again,
   whole, and converted the device, on the way to Tasmota and to ESPHome.
 
+On 10 December 2026, with the routes from the installer and from a Tasmota
+without its template built, and the way back from wherever a stopped
+conversion leaves the installer, test machines showed, each once:
+
+- **A run stopped and begun anew** (cancel-new, cancel-switch, from Sonoff's
+  firmware and from `unprobed`): every one passed. Stopped at L1 or W1 or
+  I1, the run begun anew found the installer (`installer` source), its
+  backup kept already (B4), and L1 found where the installer was before it
+  wrote; stopped at W2 or F4, it found Tasmota without the device's
+  template and went on by W2 and F4 alone; switched to the other firmware
+  at L1, W1 or I1, it went there from the installer.
+- **Where a stopped run leaves the installer**: saved and started again,
+  each came up where the run left it, and its way back's journal held the
+  table. The way back's moves found the link Sonoff's updater put in that
+  slot at B2 whole already, so only its first sector was cleared and
+  written again; Sonoff's parameter copy was written on one way back and
+  the same already on another; from user1 into user2 the range below
+  Sonoff's app was the backup's already, so the cut is in the high link
+  the stopped run wrote. By option A, W1 part written and the device
+  switched off and on, the installer in user2 raised its own network - it
+  could read no Wi-Fi from Sonoff's settings, whose firmware's key W1 wrote
+  over - where a run begun anew did not look for it then: it found no
+  device, and took it for one on Sonoff's firmware. It now looks there.
+- **The way back's write cuts**: from user1 into user1 (a move to user2
+  first), from the high link into user1 and into user2 (a move to user1
+  first), from user1 into user2 and from user2 into user2 - each cut at
+  a commit, a body, a pin, and after a commit, passed: none bricked the
+  device. W1 written whole and never restarted, boot.bin's first bytes cut
+  as they went back over eboot left nothing that starts: the one window,
+  EXPECTED-BRICK.
+
 **An upload left open holds Tasmota's web server.** Stopped by Ctrl-C as
 Tasmota took the installer at L2, a run begun anew at once found nothing
 for its 45 s of looking (twice, 10 December 2026: `tasmota>sonoff:L2:cancel-new`
@@ -399,6 +430,20 @@ online at the local stub, the tool run unattended:
   send too: a Tasmota switched on just before the run, or back from a power
   cut, answers some 4 s after it starts, before its quick-power-cycle erase
   at 8 s, inside where the installer is staged.
+- **What Tasmota checks of the installer it is uploaded** (Tasmota 16.0.0,
+  core 2.7.8; the fault suite, 11 December 2026): nothing of its bytes. Its
+  upload page (`HandleUploadLoop`) checks the first byte and the flash size
+  in the header, and calls no `Update.setMD5`; eboot copies the staged
+  image without a check. A packet changed on its way, its checksum made
+  good, was taken whole (`UPL: Successful`), and the installer eboot
+  started restarted by its watchdog over and over, answering nothing. Its
+  update from a URL (`OtaUrl`, `Upgrade 1`, the core's ESP8266HTTPUpdate)
+  checks an `x-MD5` header the server sends, before eboot's copy is armed:
+  on a mismatch `Update.end` fails, nothing is copied, and Tasmota runs on
+  (read from the sources, not tried yet).
+- **Sonoff's SDK parameters** (B2's flash journal in the emulator): the
+  updater's SDK writes its copy as one program of 1180 bytes from the
+  copy's first byte, not the whole sector, then the flag's.
 - **Power cuts on the way back from Tasmota** (each `cut-at` armed as the
   phase it names began, the tool then run again without `--new`): in the
   installer's user2 link (`program:0x90000`), the run carries on under eboot

@@ -2111,7 +2111,9 @@ Until sector 0, boot.bin still starts the app the parameters name, whatever
 is half written at 0x1000: it checks only the image it starts.
 
 The fault suite cuts each write a conversion makes in the same way, each
-sequence of writes once, on the first route that makes it
+sequence of writes once, on the first route that makes it - a write one
+route's run makes and another's finds right already on a route that makes
+it (`CUT_ON`), which the walk holds it to
 ([testing.md](testing.md#the-esp8266-fault-suite)): the table below is its
 own, each row a part and its scenario (`ROUTE:STEP<part>`, each kind of cut
 one scenario: `@erased`, `@during`, `@last`). Its addresses come from the
@@ -2213,6 +2215,32 @@ run yet" has not been run.
 |  | sonoff_start-parameters (during) | not run yet | `tasmota2>sonoff:R1sonoff_start-parameters` |
 |  | sonoff_start-parameter_flag (erased, during, last) | not run yet | `tasmota2>sonoff:R1sonoff_start-parameter_flag` |
 |  | boot_bin-boot_bin (erased, during, last), in the sector 0 from its erase to its first bytes window | not run yet | `tasmota2>sonoff:R1boot_bin-boot_bin` |
+| back to Sonoff's from a stopped L1, the installer in user1: to user2 first, under boot.bin | user2-erase (erased) | not run yet | `stopped-user1>sonoff:R1user2-erase` |
+|  | user2-user2_head (erased, during) | not run yet | `stopped-user1>sonoff:R1user2-user2_head` |
+|  | user2_start-parameter_flag (erased, during, last) | not run yet | `stopped-user1>sonoff:R1user2_start-parameter_flag` |
+| back to Sonoff's in user1 from the high link, under boot.bin: the pin, the backup, its parameter | sonoff_pin-parameters (during) | not run yet | `stopped-high>sonoff:R1sonoff_pin-parameters` |
+|  | sonoff_pin-flag (erased, last) | not run yet | `stopped-high>sonoff:R1sonoff_pin-flag` |
+|  | sonoff-erase (erased) | not run yet | `stopped-high>sonoff:R1sonoff-erase` |
+|  | sonoff-backup (during) | not run yet | `stopped-high>sonoff:R1sonoff-backup` |
+|  | sonoff-sonoff_head (erased, during) | not run yet | `stopped-high>sonoff:R1sonoff-sonoff_head` |
+|  | sonoff_start-parameters (during) | not run yet | `stopped-high>sonoff:R1sonoff_start-parameters` |
+|  | sonoff_start-parameter_flag (erased, during, last) | not run yet | `stopped-high>sonoff:R1sonoff_start-parameter_flag` |
+| back to Sonoff's in user2 from user1, under boot.bin: the backup, its parameter | sonoff-erase (erased) | not run yet | `stopped2-user1>sonoff:R1sonoff-erase` |
+|  | sonoff-backup (during) | not run yet | `stopped2-user1>sonoff:R1sonoff-backup` |
+|  | sonoff-sonoff_head (erased, during) | not run yet | `stopped2-user1>sonoff:R1sonoff-sonoff_head` |
+|  | sonoff_start-parameter_flag (erased, during, last) | not run yet | `stopped2-user1>sonoff:R1sonoff_start-parameter_flag` |
+| back to Sonoff's in user2 from the high link: to user1 first, the pin, under boot.bin | user1_pin-parameters (during) | not run yet | `stopped2-high>sonoff:R1user1_pin-parameters` |
+|  | user1_pin-flag (erased, last) | not run yet | `stopped2-high>sonoff:R1user1_pin-flag` |
+|  | user1-erase (erased) | not run yet | `stopped2-high>sonoff:R1user1-erase` |
+|  | user1-user1_head (erased, during) | not run yet | `stopped2-high>sonoff:R1user1-user1_head` |
+|  | user1_start-parameters (during) | not run yet | `stopped2-high>sonoff:R1user1_start-parameters` |
+|  | user1_start-parameter_flag (erased, during, last) | not run yet | `stopped2-high>sonoff:R1user1_start-parameter_flag` |
+|  | sonoff_start-parameters (during), Sonoff's parameter after the backup: written here, the copy already right on `stopped2-user1>sonoff` (its journal: the flag alone) | not run yet | `stopped2-high>sonoff:R1sonoff_start-parameters` |
+| back to Sonoff's in user2 from user2: to user1 first, under boot.bin | user1-erase (erased) | not run yet | `stopped2-user2>sonoff:R1user1-erase` |
+|  | user1-user1_head (erased, during) | not run yet | `stopped2-user2>sonoff:R1user1-user1_head` |
+|  | user1_start-parameter_flag (erased, during, last) | not run yet | `stopped2-user2>sonoff:R1user1_start-parameter_flag` |
+| back from W1 written and never restarted, the installer at the high link: boot.bin first | boot_bin-boot_bin (erased, during, last), in the sector 0 from its erase to its first bytes window | not run yet | `written-high>sonoff:R1boot_bin-boot_bin` |
+| back from W1 written and never restarted, the installer in user2: boot.bin first | boot_bin-boot_bin (erased, during, last), in the sector 0 from its erase to its first bytes window | not run yet | `written-user2>sonoff:R1boot_bin-boot_bin` |
 
 ### Back to Sonoff's firmware from where a stopped run left the installer (ESP8266)
 

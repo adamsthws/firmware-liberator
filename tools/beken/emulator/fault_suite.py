@@ -225,6 +225,9 @@ def suite_of(instance) -> object:
         CHECK_WAYS      its check (check_way)
         AGAIN_AT        a double's second moment at a step that moves no
                         data, by (route, step, arg) (second_cut)
+        sent_again(instance, sc, runs)
+                        whether a bad image's run sent it again
+                        (bad_image_scenario)
         start_held(instance, sc)
                         why a scenario's start was not what its route means,
                         once its runs are done (NOT-FIRED), or None
@@ -759,6 +762,10 @@ class Instance:
         self.before: set[Path] = set()   # runs the starting device came with, not this scenario's
         self._mac: str | None = None     # its MAC, once read (mac)
         self.start_failed: str | None = None   # why the last start() could not bring the device up
+        # Whether its runs name the device (--device-mac): a scenario's that says so (run_scenario).
+        self.named = False
+        # Whether its scenario's start is the installer up on its own network (the suite's NAMED_STARTS).
+        self.own_network_start = False
         self.env = {key: value for key, value in os.environ.items() if key != "AUTOFLASH_BEKEN_EMU_NETWORK"}
         self.env["AUTOFLASH_BEKEN_EMU_COMPUTER"] = self.computer
         self.starts = self.new_starts()
@@ -846,10 +853,12 @@ class Instance:
         networks it put out, kept in `notes`, as every suite judges them at a
         scenario's end (fault_verdicts.names_judged): at the end `target`'s,
         and where one of this scenario's runs went through the installer, as
-        the run recorded its route, by its interim name too."""
+        the run recorded its route, by its interim name too: by its network's,
+        on a start whose installer is up on its own network, its Wi-Fi unread
+        (own_network_start), which never asks DHCP."""
         return fault_verdicts.names_judged({} if notes is None else notes, self.mac(), self.kind,
                                            self.dhcp_names(), self.networks(), target,
-                                           [log.parent for log in self.runs()])
+                                           [log.parent for log in self.runs()], self.own_network_start)
 
     def lease(self) -> str | None:
         """The device's address: its lease, or - released while it goes on
@@ -1000,13 +1009,24 @@ class Instance:
         return found.get("armed") or f"error: {found.get('error') or found['state']}"
 
     def tool(self, target: str, log: Path, new: bool = False, more: tuple[str, ...] = (),
-             api: bool = False, firmware: bool = True) -> subprocess.Popen:
+             api: bool = False, firmware: bool = True, named: bool | None = None) -> subprocess.Popen:
         """A run of the tool to `target`, or a readout (target "readout"), on a
         terminal of its own as a person's (tools/repo/unattended_run.py): the
         screen it ends on is printed after it, for FAIL-SCREEN. A readout is
         kept unsent (--no-api), for readout_problems to judge; with `api`, sent
         to the API beside the emulator, for api_problems to judge. One carried
-        on elsewhere (`firmware` false) is not given the firmware."""
+        on elsewhere (`firmware` false) is not given the firmware. A run
+        `named` (the instance's `named` where not given) names the device it
+        is for (--device-mac), as a person's unattended run must to carry on
+        from the installer up on its own network
+        (source.installer_on_its_network); others name none, as a person's
+        usually does. A readout never does: it takes no --device-mac."""
+        named = self.named if named is None else named
+        if named and target != "readout":
+            mac = self.mac()
+            if not mac:
+                raise RuntimeError(f"{self.device}'s MAC is unread, so a run cannot name it")
+            more = (*more, "--device-mac", mac)
         args = ([*([] if api else ["--no-api"]), "computer", "tools/repo/unattended_run.py", "--command",
                  "readout", "--", "--env-file", "captures/tool.env"] + (["--new"] if new else [])
                 if target == "readout" else
@@ -1778,6 +1798,8 @@ def run_scenario(instance: Instance, sc: dict) -> dict:
     memory = MemoryWatch()
     memory.start()
     instance.reset(suite.start_of(sc["route"]))
+    instance.named = bool(sc.get("named"))
+    instance.own_network_start = suite.start_of(sc["route"]) in getattr(suite, "NAMED_STARTS", ())
     instance.account(sc, folder)
     if not instance.start(source):
         notes["memory"] = memory.note()
@@ -1812,6 +1834,8 @@ def run_scenario(instance: Instance, sc: dict) -> dict:
                 outcome = own_build_scenario(instance, log, notes)
             elif sc["fault"] == STALE:
                 outcome = stale_scenario(instance, sc, target, log, notes)
+            elif sc["fault"] == UNNAMED:
+                outcome = unnamed_scenario(instance, target, log, notes)
             else:
                 outcome = step_scenario(instance, sc, target, log, notes)
             # The route the runs went: another firmware's, where the person switched to
@@ -1968,6 +1992,42 @@ def apply_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: 
     return dict(verdict="PASS" if converted(log) else "FAIL", runs=runs)
 
 
+# A run unattended begun anew on a device left on this tool's installer, up on
+# its own network, that names no device (unnamed_scenario).
+UNNAMED = "unnamed"
+# What it says as it stops (source.UNNAMED_INSTALLER), as the screen may wrap it.
+UNNAMED_STOP = re.compile(r"this\s+run\s+may\s+be\s+for\s+another\s+device")
+
+
+def unnamed_scenario(instance: Instance, target: str, log: Path, notes: dict) -> dict:
+    """A run unattended begun anew on a device left on this tool's
+    installer, up on its own network, naming no device (--device-mac), as a
+    person's usually names none: it must stop, no run filed under the
+    device's own folder (one that never knew its device is filed as
+    unidentified), saying the run may be for another device (FAIL-NOT-STOPPED) -
+    and the run then named, as that stop says, convert it (a plain FAIL)."""
+    finish(instance.tool(target, log, new=True, named=False), instance)
+    clean = re.sub(r"\x1b\[[0-9;]*m", "", log.read_text(encoding="utf-8", errors="replace"))
+    notes["stopped_unnamed"] = bool(UNNAMED_STOP.search(clean))
+    # Under the device's own folder: a run that never knew its device files itself as unidentified.
+    folder = str(instance.mac() or "").replace(":", "-")
+    notes["filed_unnamed"] = len([path for path in instance.runs() if folder and folder in path.parts])
+    if not notes["stopped_unnamed"] or notes["filed_unnamed"]:
+        return dict(verdict="FAIL-NOT-STOPPED", runs=1)
+    finish(instance.tool(target, log, new=True, named=True), instance)
+    return dict(verdict="PASS" if converted(log) else "FAIL", runs=2)
+
+
+def sent_again(instance: Instance, sc: dict, runs: int) -> bool:
+    """Whether a bad image's runs sent it again (bad_image_scenario): found
+    not installed and sent again (errors.GoBack, its "again" event); at B2,
+    the installer sent again from where the run waits for it, back on
+    Sonoff's firmware (installer.resend_if_gone_back), which the run says."""
+    again = [item for item in instance.all_events() if item["event"] == "again" and item.get("step") == sc["step"]]
+    return bool(again) or (sc["step"] == "B2" and any(INSTALLER_AGAIN in text.lower()
+                                                      for text in instance.run_texts()))
+
+
 # A double's second moment at a step that moves no data, by (route, step,
 # arg): none here, as no Beken step a double is tried at is still.
 AGAIN_AT: dict[tuple[str, str, str], dict] = {}
@@ -1987,15 +2047,12 @@ def bad_image_scenario(instance: Instance, sc: dict, target: str, log: Path, not
         recover(instance, target, notes)
         finish(instance.tool(target, log, more=spoil), instance)
         runs += 1
-    # The image found not installed, and sent again (errors.GoBack, output.EVENTS);
-    # at B2, the installer sent again from where the run waits for it, back on
-    # Sonoff's firmware (installer.resend_if_gone_back), which the run says.
-    again = [item for item in instance.all_events() if item["event"] == "again" and item.get("step") == sc["step"]]
-    notes["sent_again"] = bool(again) or (sc["step"] == "B2" and any(
-        INSTALLER_AGAIN in text.lower() for text in instance.run_texts()))
+    # Sent again, as the suite tells it was (sent_again).
+    notes["sent_again"] = suite_of(instance).sent_again(instance, sc, runs)
     ok = converted(log) and notes["sent_again"]
     if sc["arg"] == "restart":
         # Converted by the run that restarted the device, not by a person's run after.
+        again = [item for item in instance.all_events() if item["event"] == "again" and item.get("step") == sc["step"]]
         notes["restarted"] = any(item.get("restarted") for item in again)
         ok = ok and notes["restarted"] and runs == 1
     return dict(verdict="PASS" if ok else "FAIL", runs=runs)

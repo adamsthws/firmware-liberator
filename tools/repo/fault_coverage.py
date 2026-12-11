@@ -67,6 +67,8 @@ NOT_EVERYWHERE: dict[str, tuple[tuple[str, ...], str]] = {
     "ownbuild-replaced": (("conversion",), "a build of its own, an ESPHome builder's, which the tool leaves be "
                                            f"unless told to replace it: {FIRST_STAGE}, whosever the build"),
     **{f"stale-{status}": (("conversion",), STALE) for status in ("complete", "running")},
+    "unnamed-stop": (("conversion",), "a run naming no device (--device-mac) begun anew where a conversion left "
+                                      "the installer up on its own network: a readout carries no conversion on"),
 }
 
 # A cell a situation cannot be tried in though the others it is for can, and
@@ -116,6 +118,10 @@ NOT_YET: dict[str, tuple[Cell, ...]] = {
     # An ESP8266's record outlasts the way back (restore_ranges keeps it), so a
     # later run's installer finds it, as a Beken device's: fw-liberator-yvi.
     **{f"stale-{status}": (("conversion", "esp8266"),) for status in ("complete", "running")},
+    # A run naming no device where the installer is up on its own network: only
+    # the ESP8266 suite keeps a start that leaves it so (stopped-user2), the
+    # others' to come: fw-liberator-q46.
+    "unnamed-stop": (("conversion", "espressif"), ("conversion", "beken")),
     # Faults inside an ESP8266's readout, and its endings: fw-liberator-5z2.
     **{situation: (("readout", "esp8266"),)
        for situation in ("badimage-once", "cancel-continue", "cancel-new", "corrupt-once", "crash", "ctrlc-apart",

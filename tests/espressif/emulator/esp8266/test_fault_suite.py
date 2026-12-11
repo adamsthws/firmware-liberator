@@ -88,6 +88,49 @@ class RouteTests(unittest.TestCase):
         self.assertNotIn("X3", found, "ESPHome on an ESP8266 takes a spoilt installer")
 
 
+class BadImageJudgedTests(unittest.TestCase):
+    """A bad image at the installer's writes, judged by the runner through
+    this suite's sent_again: the installer refuses the spoilt block and the
+    run's own Helper.write sends it again, telling no "again" event."""
+
+    REFUSED = (b"I (14530) autoflash_bridge: pinned 0xad000 as the next start\n"
+               b"W (14549) autoflash_bridge: The bytes arrived as " + b"c4" * 32 + b", not " + b"30" * 32
+               + b". Nothing was written.\n\nI (16582) autoflash_bridge: writing 0x2000+0x1000\n")
+
+    def verdict(self, step, serial, runs_needed=1, events=()):
+        class Device:
+            pass
+        Device.suite = suite
+        sc = {"id": "x", "route": "sonoff>tasmota", "step": step, "fault": "badimage", "arg": "once", "at": 40}
+        conversions = iter([False] * (runs_needed - 1) + [True] * 10)
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "serial.log").write_bytes(b"early lines\n" + serial)
+            instance = Device()
+            instance.state, instance.serial_from = Path(tmp), len(b"early lines\n")
+            instance.tool = lambda *a, **k: None
+            instance.all_events = lambda: list(events)
+            instance.run_texts = lambda: ["    The image is spoilt, as asked (--simulate-bad-image W1)"]
+            with mock.patch.object(runner, "finish"), mock.patch.object(runner, "recover"), \
+                    mock.patch.object(runner, "converted", side_effect=lambda log: next(conversions)):
+                notes = {}
+                return runner.bad_image_scenario(instance, sc, "tasmota", Path(tmp, "tool.log"), notes)["verdict"]
+
+    def test_the_installers_refusal_and_the_run_converting_is_sent_again(self):
+        # Seen at each of W1, I1 and R1: one refusal, the same address written
+        # next, converted in that run - FAIL by the Beken rule alone.
+        for step in suite.helper.SPOILT_WRITES:
+            with self.subTest(step):
+                self.assertEqual(self.verdict(step, self.REFUSED), "PASS")
+
+    def test_no_refusal_since_it_started_or_another_run_needed_is_not(self):
+        self.assertEqual(self.verdict("W1", b"I (16582) autoflash_bridge: writing 0x2000+0x1000\n"), "FAIL")
+        self.assertEqual(self.verdict("W1", self.REFUSED, runs_needed=2), "FAIL")
+
+    def test_at_b2_it_is_judged_as_the_beken_suite_judges_it(self):
+        self.assertEqual(self.verdict("B2", self.REFUSED), "FAIL")
+        self.assertEqual(self.verdict("B2", b"", events=[{"event": "again", "step": "B2"}]), "PASS")
+
+
 class DoubleStillTests(unittest.TestCase):
     """A double at a step that moves no data (STILL_STEPS, STILL_ON): its
     second at its own next work (AGAIN_AT), or not tried (DOUBLE_NOT_AT)."""
@@ -190,7 +233,7 @@ class ScenarioTests(unittest.TestCase):
             for step, events in steps.items():
                 for event in events:
                     with self.subTest(route=route, event=event):
-                        self.assertIn(step, suite.ROUTES[route])
+                        self.assertIn(step, {**suite.ROUTES, **suite.CUT_ROUTES}[route])
                         self.assertRegex(event, r"-restart$")
                         self.assertIn(event.removesuffix("-restart"), made[step])
 
@@ -210,10 +253,15 @@ class WriteTableTests(unittest.TestCase):
             self.assertIn(plan, names)
 
     def test_each_sequence_is_cut_on_one_route_and_every_one_is_cut(self):
+        # Each part on its sequence's one route, but where it is cut on a
+        # route that writes it (CUT_ON).
         cut = {}
         for sc in writes_of():
             if sc["arg"] == 5:
-                sequence, _ = suite.part_of(sc)
+                sequence, part = suite.part_of(sc)
+                if (sequence, part.name) in suite.CUT_ON:
+                    self.assertEqual(sc["route"], suite.CUT_ON[(sequence, part.name)])
+                    continue
                 cut.setdefault(sequence, set()).add(sc["route"])
         self.assertTrue(all(len(found) == 1 for found in cut.values()), cut)
         self.assertEqual(set(cut), {key for key, (_, parts) in suite.sequences().items()
@@ -261,7 +309,8 @@ class WriteTableTests(unittest.TestCase):
                         self.assertLessEqual({"erased", "during"}, set(part.kinds))
                     if part.cls == suite.SECTOR0:
                         self.assertEqual(part.kinds, ("erased", "during", "last"))
-                    if part.cls in ("link-body", "app-body", "settings", "updater-body", "stage"):
+                    if part.cls in ("link-body", "app-body", "settings", "updater-body", "stage") and \
+                            not (part.optional and not part.kinds):   # a body the same already: left
                         self.assertEqual(part.kinds, ("during",))
 
     def test_the_table_is_the_emulated_devices_whatever_esp8266_kind_it_is(self):
@@ -300,10 +349,12 @@ class WriteTableTests(unittest.TestCase):
 def made_up_journal(route, leave_out=None, add=None):
     """A journal as a fault-free run of `route` would leave it, by the table:
     each sector of each part erased and written, its first part's sector last
-    where it is a commit; a part left out, or a change added after it."""
+    where it is a commit; a part left out, or a change added after it. A
+    part that may not come is left out but where it is cut on the route."""
     lines, number = [], 0
-    for _, _, part in suite.route_parts(route):
-        if part.name == leave_out or part.optional:
+    cut_here = {(sc["sequence"], sc["part"]) for sc in suite.writes() if sc["route"] == route}
+    for _, key, part in suite.route_parts(route):
+        if part.name == leave_out or part.optional and not (part.kinds and (key, part.name) in cut_here):
             continue
         for at in range(part.span[0], part.span[1], SECTOR):
             for change, length in (("erase", SECTOR), ("program", 64)):
@@ -342,6 +393,27 @@ class WalkTests(unittest.TestCase):
         self.assertEqual(len(found), 1)
         self.assertTrue(found[0].startswith("W1 tasmota-settings (0x0fb000-0x0fc000) never written"), found)
 
+    def test_a_part_cut_on_a_route_its_run_never_writes_is_named(self):
+        # Sonoff's parameter copy after R1's restore from user1 is right
+        # already on stopped2-user1>sonoff (its prep's journal: the flag
+        # alone), so its cut there never came: it is cut where it is written.
+        ids = {sc["id"] for sc in writes_of()}
+        self.assertIn("stopped2-high>sonoff:R1sonoff_start-parameters@during:deviceoff-5", ids)
+        self.assertNotIn("stopped2-user1>sonoff:R1sonoff_start-parameters@during:deviceoff-5", ids)
+        route = "stopped2-high>sonoff"
+        found = suite.walk(route, made_up_journal(route, leave_out="sonoff_start-parameters"))
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("sonoff_start-parameters", found[0])
+        self.assertIn("its cut is on this route", found[0])
+        with mock.patch.dict(suite.CUT_ON, clear=True):
+            suite.writes.cache_clear()
+            try:
+                route = "stopped2-user1>sonoff"
+                found = suite.walk(route, made_up_journal(route, leave_out="sonoff_start-parameters"))
+            finally:
+                suite.writes.cache_clear()
+        self.assertTrue(found and "its cut is on this route" in found[0], found)
+
     def test_a_sector_written_twice_by_two_parts_is_two_writes(self):
         # The SDK's flag at B2, then the installer's pin of it: one sector, two parts.
         journal = made_up_journal("sonoff>tasmota", leave_out="start_pin-flag")
@@ -375,6 +447,17 @@ class CutTests(unittest.TestCase):
             if flash:
                 Path(tmp, "flash.bin").write_bytes(flash)
             return sc, suite.cut_of(Device(tmp), sc)
+
+    def test_a_restore_is_cut_in_the_range_the_run_surely_writes_again(self):
+        # From user1 into user2, the range below Sonoff's app is the backup's
+        # already (seen: a cut there never came): the high link the stopped
+        # run wrote is cut instead, though every range is a `sonoff-backup`.
+        sc, cut = self.cut("stopped2-user1>sonoff:R1sonoff-backup@during:deviceoff-5")
+        high = suite.build().links[images.HIGH]
+        address = int(cut["cut"].split(":")[1], 16)
+        self.assertTrue(high.at <= address < suite.build().links_end, hex(address))
+        _, part = suite.part_of(sc)
+        self.assertEqual((part.kinds, part.optional), (("during",), False))
 
     def test_a_write_with_an_event_is_cut_at_its_first_change_after_it(self):
         sc, cut = self.cut("sonoff>tasmota:L1high-high_head@erased:deviceoff-5")
@@ -557,6 +640,20 @@ class BrickedTests(unittest.TestCase):
         self.assertFalse(self.bricked(b"2nd boot version : 1.7(5d6f877)\n" + misstart))
 
 
+class ListsTests(unittest.TestCase):
+    def test_each_list_counts_as_its_tables_make_it(self):
+        # 8 cancel-switch scenarios came with the route from the installer, 47
+        # write cuts and 4 after commits with the way back from where a stopped
+        # conversion left it, and one run there naming no device.
+        # Less 4 doubles at still steps with no second moment (DOUBLE_NOT_AT),
+        # and F4's readdress (READDRESS_NOT_AT), and the six not yet (NOT_YET:
+        # two of them in a routine run).
+        self.assertEqual((len(suite.scenarios()), len(suite.scenarios(quick=True))), (762, 611))
+        self.assertEqual(len([sc for sc in writes_of() if sc["arg"] == 5]), 186)
+        self.assertEqual(len([sc for sc in writes_of() if sc["route"].split(">")[0] in
+                              (*suite.STOPPED, *suite.LIVE)]), 47)
+
+
 class BackupWholeTests(unittest.TestCase):
     """The runner judges a run's backup by its suite (backup_held): an
     ESP8266's manifest holds the flash's size and SHA-256, no regions."""
@@ -606,6 +703,36 @@ class StartHeldTests(unittest.TestCase):
         self.assertIsNone(self.held("tasmota2>sonoff", {"steps": {"R1": {"result": {"stock_in": "0x81000"}}}}))
         self.assertIn("not user2", self.held("tasmota2>sonoff", {"steps": {"R1": {"result": {"stock_in": "0x1000"}}}}))
 
+    def r1(self, loader, installer, into, stages):
+        return {"steps": {"R1": {"result": {"read": {"loader": loader, "installer": installer, "sonoff_into": into},
+                                            "stages": list(stages)}}}}
+
+    def test_a_stopped_start_is_held_to_the_layout_it_leaves_and_those_r1_leaves_it_in(self):
+        for start, layouts in suite.LEFT_BY.items():
+            for layout in layouts:
+                with self.subTest(start=start, layout=layout):
+                    self.assertIsNone(self.held(f"{start}>sonoff", self.r1(*layout)))
+        boot_bin, back = suite.BOOT_BIN, ("restore", "parameter")
+        self.assertIn("not the layout stopped-user1 leaves",
+                      self.held("stopped-user1>sonoff", self.r1(boot_bin, "high", "0x1000", back)))
+        self.assertIn("not the layout written-high leaves",
+                      self.held("written-high>sonoff", self.r1(suite.EBOOT, "user1", "0x1000", back)))
+        # Sonoff's firmware found whole and next to start: R1 read nothing to judge.
+        self.assertIsNone(self.held("stopped-high>sonoff", {"steps": {"R1": {"result": {"restarted": True}}}}))
+
+    def test_each_stopped_layout_is_one_r1_lists(self):
+        # Held to sonoff.back_stages: each start's first layout is what R1 plans from it.
+        high = suite.build().links[images.HIGH].at
+        links = {"user1": 0x1000, "user2": suite.LAYOUT.user2, "high": high}
+        own = {0x1000: (0x1000, 0x1000 + images.LINK_MOST), suite.LAYOUT.user2: (suite.LAYOUT.user2,
+               suite.LAYOUT.user2 + images.LINK_MOST), high: (high, images.RECORD_AT)}
+        for start, layouts in suite.LEFT_BY.items():
+            for loader, installer, into, stages in layouts:
+                running = links[installer]
+                with self.subTest(start=start, installer=installer):
+                    self.assertEqual(routes.sonoff.back_stages(loader == suite.EBOOT, running, own[running], running,
+                                                               int(into, 16), suite.LAYOUT, high), stages)
+
     def test_a_start_of_sonoffs_own_firmware_has_no_premise(self):
         self.assertIsNone(self.held("sonoff>tasmota", {"inputs": {"esp8266_boot": {"plan": "option-a"}}}))
 
@@ -615,9 +742,34 @@ class StartsTests(unittest.TestCase):
     def test_each_saved_start_is_made_by_prep_and_each_fresh_one_built(self):
         self.assertEqual(set(suite.STARTS.values()), {"prep"})
         self.assertEqual(suite.needed_starts([{"route": route} for route in {**suite.ROUTES, **suite.CUT_ROUTES}]),
-                         {"esphome": "prep", "tasmota": "prep", "tasmota2": "prep"})
-        self.assertEqual(set(suite.FRESH) | set(suite.STARTS),
+                         {start: "prep" for start in ("esphome", "tasmota", "tasmota2", *suite.STOPPED)})
+        self.assertEqual(set(suite.FRESH) | set(suite.STARTS) | set(suite.LIVE),
                          {suite.start_of(route) for route in {**suite.ROUTES, **suite.CUT_ROUTES}})
+
+    def test_a_live_start_needs_the_saved_one_it_is_made_from_and_its_prep_walks_its_route(self):
+        self.assertEqual(suite.needed_starts([{"route": "written-high>sonoff"}]), {"stopped-high": "prep"})
+        self.assertEqual(suite.needed_starts([{"route": "written-user2>sonoff"}]), {}, "made from a fresh one")
+        self.assertEqual(suite.needed_starts(writes_of("written-user2>sonoff")), {"tasmota": "prep"})
+        self.assertEqual(suite.chain_routes("stopped-high"), ["stopped-high>sonoff", "written-high>sonoff"])
+        self.assertEqual(suite.walked_by("written-user2>sonoff"), "tasmota")
+        self.assertEqual({start: suite.base_of(start) for start in suite.LIVE},
+                         {"written-high": "stopped-high", "written-user2": "unprobed"})
+
+    def test_the_installer_on_its_own_network_is_a_saved_start(self):
+        # By option A, W1 part written: saved and started again, its installer
+        # raises its own network, where a run begun anew finds it.
+        self.assertIn("stopped-user2", suite.STOPPED)
+        self.assertNotIn("stopped-user2", suite.LIVE)
+        self.assertEqual(suite.PREP["stopped-user2"][0][0], "unprobed")
+        self.assertEqual(suite.chain_routes("stopped-user2"), ["stopped-user2>sonoff"])
+        self.assertEqual(suite.needed_starts([{"route": "stopped-user2>sonoff"}]), {"stopped-user2": "prep"})
+
+    def test_a_stopped_run_is_never_walked_nor_its_journal_kept(self):
+        # Its route's journal is the whole run's, kept by the start that runs it whole.
+        for start in suite.STOPPED:
+            with self.subTest(start):
+                self.assertNotIn(f"{suite.PREP[start][0][0]}>tasmota", suite.chain_routes(start))
+                self.assertIn(f"{start}>sonoff", suite.chain_routes(start))
 
     def test_a_write_cut_from_a_fresh_device_needs_the_start_whose_prep_walks_its_route(self):
         # Its write table held to its route's journal (start_problem), though it begins from no saved start.
@@ -662,10 +814,30 @@ class StartsTests(unittest.TestCase):
         # converted device is, and NOT-READY though online at the stub.
         instance = suite.Instance(4)
         for start, firmware in (("unprobed", "sonoff"), ("sonoff2", "sonoff"), ("tasmota2", "tasmota"),
-                                ("sonoff", "sonoff")):
+                                ("sonoff", "sonoff"), *((start, "installer") for start in suite.STOPPED)):
             with self.subTest(start), mock.patch.object(check.Instance, "start", return_value=True) as started:
                 instance.start(start)
             self.assertEqual(started.call_args.args[0], firmware)
+
+    def test_only_the_runs_from_the_installer_on_its_own_network_name_the_device(self):
+        # A run unattended carries on from there (stopped-user2) only so
+        # (source.installer_on_its_network); every other runs as a person's
+        # usually does, naming none - and one there too, which must stop.
+        full = suite.scenarios()
+        self.assertEqual({suite.start_of(sc["route"]) for sc in full if sc.get("named")} - suite.NAMED_STARTS,
+                         set())
+        # Each of a named start's would be named: stopped-user2 has none but UNNAMED_ROUTE's, its writes
+        # cut on another route, so a start with scenarios stands in.
+        with mock.patch.object(suite, "NAMED_STARTS", {"stopped-user1"}):
+            named = [sc for sc in suite.scenarios() if sc.get("named")]
+        self.assertTrue(named)
+        self.assertEqual({suite.start_of(sc["route"]) for sc in named}, {"stopped-user1"})
+        unnamed = [sc for sc in full if sc["fault"] == runner.UNNAMED]
+        self.assertEqual([(sc["route"], sc.get("named")) for sc in unnamed], [(suite.UNNAMED_ROUTE, None)])
+        self.assertIn(suite.start_of(suite.UNNAMED_ROUTE), suite.NAMED_STARTS)
+        self.assertFalse([sc for sc in full if not sc.get("named") and sc["fault"] != runner.UNNAMED
+                          and suite.start_of(sc["route"]) in suite.NAMED_STARTS])
+        self.assertNotIn("tool", vars(suite.Instance))   # the runner's own, as the Beken engine's
 
     def test_a_saved_start_is_copied_and_its_runs_are_not_the_scenarios(self):
         instance = suite.Instance(4)
@@ -688,7 +860,107 @@ class StartsTests(unittest.TestCase):
                          ["serial.log", "flash.journal", "power", "control-port"])
         self.assertEqual(suite.keep_for_saving("/state/work", ["captures", "tools"]), ["tools"])
 
+    def test_a_stopped_run_is_stopped_at_its_point_or_prep_says_where_it_never_came(self):
+        instance, run = mock.Mock(computer="computer-4"), mock.Mock()
+        marks = suite.STOPPED["stopped-high"]
+        for reached in ("reached", "missed"):
+            with self.subTest(reached), mock.patch.object(runner, "at_point", return_value=reached) as watched, \
+                    mock.patch.object(suite.emulator_harness, "answered") as docker:
+                if reached == "reached":
+                    suite.stop_at(instance, run, marks, Path("prep.log"))
+                else:
+                    with self.assertRaisesRegex(SystemExit, r"never reached event done \(step L1\), where it is stopped"):
+                        suite.stop_at(instance, run, marks, Path("prep.log"))
+            self.assertEqual(watched.call_args.args[1], marks)
+            docker.assert_called_once_with("kill", "computer-4")   # killed either way: no run lives on
+
+    def test_each_prep_run_has_a_person_at_the_computer(self):
+        # The way back from stopped-user2 begins on the installer's own network,
+        # and asks this computer to join it: seen, with no one to, it waited 15 minutes.
+        helping = []
+
+        class Person:
+            def __init__(self, instance, notes, log):
+                self.done, self.say = mock.Mock(), mock.Mock()
+                self.silence = mock.Mock(helping=lambda *args, **kwargs: helped())
+
+        @contextlib.contextmanager
+        def helped():
+            helping.append(True)
+            yield
+            helping.pop()
+
+        runs = []
+        with tempfile.TemporaryDirectory() as tmp:
+            instance = mock.MagicMock(state=Path(tmp))
+            Path(tmp, "flash.journal").write_text("", encoding="utf-8")
+            instance.all_runs.return_value = []
+            instance.tool.side_effect = lambda target, log, new, named: runs.append(
+                (target, bool(helping), named)) or mock.Mock()
+            with mock.patch.object(suite, "Instance", return_value=instance), \
+                    mock.patch.object(suite, "OUT", Path(tmp, "suite")), \
+                    mock.patch.object(suite.emulator_cap, "take", return_value=[4]), \
+                    mock.patch.object(runner, "making_lock", return_value=contextlib.nullcontext()), \
+                    mock.patch.object(runner, "Person", Person), \
+                    mock.patch.object(runner, "converted", return_value=True), \
+                    mock.patch.object(runner, "save"), mock.patch.object(suite, "stop_at"), \
+                    mock.patch.object(suite, "walk", return_value=[]), mock.patch.object(suite.time, "sleep"), \
+                    mock.patch("builtins.print"):
+                suite.prep(4, slot=lambda *_: contextlib.nullcontext(), crew=mock.MagicMock(), only={"stopped-user2"})
+        # The run from the installer on its own network names the device; the one that left it there, none.
+        self.assertEqual(runs, [("tasmota", True, False), ("sonoff", True, True)])
+
+    def test_the_installer_is_ready_on_its_own_network_too_since_it_last_started(self):
+        # By option A, W1 wrote over the Sonoff firmware whose settings gave it the Wi-Fi.
+        instance = suite.Instance(4)
+        with tempfile.TemporaryDirectory() as tmp:
+            instance.state = Path(tmp)
+            (instance.state / "serial.log").write_bytes(b"I (1) AP ready: ITEAD-made-up\n")
+            instance.serial_from = suite.serial_size(instance)
+            with mock.patch.object(instance, "answering", return_value=False), \
+                    mock.patch.object(suite.time, "sleep"), mock.patch.object(suite.time, "monotonic",
+                                                                         side_effect=[0, 0, 1, 1, 9]):
+                self.assertFalse(instance.ready("installer", wait=5), "an earlier start's network is none of this one's")
+            with (instance.state / "serial.log").open("ab") as serial:
+                serial.write(b"I (2) AP ready: ITEAD-made-up\n")
+            with mock.patch.object(instance, "answering", return_value=False), mock.patch.object(suite.time, "sleep"):
+                self.assertTrue(instance.ready("installer", wait=5))
+
+    def test_a_live_start_is_made_from_its_saved_one_by_a_run_whose_restart_at_w1_is_never_sent(self):
+        instance = suite.Instance(4)
+        run = mock.Mock()
+        with mock.patch.object(check.Instance, "start", return_value=True) as started, \
+                mock.patch.object(instance, "tool", return_value=run) as tool, \
+                mock.patch.object(runner, "at_point", return_value="reached") as watched, \
+                mock.patch.object(suite.emulator_harness, "answered") as docker, \
+                mock.patch.object(instance, "all_runs", return_value=[Path("x/runs/1/run.log")]):
+            self.assertTrue(instance.start("written-high"))
+        self.assertEqual(started.call_args.args[0], "installer")
+        self.assertEqual(tool.call_args.args[0], "tasmota")
+        # Begun anew, found as any run finds it, wherever the device is now.
+        self.assertEqual(tool.call_args.kwargs, {"new": True, "more": ("--simulate-lost-restart", "W1")})
+        self.assertEqual(watched.call_args.args[1], suite.MADE_LIVE)
+        docker.assert_called_once_with("kill", instance.computer)
+        self.assertEqual(instance.before, {fault_verdicts.filed_as(Path("x/runs/1/run.log"))}, "none of the scenario's")
+        with mock.patch.object(check.Instance, "start", return_value=True), \
+                mock.patch.object(instance, "tool", return_value=run), \
+                mock.patch.object(runner, "at_point", return_value="missed"), \
+                mock.patch.object(suite.emulator_harness, "answered"), mock.patch.object(instance, "all_runs",
+                                                                                         return_value=[]):
+            self.assertFalse(instance.start("written-user2"))
+
+    def test_a_live_start_from_a_fresh_device_is_reset_to_it(self):
+        instance = suite.Instance(4)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(check, "fresh_flash") as built, \
+                mock.patch.object(instance, "stop"):
+            instance.state = Path(tmp) / "state-4"
+            instance.reset("written-user2")
+        self.assertEqual(built.call_args.args[1], suite.FRESH["unprobed"])
+
     def test_its_recipe_names_what_it_was_made_with(self):
+        for start in ("stopped2-user1", "stopped2-high", "stopped2-user2"):
+            self.assertEqual(suite.recipe_of(start)["slot"], "user2", start)
+        self.assertEqual(suite.recipe_of("stopped-high")["slot"], "user1")
         recipe = suite.recipe_of("tasmota2")
         self.assertEqual(recipe["slot"], "user2")
         self.assertEqual(recipe["tasmota"], routes.published_version(kinds.SONOFF_S20, "tasmota"))

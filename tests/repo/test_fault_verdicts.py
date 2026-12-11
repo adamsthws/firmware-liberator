@@ -1052,7 +1052,8 @@ class NameTests(unittest.TestCase):
 
     MAC = "12:34:56:ab:cd:ef"   # made up
 
-    def judged(self, names, networks=(), target="tasmota", kind=kinds.SONOFF_S60, mac=MAC, source=None, **inputs):
+    def judged(self, names, networks=(), target="tasmota", kind=kinds.SONOFF_S60, mac=MAC, source=None,
+               own_network=False, events=(), **inputs):
         """name_problems' verdict, with one run - where `source` is given -
         that recorded its route as the tool does (autoflash-state.json's
         source, firmware `target`, the kind and any other `inputs`), every
@@ -1067,8 +1068,11 @@ class NameTests(unittest.TestCase):
                 if target in family.FIRMWARES:   # (a readout has no route) the run got through it
                     for step, _, _ in family.steps_for(target, routes.route_source(state)):
                         state.mark(step, "done")
+                for event in events:   # as the run wrote them (output.events)
+                    with (state.path.parent / output.EVENTS).open("a", encoding="utf-8") as written:
+                        written.write(json.dumps(event) + "\n")
                 runs.append(state.path.parent)
-            return fault_verdicts.name_problems(mac, kind, list(names), list(networks), target, runs)
+            return fault_verdicts.name_problems(mac, kind, list(names), list(networks), target, runs, own_network)
 
     @staticmethod
     def never(*names):
@@ -1208,6 +1212,19 @@ class NameTests(unittest.TestCase):
                 # A network of its name is not the name it asked DHCP for.
                 self.assertEqual(self.judged([after], ["autoflash-recovery-CDEF"], target=target, kind=kind,
                                              source=source), missing)
+                # But where the start is the installer up on its own network, its Wi-Fi
+                # unread, it never asks DHCP: its network's name is its interim one.
+                self.assertEqual(self.judged([after], ["autoflash-recovery-CDEF"], target=target, kind=kind,
+                                             source=source, own_network=True), [])
+                self.assertEqual(self.judged([after], target=target, kind=kind, source=source,
+                                             own_network=True), missing)
+                # Once given the Wi-Fi there, and joined to the home network, it asks DHCP as anywhere.
+                self.assertEqual(self.judged([after], ["autoflash-recovery-CDEF"], target=target, kind=kind,
+                                             source=source, own_network=True,
+                                             events=[{"event": "phase", "phase": "given-joined"}]), missing)
+                self.assertEqual(self.judged([after], ["autoflash-recovery-CDEF"], target=target, kind=kind,
+                                             source=source, own_network=True,
+                                             events=[{"event": "phase", "phase": "give-wifi"}]), [])
         # As the runner settles the route (routes.route_source), from what the
         # run recorded: an update a newer bootloader sends through the helper
         # (update.BOOTLOADER, once firmware.json's bootloader is newer than one

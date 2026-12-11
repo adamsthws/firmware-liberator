@@ -2479,6 +2479,40 @@ moved into user1, R1 writing Sonoff's firmware back into user2) is
 NOT-FIRED, whatever else it did. The routes from those starts other than
 `unprobed` carry write cuts alone (`CUT_ROUTES`).
 
+**Back from where a stopped conversion left the installer.** Eight more
+starts are the installer where a run to Tasmota stopped part way leaves it,
+each a route back to Sonoff's firmware run anew from there (`routes/esp8266`'s
+`installer` source: A5, B4, R1, R2) whose R1 writes are cut (`CUT_ROUTES`).
+Six are saved by `prep` (`STOPPED`), each a run from a fresh device whose
+computer is killed at a point of its own, as the Beken suite's `installer`
+start is made: `stopped-user1` (L1's high link begun, the installer in
+user1), `stopped-high` (L1 done), `stopped-user2` (from `unprobed`, by
+option A, W1 part written: started again, its installer can read no Wi-Fi
+from Sonoff's settings and raises its own network, where the run begun anew
+finds it, as it names the device: prep's run from there is given
+`--device-mac`, as a person's unattended run must be to carry on from
+there (`NAMED_STARTS`, the runner's `named`, which every scenario from
+another start leaves off, as a person's run usually does). Its writes are
+cut on another route, so one scenario starts there,
+`stopped-user2>sonoff:start:unnamed-stop`: its first run names none, which
+must stop, nothing filed under the device, then a second, named, converts
+it, the installer given the Wi-Fi on its own network first:
+FAIL-NOT-STOPPED where the first went on. Until its installer joins the
+home network, it asks DHCP for no name, so its network's name is judged as
+its interim one then, `own_network_start`), and from Sonoff's firmware in user2 `stopped2-user1`,
+`stopped2-high` and `stopped2-user2` (W1's move into user2 done). Two are
+made live as each scenario begins, the installer left running (`LIVE`,
+`make_live`): `written-high` and `written-user2`, W1 written whole and never
+restarted, eboot in sector 0 under the installer - a run begun anew on the
+saved `stopped-high` device, or on a fresh `unprobed` one, with
+`--simulate-lost-restart W1`, stopped as W2 begins (not the saved run
+carried on: that looks for the device where it last was, and started again
+it may have another address) - a layout no saved device keeps, since
+started again eboot starts what W1 wrote. Each is held to the layout it leaves
+(`start_held`, `LEFT_BY`): R1's result says what it read and the stages it
+ran (`sonoff.back_stages`), and one that read any other layout - but one
+R1's own stages lead to after a cut - is NOT-FIRED.
+
 **Faults.** At every step of each route, the Beken suite's core faults; at
 each step that writes (`routes/esp8266`'s `DESTRUCTIVE_STEPS`), its timing,
 handling and network faults, `readdress-new` (but at F4, the last step,
@@ -2500,7 +2534,11 @@ by commands; L1's installer sent again once a power cut put Sonoff's
 firmware back), never as the transfer before it moves again, and where a
 step has none the double is left out, with why (`DOUBLE_NOT_AT`: W2 on the
 direct route only waits for Tasmota to answer; L1 by option A, after an
-outage, only reads where the installer runs and keeps the record). A readout of a fresh device, sent to
+outage, only reads where the installer runs and keeps the record). A bad
+image at W1, I1 or R1 is refused by the installer block by block and sent
+again by the run's own write, within the step (`sent_again`: the
+installer's refusal in its serial output, and the run that spoilt it
+converting), where B2's is sent again as the Beken suite's are. A readout of a fresh device, sent to
 the API beside the emulator, is the one readout scenario; the check reads
 out a device and starts its kept copy too. Not here, each with its reason
 beside `BAD_IMAGE_STEPS` in the module, and its cell in
@@ -2551,7 +2589,8 @@ address before it in the step (`cut_of`, `n_of`). A parameter copy's address
 is chosen as the cut is armed, from the device's flag then
 (`fault_points.chosen_cut`): the copy the flag does not name, at its first
 byte, which every write of it covers - Sonoff's SDK programs only its
-parameters' 1180 bytes there. Where it
+parameters' 1180 bytes there. A write one route's run makes and another's
+finds right already is cut on a route whose run makes it (`CUT_ON`). Where it
 landed, MISTIMED, NOT-FIRED, the revive and EXPECTED-BRICK are the runner's
 ([above](#the-beken-fault-suite)).
 
@@ -2585,7 +2624,8 @@ or of the next in order (past one that may not come: the helper writes only
 what is not right yet), or what the firmware then running writes of its own
 (`OWN_WRITES`: Sonoff's stores and SDK parameters, Tasmota's settings,
 ESPHome's preferences, the installer's record and Wi-Fi sector), and every
-part must come. Where one does not, `prep` stops naming the change or the
+part must come, and every part cut on that route too, so no cut waits for
+a write its route never makes. Where one does not, `prep` stops naming the change or the
 part: the table is stale there. A saved start whose routes' kept journals
 the table no longer holds is not ready (`start_problem`), so `starts
 --check` and a batch say so too. A write cut from a fresh device begins from
@@ -2606,10 +2646,14 @@ tools/espressif/emulator/esp8266/fault_suite.py report
 ```
 
 `prep` (and a batch's making) saves `tasmota`, `esphome` and `tasmota2` (on
-Tasmota from Sonoff's firmware in user2) in
+Tasmota from Sonoff's firmware in user2), and the five `STOPPED` starts, in
 `captures/emulation/esp8266/saved/`, each with the backup its run took,
-which the way back writes; every other start is built fresh for each
-scenario. Its instances are one chip (`AUTOFLASH_ESP8266_EMU_CHIP`, `CHIP`),
+which the way back writes, and the run it stopped; it then runs each
+stopped start, and each live one, back to Sonoff's firmware with no fault,
+its journal walked. Every other start is built fresh for
+each scenario, or made live as it begins. `list` has 762 scenarios, `list
+quick` 611, `list gate` 672 and `list gate small` 86, 196 of them cuts at a
+write or after a commit (11 December 2026). Its instances are one chip (`AUTOFLASH_ESP8266_EMU_CHIP`, `CHIP`),
 so a saved device, its backup held to its chip, starts on any of them. On
 another machine, `tools/repo/remote_tree.py HOST prep NAME esp8266` makes
 the starts in a tree. Results are in `captures/emulation/esp8266/suite/`
@@ -2662,13 +2706,96 @@ December 2026), before the whole list ran (11 December 2026).
   and had B2 send the installer again, whole, which it took ("reboot to
   use2"), and both runs converted. Both PASS.
 
+- **A run stopped and begun anew** (10 December 2026): all 23
+  `cancel-new` and `cancel-switch` scenarios from `sonoff` and `unprobed`
+  passed, on to Tasmota or ESPHome from the installer (L1 finding where it
+  was) or from Tasmota without its template (W2, F4).
+- **The way back from where a stopped run left the installer**: `prep`
+  made the stopped starts and walked each way back's journal; what the
+  first walks named went into the table (a move's body the same already,
+  Sonoff's parameter copy written on one way back and not another, the
+  restore cut where the stopped run wrote). Cuts at commits, bodies, pins
+  and after commits on each layout passed; boot.bin's first bytes cut as
+  they went back from W1 written and never restarted were EXPECTED-BRICK.
+
+- **The first whole list** (11 December 2026, 773 scenarios over three test
+  machines): 698 passed, 33 EXPECTED-BRICK, 3 NO-TRAFFIC, and 39 failed
+  twice, whose causes were these.
+  - **`readdress-new`, every one NOT-FIRED**: the router gives a device the
+    address its MAC hashes to in its pool (dnsmasq), .57 for the emulated
+    S20's; the readdress started the pool again from .50, which still held
+    .57, so the device was given it back. Once moved out of the pool, every
+    readdress passed but F4's: after F4, the last step, only the end-of-run
+    check's commands come, and Tasmota asks its router nothing, so it is
+    left out (`READDRESS_NOT_AT`). The pool now leaves the address
+    out (`new_pool`, the router's FIRST and LAST); a Beken device, at .50,
+    had always been moved to .55 up.
+  - **Doubles at a step that moves no data, NOT-FIRED**: the second waited
+    for the last transfer before the first to move again - B4's backup at
+    L1, nothing at all at F4 and W2 - which never did. Now `AGAIN_AT`, or
+    left out (`DOUBLE_NOT_AT`).
+  - **Parameter copy cuts, NOT-FIRED**: Sonoff's SDK programs only its
+    parameters' 1180 bytes, from the copy's first byte, so B2's cut half way
+    into the sector never came; and on `stopped2-user1>sonoff` R1 writes no
+    copy at all, the one there already right, only the flag. Now cut at the
+    copy's first byte, and on `stopped2-high>sonoff`, whose run writes it.
+  - **A bad image at W1, I1 and R1, FAIL though handled**: in each, the
+    installer refused the spoilt block by its SHA-256 (`The bytes arrived
+    as ..., not .... Nothing was written.`), the same address was written
+    whole next, and the run converted the device in that run; the runner
+    looked only for an "again" event, which a step sent back to tells, and
+    a block sent again within the step does not. Judged now by the refusal
+    (`sent_again`).
+  - **The end-of-run check's outages** (`sonoff>tasmota:end:outage-30`,
+    `-120`, and ESPHome's) **and `sonoff>tasmota:F4:outage-5`, FAIL**: a
+    Tasmota or ESPHome joined and running never joined again once the
+    emulated access point had been off, though a real one does: after 30 s
+    or more its SDK joined again and the access point finished the
+    handshake, yet Tasmota timed out ("Connect failed with AP timeout"), no
+    DHCP request came, and from the next try on it answered no first
+    message of the handshake; after 5 s it never noticed and never joined
+    again. A device restarting through the outage joins as it starts, so
+    every other outage passed. The emulator's (its station's state across
+    the access point's return), not the tool's: still open, below
+    (fw-liberator-f41), the five left out of the list till then (`NOT_YET`).
+  - **`tasmota>sonoff:L2:corrupt-once`, FAIL**: one packet of the
+    installer's upload to Tasmota changed, its checksum made good, and
+    Tasmota took it whole (`UPL: Successful`); eboot copied it over Tasmota
+    and the installer it started restarted by its watchdog over and over,
+    answering nothing - a device only a serial cable brings back. Tasmota's
+    upload page on an ESP8266 checks no digest of what it takes (its
+    `HandleUploadLoop` never calls `Update.setMD5`), and eboot copies
+    without a check. The tool's, still open, below (fw-liberator-0cj), the
+    scenario left out of the list till then (`NOT_YET`).
+
 #### Still open (ESP8266)
+
+- **L2 takes an installer spoilt on its way** (`tasmota>sonoff:L2:corrupt-once`,
+  above): Tasmota 16's own update from a URL (`OtaUrl`, `Upgrade 1`) runs the
+  Arduino core's ESP8266HTTPUpdate, which checks an `x-MD5` header the server
+  sends (`Update.setMD5`) before eboot's copy is armed, and refuses the
+  image otherwise, Tasmota running on and trying again; served so by the
+  run, L2 (and W2's full build, sent the same way) would refuse it. Not
+  built yet: fw-liberator-0cj, the scenario left out of the list till then
+  (`NOT_YET`).
+- **A joined Tasmota or ESPHome never joins again after the access point
+  was off, in the emulator** (above): the end-of-run check's outages and
+  F4's 5 s one fail on it, and F4's longer outages pass only once a run asks
+  for the device to be switched off and on. Its fix is bekensim's, a new
+  emulator image: fw-liberator-f41, the five left out of the list till then
+  (`NOT_YET`).
 
 - **The whole list** ran on 11 December 2026 (above), the gate's lists in
   it. What was put right after it was run again on its own, not the whole
   list again: every scenario has passed since, or ended as its list
   expects, but the six now in `NOT_YET`, those dropped as they cannot apply,
   and flakes, which passed when run again.
+- **The way back from a stopped conversion with no backup on the
+  computer**: every scenario's first run takes a backup before L1, so B4's
+  guard on a run begun on the installer, R1's way back with what it puts
+  together in the backup's place from each layout, and F4's look in the
+  last run for the identity are held by unit tests alone; their scenarios
+  are fw-liberator-5aj's (starts with no backup on the computer).
 - **W2's cut** (`unprobed>tasmota:W2stage@during`): after lite took the
   full build again, the full Tasmota did not join the Wi-Fi, and the run
   stopped as the emulator's computer did not join its own network

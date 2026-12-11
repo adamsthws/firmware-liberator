@@ -50,7 +50,7 @@ class WaysTests(unittest.TestCase):
             instance.name_problems("tasmota")
         self.assertEqual(judged.call_args.args[1:],
                          (flash.otp_mac(4), kinds.SONOFF_S20, ["ESP_E38E04"], ["autoflash-recovery-8E04"], "tasmota",
-                          [run.parent]))
+                          [run.parent], False))   # not a start up on the installer's own network
 
     def test_the_s20_has_no_meter_to_confirm(self):
         self.assertIsNone(check.meter_demand({}, "tasmota"))

@@ -186,7 +186,10 @@ class WhatItIsTests(unittest.TestCase):
         self.assertIs(engine.device(None), suite.STATS_DEVICE)
         self.assertEqual(engine.state(61), check.EMU / "state-61")
         self.assertEqual(engine.SCENARIOS.parent, Path(suite.__file__).parent)
-        self.assertEqual(set(engine.RUNS), {*engine.FRESH, *suite.STARTS} - {"tasmota2"} | {engine.NO_BACKUP})
+        # The fault suite's starts on the installer where a stopped run left it
+        # are its write cuts' alone: no attended situation begins there.
+        self.assertEqual(set(engine.RUNS), {*engine.FRESH, *suite.STARTS} - {"tasmota2", *suite.STOPPED}
+                         | {engine.NO_BACKUP})
         self.assertLessEqual(set(engine.FRESH.values()), set(suite.FRESH))
 
 

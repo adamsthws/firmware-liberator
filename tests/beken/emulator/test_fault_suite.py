@@ -1931,6 +1931,76 @@ class BadImageScenarioTests(unittest.TestCase):
         self.assertIn(fault_suite.INSTALLER_AGAIN, inspect.getsource(installer.resend_if_gone_back))
 
 
+class NamedRunTests(unittest.TestCase):
+    """A run names the device it is for (--device-mac) only where its
+    scenario says so (`named`), on either engine: a person's usually names
+    none. A readout never does."""
+
+    def args(self, target="esphome", **given):
+        instance = fault_suite.Instance(3, fault_suite.batch_workers.Workers(say=lambda line: None))
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite, "look_before_run"), \
+                mock.patch.object(fault_suite.subprocess, "Popen") as popen, \
+                mock.patch.object(instance, "mac", return_value="12:34:56:ab:cd:ef"):
+            instance.named = given.pop("named_instance", False)
+            instance.tool(target, Path(tmp, "tool.log"), **given)
+        return popen.call_args.args[0]
+
+    def test_a_run_names_its_device_only_where_asked(self):
+        self.assertNotIn("--device-mac", self.args())
+        self.assertEqual(self.args(named=True)[-2:], ["--device-mac", "12:34:56:ab:cd:ef"])
+        self.assertEqual(self.args(named_instance=True)[-2:], ["--device-mac", "12:34:56:ab:cd:ef"])
+        self.assertNotIn("--device-mac", self.args(named_instance=True, named=False))
+        self.assertNotIn("--device-mac", self.args("readout", named=True))
+
+    def test_a_scenario_names_its_runs_device_only_where_it_says_so(self):
+        for sc, named in (({}, False), ({"named": True}, True)):
+            device = SimpleNamespace(reset=lambda start: None, account=lambda sc, folder: None,
+                                     starts=containers("a"), start=lambda firmware: False, start_failed=None,
+                                     dhcp_log=lambda: "", named=None, own_network_start=None)
+            with self.subTest(sc=sc), tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.object(fault_suite, "OUT", Path(tmp)), mock.patch.object(fault_suite, "MemoryWatch"), \
+                    mock.patch.object(fault_suite, "RESULTS", Path(tmp, "results.jsonl")):
+                fault_suite.run_scenario(device, {"id": "sonoff>esphome:B2:deviceoff-1", "route": "sonoff>esphome",
+                                                  "step": "B2", "fault": "deviceoff", "arg": 1, "at": 40, **sc})
+            self.assertIs(device.named, named)
+            self.assertIs(device.own_network_start, False)   # no start of the Beken suite's is so
+
+
+class UnnamedScenarioTests(unittest.TestCase):
+    """A run unattended begun anew on a device left on the installer, up on
+    its own network, naming no device: it stops, nothing filed, and the run
+    named after converts it."""
+
+    STOP = ("STOPPED: nothing was found on your network, ... Nothing has been done: this\n"
+            "run may be for another device. To carry on with that one, run this again with --device-mac")
+
+    def outcome(self, said, filed=(), converted=True):
+        names = []
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp, "tool.log")
+            log.write_text(said, encoding="utf-8")
+            instance = SimpleNamespace(tool=lambda target, log, new, named: names.append((new, named)),
+                                       runs=lambda: [Path(path) for path in filed],
+                                       mac=lambda: "12:34:56:ab:cd:ef")
+            with mock.patch.object(fault_suite, "finish"), \
+                    mock.patch.object(fault_suite, "converted", return_value=converted):
+                outcome = fault_suite.unnamed_scenario(instance, "sonoff", log, notes := {})
+        return outcome["verdict"], names, notes
+
+    def test_it_stops_then_named_it_converts(self):
+        # Its stopped run filed as unidentified, as seen: not under the device.
+        verdict, names, notes = self.outcome(self.STOP, ("devices/unidentified/runs/1/run.log",))
+        self.assertEqual((verdict, names), ("PASS", [(True, False), (True, True)]))
+        self.assertEqual(notes, {"stopped_unnamed": True, "filed_unnamed": 0})
+        self.assertEqual(self.outcome(self.STOP, converted=False)[0], "FAIL")
+
+    def test_one_that_went_on_or_filed_a_run_did_not_stop(self):
+        for said, filed in (("Converted", ()), (self.STOP, ("devices/12-34-56-ab-cd-ef/runs/1/run.log",))):
+            with self.subTest(said=said):
+                verdict, names, _ = self.outcome(said, filed)
+                self.assertEqual((verdict, names), ("FAIL-NOT-STOPPED", [(True, False)]))
+
+
 class SafeModeScenarioTests(unittest.TestCase):
     """safemode-ten: ESPHome cut at each start until it is in safe mode, then
     the tool - which must find it so and wait it out, as on an S60."""
