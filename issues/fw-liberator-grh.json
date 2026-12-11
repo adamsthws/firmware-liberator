@@ -235,11 +235,15 @@
     {
       "text": "2026-12-11: review round 11 (Opus, round 10's diff) on a3b225129: 0 bugs; round 10's fixes hold. 2 should-fix (a kill between two seals can put a group in part (costs a remake); replacing a tree's stub CA can change it under a batch running in that tree, and a kill between ca.key and ca.crt leaves a mismatched pair), 6 nits. Decision per the earlier rule: fix round 11 for these, kept small, then the proof without a further review unless the fixes grow. Findings attached.",
       "timestamp": "2026-12-11T01:49:21Z"
+    },
+    {
+      "text": "2026-12-11: fix round 11 done, tip cdb8cf8c4 (26 signed): a group file sealed atomically after every copy is the commit point (kill or Ctrl-C between seals removes the copies); a differing stub CA is not replaced while a command of that tree runs (machine named, others go on), else replaced under make_ca's lock with ca.key moved before ca.crt; nits fixed (kept CA is the one most trees share). +307/-69 in the five prep files, mostly tests. Unit 8310 OK; ESP8266 spread 758 s. Decision (maintainer away): no further review; the fixes stayed small and inside the prep tooling the proof exercises. Proof next (Sonnet, once): ESP8266 full list over the VMs, the S20 attended scenarios, the Beken small gate and S61 attended on the branch, the Espressif small gate on the stand-in cloud, and the plan's break table. Decision: a FAIL is rerun once; passing on rerun is logged as a flake on fw-liberator-nte, failing twice stops the proof for a fix round.",
+      "timestamp": "2026-12-11T02:17:52Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-11T01:49:21Z"
+  "updated_at": "2026-12-11T02:17:52Z"
 }
