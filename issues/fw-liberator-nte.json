@@ -61,11 +61,15 @@
     {
       "text": "FLAKE 2026-12-10 | harness: remote_tree.py send (ssh ConnectTimeout=20) | s60vm3 | esp8266-fault-suite 952a4f5bc (fw-liberator-grh) | 'Connection timed out during banner exchange'; succeeded on retry",
       "timestamp": "2026-12-10T23:35:06Z"
+    },
+    {
+      "text": "FLAKE 2026-12-11 | tests: test_esp8266_emu_sh ComputerTests.test_its_readouts_go_to_the_api_beside_the_device | s60vm3 | esp8266-fault-suite 2739a5e72 (fw-liberator-grh) | temp dir ENOTEMPTY; passed on rerun",
+      "timestamp": "2026-12-11T00:32:28Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-10T23:35:06Z"
+  "updated_at": "2026-12-11T00:32:28Z"
 }
