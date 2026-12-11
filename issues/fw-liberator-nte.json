@@ -65,11 +65,15 @@
     {
       "text": "FLAKE 2026-12-11 | tests: test_esp8266_emu_sh ComputerTests.test_its_readouts_go_to_the_api_beside_the_device | s60vm3 | esp8266-fault-suite 2739a5e72 (fw-liberator-grh) | temp dir ENOTEMPTY; passed on rerun",
       "timestamp": "2026-12-11T00:32:28Z"
+    },
+    {
+      "text": "FLAKE 2026-12-11 | tests: test_esp8266_emu_sh ComputerTests.test_its_readouts_go_to_the_api_beside_the_device | s60vm3 | esp8266-fault-suite 12e9e7dc0 (fw-liberator-grh) | temp dir ENOTEMPTY; full rerun OK",
+      "timestamp": "2026-12-11T01:41:34Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-11T00:32:28Z"
+  "updated_at": "2026-12-11T01:41:34Z"
 }
