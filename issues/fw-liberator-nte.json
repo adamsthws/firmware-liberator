@@ -77,6 +77,10 @@
     {
       "text": "FLAKE 2026-12-11 | scenario: esp8266 esphome\u003esonoff:R1:double-outage-30 | s60vm2 | esp8266-fault-suite cdb8cf8c4 (fw-liberator-grh proof) | FAIL-CHECKS 'Relay: did not switch'; PASS on rerun on s60vm",
       "timestamp": "2026-12-11T13:27:37Z"
+    },
+    {
+      "text": "FLAKE 2026-12-11 | scenario: attended s20-to-esphome-joined-early | s60vm (busy: other batches running) | esp8266-fault-suite cdb8cf8c4 (fw-liberator-grh proof) | FAIL-UNANSWERED after 3624 s (Wi-Fi name question never answered, exit 143); PASS alone in 482 s",
+      "timestamp": "2026-12-11T13:27:37Z"
     }
   ],
   "priority": 3,
