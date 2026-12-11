@@ -1313,11 +1313,20 @@ class ApplyCut(threading.Thread):
             time.sleep(0.2)
 
 
+def new_pool(address: str) -> tuple[str, str]:
+    """The router's pool once it forgets `address` (device-net.sh's router,
+    FIRST and LAST of .50 to .59): the half of it without that address.
+    dnsmasq gives a device the address its MAC hashes to in the pool, so a
+    pool that still held it gave it back (seen: an emulated S20 at .57, the
+    pool from .50 on, every readdress NOT-FIRED)."""
+    last = int(address.rsplit(".", 1)[1]) if address else 50
+    return ("55", "59") if last < 55 else ("50", "54")
+
+
 def readdress(instance: Instance, notes: dict) -> None:
     """The router forgets the device's address and gives it another when it next asks."""
     address = instance.lease() or ""
-    last = int(address.rsplit(".", 1)[1]) if address else 50
-    must(notes, "exec", instance.device, "/run/autoflash-beken-emu/router", "55" if last < 55 else "50", timeout=60)
+    must(notes, "exec", instance.device, "/run/autoflash-beken-emu/router", *new_pool(address), timeout=60)
     notes["moved_from"] = address
 
 

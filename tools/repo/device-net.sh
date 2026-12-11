@@ -71,15 +71,17 @@ iptables -t nat -A PREROUTING -i br0 -d 255.255.255.255 -j RETURN
 iptables -t nat -A PREROUTING -i br0 -s "$net.48/28" ! -d "$net.0/24" -j DNAT --to-destination "$router"
 
 # The router's DHCP and DNS, as a script that can start them again with the
-# pool from another first address - the device's own forgotten, as a router may
-# forget it (the fault suite's readdress): $RUN/router [FIRST], .50 by default.
+# pool between other addresses - the device's own forgotten, as a router may
+# forget it (the fault suite's readdress): $RUN/router [FIRST [LAST]], .50 to
+# .59 by default. dnsmasq gives a device the address its MAC hashes to in the
+# pool, so the one forgotten must be outside the new pool, not only below it.
 cat > "$RUN/router" <<ROUTER
 #!/bin/sh
 [ -f "$RUN/dnsmasq.pid" ] && kill "\$(cat "$RUN/dnsmasq.pid")" 2>/dev/null && sleep 1
 [ -n "\${1:-}" ] && : > "$RUN/leases"
 exec dnsmasq --user=root --interface=br0 --bind-interfaces --except-interface=lo --no-resolv \\
     --address="/#/$router" --dhcp-authoritative \\
-    --dhcp-range="$net.\${1:-50},$net.59,255.255.255.0,1h" \\
+    --dhcp-range="$net.\${1:-50},$net.\${2:-59},255.255.255.0,1h" \\
     --dhcp-option=option:router,"$router" --dhcp-option=option:dns-server,"$router" \\
     --dhcp-leasefile="$RUN/leases" --pid-file="$RUN/dnsmasq.pid" \\
     --log-dhcp --log-facility="$RUN/dnsmasq.log"

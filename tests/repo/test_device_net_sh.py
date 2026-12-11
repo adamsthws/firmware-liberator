@@ -87,6 +87,14 @@ class DeviceNetRouterTests(unittest.TestCase):
         self.assertIn("--dhcp-range=198.18.61.55,198.18.61.59,", calls)
         self.assertEqual(self.leases, "")
 
+    def test_the_router_starts_again_with_a_pool_below_the_devices_address(self):
+        # dnsmasq gives a device the address its MAC hashes to: one at .57
+        # moves only to a pool that leaves .57 out.
+        done, calls = self.commands(then=["50", "54"])
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("--dhcp-range=198.18.61.50,198.18.61.54,", calls)
+        self.assertEqual(self.leases, "")
+
     def test_the_container_is_the_devices_router_and_cloud(self):
         done, calls = self.commands()
         self.assertEqual(done.returncode, 0, done.stderr)

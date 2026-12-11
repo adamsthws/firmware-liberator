@@ -2852,6 +2852,15 @@ class FaultAppliedTests(unittest.TestCase):
         self.assertTrue(fault_suite.not_fired("fallback", {}))
         self.assertFalse(fault_suite.not_fired("fallback", {"joined_own_network": 1}))
 
+    def test_a_readdress_leaves_the_devices_address_out_of_the_new_pool(self):
+        # Seen: an S20 at .57 given .57 again from a pool of .50 to .59.
+        for address, pool in (("198.18.61.50", ("55", "59")), ("198.18.61.54", ("55", "59")),
+                              ("198.18.61.55", ("50", "54")), ("198.18.61.57", ("50", "54")), ("", ("55", "59"))):
+            with self.subTest(address=address):
+                first, last = map(int, fault_suite.new_pool(address))
+                self.assertEqual(fault_suite.new_pool(address), pool)
+                if address:
+                    self.assertFalse(first <= int(address.rsplit(".", 1)[1]) <= last)
     def test_what_never_happened_proves_nothing(self):
         self.assertFalse(fault_suite.not_fired("deviceoff", {}))
         self.assertTrue(fault_suite.not_fired("deviceoff", {"not_applied": ["x"]}))
