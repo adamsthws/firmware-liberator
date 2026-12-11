@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-11T16:04:25Z",
+  "description": "Found by fw-liberator-grh's proof. In the ESP8266 emulator (bekensim), a Tasmota or ESPHome that is joined and running never joins again once the emulated access point has been off: after 30 s or more the SDK re-associates and the access point logs the handshake completed, yet Tasmota reports 'Connect failed with AP timeout', no DHCP request follows, and from then on the station answers no handshake first message (12-77 'has not answered' lines a run). After 5 s off, Tasmota never notices and never rejoins. Steps where the device restarts through the outage pass, as it joins fresh. Fails sonoff\u003etasmota:end:outage-30 and outage-120, sonoff\u003eesphome:end:outage-30 and outage-120, and sonoff\u003etasmota:F4:outage-5. The station-side state left over (the patched MAC or wpa model) needs debugging inside bekensim; a fix means a new emulator image everywhere. Done when: those five scenarios pass and their cells leave NOT_YET.",
+  "id": "fw-liberator-f41",
+  "labels": [
+    "emulator"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "bekensim: a joined ESP8266 station joins the Wi-Fi again after the access point was off",
+  "type": "bug",
+  "updated_at": "2026-12-11T16:04:25Z"
+}
