@@ -223,11 +223,15 @@
     {
       "text": "2026-12-11: review round 10 (Opus, round 9's diff) on 7fbbf45f9: 1 bug (an unpack taking a source but refusing its dependant from the same pack leaves the dependant here unready, silently), 4 should-fix (SEALED written non-atomically; the new recipe ca hash makes every Espressif stub start stale once, unstated; run/prep without --with still lose a START cut off; one machine's partial failure makes every other tree refuse its lone source, so all are named failed), 5 nits (a tree with its own stub CA stops the spread, the usual case for the ESP32). Wait reconnect and older checkouts confirmed safe. Direction for fix round 10 (orchestrator, simpler): copy a dependency group (a source and every start made from it) all or nothing; write the seal atomically; share START handling; the spread gives every tree the first tree's stub CA. Findings attached.",
       "timestamp": "2026-12-11T00:42:38Z"
+    },
+    {
+      "text": "2026-12-11: maintainer away until tomorrow; told to carry on: get grh through fix round 10, a final review, the proof and landing, deciding on their behalf (each decision recorded here with its reason), and pause once landed, before the next milestone. No push, release, other projects or real devices.",
+      "timestamp": "2026-12-11T00:54:05Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-11T00:42:38Z"
+  "updated_at": "2026-12-11T00:54:05Z"
 }
