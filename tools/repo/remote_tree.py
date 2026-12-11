@@ -102,14 +102,16 @@ REPO = f"{TREES}/.repo.git"
 # public dump unless another is given, any other from the flash
 # tools/repo/emulator_check.py rebuilds for it there (BEKEN_REBUILT). The
 # ESP8266 suite's by its kind's key too, the S20 unless another is given, its
-# test flash built from published files.
+# test flash built from published files. Each by the tree's .venv (send makes
+# it): python3 there need not have what the suites import (ESP-IDF's NVS
+# generator, cryptography).
 PREP = {
-    "espressif": "tools/espressif/emulator/fault_suite.py --device {device} --stub-cloud "
+    "espressif": ".venv/bin/python tools/espressif/emulator/fault_suite.py --device {device} --stub-cloud "
                  "--first-instance {first} starts{again}",
     "beken": "AUTOFLASH_BEKEN_EMU_FLASH_DEVICE={device} {flash}"
-             "tools/beken/emulator/fault_suite.py starts --first-instance {first}{again}",
+             ".venv/bin/python tools/beken/emulator/fault_suite.py starts --first-instance {first}{again}",
     "esp8266": "AUTOFLASH_ESP8266_EMU_FLASH_DEVICE={device} "
-               "tools/espressif/emulator/esp8266/fault_suite.py starts --first-instance {first}{again}",
+               ".venv/bin/python tools/espressif/emulator/esp8266/fault_suite.py starts --first-instance {first}{again}",
 }
 ESP8266_DEVICE = kinds.SONOFF_S20
 BEKEN_PUBLIC_DUMP = kinds.SONOFF_S61

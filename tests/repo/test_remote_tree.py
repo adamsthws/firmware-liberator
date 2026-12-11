@@ -535,7 +535,7 @@ class InstanceTests(unittest.TestCase):
             self.assertEqual(remote_tree.main(["host", "prep", "t", "esp8266"]), 0)
             self.assertEqual(run.call_args.args[2], "AUTOFLASH_ESP8266_EMU_WORKERS=4 "
                              "AUTOFLASH_ESP8266_EMU_FLASH_DEVICE=sonoff-s20 "
-                             "tools/espressif/emulator/esp8266/fault_suite.py starts --first-instance 1")
+                             ".venv/bin/python tools/espressif/emulator/esp8266/fault_suite.py starts --first-instance 1")
             remote_tree.main(["host", "prep", "t", "esp8266", "--device", "sonoff-s26"])
             self.assertIn("AUTOFLASH_ESP8266_EMU_FLASH_DEVICE=sonoff-s26 ", run.call_args.args[2])
             with self.assertRaises(SystemExit), mock.patch("sys.stderr"):
@@ -553,6 +553,14 @@ class InstanceTests(unittest.TestCase):
         cores.assert_not_called()
         self.assertEqual(free.call_args.args[2:], ("espressif", 3))
         self.assertNotIn("WORKERS", run.call_args.args[2])
+
+    def test_each_prep_runs_by_the_trees_venv_not_the_machines_python3(self):
+        # Seen: an Espressif prep there ran by python3, which had no ESP-IDF NVS generator, and failed at once.
+        for family in remote_tree.PREP:
+            with self.subTest(family=family):
+                words = remote_tree.prep_command(family, "12:34:56:ab:cd:ef", 1).split()
+                script = next(index for index, word in enumerate(words) if word.endswith("fault_suite.py"))
+                self.assertEqual(words[script - 1], ".venv/bin/python")
 
     def test_each_family_has_a_prep(self):
         for family, command in remote_tree.PREP.items():
