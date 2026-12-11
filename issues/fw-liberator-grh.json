@@ -227,11 +227,15 @@
     {
       "text": "2026-12-11: maintainer away until tomorrow; told to carry on: get grh through fix round 10, a final review, the proof and landing, deciding on their behalf (each decision recorded here with its reason), and pause once landed, before the next milestone. No push, release, other projects or real devices.",
       "timestamp": "2026-12-11T00:54:05Z"
+    },
+    {
+      "text": "2026-12-11: fix round 10 done, tip a3b225129 (26 signed). Copies go by dependency group, whole or none (pack only ready groups; unpack refuses a group whose copy is not ready or that would leave a start of it unready); seal written atomically; shared START handling (begun, MayHaveStarted) for run, prep and the spread; a tree with another stub CA is given the first tree's (its starts remade); STUB_ONLY removed (prep has no real-cloud mode); MID_SWAP starts recovered or refused before a batch uses them. Unit 8303 OK. Spreads: ESP8266 757 s; ESP32 stub with two trees holding their own CAs 332 s, all trees on one CA; a failing dependent chain on one VM named only that VM. Decision (on the maintainer's behalf): one more focused review (round 11) of this diff; if it finds no bug, any should-fix is fixed and the proof runs without a further review, unless the fixes are substantial. Reason: rounds 7-10 found no safety bug in the conversion code, and only the new prep tooling keeps yielding findings, which the proof itself exercises.",
+      "timestamp": "2026-12-11T01:41:35Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-11T00:54:05Z"
+  "updated_at": "2026-12-11T01:41:35Z"
 }
