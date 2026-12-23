@@ -10,9 +10,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "2026-12-23: eWeLink's offered 3.6.3 (PSA-BHA-GL, both slots) is now held: SHA-256 30215b247d54... (user1) and c44066457433... (user2), 458308 bytes each, ESP8266, build name FWSW-01TH. First stages show 3.4.1 and 3.6.3; a TH10R2 reports the same firmware model.",
+      "timestamp": "2026-12-23T19:29:15Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "TH16R2: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-08T20:26:06Z"
+  "updated_at": "2026-12-23T19:29:15Z"
 }
