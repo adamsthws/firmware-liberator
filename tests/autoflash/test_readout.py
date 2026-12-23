@@ -120,8 +120,14 @@ class StoppedByCtrlCTests(unittest.TestCase):
         self.assertIn("Run the readout again", said)
         self.assertNotIn("switch it off and on", said)
 
+    def test_one_given_sonoffs_firmware_back_is_said_to_have_been(self):
+        said = self.said("read")
+        self.assertIn("Sonoff's firmware was put back on the device", said)
+        self.assertNotIn("Run the readout again", said)
+        self.assertNotIn("If it was being read", said)
+
     def test_anywhere_else_switching_it_off_and_on_starts_sonoff_again(self):
-        for reached in (None, "started", "sent", "read"):
+        for reached in (None, "started", "sent"):
             with self.subTest(reached):
                 self.assertIn("switch it off and on to go back to Sonoff", self.said(reached))
 
@@ -180,10 +186,13 @@ class DeviceAtTests(unittest.TestCase):
     or the one device there."""
     S61 = {"deviceid": "1000abcdef", "params": {"staMac": "12:34:56:AB:CD:EF"}}
     OTHER = {"deviceid": "2000bbbbbb", "params": {"staMac": "aa:bb:cc:dd:ee:ff"}}
+    NO_MAC = {"deviceid": "1000abcdef", "params": {}}
 
-    def device_at(self, address, devices, answering=None, mac=None):
+    def device_at(self, address, devices, answering=None, mac=None, own=None, recorded=None):
         with mock.patch.object(readout.discover_ewelink, "discover", return_value={"packets": []}), \
                 mock.patch.object(readout_device, "answering_ids", return_value=answering or {}), \
+                mock.patch.object(readout_device, "own_mac", return_value=own), \
+                mock.patch.object(records, "read_device", side_effect=lambda at: (recorded or {}).get(at, {})), \
                 mock.patch.object(readout.hostsys, "mac_of", return_value=mac):
             return readout.device_at(address, devices)
 
@@ -197,6 +206,35 @@ class DeviceAtTests(unittest.TestCase):
 
     def test_the_one_device_in_the_account_when_nothing_else_tells(self):
         self.assertIs(self.device_at("192.0.2.60", [self.S61]), self.S61)
+
+    def test_the_one_device_in_the_account_is_not_taken_for_another_known_to_be_there(self):
+        # An S61 alone in the account, and a Basic Gen5 at the address: the
+        # S61's firmware was put on the Basic Gen5.
+        here = "12:34:56:ab:cd:01"
+        for why, device, given in (
+                ("another's MAC answers", self.S61, {"mac": here}),
+                ("another's MAC, read through a router", self.S61, {"own": here}),
+                ("this computer knows the MAC as another's", self.NO_MAC,
+                 {"mac": here, "recorded": {here: {"ewelink_id": "2000bbbbbb"}}})):
+            with self.subTest(why), self.assertRaisesRegex(readout.Abort, "could not tell which device"):
+                self.device_at("192.0.2.60", [device], **given)
+        # One on a reader is said to be, and what to do.
+        for own in (here, None):
+            with self.assertRaises(readout.Abort) as stopped:
+                self.device_at("192.0.2.60", [self.S61], mac=here, own=own)
+            self.assertEqual(readout_device.LEFT_ALONE in str(stopped.exception), own is not None)
+        # Where either MAC is unknown, and no record says otherwise, as before.
+        self.assertIs(self.device_at("192.0.2.60", [self.NO_MAC], mac=here), self.NO_MAC)
+
+    def test_by_its_own_mac_behind_a_router_or_an_extender(self):
+        for mac in (None, "12:34:56:ab:cd:99"):
+            with self.subTest(mac):
+                self.assertIs(self.device_at("192.0.2.60", [self.OTHER, self.S61], mac=mac, own="12:34:56:ab:cd:ef"),
+                              self.S61)
+
+    def test_by_this_computers_record_where_the_accounts_gives_no_mac(self):
+        self.assertIs(self.device_at("192.0.2.60", [self.OTHER, self.NO_MAC], mac="12:34:56:ab:cd:ef",
+                                     recorded={"12:34:56:ab:cd:ef": {"ewelink_id": "1000abcdef"}}), self.NO_MAC)
 
     def test_it_stops_when_it_cannot_tell_among_several(self):
         with self.assertRaisesRegex(readout.Abort, "could not tell which device"):
@@ -504,8 +542,10 @@ class LocateTests(unittest.TestCase):
         check = asked.call_args.kwargs["check"]
         with mock.patch.object(hostsys, "mac_of", return_value="12:34:56:ab:cd:ef"):
             self.assertEqual(check("192.0.2.77"), [])
-        with mock.patch.object(hostsys, "mac_of", return_value="aa:bb:cc:dd:ee:ff"):
-            self.assertIn("another device", check("192.0.2.1")[0])
+        for own, refused in ((None, True), ("aa:bb:cc:dd:ee:01", True), ("12:34:56:ab:cd:ef", False)):
+            with self.subTest(own), mock.patch.object(hostsys, "mac_of", return_value="aa:bb:cc:dd:ee:ff"), \
+                    mock.patch.object(readout, "own_mac", return_value=own):
+                self.assertEqual("another device" in " ".join(check("192.0.2.1")), refused)
         self.discover.assert_not_called()
 
     def test_a_devices_reader_is_its_kinds_family_s(self):
@@ -912,9 +952,28 @@ class RunTests(unittest.TestCase):
                         mock.patch.object(account, "ask_account", return_value=asked) as ask, \
                         mock.patch.object(readout, "read_in_full", return_value=({}, True)), \
                         mock.patch.object(readout, "offer", return_value="done"):
-                    readout.run(self.ctx, record(product, kind.stock_model))
+                    readout.run(self.ctx, {**record(product, kind.stock_model),
+                                           "params": {"staMac": "12:34:56:ab:cd:ef"}})
                 self.assertEqual(checked.call_args_list, [] if reading else [mock.call("192.0.2.77")])
                 self.assertEqual(ask.call_args.args[1:], ("1000abcdef",))
+
+    def test_another_device_on_the_reader_there_is_left_alone_and_its_record_with_it(self):
+        # Its record here may be all that tells it: never written over first.
+        from tools.autoflash import kinds
+        s61 = record("S61STPF", kinds.SONOFF_S61.stock_model)
+        for why, params, words in (("another's MAC", {"staMac": "12:34:56:ab:cd:01"}, "is not 'Hall light'"),
+                                   ("another's record", {}, "is not 'Hall light'"),
+                                   ("neither", {}, "could not tell which device")):
+            known = {"ewelink_id": "2000bbbbbb"} if why == "another's record" else {}
+            with self.subTest(why), mock.patch.object(openbeken, "is_readout", return_value=True), \
+                    mock.patch.object(readout_device, "own_mac", return_value="12:34:56:ab:cd:ef"), \
+                    mock.patch.object(records, "read_device", return_value=known), \
+                    mock.patch.object(readout_beken, "put_back") as back, \
+                    self.assertRaisesRegex(readout.Abort, words):
+                readout.run(self.ctx, {**s61, "params": params}, "192.0.2.77")
+            records.remember_device.assert_not_called()
+            self.filed.assert_not_called()
+            back.assert_not_called()
 
     def test_a_kind_wanting_a_readout_is_read_in_full(self):
         from tools.autoflash import kinds
@@ -933,6 +992,30 @@ class RunTests(unittest.TestCase):
                 self.assertIsNotNone(sent)
                 sent, _ = self.read(kind.only_product, kind.stock_model, "FWSW-E32-OTHER-ESP32D0WDV3", "ESP32D0WD")
                 self.assertIsNone(sent)
+
+    def test_a_beken_device_left_on_its_reader_is_put_back_from_the_file_kept_where_the_offer_will_not_do(self):
+        # Nothing offered, a file of another name - itself whole, on a known
+        # table - or one on an unknown table: never left on the reader.
+        from tools.autoflash import kinds
+        s61, kept, offered = kinds.SONOFF_S61, object(), object()
+        for name, in_offer, used in (("", None, kept), ("FWSW-01-OTHER-BK7238", offered, kept),
+                                     (s61.wrapper_model, None, kept), (s61.wrapper_model, offered, offered)):
+            asked = learned(name, "BK7238") if name else \
+                mock.patch.object(firmware_name, "learn", return_value=(None, ["no offer"]))
+            for left in (kept, None):
+                with self.subTest(name=name, in_offer=in_offer is not None, left=left is not None), asked, \
+                        self.asked_as("S61STPF", s61.stock_model), \
+                        mock.patch.object(readout_beken, "left_with", return_value=left) as looked, \
+                        mock.patch.object(readout_beken, "stock_from_offered", return_value=in_offer), \
+                        mock.patch.object(readout, "read_in_full", return_value=({}, True)) as read, \
+                        mock.patch.object(readout, "offer", return_value="done"):
+                    readout.run(self.ctx, record("S61STPF", s61.stock_model))
+                    looked.assert_called_once_with(s61, "192.0.2.77", "12:34:56:ab:cd:ef")
+                    if left is None and used is kept:
+                        read.assert_not_called()   # as before: only what eWeLink says is kept
+                    else:
+                        self.assertIs(read.call_args.args[3], used)
+                        self.assertEqual(read.call_args.args[4], s61.wrapper_model)
 
     def test_a_listed_product_under_another_firmware_name_is_sent_nothing(self):
         # A variant sharing the product model - a Matter version, say - is not the kind.

@@ -390,6 +390,7 @@ again**: keep a copy of `captures/devices/` somewhere safe.
 | In `captures/` | What it is | Made again by |
 |---|---|---|
 | `devices/<MAC>/sonoff-backup/`, `device.json` | your device's Sonoff firmware and settings, and its record | nothing: **back it up** |
+| `devices/<MAC>/readout-offered.fota` | the file a readout of a Beken device puts its Sonoff firmware back from ([readouts](readouts.md#what-happens-to-your-device)) | its next readout, while eWeLink offers the file |
 | `devices/<MAC>/runs/`, `unattended/` | each run's state and log, and recordings of unattended runs | the next run |
 | `reports/` | reports of runs that could not be sent yet ([what the tool sends](what-the-tool-sends.md)) | nothing: a later run sends them |
 | `readouts-to-send/` | which readouts could not be sent yet: each names its file in its run's folder ([readouts](readouts.md)) | nothing: a later run sends them |

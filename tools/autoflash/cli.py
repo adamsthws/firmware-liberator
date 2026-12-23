@@ -897,7 +897,8 @@ def convert(ctx: Context, given: list[str]) -> int:
         output.stage_end("stopped")
         output.tell("")
         # Every step checks the device first.
-        output.tell("Stopped with Ctrl-C. Running again is safe: it picks up where it left off.")
+        output.tell(readout.stopped_by_ctrl_c(ctx) if ctx.state.input(readout.STATE_KEY) == "read" else
+                    "Stopped with Ctrl-C. Running again is safe: it picks up where it left off.")
         if runner.stopped_mid_send(ctx):
             output.tell("It was mid-update through eWeLink: wait about 3 minutes before running again.")
         ending = "cancelled"

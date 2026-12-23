@@ -173,7 +173,9 @@ named here as Beken's SDK names them (`bk7011_cal_pub.h`,
 [beken_freertos_sdk](https://github.com/openshwprojects/beken_freertos_sdk)):
 
 - **`0x111111` TXID (90 B): the device and its manufacture.** ID (`0x01`), the
-  Wi-Fi/base MAC (`0x02`, 6 B), THERMAL (`0x03`), CHANNEL (`0x04`), XTAL (`0x05`),
+  Wi-Fi/base MAC (`0x02`, 6 B; the one the S61's 1.0.2 reports to eWeLink as
+  `staMac`, in the emulator, so a readout knows a device by it:
+  `readout_device.own_mac`), THERMAL (`0x03`), CHANNEL (`0x04`), XTAL (`0x05`),
   ADC (`0x06`, 4 B: the SAR ADC's calibration, `{u16 low, u16 high}`) and LPFCAP
   (`0x07`, 8 B). On the S61s dump the ADC values are the SDK's own defaults
   (`0x472`, `0x8E9`), so its factory stored none of its own.

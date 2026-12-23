@@ -512,6 +512,33 @@ def save_partial_backup(flash: bytes, efuse: bytes, report: dict[str, Any], layo
     return directory
 
 
+# Sonoff's update file as eWeLink offered it for a Beken device's readout, kept
+# in the device's folder before its reader replaces Sonoff's firmware
+# (keep_offered). Apart from its backup, which find_backup never takes it for,
+# and never the device's own data: the next readout of it writes it again.
+OFFERED = "readout-offered.fota"
+
+
+def keep_offered(mac: str, file: bytes) -> None:
+    """`file` kept as OFFERED, whole or not at all."""
+    path = device_dir(mac) / OFFERED
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    part = path.with_suffix(".part")
+    try:
+        part.write_bytes(file)
+        part.replace(path)
+    finally:
+        part.unlink(missing_ok=True)
+
+
+def offered_kept(mac: str) -> bytes | None:
+    """The file keep_offered kept, None where there is none."""
+    try:
+        return (device_dir(mac) / OFFERED).read_bytes()
+    except OSError:
+        return None
+
+
 BEKEN_README = """\
 The {kind} with MAC address {mac}: its own data, read out of it through
 OpenBeken on {date}, just after Sonoff {version} was replaced; and

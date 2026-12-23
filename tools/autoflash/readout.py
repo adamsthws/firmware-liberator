@@ -50,7 +50,7 @@ from tools.autoflash import report
 # and its tests know them.
 from tools.autoflash.readout_device import (  # noqa: F401
     FETCHED_NONE, NOT_ONLINE_YET, REPLACED, STATE_KEY, STOPPED_PART_WAY, WROTE, Read, answering_ids, describe,
-    device_at, record_mac)
+    device_at, own_mac, record_mac)
 from tools.autoflash import report_upload, signup
 from tools.autoflash.errors import Abort, Finished, NothingWritten
 from tools.autoflash.routes import arrival
@@ -157,6 +157,9 @@ def stopped_by_ctrl_c(ctx: Context) -> str:
     - puts Sonoff's firmware back."""
     if ctx.state.input(STATE_KEY) == REPLACED:
         return "Stopped with Ctrl-C. Run the readout again: it puts Sonoff's firmware back."
+    if ctx.state.input(STATE_KEY) == "read":
+        return ("Stopped with Ctrl-C. Sonoff's firmware was put back on the device: if the eWeLink app doesn't show "
+                "it online in a few minutes, switch it off and on.")
     return "Stopped with Ctrl-C. If it was being read, switch it off and on to go back to Sonoff."
 
 
@@ -398,6 +401,11 @@ class Reader(Protocol):
     def cannot(self, learned: firmware_name.Learned) -> str:
         """Why it cannot, where reads gave None."""
 
+    def left_with(self, kind: kinds.Kind, host: str, mac: str | None) -> Any:
+        """What reads would give, kept on this computer by a readout stopped
+        part way that left its reader on the device at `host`; None where
+        there is none, or none is needed."""
+
     def answers(self, host: str) -> bool:
         """Whether the reader a readout stopped part way left answers at `host`."""
 
@@ -475,7 +483,8 @@ def locate(ctx: Context, device: dict[str, Any]) -> str:
 
     def check(address: str) -> list[str]:
         seen = hostsys.mac_of(address)
-        if mac and seen and hostsys.normalise_mac(seen) != mac:
+        # A Wi-Fi extender may answer with its own: one on a readout's reader says itself.
+        if mac and seen and hostsys.normalise_mac(seen) != mac and own_mac(address) != mac:
             return [f"{address} is another device: its hardware address is not the one eWeLink has for yours."]
         return []
     output.transient_begin()
@@ -540,6 +549,13 @@ def run(ctx: Context, device: dict[str, Any], address: str | None = None, batch:
     return said
 
 
+def left_on_reader(device: dict[str, Any], ip: str) -> bool:
+    """Whether a readout stopped part way left on `device`, at `ip`, a reader
+    that stands in place of Sonoff's firmware (Reader.FETCHES_OFFERED)."""
+    kind = kind_of(device)
+    return kind is not None and READERS[kind.family].FETCHES_OFFERED and READERS[kind.family].answers(ip)
+
+
 def _run(ctx: Context, device: dict[str, Any], address: str | None, batch: Batch | None) -> str:
     ctx.state.set_input(STATE_KEY, "started")
     # One the account says can have only the first stage is not looked for on
@@ -565,7 +581,12 @@ def _run(ctx: Context, device: dict[str, Any], address: str | None, batch: Batch
     if ip:
         ctx.state.set_input("device_ip", ip)
     looked_at = ip or seen
-    mac = (hostsys.mac_of(looked_at) if looked_at else None) or (device.get("params") or {}).get("staMac")
+    begin("probe")
+    # One on a reader that stands in place of Sonoff's firmware is known to be
+    # this device before anything is put on it, or this computer's record of it
+    # is written, which may be what tells (readout_beken.whose).
+    own = readout_beken.whose(ip, device) if ip and left_on_reader(device, ip) else None
+    mac = own or (hostsys.mac_of(looked_at) if looked_at else None) or (device.get("params") or {}).get("staMac")
     if mac and records.MAC_RE.match(hostsys.normalise_mac(mac)):
         mac = hostsys.normalise_mac(mac)
         ctx.readout.mac = mac
@@ -586,7 +607,6 @@ def _run(ctx: Context, device: dict[str, Any], address: str | None, batch: Batch
     # converted by this tool or by hand - has none of Sonoff's left to read,
     # but eWeLink's record of it and the firmware eWeLink offers it are still
     # its first stage.
-    begin("probe")
     converted = runs_now(device, ip) if ip else None
     if first_only or converted:
         asked = ask_first_stage(ctx, device)
@@ -608,6 +628,15 @@ def _run(ctx: Context, device: dict[str, Any], address: str | None, batch: Batch
     ctx.state.set_input("stock_version", asked.version)
     ctx.state.set_input("product_model", asked.product)
     whole = not converted and whole_readout(listed, learned)
+    # A Beken device a readout stopped part way left on its reader is still
+    # read and put back where eWeLink now offers it nothing, a file of another
+    # name (`instead`) or one reads turns down: from the file kept then.
+    left = (READERS[listed.family].left_with(listed, ip, ctx.readout.mac)
+            if ip and not converted and listed is not None and listed.status.reads_out else None)
+    instead = left is not None and not whole
+    if instead:
+        name = listed.wrapper_model
+        learned, whole = firmware_name.Learned(name, firmware_name.chip_of(name), "the file an earlier readout kept"), True
     # Logged, as a conversion's is (account.py): the chooser named the device.
     prompts.section("What the device reported", [
         f"Model            {asked.model or 'not given'}",
@@ -693,7 +722,10 @@ def _run(ctx: Context, device: dict[str, Any], address: str | None, batch: Batch
                              "link": item["path"]} for item in linked]
     if linked or any("url" in item for item in manifest["offered"]):
         manifest["cloud"] = CLOUD
-    found = reader.reads(learned, updates) if reader else None
+    found = reader.reads(learned, updates) if reader and not instead else None
+    if found is None and left is not None:
+        output.log_only("    Sonoff's firmware to put back: the file kept as the reader was sent, not eWeLink's")
+        found = left
     if found is not None:
         begin("read")
         files, back = read_in_full(ctx, reader, manifest, found, learned.name, asked.version, device,

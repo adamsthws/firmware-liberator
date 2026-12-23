@@ -14,9 +14,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, TypeVar, TYPE_CHECKING
 
-from tools.autoflash import errors, hostsys, names, output, prompts, records, runs, setup_network
+from tools.autoflash import errors, hostsys, names, openbeken, output, prompts, records, runs, setup_network
 from tools.autoflash.errors import Abort, NothingWritten
 from tools.autoflash.routes.espressif import installer
+from tools.beken import backup
 from tools.checks.waits import wait_until
 from tools.ewelink import discover_ewelink
 
@@ -99,25 +100,63 @@ def answering_ids(report: dict[str, Any]) -> dict[str, str]:
     return found
 
 
+def own_mac(host: str) -> str | None:
+    """The MAC that a Beken device left on a readout's reader has in its own
+    factory record, read through the reader. It tells the device where this
+    computer's neighbour table cannot: behind a router, which gives none, or
+    a Wi-Fi extender, which may give its own. None where no such reader
+    answers at `host`, or that record could not be read."""
+    if not openbeken.is_readout(host):
+        return None
+    try:
+        return hostsys.normalise_mac(backup.mac_from(lambda start, size: openbeken.read_flash(host, start, size)))
+    except (ValueError, *openbeken.NO_ANSWER) as exc:
+        output.log_only(f"    The device's own MAC could not be read: {type(exc).__name__}: {exc}")
+        return None
+
+
+def same_device(device: dict[str, Any], mac: str | None) -> bool | None:
+    """Whether the account's `device` is the one whose MAC is `mac`: by the MAC
+    eWeLink's record gives it, else by this computer's record of `mac`, which
+    names its eWeLink id. None where neither says."""
+    listed = record_mac(device)
+    if not mac or listed:
+        return listed == mac if mac else None
+    known = str(records.read_device(mac).get("ewelink_id") or "")
+    return known == str(device.get("deviceid") or "") if known else None
+
+
+# What the owner of a device on the reader that is not known to be the
+# account's can do.
+LEFT_ALONE = ("Nothing was put on it. Run the readout again with the eWeLink account that device is in, on the "
+              "computer that its first readout ran on")
+
+
 def device_at(address: str, devices: list[dict[str, Any]]) -> dict[str, Any]:
-    """The account's device at `address` (--device-ip): the one whose hardware
-    address, as its record gives it, answers there; else, for a record that
-    gives none, the one answering eWeLink's discovery there; else the one
-    device the account holds."""
+    """The account's device at `address` (--device-ip): the one whose MAC
+    answers there, or is the one a device on a readout's reader there holds
+    (own_mac, same_device); else the one answering eWeLink's discovery there;
+    else the one device the account holds, unless it is known to be another."""
     mac = hostsys.mac_of(address)
     at = hostsys.normalise_mac(mac) if mac else None
-    match = [device for device in devices if at and record_mac(device) == at]
+    match = [device for device in devices if same_device(device, at)]
+    own = None if match else own_mac(address)
+    if own:
+        at = own
+        match = [device for device in devices if same_device(device, at)]
     if not match:
         try:
             here = answering_ids(discover_ewelink.discover(6.0, None, address))
         except OSError:
             here = {}
         match = [device for device in devices if str(device.get("deviceid")) in here]
-    if not match and len(devices) == 1:
-        match = list(devices)  # one device in the account: it is the one at this address
+    if not match and len(devices) == 1 and same_device(devices[0], at) is None:
+        match = list(devices)  # one device in the account, and nothing says it is not the one at this address
     if not match:
         raise Abort(f"could not tell which device in the eWeLink account is at {address}: "
-                    "its hardware address is none the account gives, and it answered no discovery")
+                    "its hardware address is none the account gives, and it answered no discovery"
+                    + (f". It is on the readout firmware, left by a readout stopped part way. {LEFT_ALONE}"
+                       if own else ""))
     return match[0]
 
 

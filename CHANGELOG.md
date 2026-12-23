@@ -57,6 +57,21 @@ check.
   as it found it once it has switched it, even where the connection to
   eWeLink will not open again part way through. Before, the check could end
   there, leaving the relay switched and saying nothing of it.
+- A readout of a Beken device keeps the Sonoff firmware eWeLink offers it on
+  your computer before it sends its reader. Run again on that computer after a
+  read that was cut off, it puts that back even where eWeLink no longer offers
+  a file that fits. Before, the device stayed on the reader
+  ([readouts](docs/readouts.md#what-happens-to-your-device)).
+- A Beken device left on a readout's reader is given only a file named for its
+  own firmware. Before, one eWeLink offered under another name could be put on
+  it, which may have left it unable to start.
+- A Beken device left on a readout's reader is told by the hardware address in
+  its own memory, and is given only the Sonoff firmware kept for, or offered
+  to, the device with that address. Before, where your eWeLink account held
+  one device, the one at `--device-ip` was taken for it even with another
+  address, and could be given its firmware, which may have left it unable to
+  start. Where neither your computer nor eWeLink has the device's firmware,
+  the public copy of it is now used.
 - Back on Sonoff's firmware, a device that drops its connection to eWeLink
   part way through the relay check is waited for and its meter read again
   once it is back, and a reading it sent as it dropped is kept, rather than

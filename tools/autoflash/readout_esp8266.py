@@ -101,6 +101,12 @@ def cannot(learned: firmware_name.Learned) -> str:
     return "this tool's installer for its chip (ESP8266) could not be used"
 
 
+def left_with(kind: kinds.Kind, host: str, mac: str | None) -> None:
+    """None: Sonoff's firmware is still in its own slot beside the reader, so
+    nothing eWeLink offers is needed to go back (readout_beken.left_with)."""
+    return None
+
+
 def answers(host: str) -> bool:
     """Whether a reader a readout stopped part way left answers at `host`."""
     return installer.bridge_answers(host)

@@ -504,7 +504,18 @@ class CtrlCEndsTheSittingTests(unittest.TestCase):
                 mock.patch.object(cli, command, side_effect=KeyboardInterrupt):
             self.assertEqual(run(ctx), 130)
             dropped.assert_called_once_with(ctx)
+            self.told = " ".join(call.args[0] for call in cli.output.tell.call_args_list)
             return cli.signup.SITTING.stopped
+
+    def test_one_that_had_put_sonoffs_firmware_back_says_so(self):
+        # A device found on a readout's reader (readout_beken.put_back): nothing to pick up.
+        for reached, words in (("read", "Sonoff's firmware was put back"), (None, "picks up where it left off")):
+            with self.subTest(reached), mock.patch.object(cli.readout, "STATE_KEY", "readout"):
+                def run(ctx):
+                    ctx.state.input.return_value = reached
+                    return cli.convert(ctx, [])
+                self.stopped_by(run, "cmd_run")
+                self.assertIn(words, self.told)
 
     def test_in_a_readout(self):
         self.assertTrue(self.stopped_by(cli.read_out, "cmd_readout"))

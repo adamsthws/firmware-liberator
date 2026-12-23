@@ -70,6 +70,12 @@ def cannot(learned: firmware_name.Learned) -> str:
     return f"there is no bridge for its chip ({learned.chip or 'not named'}) yet"
 
 
+def left_with(kind: kinds.Kind, host: str, mac: str | None) -> None:
+    """None: Sonoff's firmware is still in its own slot beside the reader, so
+    nothing eWeLink offers is needed to go back (readout_beken.left_with)."""
+    return None
+
+
 def answers(host: str) -> bool:
     """Whether a reader a readout stopped part way left answers at `host`."""
     return installer.bridge_answers(host)

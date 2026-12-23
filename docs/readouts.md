@@ -150,7 +150,20 @@ power was cut just as the installer arrived; if the installer starts
 instead, run the readout again, and it finishes and makes sure Sonoff's
 firmware starts. On a Beken device the program stands in its place, so
 switching it off and on starts the program again: run the readout again
-instead, and it finishes and puts Sonoff's firmware back.
+instead, on the same computer, and it finishes and puts Sonoff's firmware
+back. The tool kept the file eWeLink offered before it sent the program, and
+uses that if eWeLink no longer offers one named for the device's own
+firmware: another is never put on it. It keeps the file under the device's
+hardware address, so where it cannot tell that, it has only eWeLink's offer.
+As another device's firmware could leave yours unable to start, the tool first
+makes sure the device on the program is the one in your eWeLink account that
+it is reading out: it reads the hardware address from the device's own memory,
+which works through a router too, and compares it with eWeLink's record, or
+its own. Where they differ, or neither says, it puts nothing on the device,
+and says so. A conversion begun on a device left on the program puts Sonoff's
+firmware back in the same way: from the file kept, else the one eWeLink
+offers, else [the public copy](what-happens.md) of it that the tool knows by
+its hash.
 
 ## What is taken out
 
