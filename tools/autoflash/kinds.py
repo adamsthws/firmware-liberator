@@ -101,10 +101,11 @@ ESPHOME_CONFIGS = "devices/*/esphome*.yaml"
 
 # The module a Tasmota template is on (its BASE), by Tasmota's own number
 # (tasmota_template.h): Sonoff Basic, which runs no driver of its own, so the
-# template's pins alone say what each does (Kind.tasmota_base); and Sonoff
+# template's pins alone say what each does (Kind.tasmota_base); Sonoff 4CH
+# Pro, whose buttons a second chip presses (support_button_v4.ino); and Sonoff
 # iFan02, whose driver gives a fan its speeds (xdrv_22_sonoff_ifan.ino:
 # FanSpeed, its relays 2 to 4).
-TASMOTA_BASIC, TASMOTA_IFAN02 = 1, 44
+TASMOTA_BASIC, TASMOTA_4CHPRO, TASMOTA_IFAN02 = 1, 23, 44
 
 # Tasmota's code for Switch1 in a template (Switch1 to Switch8 follow), and its
 # SwitchMode 3, PUSHBUTTON: the relay switched once as the switch is pressed,
@@ -922,6 +923,25 @@ SONOFF_4CHPROR3 = replace(SONOFF_S20, key="sonoff-4chpror3", name="Sonoff 4CH Pr
                           example_product_model="4CHPROR3",
                           tasmota_gpio=(32, 1, 1, 1, 226, 225, 33, 34, 224, 320, 35, 227, 0, 0),
                           esphome_saved_entities=8)
+# The 4CH Pro R2 (devices/sonoff-4chpror2/): eWeLink's product model
+# 4CHPROR2, its firmware calling itself PSF-B04-GL, the Dual R2's (FWSWES-0485),
+# told apart by its product model alone. Its pins are Blakadder's Sonoff 4CH
+# Pro (R2) template's, in Tasmota's TEMPLATES.md too, as ESPHome's page for
+# the R2 has them. Its ESP8285 drives no relay and reads no button: an STM32
+# does both, following the ESP8285's relay lines and pressing its button
+# lines, for the case's buttons, the 433 MHz remotes and the board's mode
+# switches. Its template is on Tasmota's own Sonoff 4CH Pro module
+# (TASMOTA_4CHPRO), as those have it, made for that chip's presses: it
+# switches a relay as its button's line goes low, and never runs Reset 1 on a
+# line held low, which would take the kept Sonoff identity with the rest of
+# Tasmota's settings (support_button_v4.ino, 16.0.0). No source shows the
+# board of a device eWeLink calls 4CHPROR2: that it is the 4CH Pro R2 they
+# describe is read from its name.
+SONOFF_4CHPROR2 = replace(SONOFF_S20, key="sonoff-4chpror2", name="Sonoff 4CH Pro R2", short="4CHPROR2",
+                          product=re.compile(r"4CHPROR2"), stock_model="PSF-B04-GL",
+                          example_product_model="4CHPROR2",
+                          tasmota_gpio=(32, 1, 1, 1, 226, 225, 33, 34, 224, 320, 35, 227, 0, 0),
+                          tasmota_base=TASMOTA_4CHPRO, esphome_saved_entities=8)
 
 # The iFan02, a ceiling fan and light controller on an ESP8285
 # (devices/sonoff-ifan02/): eWeLink's product model IFAN02, its firmware
@@ -991,7 +1011,8 @@ EVERY = (SONOFF_S60, SONOFF_S61, SONOFF_POW_ELITE, SONOFF_POW_ELITE_20A, SONOFF_
          SONOFF_S55R1,
          SONOFF_TX2C,
          SONOFF_4CHPROR3,
-         SONOFF_IFAN02)
+         SONOFF_IFAN02,
+         SONOFF_4CHPROR2)
 # Every kind the tool converts.
 READY = tuple(kind for kind in EVERY if kind.ready)
 # Being worked on: not converted yet. For the emulator, this variable has the

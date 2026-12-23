@@ -186,7 +186,8 @@
     "sonoff-s55r1": "Sonoff S55",
     "sonoff-tx2c": "Sonoff TX 2-gang",
     "sonoff-4chpror3": "Sonoff 4CH Pro R3",
-    "sonoff-ifan02": "Sonoff iFan02"
+    "sonoff-ifan02": "Sonoff iFan02",
+    "sonoff-4chpror2": "Sonoff 4CH Pro R2"
   },
   "convertedKinds": [
     "sonoff-s60",
@@ -231,10 +232,10 @@
       "S55R1",
       "TX2C",
       "4CHPROR3",
-      "IFAN02"
+      "IFAN02",
+      "4CHPROR2"
     ],
     "names": [
-      "4CHPROR2",
       "G1",
       "MINI",
       "POW",
@@ -404,6 +405,7 @@
           "sonoff-tx2c",
           "sonoff-4chpror3",
           "sonoff-ifan02",
+          "sonoff-4chpror2",
           null
         ]
       },
@@ -863,6 +865,7 @@
         "sonoff-tx2c",
         "sonoff-4chpror3",
         "sonoff-ifan02",
+        "sonoff-4chpror2",
         null
       ]
     },

@@ -85,12 +85,13 @@ class KnownByTests(unittest.TestCase):
             with self.subTest(product):
                 self.assertIs(kinds.for_account(product, "PSF-B04-GL", among=kinds.EVERY), kinds.SONOFF_DUALR2)
                 self.assertIs(kinds.for_account(product, "", among=kinds.EVERY), kinds.SONOFF_DUALR2)
-        for other in ("4CHPROR2", "DUALR2X", "", "OTHER"):
+        for other in ("DUALR2X", "", "OTHER"):
             with self.subTest(other):
                 self.assertIsNone(kinds.for_account(other, "PSF-B04-GL", among=kinds.EVERY))
         self.assertIs(kinds.for_account("TX2C", "PSF-B04-GL", among=kinds.EVERY), kinds.SONOFF_TX2C)
         self.assertIs(kinds.for_account("4CHPROR3", "PSF-B04-GL", among=kinds.EVERY), kinds.SONOFF_4CHPROR3)
         self.assertIs(kinds.for_account("IFAN02", "PSF-B04-GL", among=kinds.EVERY), kinds.SONOFF_IFAN02)
+        self.assertIs(kinds.for_account("4CHPROR2", "PSF-B04-GL", among=kinds.EVERY), kinds.SONOFF_4CHPROR2)
         self.assertNotIn(kinds.SONOFF_DUALR2, kinds.READY)
 
     def test_the_tx2c_is_its_kind_by_its_product_model_alone(self):
@@ -125,11 +126,33 @@ class KnownByTests(unittest.TestCase):
         self.assertTrue(kind.product_model_decides)
         self.assertNotIn(kind, kinds.READY)
         self.assertIsNone(kinds.for_account("4CHPROR3", "PSF-B04-GL"))
-        # The R2 (devices/listed.json), the earlier 4CH Pro as SonoffLAN's list
-        # and the Homey eWeLink app name it ("4CH Pro"), the 4CH R3 without a
-        # radio and the 4CH as Blakadder's templates name them, the model the
-        # R3's FCC filing gives (4CHPRO-R3), and the R3's name run on.
-        for other in ("4CHPROR2", "4CH Pro", "4CHPRO", "4CHR3", "4CH", "4CHPRO-R3", "4CHPROR3X"):
+        # The R2 is a kind of its own.
+        self.assertIs(kinds.for_account("4CHPROR2", "PSF-B04-GL", among=kinds.EVERY), kinds.SONOFF_4CHPROR2)
+        # The earlier 4CH Pro as SonoffLAN's list and the Homey eWeLink app
+        # name it ("4CH Pro"), the 4CH R3 without a radio and the 4CH as
+        # Blakadder's templates name them, the model the R3's FCC filing gives
+        # (4CHPRO-R3), and the R3's name run on.
+        for other in ("4CH Pro", "4CHPRO", "4CHR3", "4CH", "4CHPRO-R3", "4CHPROR3X"):
+            with self.subTest(other):
+                self.assertIsNone(kinds.for_account(other, "PSF-B04-GL", among=kinds.EVERY))
+
+    def test_the_4chpror2_is_its_kind_by_its_product_model_alone(self):
+        # Its firmware calls itself PSF-B04-GL, the Dual R2's: only its product
+        # model says it is the 4CH Pro R2.
+        kind = kinds.SONOFF_4CHPROR2
+        for product in ("4CHPROR2", "4chpror2"):
+            for stock in ("PSF-B04-GL", ""):
+                with self.subTest(product=product, stock=stock):
+                    self.assertIs(kinds.for_account(product, stock, among=kinds.EVERY), kind)
+        self.assertTrue(kind.product_model_decides)
+        self.assertNotIn(kind, kinds.READY)
+        self.assertIsNone(kinds.for_account("4CHPROR2", "PSF-B04-GL"))
+        # The R3 is a kind of its own.
+        self.assertIs(kinds.for_account("4CHPROR3", "PSF-B04-GL", among=kinds.EVERY), kinds.SONOFF_4CHPROR3)
+        # The first 4CH Pro as SonoffLAN's list and the Homey eWeLink app name
+        # it, the 4CH and its R2, which have no radio, and the R2's name
+        # written otherwise, cut short or run on.
+        for other in ("4CH Pro", "4CHPRO", "4CH", "4CHR2", "4CHPRO-R2", "4CHPROR", "4CHPROR2X"):
             with self.subTest(other):
                 self.assertIsNone(kinds.for_account(other, "PSF-B04-GL", among=kinds.EVERY))
 
@@ -216,6 +239,11 @@ class KnownByTests(unittest.TestCase):
             (kinds.SONOFF_IFAN02, kinds.SONOFF_S20,
              {"tasmota_gpio", "stock_model", "tasmota_base", "tasmota_options", "fan_speeds",
               "esphome_saved_entities"}),
+            # The 4CH Pro R2, on that firmware too, wired as Blakadder's 4CH
+            # Pro (R2) template on Tasmota's 4CH Pro module, its ESPHome
+            # saving four relays' entities.
+            (kinds.SONOFF_4CHPROR2, kinds.SONOFF_S20,
+             {"tasmota_gpio", "stock_model", "tasmota_base", "esphome_saved_entities"}),
         )
         for kind, base, own in made_from:
             with self.subTest(kind.key):
@@ -241,6 +269,28 @@ class KnownByTests(unittest.TestCase):
         # TEMPLATES.md carries it: Tasmota's Sonoff 4CH Pro module's pins.
         self.assertEqual(json.loads(kinds.SONOFF_4CHPROR3.tasmota_template())["GPIO"],
                          [32, 1, 1, 1, 226, 225, 33, 34, 224, 320, 35, 227, 0, 0])
+
+    def test_the_4chpror2s_template_is_the_one_tasmota_publishes_for_it(self):
+        # Blakadder's Sonoff 4CH Pro (R2) template, as Tasmota 16.0.0's
+        # TEMPLATES.md carries it, whole but for its name: on Tasmota's Sonoff
+        # 4CH Pro module.
+        template = json.loads(kinds.SONOFF_4CHPROR2.tasmota_template())
+        self.assertEqual({key: value for key, value in template.items() if key != "NAME"},
+                         {"GPIO": [32, 1, 1, 1, 226, 225, 33, 34, 224, 320, 35, 227, 0, 0], "FLAG": 0, "BASE": 23})
+        self.assertEqual(kinds.TASMOTA_4CHPRO, 23)
+
+    def test_the_4chpror2s_esphome_switches_each_relay_from_its_own_button_line(self):
+        # Button n's pin toggles relay n's as it is pressed, as its template has them.
+        from tools.espressif.emulator.board import BUTTON1, RELAY1, TEMPLATE_GPIOS
+        kind = kinds.SONOFF_4CHPROR2
+        pins = dict(zip(kind.tasmota_gpio, TEMPLATE_GPIOS[kind.chip]))
+        config = (ROOT / kind.folder / "esphome.yaml").read_text(encoding="utf-8")
+        relays = dict(re.findall(r'(?m)^  - id: (relay\w*)\n    platform: gpio\n    name: "[^"]*"\n    pin: GPIO(\d+)$',
+                                 config))
+        buttons = re.findall(r"(?s)number: GPIO(\d+)\n      mode: INPUT_PULLUP\n      inverted: true\n.*?"
+                             r"on_press:\n      - switch\.toggle: (\w+)\n", config)
+        self.assertEqual({int(gpio): int(relays[relay]) for gpio, relay in buttons},
+                         {pins[BUTTON1 + n]: pins[RELAY1 + n] for n in range(4)})
 
     def test_the_ifan02s_template_is_the_one_tasmota_publishes_for_it(self):
         # Blakadder's Sonoff iFan02 template, as Tasmota 16.0.0's TEMPLATES.md

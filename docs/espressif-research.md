@@ -1528,7 +1528,8 @@ is a Basic R2's whole flash on 3.7.6 of `FWSW-0185`
 
 Another build of 3.8.2, `FWSWES-0485`, serves a group of devices whose
 firmware calls itself `PSF-B04-GL`: the Dual R2 (product model `DUALR2`),
-the 4CH Pro R2 (`4CHPROR2`) and R3 (`4CHPROR3`,
+the 4CH Pro R2 (`4CHPROR2`,
+[its research](../devices/sonoff-4chpror2/research.md)) and R3 (`4CHPROR3`,
 [its research](../devices/sonoff-4chpror3/research.md)), the TX 2-gang
 (`TX2C`, [its research](../devices/sonoff-tx2c/research.md)) and, going by
 its firmware model, the iFan02 (`IFAN02`,
@@ -1547,6 +1548,8 @@ from the ESP8285's lines
 three as its speeds, which this build has none of: the tool gives it
 Tasmota's own iFan02 module and an ESPHome with a fan
 ([its research](../devices/sonoff-ifan02/research.md#tasmotas-ifan02-module)).
+On the 4CH Pro R2 a second chip, an STM32, does the like, for four plain
+relays ([its research](../devices/sonoff-4chpror2/research.md#its-second-chip)).
 
 One build serves them all, and it has served them all before: a real Dual
 R2's whole flash is public (`IoT/ESP8266/ESP8285_WS-05H1-aka-Sonoff_Dual_R2.bin`,
@@ -1590,6 +1593,14 @@ two button pins are relay 1's and relay 2's buttons, and the case's button
 (GPIO10) drives GPIO4, where Tasmota's map of the Dual R2 has no relay
 ([the Dual R2's research](../devices/sonoff-dualr2/research.md#which-pins-sonoffs-firmware-switches)).
 None of this has been seen on a real Dual R2.
+
+It switches a relay as the button is let go, not as it is pressed: GPIO0
+held low in the emulator for 0.3, 2 and 4 seconds switched GPIO12 once each
+time, as it was let go, and held for 10 seconds not at all, on 3.8.2 and on
+the 4CH Pro's 3.4.1 alike (23 December 2026). GPIO9, held for the same times
+after GPIO0's 10 seconds, switched GPIO5 as it was let go after 4 seconds, but
+only 1.4 to 1.5 seconds later after 2, and after 0.3 not in the 4 seconds
+watched; whether the hold before had a part in that was not looked into.
 
 ### The chip seal (ESP8266)
 

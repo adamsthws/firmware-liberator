@@ -118,6 +118,15 @@ it as its button is pressed, as ESPHome's page for the R2 does. Which a
 real R3's buttons and radio want, and whether its second chip ever holds a
 button down that long, no source says.
 
+**Relays of other 4CH Pros have been reported to switch by themselves.**
+Tasmota's page warns, of a 4CH Pro whose revision it does not give, that radio
+interference can press its buttons at random, and owners of the R2 and of 4CH
+Pros of no stated revision have reported it
+([the R2's page](../sonoff-4chpror2/README.md#relays-that-switch-by-themselves)).
+No report seen is of the R3, but its second chip reads a radio too: do not
+connect a motor, a heater or anything else that is unsafe if it starts or
+stops with nobody there.
+
 None of these shows the board of a device eWeLink calls `4CHPROR3`: that
 it is the 4CH Pro R3 they describe rests on the name Sonoff sells it
 under, which Blakadder's template takes. The FCC's records for

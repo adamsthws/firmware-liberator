@@ -1,16 +1,4 @@
 {
-  "sonoff-4chpror2": {
-    "name": "Sonoff 4CH Pro R2",
-    "products": [
-      "4CHPROR2"
-    ],
-    "firmware_models": [
-      "PSF-B04-GL"
-    ],
-    "chip": "ESP8285",
-    "family": "esp8266",
-    "what": "A 4-channel Wi-Fi switch; ESPHome's device page for the R2 gives it four relays."
-  },
   "sonoff-g1": {
     "name": "Sonoff G1",
     "products": [

@@ -268,6 +268,15 @@ check.
   `SetOption1 1`, and this project's ESPHome has the light as a relay and
   the fan with three speeds, each with a power-on state and a countdown
   ([its page](devices/sonoff-ifan02/README.md#where-it-stops)).
+- The Sonoff 4CH Pro R2 (eWeLink's `4CHPROR2`), a four-channel switch with a
+  433 MHz receiver, is now **Readout wanted**, read out as the Dual R2 is, on
+  its Sonoff firmware (`PSF-B04-GL`). Shown in the emulator with the 3.8.2
+  eWeLink offers it, on an S26R2's published flash, and with the 3.4.1 of
+  that build published as the 4CH Pro's, the two versions `4CHPROR2`s report.
+  Its pins are Blakadder's template and ESPHome's page for the 4CH Pro R2; a
+  second chip on its board drives the relays and presses the button lines,
+  so its Tasmota, once converted, is on Tasmota's own 4CH Pro module
+  ([its page](devices/sonoff-4chpror2/README.md#where-it-stops)).
 - The Sonoff Dual R3 is now **Supported**: two real ones, with the CSE7761
   meter, were converted to ESPHome and reported, one in motor mode, which the
   tool carried across, and another to Tasmota. The go-ahead before a run's
