@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T19:34:01Z",
+  "description": "Sonoff RF (eWeLink product RF), firmware model ITA-GZ1-GL, the BASIC's. First stages show 1.6.0 and 3.5.0, offered 3.8.1. eWeLink's offered file is held (both slots), so the check can run on it. To find out: how its 433 MHz receiver reaches the ESP. Not listed yet, so it needs a page. Steps, as docs/adding-a-device.md says: its pins from a source, or inferred and said to be; a kind; its ESPHome; the emulator check on the offered version, and on an earlier public one if there is one; its page and research. Done when: its status is readout-wanted, its readout proven in the emulator, with tests.",
+  "id": "fw-liberator-xq7.37",
+  "labels": [
+    "espressif"
+  ],
+  "parent": "fw-liberator-xq7",
+  "priority": 3,
+  "status": "open",
+  "title": "RF: Readout wanted, its readout proven in the emulator",
+  "type": "task",
+  "updated_at": "2026-12-23T19:34:01Z"
+}
