@@ -76,11 +76,12 @@ Pins from Blakadder's
 [Sonoff 4CHPROR3 template](https://github.com/blakadder/templates/blob/30d9c9b16014817641f83a0cf8f2f266a0dbaef2/_templates/sonoff_4CHPROR3)
 (Sonoff's model number M0802010004, on Tasmota's Sonoff 4CH Pro module):
 buttons 1 to 4 GPIO0, GPIO9, GPIO10 and GPIO14, relays 1 to 4 GPIO12,
-GPIO5, GPIO4 and GPIO15, LED GPIO13 inverted, GPIO1 to GPIO3 free, which
-the Tasmota template in [`kinds.py`](../../tools/autoflash/kinds.py)
-follows. Tasmota's own list of templates carries it
+GPIO5, GPIO4 and GPIO15, LED GPIO13 inverted, GPIO1 to GPIO3 free. The
+Tasmota template in [`kinds.py`](../../tools/autoflash/kinds.py) is that
+template whole, module included, under the name the tool gives it. Tasmota's
+own list of templates carries it
 ([`TEMPLATES.md` in Tasmota 16.0.0](https://github.com/arendst/Tasmota/blob/v16.0.0/TEMPLATES.md)),
-with the same pins as its templates for the 4CH Pro R2 and the 4CH R2 and
+to which the kinds' test holds it, with the same pins as its templates for the 4CH Pro R2 and the 4CH R2 and
 R3, and Tasmota's own Sonoff 4CH Pro module (`tasmota_template.h` in
 [Tasmota 16.0.0](https://github.com/arendst/Tasmota/blob/v16.0.0/tasmota/include/tasmota_template.h))
 has the same. NotEnoughTech's look at the R3s gives the same relays and
@@ -106,17 +107,21 @@ STM32F030C6 and the receiver a SYN470R, and says the first 4CH Pro's
 button 1 is not wired to GPIO0 directly; on the R3, it says, holding
 button 1 as the power comes on starts the ESP8285 in its flashing mode.
 How the second chip reaches the ESP8285 no source says, and the 3.8.2
-eWeLink offers it holds no other chip's strings. Tasmota's Sonoff 4CH Pro module,
-which Blakadder's template is on, switches a relay as its button is
-pressed, and again as it is let go after a second or more. The template the
-tool gives Tasmota is on its Sonoff Basic module (the kind's `tasmota_base`), which
-switches a relay once its button is let go and the window for a second
-press has closed, and puts all of Tasmota's settings back to their defaults
-(`Reset 1`) when a button is held long enough
-([research](research.md#its-second-chip)); this project's ESPHome switches
-it as its button is pressed, as ESPHome's page for the R2 does. Which a
-real R3's buttons and radio want, and whether its second chip ever holds a
-button down that long, no source says.
+eWeLink offers it holds no other chip's strings.
+
+**What a long press does.** Tasmota is given its own Sonoff 4CH Pro module
+(the kind's `tasmota_base`), as Blakadder's template has it. It switches a
+relay as its button's line goes low, and again as the line goes high if that
+is a second or more later, so a press of a second or more switches the relay
+and then switches it back. It has no gestures: holding a button, or pressing it
+several times, does nothing else. In return, a line held low, however long,
+never puts Tasmota's settings back to their defaults (`Reset 1`), your Wi-Fi
+and the device's kept Sonoff identity with them, as one held for 40 seconds
+does on Tasmota's Sonoff Basic module
+([research](research.md#its-second-chip)). This project's ESPHome switches the
+relay once on the same press, as the line goes low, however long it lasts, as
+ESPHome's page for the R2 does. Which of the two suits a real R3, whose second
+chip may press those lines, no source says.
 
 **Relays of other 4CH Pros have been reported to switch by themselves.**
 Tasmota's page warns, of a 4CH Pro whose revision it does not give, that radio
@@ -142,8 +147,10 @@ starts; whether it does so on the R3 is not known.
 
 - **Tasmota**: the official release, given the template in
   [`tools/autoflash/kinds.py`](../../tools/autoflash/kinds.py): Blakadder's
-  pins, written as on the [S20](../sonoff-s20/README.md#files). Each button
-  switches its own relay.
+  pins on Tasmota's Sonoff 4CH Pro module (`tasmota_base`), written as on
+  the [S20](../sonoff-s20/README.md#files). Each button switches its own
+  relay as it is pressed, and again as it is let go after a second or more,
+  as that module has it.
 - **ESPHome**: [`esphome.yaml`](esphome.yaml), the
   [TX 2-gang's](../sonoff-tx2c/README.md#files) config under this device's
   name with four buttons and four relays, built on Arduino's core into one

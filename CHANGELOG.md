@@ -262,7 +262,8 @@ check.
   firmware's 3.8.2, on an S26R2's published flash, and with the 3.4.1 of
   that build published as the 4CH Pro's; a `4CHPROR3` reports 3.8.2. Its
   pins are Blakadder's template for the `4CHPROR3`, which no
-  source shows on a real one's board
+  source shows on a real one's board; as that template has it, its Tasmota,
+  once converted, is on Tasmota's own 4CH Pro module
   ([its page](devices/sonoff-4chpror3/README.md#where-it-stops)).
 - The Sonoff iFan02 (eWeLink's `IFAN02`), a ceiling fan and light
   controller, is now **Readout wanted**, read out as the Dual R2 is, on its

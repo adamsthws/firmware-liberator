@@ -281,20 +281,18 @@ class KnownByTests(unittest.TestCase):
             # ESPHome saving two relays' entities.
             (kinds.SONOFF_TX2C, kinds.SONOFF_S20, {"tasmota_gpio", "stock_model", "esphome_saved_entities"}),
             # The 4CH Pro R3, on that firmware too, wired as Blakadder's
-            # 4CHPROR3 template: four buttons, four relays, its ESPHome saving
-            # four relays' entities.
-            (kinds.SONOFF_4CHPROR3, kinds.SONOFF_S20, {"tasmota_gpio", "stock_model", "esphome_saved_entities"}),
+            # 4CHPROR3 template on Tasmota's 4CH Pro module: four buttons, four
+            # relays, its ESPHome saving four relays' entities.
+            (kinds.SONOFF_4CHPROR3, kinds.SONOFF_S20,
+             {"tasmota_gpio", "stock_model", "tasmota_base", "esphome_saved_entities"}),
             # The iFan02, on that firmware too, wired as Blakadder's iFan02
             # template on Tasmota's iFan02 module, with SetOption1 and its fan's
             # speeds; its ESPHome saving its light's entities and its fan's.
             (kinds.SONOFF_IFAN02, kinds.SONOFF_S20,
              {"tasmota_gpio", "stock_model", "tasmota_base", "tasmota_options", "fan_speeds",
               "esphome_saved_entities"}),
-            # The 4CH Pro R2, on that firmware too, wired as Blakadder's 4CH
-            # Pro (R2) template on Tasmota's 4CH Pro module, its ESPHome
-            # saving four relays' entities.
-            (kinds.SONOFF_4CHPROR2, kinds.SONOFF_S20,
-             {"tasmota_gpio", "stock_model", "tasmota_base", "esphome_saved_entities"}),
+            # The 4CH Pro R2, the R3's in all but its name.
+            (kinds.SONOFF_4CHPROR2, kinds.SONOFF_4CHPROR3, set()),
             # The MINI, on a build of its own (PSF-BD1-GL), wired as Blakadder's
             # Sonoff Mini template: the S20's button, relay and LED, and a wall switch.
             (kinds.SONOFF_MINI, kinds.SONOFF_S20, {"tasmota_gpio", "stock_model"}),
@@ -322,19 +320,16 @@ class KnownByTests(unittest.TestCase):
         self.assertEqual(json.loads(kinds.SONOFF_TX2C.tasmota_template())["GPIO"],
                          [32, 1, 1, 1, 0, 225, 33, 0, 224, 320, 0, 0, 0, 0])
 
-    def test_the_4chpror3s_template_is_the_one_tasmota_publishes_for_it(self):
-        # Blakadder's Sonoff 4CHPROR3 template, as Tasmota 16.0.0's
-        # TEMPLATES.md carries it: Tasmota's Sonoff 4CH Pro module's pins.
-        self.assertEqual(json.loads(kinds.SONOFF_4CHPROR3.tasmota_template())["GPIO"],
-                         [32, 1, 1, 1, 226, 225, 33, 34, 224, 320, 35, 227, 0, 0])
-
-    def test_the_4chpror2s_template_is_the_one_tasmota_publishes_for_it(self):
-        # Blakadder's Sonoff 4CH Pro (R2) template, as Tasmota 16.0.0's
-        # TEMPLATES.md carries it, whole but for its name: on Tasmota's Sonoff
-        # 4CH Pro module.
-        template = json.loads(kinds.SONOFF_4CHPROR2.tasmota_template())
-        self.assertEqual({key: value for key, value in template.items() if key != "NAME"},
-                         {"GPIO": [32, 1, 1, 1, 226, 225, 33, 34, 224, 320, 35, 227, 0, 0], "FLAG": 0, "BASE": 23})
+    def test_the_4ch_pros_templates_are_the_ones_tasmota_publishes_for_them(self):
+        # Blakadder's Sonoff 4CHPROR3 and Sonoff 4CH Pro (R2) templates, as
+        # Tasmota 16.0.0's TEMPLATES.md carries them, whole but for their
+        # names: on Tasmota's Sonoff 4CH Pro module.
+        for kind in (kinds.SONOFF_4CHPROR3, kinds.SONOFF_4CHPROR2):
+            with self.subTest(kind.key):
+                template = json.loads(kind.tasmota_template())
+                self.assertEqual({key: value for key, value in template.items() if key != "NAME"},
+                                 {"GPIO": [32, 1, 1, 1, 226, 225, 33, 34, 224, 320, 35, 227, 0, 0],
+                                  "FLAG": 0, "BASE": 23})
         self.assertEqual(kinds.TASMOTA_4CHPRO, 23)
 
     def test_the_4chpror2s_esphome_switches_each_relay_from_its_own_button_line(self):

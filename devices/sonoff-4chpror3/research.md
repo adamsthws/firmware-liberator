@@ -124,27 +124,46 @@ or more: Tasmota's author made it for the first 4CH Pro, whose second chip
 reads the buttons and presses the ESP8285's button lines for them, as the
 R2's does too, which drives the relays as well
 ([the R2's research](../sonoff-4chpror2/research.md#its-second-chip)). No
-source says what the R3's chip does. The kind's
-Tasmota template is on the Sonoff Basic module (`tasmota_base`), which
-handles a button otherwise (`ButtonHandler` in `support_button_v4.ino`,
-[Tasmota 16.0.0](https://github.com/arendst/Tasmota/blob/v16.0.0/tasmota/tasmota_support/support_button_v4.ino),
-read 9 December 2026). With `SetOption13` off, as Tasmota has it by
-default, it switches a relay once the button is let go and the window for
-a second press has closed, not as it is pressed; a button held for the hold
-time (`SetOption32`, 4 seconds by default) switches nothing; and with
-`SetOption1` off, also the default, one held `IMMINENT_RESET_FACTOR` (10)
-times that long, 40 seconds, runs `Reset 1`, which puts every setting back
-to its default. The 4CH Pro module's branch of that code never runs it. Both
-were seen in the emulator on 23 December 2026, on the 4CH Pro R2's test copy
-with the same pins, GPIO0 held low for 50 seconds: on Sonoff Basic Tasmota ran
+source says what the R3's chip does.
+
+**The module the template is on.** The kind's template is on that module
+(`tasmota_base`, `TASMOTA_4CHPRO` in
+[`kinds.py`](../../tools/autoflash/kinds.py)), as Blakadder's and Tasmota's
+own list have it for the `4CHPROR3`. The other choice was the Sonoff Basic
+module, which most kinds' templates are on, and which handles a button
+otherwise (`ButtonHandler` in `support_button_v4.ino`,
+[Tasmota 16.0.0](https://github.com/arendst/Tasmota/blob/v16.0.0/tasmota/tasmota_support/support_button_v4.ino)).
+With `SetOption13` off, as Tasmota has it by default, it switches a relay
+once the button is let go and the window for a second press has closed, not
+as it is pressed; and with `SetOption1` off, also the default, a button held
+`IMMINENT_RESET_FACTOR` (10) times the hold time (`SetOption32`, 4 seconds
+by default), 40 seconds, runs `Reset 1`, which puts every setting back to its
+default. The 4CH Pro module's branch of that code never runs it. Both were
+seen in the emulator on 23 December 2026, on the 4CH Pro R2's test copy with
+the same pins, GPIO0 held low for 50 seconds: on Sonoff Basic Tasmota ran
 `Reset 1`, its settings back to their defaults and its home Wi-Fi gone, and on
 the 4CH Pro module it kept them
 ([the R2's research](../sonoff-4chpror2/research.md#in-the-emulator)). The
 Rule3 it keeps the device's Sonoff identity in is one of those settings, so
 it goes with them (it was not read back after). Whether a real R3's second
-chip ever holds a line low that long is not known. This project's ESPHome
-toggles a relay as its button is pressed, as ESPHome's page for the R2 does,
-whatever it is held for.
+chip ever holds a line low that long is not known; on this module it would
+reset nothing. Until F4 gives Tasmota its template, while a conversion
+has Tasmota on its own defaults (W1, W2), the module is Sonoff Basic
+([the R2's research](../sonoff-4chpror2/research.md#its-second-chip)).
+
+What the module costs, read from the same code: a line low for a second or
+more switches the relay as it goes low and switches it back as it goes high,
+where Sonoff Basic would switch it once at most; and it counts no presses
+and times no hold, so a button has none of the gestures Tasmota gives one on
+other modules (a hold's or several presses' own action, `WifiConfig` on six
+presses). This project's ESPHome toggles a relay as its button is pressed, as
+ESPHome's page for the R2 does, whatever it is held for: once on the pulse
+that Tasmota's module switches twice on. Sonoff's own firmware, in the
+emulator, switches once as GPIO0 is let go after up to 4 seconds, and not at
+all after 10
+([the Dual R2's build](../../docs/espressif-research.md#the-dual-r2s-build)).
+So Tasmota and ESPHome agree on a short pulse alone, and which is right for a
+long one on a real R3 no source says.
 
 ## Its Sonoff firmware
 
@@ -205,8 +224,9 @@ stub's account holds -1 for it (each test copy's record decoded with
 list gives 4 to the model it lists as `4CH Pro`, and has no `4CHPROR3`
 ([above](#what-it-is)); 4 was not exercised.
 
-Seen on 9 December 2026, the whole check passed on two emulators, its exit
-status 0, all ten results passing:
+Seen on 23 December 2026, with the template on Tasmota's Sonoff 4CH Pro
+module, the whole check passed on two emulators, its exit status 0, all ten
+results passing, as it had on 9 December with the same pins on Sonoff Basic:
 
 - **The readout.** The tool, run unattended on a computer on the device's
   Wi-Fi, took it as a 4CH Pro R3 (the run recorded `sonoff-4chpror3`, its
@@ -216,7 +236,7 @@ status 0, all ten results passing:
   the chip it is sealed for, ran Sonoff's firmware. The emulator's button 1
   (GPIO0) switched relay 1 (GPIO12) each time it was pressed after.
 - **The conversions.** ESPHome and Tasmota each started on it with the
-  pins above, each run passing its end-of-run checks and its report saying
+  pins above, Tasmota on its Sonoff 4CH Pro module, each run passing its end-of-run checks and its report saying
   the Sonoff identity was kept (ESPHome's I1, Tasmota's W1 and F4), and the
   backup the tool took first put Sonoff's firmware back. The emulator's
   button 1 switched relay 1 on every firmware each way ended on. This
@@ -227,8 +247,8 @@ status 0, all ten results passing:
   [`esp8266_identity.py`](../../tools/espressif/esp8266_identity.py)); the
   record fitted, and the report said it was kept.
 
-**On 3.4.1.** Which version a 4CHPROR3 reports was not known then, so the
-check was run again the same day with the 4CH Pro's 3.4.1 above as the app the
+**On 3.4.1.** Which version a 4CHPROR3 reports was not known on 9 December, so
+the check was run that day too with the 4CH Pro's 3.4.1 above as the app the
 device runs (`AUTOFLASH_ESP8266_EMU_STOCK_APP` to
 [`check.py`](../../tools/espressif/emulator/esp8266/check.py)), the stub
 still offering the 3.8.2 above. Of the public apps of that build, 3.4.1 is
@@ -245,8 +265,17 @@ Dual R2's public flash on that 3.4.1 does (`PSF-B04-GL`). Run again, it
 passed whole, its exit status 0, all ten results passing as above: the device reported `PSF-B04-GL`, the readout's
 summary named it `4CHPROR3 3.4.1` and each conversion's run said
 `From: Sonoff 3.4.1`, each conversion's report saying the Sonoff identity
-was kept. So the tool's installer goes into a device on that 3.4.1 through
-Sonoff's updater as on 3.8.2, with no update to 3.8.2 first.
+was kept. It passed whole again on 23 December, with the template on the 4CH
+Pro module, exit status 0, all ten results passing. So the tool's installer
+goes into a device on that 3.4.1 through Sonoff's updater as on 3.8.2, with no
+update to 3.8.2 first.
+
+**A button line held low.** On this kind's test copy converted to Tasmota, on
+23 December 2026, GPIO0 was held low on the emulator, by hand and not by the
+check. Held 0.4 seconds, relay 1 switched once; 3 seconds, it switched as the
+line went low and again as it was let go; 50 seconds, the same, and Tasmota
+did not restart: its template, its home Wi-Fi, its boot count and the Rule3
+that holds the device's Sonoff identity read the same after as before.
 
 The check presses the first button alone, on each firmware: buttons 2 to 4
 (GPIO9, GPIO10, GPIO14) and relays 2 to 4 (GPIO5, GPIO4, GPIO15) were not
@@ -269,15 +298,9 @@ LED and second chip, and whether they are where the sources put them.
   another board: a real one's readout, or a photo of its board, would say;
   the FCC filing's internal photos, not read, may show it.
 - How the second chip reaches the ESP8285, and whether it holds a button's
-  pin low for longer than a press, which Tasmota's 4CH Pro module is made
-  for and the tool's template and ESPHome are not. Held long enough, on the
-  Sonoff Basic module the tool's template is on, Tasmota would run
-  `Reset 1` and lose its Wi-Fi, and the device's kept Sonoff identity with
-  the rest of its settings ([above](#its-second-chip)). In the emulator it
-  ran it, its Wi-Fi gone, with a line held low for 50 seconds, where on its Sonoff 4CH Pro module, which the 4CH Pro
-  R2's template is on, it did not
-  ([the R2's research](../sonoff-4chpror2/research.md#in-the-emulator)):
-  whether a real 4CHPROR3 holds one that long is not known.
+  pin low for a second or more, where Tasmota's module switches the relay
+  twice and this project's ESPHome once ([above](#its-second-chip)), and so
+  whether a relay on either keeps in step with it.
 - Whether the status LED switches relay 4 on as the device starts, as
   ESPHome's page says of the R2.
 - Whether the tool's installer goes into a real 4CHPROR3 through Sonoff's

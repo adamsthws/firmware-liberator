@@ -72,7 +72,7 @@ internal photos, which were not read, and a schematic that is not public.
 So the pins are sourced, by sources that name the R2. That a device eWeLink
 calls `4CHPROR2` has that board rests on the name.
 
-The 4CH Pro R3 has the same pins
+The 4CH Pro R3 has the same pins, and its template is on the same module
 ([its research](../sonoff-4chpror3/research.md#what-it-is)). What differs, by
 the sources, is how the modes are set: with S6, K5 and K6 on the R2's board,
 in the eWeLink app on the R3.
@@ -136,7 +136,7 @@ presses and times no hold, so no line held low, however long, runs `Reset 1`,
 nor do many presses run `WifiConfig`; held for 50 seconds in the emulator, it
 did not ([below](#in-the-emulator)).
 
-On the Sonoff Basic module, which other kinds' templates are on, a button
+On the Sonoff Basic module, which most kinds' templates are on, a button
 held 40 seconds by default runs `Reset 1`, which puts every setting back to
 its default, Rule3 with them, where the tool keeps the device's Sonoff
 identity; and a relay switches only once the window for a second press has
