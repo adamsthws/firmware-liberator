@@ -10,9 +10,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "Landed 9516a561b (the R3's version corrected) and 9641e6b32. The check passed whole on 3.8.2 and 3.4.1; full suite 7886 tests, exit 0, on a VM. Its Tasmota is on the 4CH Pro module (base 23), as Sonoff Basic runs Reset 1 on a button line held low for about 40 s: seen in the emulator, held 50 s. Left open, on its page: buttons and relays 2 to 4 not exercised, how Tasmota and ESPHome keep in step with the STM32 in interlock and inching, and relays reported to switch by themselves (Tasmota #2192).",
+      "timestamp": "2026-12-23T20:16:01Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "4CHPROR2: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-23T19:14:36Z"
+  "updated_at": "2026-12-23T20:16:01Z"
 }
