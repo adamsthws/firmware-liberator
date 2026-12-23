@@ -963,6 +963,21 @@ SONOFF_IFAN02 = replace(SONOFF_S20, key="sonoff-ifan02", name="Sonoff iFan02", s
                         tasmota_base=TASMOTA_IFAN02, tasmota_options=("SetOption1 1",),
                         fan_speeds=((), (2,), (2, 3), (2, 4)), esphome_saved_entities=6)
 
+# The MINI, an in-wall switch (devices/sonoff-mini/), on an ESP8285 by one of
+# the two configs on ESPHome's page: eWeLink's product model MINI, its
+# firmware a build of its own (FWSW-01DIY85, 3.8.1 the version eWeLink
+# offers) that calls itself PSF-BD1-GL, as the Mini R2's does: only its
+# product model says it is a MINI, matched whole, as MINIR2, MINIR4 and
+# others start with it. Its pins are Blakadder's Sonoff Mini
+# template's, in Tasmota's TEMPLATES.md too: button GPIO0, relay GPIO12, LED
+# GPIO13 (inverted), GPIO16, its DIY jumper's, free, and the wall switch
+# across its terminals S1 and S2 on GPIO4, Switch1. That switch is left on
+# Tasmota's own SwitchMode, 0, as the MINIR4's: the relay switched each time
+# it changes, as a rocker wants.
+SONOFF_MINI = replace(SONOFF_S20, key="sonoff-mini", name="Sonoff MINI", short="MINI",
+                      product=re.compile(r"MINI"), stock_model="PSF-BD1-GL", example_product_model="MINI",
+                      tasmota_gpio=(32, 0, 0, 0, 160, 0, 0, 0, 224, 320, 0, 0, 1, 0))
+
 
 def _sonoff_m5(gang: int, gpio: tuple[int, ...]) -> Kind:
     """An M5 wall switch of so many gangs: one firmware, wired each its own way.
@@ -1012,7 +1027,8 @@ EVERY = (SONOFF_S60, SONOFF_S61, SONOFF_POW_ELITE, SONOFF_POW_ELITE_20A, SONOFF_
          SONOFF_TX2C,
          SONOFF_4CHPROR3,
          SONOFF_IFAN02,
-         SONOFF_4CHPROR2)
+         SONOFF_4CHPROR2,
+         SONOFF_MINI)
 # Every kind the tool converts.
 READY = tuple(kind for kind in EVERY if kind.ready)
 # Being worked on: not converted yet. For the emulator, this variable has the

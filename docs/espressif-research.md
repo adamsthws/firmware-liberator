@@ -1602,6 +1602,22 @@ after GPIO0's 10 seconds, switched GPIO5 as it was let go after 4 seconds, but
 only 1.4 to 1.5 seconds later after 2, and after 0.3 not in the 4 seconds
 watched; whether the hold before had a part in that was not looked into.
 
+### The MINI's build
+
+Sonoff's firmware for the MINI is another build, `FWSW-01DIY85`, which calls
+itself `PSF-BD1-GL`; eWeLink offers a MINI its 3.8.1. FlashDumps publishes it,
+at the commit `public_dump.COMMIT` pins, as
+`SONOFF_Mini-R2_(FWSW-01DIY85)_ESP8266_v3.8.1_user1.bin` and `..._user2.bin`
+(464,276 bytes each, `BD1_USER1` and `BD1_USER2` in
+[`flash.py`](../tools/espressif/emulator/esp8266/flash.py)): byte for byte the
+two files offered to MINIs whose first stages were sent in (compared 23
+December 2026). It holds the same `ca-17727.cer` and the stores' key the S20's
+does. A real Mini R2's whole flash is public too, on this build's 3.6.0, its
+factory record naming `PSF-BD1-GL` (`MINIR2_DONOR`): the MINI's test copy is
+built on it. This build drives one relay, GPIO12, from its button on GPIO0 and
+from a wall switch on GPIO4, each time that changes, as seen in the emulator
+with no switch mode set ([the MINI's research](../devices/sonoff-mini/research.md)).
+
 ### The chip seal (ESP8266)
 
 Sonoff's ESP8266 firmware keeps a sector at `0xF8000` that binds the flash to

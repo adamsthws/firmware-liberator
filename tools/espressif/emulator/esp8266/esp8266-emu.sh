@@ -20,8 +20,8 @@
 #                     AUTOFLASH_ESP8266_EMU_FLASH_DEVICE, the Sonoff app
 #                     published for that device's model in user1 instead
 #                     (flash.py --device, RELEASES; without, the S26R2's
-#                     own; on the device's own public flash where
-#                     flash.py's DONORS names one);
+#                     own; on the flash flash.py's DONORS names for the
+#                     device, its own or a near one's, else the S26R2's);
 #                     --app USER1: that file, a Sonoff app linked for user1.
 #                     Its factory record names the model the app names
 #   esp8266-emu.sh flash --readout COPY [OUT]

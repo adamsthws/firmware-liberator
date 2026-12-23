@@ -9,12 +9,11 @@ N) is a Sonoff S26R2's whole 1 MB flash as it would be on 3.8.2: a public dump
 of a real S26R2 (its boot.bin, its stores, its radio calibration, its SDK
 parameters), which ran 3.5.1, with the 3.8.2 app for its model written over
 its user1 slot. Both come from FlashDumps, pinned by hash, the same
-repository and commit public_dump.py's ESP32 dumps come from. Another
-device's own dump is used where one is public (DONORS); the others' firmware
-is the same build family (3.8.2, another model string). --device KEY writes the app of
-the device KEY (tools/autoflash/kinds.py) into user1, the release published
-for the model its firmware names (RELEASES), on the device's own public
-flash where there is one (DONORS); with no --device it is
+repository and commit public_dump.py's ESP32 dumps come from. --device KEY
+writes the app of the device KEY (tools/autoflash/kinds.py) into user1, the
+release published for the model its firmware names (RELEASES), on the flash
+DONORS names for it, the device's own or a near device's (the MINI's is a
+Mini R2's), or on the S26R2's where it names none; with no --device it is
 the S26R2's own. --app USER1 writes that file instead, a Sonoff app linked for
 user1. Either way the factory record then names the model the app names,
 or, where it names none, the model the device KEY's firmware calls itself.
@@ -168,6 +167,15 @@ B04_USER1 = Published(B04_FILE.format(1), "5efdd3b3bb8f864ca143bf9970229d765a2e1
                       f"{public_dump.OTA_FIRMWARE}/{B04_FILE.format(1)}")
 B04_USER2 = Published(B04_FILE.format(2), "64db151caca566279af0f340abe0b56d4382f52d62c81359bc1e132a59bb32ce",
                       f"{public_dump.OTA_FIRMWARE}/{B04_FILE.format(2)}")
+# Sonoff's 3.8.1 for the MINI (FWSW-01DIY85), whose firmware calls itself
+# PSF-BD1-GL, as FlashDumps publishes it under the Mini R2's name: byte for
+# byte the two files eWeLink offers a MINI (docs/espressif-research.md, "The
+# MINI's build").
+BD1_FILE = "SONOFF_Mini-R2_(FWSW-01DIY85)_ESP8266_v3.8.1_user{}.bin"
+BD1_USER1 = Published(BD1_FILE.format(1), "0057dc6d7ee110f81cd003e7d7cb986f3d9c5130ce4a1aa4d988111af9c11f83",
+                      f"{public_dump.OTA_FIRMWARE}/{BD1_FILE.format(1)}")
+BD1_USER2 = Published(BD1_FILE.format(2), "d92d72dc62f9155ca9bbec31b0ec99d6ca8b215b5e5bbebafa3a6c0a0053e99d",
+                      f"{public_dump.OTA_FIRMWARE}/{BD1_FILE.format(2)}")
 # A real Dual R2's whole flash (an ESP8285), on 3.4.1, the file Sonoff then
 # published for the 4CH Pro: its own stores and radio calibration, its boot.bin
 # the S26R2's. Its factory record holds no uiid (stub_device).
@@ -180,11 +188,17 @@ DUALR2_DONOR = Published("ESP8285_WS-05H1-aka-Sonoff_Dual_R2.bin",
 BASICR2_DONOR = Published("eWeLink_Sonoff_Basic_R2_ESP8285_1mb.bin",
                           "1f3db7210b9959206f35d1610e20062a00c1b924671db363b881c7744497a320",
                           f"{FLASH_DUMPS}/eWeLink_Sonoff_Basic_R2_ESP8285_1mb.bin")
+# A real Mini R2's whole flash, on 3.6.0 of the MINI's build (FWSW-01DIY85),
+# its factory record naming the MINI's model: its own stores and radio
+# calibration, its boot.bin byte for byte the S26R2's. No MINI's is public.
+MINIR2_DONOR = Published("Sonoff-Mini-R2.bin", "1fb083f65d49965e9f91073f75fe9a0053a2ef7a87e9f18c21bdbe1b3dedb03e",
+                         f"{FLASH_DUMPS}/Sonoff-Mini-R2.bin")
 # The flash a kind's test copy is built on, where a dump of its own is
-# public; the S26R2's (DONOR) for every other. The Dual R2's record has no
-# uiid, so the stub's account gives -1 for it (stub_device), where a real
-# account gives eWeLink's number for the kind, which no source seen names.
-DONORS = {"sonoff-dualr2": DUALR2_DONOR, "sonoff-basicr2": BASICR2_DONOR}
+# public, or, as the MINI's, of a device on its own firmware build; the
+# S26R2's (DONOR) for every other. A record with no uiid, as the Dual R2's
+# and the Mini R2's, has the stub's account give -1 for it (stub_device),
+# where a real account gives eWeLink's number for the kind.
+DONORS = {"sonoff-dualr2": DUALR2_DONOR, "sonoff-basicr2": BASICR2_DONOR, "sonoff-mini": MINIR2_DONOR}
 
 
 @dataclass(frozen=True)
@@ -202,7 +216,8 @@ class Release:
 # offers the device at its stub, as eWeLink offers it its own firmware.
 RELEASES = {"PSA-B01-GL": Release("3.8.2", PSA_USER1, PSA_USER2),
             "PSF-B01-GL": Release("3.8.2", PSF_USER1, PSF_USER2),
-            "PSF-B04-GL": Release("3.8.2", B04_USER1, B04_USER2)}
+            "PSF-B04-GL": Release("3.8.2", B04_USER1, B04_USER2),
+            "PSF-BD1-GL": Release("3.8.1", BD1_USER1, BD1_USER2)}
 
 
 def release(kind: kinds.Kind) -> Release:
@@ -358,10 +373,10 @@ def trusting(app: bytes, ca_pem: bytes) -> bytes:
     der = ca_der(ca_pem)
     at = app.find(CA_NAME)
     if at < 0 or app.find(CA_NAME, at + 1) >= 0:
-        raise SystemExit("the app does not hold one ca-17727.cer: not a 3.8.2 this knows")
+        raise SystemExit("the app does not hold one ca-17727.cer: not a Sonoff app this knows")
     slot = struct.unpack_from("<H", app, at + 32)[0]
     if b"coolkit" not in app[at + 34:at + 34 + slot].lower():
-        raise SystemExit("the app's ca-17727.cer is not eWeLink's CA: not a 3.8.2 this knows")
+        raise SystemExit("the app's ca-17727.cer is not eWeLink's CA: not a Sonoff app this knows")
     if len(der) > slot:
         raise SystemExit(f"the CA is {len(der)} bytes, more than the app's {slot}-byte slot (make_ca.py --rsa)")
     out = bytearray(app)
@@ -392,10 +407,10 @@ class NoSonoffApp(Exception):
 
 def stub_device(flash: bytes) -> dict:
     """The device's record at the local stub, as eWeLink's account holds it,
-    from the stores of the 3.8.2 in its user1 slot: its id, its account's
+    from the stores of the Sonoff app in its user1 slot: its id, its account's
     key, its own (the LAN key), its model and MAC, and its uiid: where its
     factory record has none, as one written before the firmware kept it
-    (the Dual R2's, on 3.4.1), -1, what 3.8.2 itself takes for the field
+    (the Dual R2's, the Mini R2's), -1, what 3.8.2 itself takes for the field
     missing. NoSonoffApp if the slot
     holds no app, or its stores none of its records, that this reads."""
     app = flash[USER1:USER1 + SLOT_LIMIT]

@@ -187,7 +187,8 @@
     "sonoff-tx2c": "Sonoff TX 2-gang",
     "sonoff-4chpror3": "Sonoff 4CH Pro R3",
     "sonoff-ifan02": "Sonoff iFan02",
-    "sonoff-4chpror2": "Sonoff 4CH Pro R2"
+    "sonoff-4chpror2": "Sonoff 4CH Pro R2",
+    "sonoff-mini": "Sonoff MINI"
   },
   "convertedKinds": [
     "sonoff-s60",
@@ -233,11 +234,11 @@
       "TX2C",
       "4CHPROR3",
       "IFAN02",
-      "4CHPROR2"
+      "4CHPROR2",
+      "MINI"
     ],
     "names": [
       "G1",
-      "MINI",
       "POW",
       "RFBRIDGE433",
       "TH16R2",
@@ -406,6 +407,7 @@
           "sonoff-4chpror3",
           "sonoff-ifan02",
           "sonoff-4chpror2",
+          "sonoff-mini",
           null
         ]
       },
@@ -866,6 +868,7 @@
         "sonoff-4chpror3",
         "sonoff-ifan02",
         "sonoff-4chpror2",
+        "sonoff-mini",
         null
       ]
     },

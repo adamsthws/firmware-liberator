@@ -1196,10 +1196,10 @@ The tool there takes the S20, which it does not convert on a real device yet
 **Its device.** The test flash is an S26R2's, on its own 3.8.2.
 `AUTOFLASH_ESP8266_EMU_FLASH_DEVICE=KEY` names the device it is:
 `esp8266-emu.sh flash` writes the Sonoff app published for its model over
-it (`RELEASES` in `flash.py`), on the device's own published flash in place
-of the S26R2's where `DONORS` names one, and the stub's account names its product as
-eWeLink names it, as the tool sends a device's installer only to firmware
-that calls itself that device. `--app USER1` writes another file instead.
+it (`RELEASES` in `flash.py`), on the published flash `DONORS` names for it,
+its own or a near device's, in place of the S26R2's, and the stub's account
+names its product as eWeLink names it, as the tool sends a device's installer
+only to firmware that calls itself that device. `--app USER1` writes another file instead.
 The emulator check does both, the S20's still taking its app from
 `AUTOFLASH_ESP8266_EMU_APP` ([for now](#known-gaps-esp8266)):
 
@@ -1239,8 +1239,8 @@ kind.
   `flash --device sonoff-s20` builds the S20's test copy from it: until its
   check does too, CI cannot run it.
 - **A Linux computer only,** as the Beken emulator's.
-- **Few devices on a flash of their own.** The S26R2's public dump, and a
-  device's own where `DONORS` in `tools/espressif/emulator/esp8266/flash.py`
-  names one; FlashDumps' others (the Mini R2, POW R2 and TH) are
-  not tried yet, and no dump of an S20, an original S26, an S26R1 or an SV
-  is published (their 3.8.2 runs on the S26R2's, `flash --device`).
+- **Few devices on a flash of their own.** The S26R2's public dump, or the
+  one `DONORS` in `tools/espressif/emulator/esp8266/flash.py` names: the
+  device's own, or for the MINI a Mini R2's; FlashDumps' others (the POW R2
+  and TH) are not tried yet, and no dump of an S20, an original S26, an
+  S26R1 or an SV is published (their 3.8.2 runs on the S26R2's, `flash --device`).

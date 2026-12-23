@@ -42,6 +42,7 @@ None has been converted for real.
 | [4CH Pro R3](sonoff-4chpror3/README.md) | Readout wanted | As the Dual R2, on its build of Sonoff's firmware (`PSF-B04-GL`): a readout puts the installer beside Sonoff's firmware and restarts into it, shown on the S26R2's published flash with that build's 3.8.2, and with its 3.4.1, the file FlashDumps publishes as the 4CH Pro's, eWeLink's product model `4CHPROR3` named (it reports 3.8.2); its pins are Blakadder's template for the `4CHPROR3`, which no source shows on a real one's board ([where it stops](sonoff-4chpror3/README.md#where-it-stops)) | A real 4CHPROR3 read out, then converted |
 | [iFan02](sonoff-ifan02/README.md) | Readout wanted | As the Dual R2, on its build of Sonoff's firmware (`PSF-B04-GL`): a readout puts the installer beside Sonoff's firmware and restarts into it, shown on the S26R2's published flash with that build's 3.8.2, eWeLink's product model `IFAN02` named (which version an `IFAN02` reports is not known). Its ESP8285 drives no relay: a second chip drives the light and the fan from its lines, which Tasmota, on Tasmota's own iFan02 module, and this project's ESPHome, with a fan of three speeds, drive as Tasmota's module does; the emulator has no second chip ([where it stops](sonoff-ifan02/README.md#where-it-stops)) | A real iFan02 read out, then converted |
 | [4CH Pro R2](sonoff-4chpror2/README.md) | Readout wanted | As the Dual R2, on its build of Sonoff's firmware (`PSF-B04-GL`): a readout puts the installer beside Sonoff's firmware and restarts into it, shown on the S26R2's published flash with the 3.8.2 eWeLink offers a `4CHPROR2`, and with that build's 3.4.1, the file FlashDumps publishes as the 4CH Pro's, eWeLink's product model `4CHPROR2` named (some report 3.4.1, some 3.8.2); its pins are Blakadder's and ESPHome's for the 4CH Pro R2. A second chip drives its relays and presses its button lines, for which its Tasmota is on Tasmota's own 4CH Pro module; the emulator has no second chip ([where it stops](sonoff-4chpror2/README.md#where-it-stops)) | A real 4CHPROR2 read out, then converted |
+| [MINI](sonoff-mini/README.md) | Readout wanted | As the S20, on a build of Sonoff's firmware of its own (`PSF-BD1-GL`): a readout puts the installer beside Sonoff's firmware and restarts into it, shown on a Mini R2's published flash, whose firmware names that model too, with the 3.8.1 eWeLink offers a MINI, and with the 3.6.0 that flash holds, eWeLink's product model `MINI` named; no MINI's own flash is published ([where it stops](sonoff-mini/README.md#where-it-stops)) | A real MINI read out, then converted |
 
 ## Devices listed without a kind
 
@@ -99,7 +100,6 @@ read from a name, or "not known", and a status of **Not supported yet**.
 | Device | Models | Chip |
 |---|---|---|
 | [Sonoff G1](sonoff-g1/README.md) | G1 | not known |
-| [Sonoff MINI](sonoff-mini/README.md) | MINI | not known |
 | [Sonoff POW](sonoff-pow/README.md) | POW | not known |
 | [Sonoff RF Bridge 433](sonoff-rfbridge433/README.md) | RFBRIDGE433 | ESP8285 |
 | [Sonoff TH16 R2](sonoff-th16r2/README.md) | TH16R2 | not known |

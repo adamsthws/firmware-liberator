@@ -21,8 +21,8 @@ for every device the tool converts, so a new one has it by being added.
         (rebuilt_flash): one whose file is not published, by hand, from your
         copy named in AUTOFLASH_BEKEN_EMU_OFFICIAL (OFFICIAL_FILES), as list
         leaves it out. An ESP8266 device runs the Sonoff app published for
-        its model on an S26R2's public dump, or its own where one is public
-        (flash.DONORS), read out first, then each final
+        its model on an S26R2's public dump, or the one flash.DONORS names
+        for it, its own or a near device's, read out first, then each final
         firmware installed and taken back to Sonoff's; the S20's check takes
         its app from AUTOFLASH_ESP8266_EMU_APP
         (tools/espressif/emulator/esp8266/check.py). On the firmware each

@@ -77,6 +77,10 @@ What was found out about one device is kept with its files, in its
   firmware, the Dual R2's, what sources say of the device and its pins, its
   second chip and Tasmota's 4CH Pro module, and its check in the ESP8266
   emulator, on 3.8.2 and on 3.4.1.
+- [Sonoff MINI](../devices/sonoff-mini/research.md): its Sonoff firmware, a
+  build of its own, a Mini R2's published flash, its pins and its wall
+  switch, Sonoff's DIY mode, and its check in the ESP8266 emulator, on 3.8.1
+  and on 3.6.0.
 
 The emulators most of it was found with are described in
 [emulator.md](emulator.md) and

@@ -277,6 +277,14 @@ check.
   second chip on its board drives the relays and presses the button lines,
   so its Tasmota, once converted, is on Tasmota's own 4CH Pro module
   ([its page](devices/sonoff-4chpror2/README.md#where-it-stops)).
+- The Sonoff MINI (eWeLink's `MINI`), a small in-wall switch, is now
+  **Readout wanted**, read out as the S20 is, on its own Sonoff firmware
+  (`PSF-BD1-GL`). Shown in the emulator with the 3.8.1 eWeLink offers it and
+  with 3.6.0, on a Mini R2's published flash, as no MINI's is. Once
+  converted, a wall switch on its terminals switches the relay each time it
+  changes, as Sonoff's firmware does unless set otherwise in eWeLink; a
+  switch mode set there is not carried across
+  ([its page](devices/sonoff-mini/README.md#where-it-stops)).
 - The Sonoff Dual R3 is now **Supported**: two real ones, with the CSE7761
   meter, were converted to ESPHome and reported, one in motor mode, which the
   tool carried across, and another to Tasmota. The go-ahead before a run's

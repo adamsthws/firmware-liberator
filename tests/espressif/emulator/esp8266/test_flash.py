@@ -410,12 +410,15 @@ class MainTests(unittest.TestCase):
         import tempfile
         from tools.autoflash import kinds
         apps = {"PSA-B01-GL": APP + b"PSA-B01-GL\0\0ITA-GZ1-GL\0\0", "PSF-B01-GL": APP + b"PSF-B01-GL\0\0",
-                "PSF-B04-GL": APP + b"PSF-B04-GL\0\0"}
+                "PSF-B04-GL": APP + b"PSF-B04-GL\0\0", "PSF-BD1-GL": APP + b"PSF-BD1-GL\0\0"}
         fetched = {flash.DONOR.file: donor(), flash.PSA_USER1.file: apps["PSA-B01-GL"],
                    flash.PSF_USER1.file: apps["PSF-B01-GL"], flash.B04_USER1.file: apps["PSF-B04-GL"],
+                   flash.BD1_USER1.file: apps["PSF-BD1-GL"],
                    flash.DUALR2_DONOR.file: donor(mac=bytes.fromhex("58cf79040506"),
                                                   factory={**FACTORY, "device_model": "PSF-B04-GL"}),
-                   flash.BASICR2_DONOR.file: donor(mac=bytes.fromhex("58cf79070809"))}
+                   flash.BASICR2_DONOR.file: donor(mac=bytes.fromhex("58cf79070809")),
+                   flash.MINIR2_DONOR.file: donor(mac=bytes.fromhex("58cf790a0b0c"),
+                                                  factory={**FACTORY, "device_model": "PSF-BD1-GL"})}
         for kind in (kind for kind in kinds.EVERY if kind.family == "esp8266"):
             with self.subTest(kind.key), tempfile.TemporaryDirectory() as directory, \
                     mock.patch.object(flash.public_dump, "fetched", side_effect=lambda f: fetched[f.file]), \
@@ -465,6 +468,8 @@ class MainTests(unittest.TestCase):
         from tools.autoflash import kinds
         self.assertIs(flash.donor(kinds.SONOFF_DUALR2), flash.DUALR2_DONOR)
         self.assertIs(flash.donor(kinds.SONOFF_BASICR2), flash.BASICR2_DONOR)
+        # The MINI's is a Mini R2's, on its firmware build: no MINI's is public.
+        self.assertIs(flash.donor(kinds.SONOFF_MINI), flash.MINIR2_DONOR)
         self.assertIs(flash.donor(None), flash.DONOR)
         for kind in kinds.EVERY:
             if kind.key not in flash.DONORS:
@@ -488,6 +493,11 @@ class MainTests(unittest.TestCase):
         # The 4CH Pro R2's too, as no 4CHPROR2's flash is public.
         self.assertIs(flash.release(kinds.SONOFF_4CHPROR2), flash.RELEASES["PSF-B04-GL"])
         self.assertIs(flash.donor(kinds.SONOFF_4CHPROR2), flash.DONOR)
+
+    def test_the_minis_release_is_its_own_models(self):
+        from tools.autoflash import kinds
+        self.assertEqual(flash.release(kinds.SONOFF_MINI),
+                         flash.Release("3.8.1", flash.BD1_USER1, flash.BD1_USER2))
 
     def test_a_device_with_no_app_published_for_its_model_is_refused(self):
         from tools.autoflash import kinds
@@ -578,7 +588,8 @@ class MainTests(unittest.TestCase):
 
     def test_the_pinned_files_are_flashdumps_at_public_dumps_commit(self):
         for published in (flash.DONOR, flash.PSF_USER1, flash.PSF_USER2, flash.PSA_USER1, flash.PSA_USER2,
-                          flash.B04_USER1, flash.B04_USER2, flash.DUALR2_DONOR, flash.BASICR2_DONOR):
+                          flash.B04_USER1, flash.B04_USER2, flash.BD1_USER1, flash.BD1_USER2,
+                          flash.DUALR2_DONOR, flash.BASICR2_DONOR, flash.MINIR2_DONOR):
             self.assertIn(flash.public_dump.COMMIT, published.url)
             self.assertTrue(published.url.endswith(published.file))
             self.assertRegex(published.sha256, r"^[0-9a-f]{64}$")

@@ -174,6 +174,33 @@ class KnownByTests(unittest.TestCase):
             with self.subTest(other):
                 self.assertIsNone(kinds.for_account(other, "PSF-B04-GL", among=kinds.EVERY))
 
+    def test_the_mini_is_its_kind_by_its_product_model_alone(self):
+        # Its firmware calls itself PSF-BD1-GL, as a public Mini R2's flash
+        # does too: only its product model says it is a MINI.
+        kind = kinds.SONOFF_MINI
+        for product in ("MINI", "mini"):
+            for stock in ("PSF-BD1-GL", ""):
+                with self.subTest(product=product, stock=stock):
+                    self.assertIs(kinds.for_account(product, stock, among=kinds.EVERY), kind)
+        self.assertTrue(kind.product_model_decides)
+        self.assertNotIn(kind, kinds.READY)
+        self.assertIsNone(kinds.for_account("MINI", "PSF-BD1-GL"))
+        # Its successors and the other MINIs, as devices/listed.json, SonoffLAN's
+        # list and Blakadder's pages name them, and its name run on.
+        for other in ("MINIR2", "MINIR3", "MINIR4M", "MINI-D", "MINI-DIM", "MINI-RBS", "MINI-2GS", "MINI-1GSP",
+                      "MINI-1GSP-TEST", "MINI-ZB2GS-L", "ZBMINIL2", "MINIX", "MIN", "", "OTHER"):
+            with self.subTest(other):
+                self.assertIsNone(kinds.for_account(other, "PSF-BD1-GL", among=kinds.EVERY))
+                self.assertIsNone(kinds.for_account(other, "", among=kinds.EVERY))
+        # The MINI Extreme is its own kind, and neither is the other's firmware's.
+        self.assertIs(kinds.for_account("MINIR4", "PSF-BD1-GL", among=kinds.EVERY), kinds.SONOFF_MINIR4)
+        self.assertIs(kinds.for_account("MINI", kinds.SONOFF_MINIR4.stock_model, among=kinds.EVERY), kind)
+        for name in ("Sonoff-MINIR4", "Sonoff MINI Extreme", "Sonoff MINIR2"):
+            with self.subTest(name):
+                self.assertFalse(kind.names_its_tasmota(name))
+        self.assertTrue(kind.names_its_tasmota("Sonoff-MINI"))
+        self.assertFalse(kinds.SONOFF_MINIR4.names_its_tasmota("Sonoff-MINI"))
+
     def test_the_devices_on_psf_b01_gl_are_told_apart_by_their_product_model(self):
         # Readouts show other devices' firmware calling itself PSF-B01-GL too
         # (devices/listed.json), and the product 0185 with it: only a kind's
@@ -244,6 +271,9 @@ class KnownByTests(unittest.TestCase):
             # saving four relays' entities.
             (kinds.SONOFF_4CHPROR2, kinds.SONOFF_S20,
              {"tasmota_gpio", "stock_model", "tasmota_base", "esphome_saved_entities"}),
+            # The MINI, on a build of its own (PSF-BD1-GL), wired as Blakadder's
+            # Sonoff Mini template: the S20's button, relay and LED, and a wall switch.
+            (kinds.SONOFF_MINI, kinds.SONOFF_S20, {"tasmota_gpio", "stock_model"}),
         )
         for kind, base, own in made_from:
             with self.subTest(kind.key):
@@ -291,6 +321,26 @@ class KnownByTests(unittest.TestCase):
                              r"on_press:\n      - switch\.toggle: (\w+)\n", config)
         self.assertEqual({int(gpio): int(relays[relay]) for gpio, relay in buttons},
                          {pins[BUTTON1 + n]: pins[RELAY1 + n] for n in range(4)})
+
+    def test_the_minis_template_is_the_one_tasmota_publishes_for_it(self):
+        # Blakadder's Sonoff Mini template, as Tasmota 16.0.0's TEMPLATES.md
+        # carries it, whole but for its name.
+        template = json.loads(kinds.SONOFF_MINI.tasmota_template())
+        self.assertEqual({key: value for key, value in template.items() if key != "NAME"},
+                         {"GPIO": [32, 0, 0, 0, 160, 0, 0, 0, 224, 320, 0, 0, 1, 0], "FLAG": 0, "BASE": 1})
+
+    def test_the_minis_wall_switch_switches_its_relay_as_the_minir4s_does(self):
+        # Each time it changes, as a rocker wants: Tasmota's own SwitchMode, no
+        # push button's, and the same ESPHome but for its pin.
+        self.assertEqual(kinds.SONOFF_MINI.tasmota_settings(), kinds.SONOFF_MINIR4.tasmota_settings())
+        self.assertEqual(kinds.SONOFF_MINI.tasmota_settings(), ())
+        switches = []
+        for kind, pin in ((kinds.SONOFF_MINI, "GPIO4"), (kinds.SONOFF_MINIR4, "GPIO27")):
+            config = (ROOT / kind.folder / "esphome.yaml").read_text(encoding="utf-8")
+            switch = re.search(r"  - platform: gpio\n    id: wall_switch\n(?:    .*\n)+", config)
+            self.assertIn(f"number: {pin}\n", switch[0], kind.key)
+            switches.append(switch[0].replace(pin, "PIN"))
+        self.assertEqual(*switches)
 
     def test_the_ifan02s_template_is_the_one_tasmota_publishes_for_it(self):
         # Blakadder's Sonoff iFan02 template, as Tasmota 16.0.0's TEMPLATES.md

@@ -84,6 +84,9 @@ class WaysTests(unittest.TestCase):
                          {"buttons": (0, 9, 10, 14), "switches": (), "pushed": ()})
         self.assertEqual(check.relay_pin(kinds.SONOFF_IFAN02), 12)
         self.assertEqual(check.fan_lines(kinds.SONOFF_IFAN02), {2: 5, 3: 4, 4: 15})
+        # The MINI's button, and the wall switch across its S1 and S2, no push button.
+        self.assertEqual(check.board_inputs(kinds.SONOFF_MINI), {"buttons": (0,), "switches": (4,), "pushed": ()})
+        self.assertEqual(check.relay_pin(kinds.SONOFF_MINI), 12)
 
 
 class IdentityTests(unittest.TestCase):
@@ -197,8 +200,9 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(check.sonoff_button(kinds.SONOFF_S20), check.board_inputs(kinds.SONOFF_S20)["buttons"][0])
         # The TX two-gang's touch panel 1, its Button1, is the pin that build switches relay 1 from.
         self.assertEqual(check.sonoff_button(kinds.SONOFF_TX2C), check.board_inputs(kinds.SONOFF_TX2C)["buttons"][0])
-        # The 4CH Pro R2's and R3's button 1 too, and the iFan02's key line 1.
-        for kind in (kinds.SONOFF_4CHPROR2, kinds.SONOFF_4CHPROR3, kinds.SONOFF_IFAN02):
+        # The 4CH Pro R2's and R3's button 1 too, the iFan02's key line 1, and
+        # the MINI's button, on a build of its own.
+        for kind in (kinds.SONOFF_4CHPROR2, kinds.SONOFF_4CHPROR3, kinds.SONOFF_IFAN02, kinds.SONOFF_MINI):
             self.assertEqual(check.sonoff_button(kind), check.board_inputs(kind)["buttons"][0])
         with mock.patch.object(check, "STATS_DEVICE", kinds.SONOFF_DUALR2), \
                 mock.patch.object(check.state_board, "buttons") as buttons:

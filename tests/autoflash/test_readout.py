@@ -1619,7 +1619,8 @@ class ChooseTests(unittest.TestCase):
                               ("BASIC2", kinds.SONOFF_BASIC2), ("PS-16", kinds.SONOFF_PS16),
                               ("S55R1", kinds.SONOFF_S55R1), ("TX2C", kinds.SONOFF_TX2C),
                               ("4CHPROR3", kinds.SONOFF_4CHPROR3), ("IFAN02", kinds.SONOFF_IFAN02),
-                              ("4CHPROR2", kinds.SONOFF_4CHPROR2)):
+                              ("4CHPROR2", kinds.SONOFF_4CHPROR2),
+                              ("MINI", kinds.SONOFF_MINI)):
             with self.subTest(product):
                 device = record(product, kind.stock_model)
                 self.assertIs(readout.kind_of(device), kind)
@@ -1628,7 +1629,8 @@ class ChooseTests(unittest.TestCase):
                 # Not once its status no longer wants a readout.
                 with mock.patch.dict(kinds.STATUSES, {kind.key: kinds.Status.NOT_SUPPORTED}):
                     self.assertFalse(readout.reads_out(device))
-        for product, stock in (("OTHER", kinds.SONOFF_S20.stock_model), ("OTHER", kinds.SONOFF_S26R2.stock_model)):
+        for product, stock in (("OTHER", kinds.SONOFF_S20.stock_model), ("OTHER", kinds.SONOFF_S26R2.stock_model),
+                               ("MINIR2", kinds.SONOFF_MINI.stock_model)):
             with self.subTest(stock):
                 device = record(product, stock)
                 listed = readout.kind_of(device)

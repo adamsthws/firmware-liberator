@@ -298,10 +298,10 @@ to follow: the latest commit adding one shows every file it touches.
    fan's four), `fan_speeds`. The test that each made-from kind changes only
    what it must lists what it may.
 2. **Its test copy.** `flash.py --device KEY` writes its model's release
-   (`RELEASES`) into user1 of the S26R2's public flash, or of its own where
-   `DONORS` names one. To run an earlier Sonoff app too, as a device
-   reporting an older version may run, set
-   `AUTOFLASH_ESP8266_EMU_STOCK_APP` to a user1 taken from FlashDumps: an
+   (`RELEASES`) into user1 of the S26R2's public flash, or of the one `DONORS`
+   names for it: its own, or a near device's on the same build. To run an
+   earlier Sonoff app too, as a device reporting an older version may run,
+   set `AUTOFLASH_ESP8266_EMU_STOCK_APP` to a user1 taken from FlashDumps: an
    app that names no model gets the kind's `stock_model` in the factory
    record, so the tool takes it as that device.
 3. **Its ESPHome.** Write `esphome.yaml` before building it: every byte of

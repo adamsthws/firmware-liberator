@@ -65,7 +65,8 @@ class QueryDeviceTests(unittest.TestCase):
                ("S26R2", kinds.SONOFF_S26R2), ("DUALR2", kinds.SONOFF_DUALR2), ("BASICR2", kinds.SONOFF_BASICR2),
                ("TX1C", kinds.SONOFF_TX1C), ("BASIC2", kinds.SONOFF_BASIC2), ("PS-16", kinds.SONOFF_PS16),
                ("S55R1", kinds.SONOFF_S55R1), ("TX2C", kinds.SONOFF_TX2C), ("4CHPROR3", kinds.SONOFF_4CHPROR3),
-               ("IFAN02", kinds.SONOFF_IFAN02), ("4CHPROR2", kinds.SONOFF_4CHPROR2))
+               ("IFAN02", kinds.SONOFF_IFAN02), ("4CHPROR2", kinds.SONOFF_4CHPROR2),
+               ("MINI", kinds.SONOFF_MINI))
         with mock.patch.object(kinds, "ALL", kinds.EVERY):
             for product, kind in own:
                 with self.subTest(product):
