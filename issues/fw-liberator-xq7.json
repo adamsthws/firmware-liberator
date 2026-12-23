@@ -16,11 +16,15 @@
     {
       "text": "Maintainer's decision 2026-12-10: pins may be inferred to reach Readout wanted (a readout leaves the device on Sonoff's firmware); a conversion still takes them from a source before Testers wanted. Landed 2d80b3c43 (docs/adding-a-device.md 'For every device', Beken steps, beken- and tuya-research).",
       "timestamp": "2026-12-10T15:15:09Z"
+    },
+    {
+      "text": "2026-12-23: 14 products added as children (xq7.36 to xq7.49), from readouts sent in. Order: 4CHPROR2 (.30, under way), MINI (.14), TH16R2 (.17), RFBRIDGE433 (.16), WS01TPE-E (.31), POW (.15), then the new ones by demand and by how close a finished sibling is. Offered Sonoff files are held on the website, listed by tools/repo/readouts.py firmware. Maintainer's instruction: run tests on the VMs, not on the laptop.",
+      "timestamp": "2026-12-23T19:34:21Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "Every reachable listed device is Readout wanted, one device at a time",
   "type": "epic",
-  "updated_at": "2026-12-10T15:15:09Z"
+  "updated_at": "2026-12-23T19:34:21Z"
 }
