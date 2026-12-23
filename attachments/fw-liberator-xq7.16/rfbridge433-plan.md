@@ -1,6 +1,6 @@
 # Plan: Sonoff RF Bridge 433 (RFBRIDGE433, PSF-BRA-GL) to Readout wanted
 
-Issue fw-liberator-xq7.16. Worktree /home/adam/Git/wt-rfbridge433, branch rfbridge433, at 5fcc42338.
+Issue fw-liberator-xq7.16. Written against main at 5fcc42338.
 Written by the planner; nothing in the worktree, bw or any device was changed.
 
 ## 1. Result in one paragraph
@@ -15,7 +15,7 @@ ESPHome way was not run by the planner (no image was built): it is the builder's
 
 ## 2. Evidence
 
-### 2.1 The planner's emulator trials (s60vm2, tree `rfb-plan`, instance 1, 23 December 2026)
+### 2.1 The planner's emulator trials (on a test VM, 23 December 2026)
 
 All on a prototype kind added to the remote tree only (section 9 has it), built on the S26R2's
 public flash with FlashDumps' 3.6.2.
@@ -364,7 +364,7 @@ Follow 5fcc42338 (the MINI) file for file. In order:
 
 ## 9. The prototype (remote tree only, removed)
 
-`s60vm2:~/autoflash-trees/rfb-plan`, sent from the branch, then changed in place: the kind as in
+A tree on a test VM, sent from the branch, then changed in place: the kind as in
 section 5 without `serial_radio`, `RELEASES`, status and listed entries, a rough `esphome.yaml`
 (never built), and `check_way` with the button step skipped and notes printed. The planner
 removed the tree (`remote_tree.py remove --no-fetch`; no container or network of it is left); the
