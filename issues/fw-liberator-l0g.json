@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T21:34:50Z",
+  "description": "tests/espressif/emulator/esp8266/test_esp8266_emu_sh.py, ComputerTests.test_its_readouts_go_to_the_api_beside_the_device: three full runs (twice on 2026-12-11, once on 2026-12-23) ended with OSError 39, Directory not empty, as run_computer's TemporaryDirectory was removed. Every assertion had passed. Something is taken to be still writing there: not yet looked into; what esp8266-emu.sh computer starts in the background with the API on is the first place to look, as the --no-api test has not been seen to fail. Done when: what writes there is found and ended or waited for by the script (or by the test, if only the test's fakes cause it), and the test holds it. Not ignore_cleanup_errors, which would hide a process left behind.",
+  "id": "fw-liberator-l0g",
+  "labels": [
+    "emulator"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "The ESP8266 emulator script's computer test leaves something writing to its folder as it ends",
+  "type": "bug",
+  "updated_at": "2026-12-23T21:34:50Z"
+}
