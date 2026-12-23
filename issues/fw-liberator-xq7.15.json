@@ -10,9 +10,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "2026-12-23: one first stage, on PSC-B01-GL 2.6.1, offered 2.6.1; its files (SHA-256 5f921b250028..., 7fcb1735b45e...) are not held on the website, only their links.",
+      "timestamp": "2026-12-23T19:29:16Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "POW: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-08T20:26:06Z"
+  "updated_at": "2026-12-23T19:29:16Z"
 }
