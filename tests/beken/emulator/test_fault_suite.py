@@ -5,7 +5,9 @@ import dataclasses
 import io
 import itertools
 import json
+import os
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -1558,6 +1560,60 @@ class CheckTests(unittest.TestCase):
             self.assertEqual(way[1].split(">")[0], way[0].split(">")[1], "each starts from the device the one before made")
         self.assertEqual({way[0].split(">")[1] for way in fault_suite.CHECK_WAYS}, {"openbeken", "esphome"})
 
+    def test_a_device_only_read_out_is_read_out_and_turned_down(self):
+        self.assertIs(fault_suite.CHECK_WAYS, fault_suite.CONVERTED_WAYS)   # the S61's
+        code = "from tools.beken.emulator import fault_suite as s; print(s.CHECK_WAYS is s.READ_OUT_WAYS)"
+        done = subprocess.run([sys.executable, "-c", code], cwd=fault_suite.REPO, capture_output=True, text=True, check=True,
+                              env={**os.environ, "AUTOFLASH_BEKEN_EMU_FLASH_DEVICE": "sonoff-ws01tpe-e"})
+        self.assertEqual(done.stdout.strip(), "True")
+
+    NONE_CONVERTED = f"[10:00:00] -- {fault_suite.account.NO_SUPPORTED_DEVICE} <email>\n"
+
+    def refused_way(self, exit_status=130, log=None, button=None, steps=("A0", fault_suite.ACCOUNT_STEP)):
+        """check_way's refusal, the run ending with `exit_status` and `log`, having begun `steps`."""
+        import io
+        from contextlib import redirect_stdout
+        log = f"{self.NONE_CONVERTED}[10:00:00]     - '<device-name>' (WS01TPE-E)\n" if log is None else log
+        device = mock.Mock(all_runs=list, last_state=dict, last_log=lambda: log, name_problems=mock.Mock(return_value=[]),
+                           kind=fault_suite.kinds.SONOFF_WS01_TYPE_E,
+                           last_events=lambda: [{"event": "began", "step": step} for step in steps] + [{"event": "ended"}])
+        device.tool.return_value.returncode = exit_status
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite, "OUT", Path(tmp)), \
+                mock.patch.object(fault_suite, "Instance", return_value=device), \
+                mock.patch.object(fault_suite, "inputs_problem", return_value=button) as pressed, \
+                redirect_stdout(io.StringIO()) as out:
+            status = fault_suite.check_way(1, ("sonoff>refused",))
+        return status, out.getvalue(), device, pressed
+
+    def test_a_refusal_leaves_the_device_working_on_sonoffs_firmware(self):
+        status, said, device, pressed = self.refused_way()
+        self.assertEqual((status, said), (0, "PASS  sonoff>refused\nPASS  sonoff>refused, its button: "
+                                             "each press switched its relay\n"))
+        device.name_problems.assert_called_once_with("sonoff")
+        self.assertEqual(device.start.call_args_list, [mock.call("sonoff")] * 2)
+        pressed.assert_called_once_with(device, "sonoff")
+
+    def test_a_refusal_way_fails_on_a_run_that_went_on_or_stopped_elsewhere(self):
+        for given, why in (({"exit_status": 0}, "the run ended with no failure"),
+                           ({"log": "[10:00:00] eWeLink could not be reached\n"},
+                            "not turned down at the account's devices"),
+                           ({"steps": ("A0", "A1", "B2")}, "not turned down at the account's devices"),
+                           ({"log": self.NONE_CONVERTED + "[10:00:00]     It has no devices.\n"},
+                            "no WS01TPE-E among the account's devices"),
+                           ({"button": "relay 1 stayed off"}, "its button: relay 1 stayed off")):
+            with self.subTest(why):
+                status, said, _, _ = self.refused_way(**given)
+                self.assertEqual(status, 1)
+                self.assertIn(why, said)
+
+    def test_on_sonoffs_firmware_the_button_is_judged_by_what_the_stub_heard(self):
+        from tools.repo import emulator_check
+        device = SimpleNamespace(lease=lambda: "192.0.2.50", state=Path("/nowhere"))
+        with mock.patch.object(emulator_check.SonoffDevice, "answers", return_value=True), \
+                mock.patch.object(emulator_check.SonoffDevice, "inputs_problem", return_value="stayed off") as judged:
+            self.assertEqual(fault_suite.inputs_problem(device, "sonoff"), "stayed off")
+        judged.assert_called_once()
+
     def test_a_way_that_raises_has_failed_and_says_why(self):
         import io
         from contextlib import redirect_stdout
@@ -1873,6 +1929,26 @@ class CheckTests(unittest.TestCase):
                 self.assertEqual(status, 1)
                 self.assertEqual(said, f"FAIL  sonoff>readout: {why}\n")
                 device.start.assert_called_once_with("sonoff")   # not again
+
+    def test_a_readout_that_records_no_kind_is_judged_by_the_product_model_read_out(self):
+        # A Beken device's: its reader needs no kind.
+        for product, problems in (("WS01TPE-E", []), ("WS01TPF-E", ["read out as sonoff-ws01tpf-e, not sonoff-ws01tpe-e"])):
+            with self.subTest(product):
+                device = mock.Mock(kind=fault_suite.kinds.SONOFF_WS01_TYPE_E, stub_said=lambda: b"",
+                                   last_state=lambda product=product: {"inputs": {"product_model": product}})
+                device.tool.return_value.returncode = 0
+                with mock.patch.object(fault_suite, "readout_problems", return_value=[]):
+                    self.assertEqual(fault_suite.readout_way_problems(device, Path("readout.log")), problems)
+
+    def test_an_esp8266s_readout_that_records_no_kind_fails_whatever_its_product_model(self):
+        # Its reader goes by the kind, so one not recorded is a fault.
+        s20 = fault_suite.kinds.SONOFF_S20
+        device = mock.Mock(kind=s20, stub_said=lambda: b"",
+                           last_state=lambda: {"inputs": {"product_model": s20.example_product_model}})
+        device.tool.return_value.returncode = 0
+        with mock.patch.object(fault_suite, "readout_problems", return_value=[]):
+            self.assertEqual(fault_suite.readout_way_problems(device, Path("readout.log")),
+                             [f"read out as no kind, not {s20.key}"])
 
     def test_a_readout_way_fails_on_a_run_that_failed_or_a_device_not_back_on_sonoffs_by_itself(self):
         # Judged before the check switches it off and on, which would bring it back whatever the run left.
@@ -3972,6 +4048,18 @@ class ReadoutScenarioTests(unittest.TestCase):
             (Path(tmp) / "stub.log").write_bytes(b'{"TZ":{"x":1}}\nlater\n')
             self.assertTrue(instance.online())
             self.assertFalse(instance.online(since=10))
+
+    def test_a_device_started_again_is_not_online_by_what_it_said_before(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            instance = fault_suite.Instance(3, crew=mock.Mock())
+            instance.state, instance.starts = Path(tmp), mock.Mock()
+            log = Path(tmp) / "stub.log"
+            log.write_bytes(b'{"TZ":{"x":1}}\n')
+            with mock.patch.object(instance, "sh"), mock.patch.object(fault_suite.time, "sleep"):
+                self.assertFalse(instance.start("sonoff", wait=0.01))
+                with mock.patch.object(instance, "sh", side_effect=lambda *_, **__: log.write_bytes(
+                        log.read_bytes() + b'{"TZ":{"x":2}}\n')):
+                    self.assertTrue(instance.start("sonoff", wait=5))
 
 
 

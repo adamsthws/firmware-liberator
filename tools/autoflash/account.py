@@ -220,6 +220,9 @@ def reached(devices: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
     return devices
 
 
+# What A1 says of an account with no device the tool converts, before it asks
+# what now.
+NO_SUPPORTED_DEVICE = "No supported device in the eWeLink account"
 # A1's questions as a report names them (report_data.questions): each "What
 # now" by what it follows.
 NONE_SUPPORTED = "What now, with no supported device in the account"
@@ -248,7 +251,7 @@ def find_account_device(ctx: Context, devices: list[dict[str, Any]]) -> str:
             output.transient_begin()
             others = [f"- '{str(d.get('name') or '').strip() or d.get('deviceid')}' "
                       f"({d.get('productModel') or 'unknown model'})" for d in devices]
-            prompts.section(f"No supported device in the eWeLink account {ctx.email()}", [
+            prompts.section(f"{NO_SUPPORTED_DEVICE} {ctx.email()}", [
                 *(["It has:", *others] if others else ["It has no devices."]),
                 "",
                 "Add the device in the eWeLink app, or use the account it is in.",

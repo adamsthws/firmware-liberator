@@ -1025,6 +1025,19 @@ class RunTests(unittest.TestCase):
                         self.assertIs(read.call_args.args[3], used)
                         self.assertEqual(read.call_args.args[4], s61.wrapper_model)
 
+    def test_a_beken_kind_is_read_in_full_only_on_an_offered_file_that_names_its_firmware(self):
+        # Never on the name its kind has alone: the Type E's is inferred, and
+        # Sonoff's firmware is put back from that file.
+        from tools.autoflash import kinds
+        type_e = kinds.SONOFF_WS01_TYPE_E
+        with mock.patch.object(readout.readout_beken, "stock_from_offered", return_value=object()):
+            for name, read in ((type_e.wrapper_model, True), ("FWSW-01-WS01E-BK7238", False)):
+                with self.subTest(name):
+                    sent, _ = self.read(type_e.only_product, type_e.stock_model, name, "BK7238")
+                    self.assertEqual(sent is not None, read)
+        for kind in (kind for kind in kinds.EVERY if kind.family == "beken"):
+            self.assertIsNone(readout.readout_beken.learned_of(kind))
+
     def test_a_listed_product_under_another_firmware_name_is_sent_nothing(self):
         # A variant sharing the product model - a Matter version, say - is not the kind.
         from tools.autoflash import kinds

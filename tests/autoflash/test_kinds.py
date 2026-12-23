@@ -11,13 +11,15 @@ from unittest import mock
 from pathlib import Path
 
 from tools.autoflash import kinds
+from tools.autoflash.errors import Abort
 from tools.autoflash.state import RunState
 
 
 S60 = kinds.SONOFF_S60
 ROOT = Path(__file__).resolve().parents[2]
 # The kinds with no ESPHome config yet, and why: every other has one, ready or not.
-NO_ESPHOME_YET: dict[str, str] = {}
+NO_ESPHOME_YET = {"sonoff-ws01tpe-e": "its pins are inferred from the Type F's: its firmware is built once its own "
+                                      "firmware is known"}
 
 
 class KnownByTests(unittest.TestCase):
@@ -34,12 +36,14 @@ class KnownByTests(unittest.TestCase):
             with self.subTest(product):
                 self.assertIs(kinds.for_account(product, "SN-BK7238-WS01-01"), ws01)
                 self.assertIs(kinds.for_account(product, ""), ws01)
-        # The Type E, whose firmware nobody has seen, and one eWeLink gives no
+        # The Type E, a kind of its own (SiblingTests), and one eWeLink gives no
         # product model for, which may be a Type E: not converted on its pins.
         self.assertIsNone(kinds.for_account("WS01TPE-E", "SN-BK7238-WS01-01"))
         self.assertIsNone(kinds.for_account("", "SN-BK7238-WS01-01"))
         self.assertTrue(kinds.lacks_product_model("", "SN-BK7238-WS01-01"))
-        self.assertIsNone(kinds.for_account("WS01TPG-E", ""))
+        for other in ("WS01TPG-E", "WS01", "WS01TPE", "WS01TPE-EX"):
+            with self.subTest(other):
+                self.assertIsNone(kinds.for_account(other, "SN-BK7238-WS01-01", among=kinds.EVERY))
         self.assertIs(kinds.for_account("S61STPF", "SN-BK7238-S61-01"), kinds.SONOFF_S61)
         self.assertIs(kinds.for_account("BASIC-1GS", "SN-BK7238-BASICR5-01"), kinds.SONOFF_BASIC_1GS)
         self.assertEqual(ws01.only_product, "WS01TPF-E")
@@ -877,7 +881,7 @@ class SiblingTests(unittest.TestCase):
     model alone tells them apart, and each is wired as its own."""
     # Each pair: the kind the tool converts, then the one it reads out only.
     PAIRS = ((kinds.SONOFF_POW_ELITE, kinds.SONOFF_POW_ELITE_20A), (kinds.SONOFF_POW_ELITE, kinds.SONOFF_POWR316),
-             (kinds.SONOFF_TH_ELITE, kinds.SONOFF_TH_ELITE_16A))
+             (kinds.SONOFF_TH_ELITE, kinds.SONOFF_TH_ELITE_16A), (kinds.SONOFF_WS01, kinds.SONOFF_WS01_TYPE_E))
 
     def test_each_is_found_by_its_own_product_model_never_its_siblings(self):
         for converted, sibling in self.PAIRS:
@@ -905,6 +909,19 @@ class SiblingTests(unittest.TestCase):
                 self.assertEqual(kinds.refusal("the device", sibling.only_product, sibling.stock_model),
                                  f"the device is a {sibling.stock_model}, which this tool does not convert yet. "
                                  "Nothing was written")
+
+    def test_the_orb_sockets_type_e_is_the_type_f_but_for_what_names_it(self):
+        type_f, type_e = vars(kinds.SONOFF_WS01), vars(kinds.SONOFF_WS01_TYPE_E)
+        self.assertEqual({field for field in type_f if type_f[field] != type_e[field]},
+                         {"key", "name", "short", "product", "example_product_model"})
+
+    def test_the_orb_sockets_type_e_has_no_firmware_to_install(self):
+        # Taken for a kind the tool converts, as the emulator can ask, a run
+        # stops before the first write (B2), as nothing is published for it.
+        from tools.autoflash.routes.beken import images
+        for firmware in ("openbeken", "esphome"):
+            with self.subTest(firmware), self.assertRaisesRegex(Abort, f"no {firmware} image is published"):
+                images.pin(kinds.SONOFF_WS01_TYPE_E, firmware)
 
     def test_the_pow_elite_20a_has_its_latching_pair_and_no_plain_relay(self):
         from tools.espressif.emulator.board import TEMPLATE_GPIOS

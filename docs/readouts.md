@@ -128,16 +128,20 @@ For a listed device, what the tool does depends on its chip:
   while it is read out
   ([its page](../devices/sonoff-rfbridge433/README.md#where-it-stops)).
 - **Beken BK7238** (the S61): with only one firmware slot, a small program
-  replaces the Sonoff firmware for a few minutes, switching nothing on the
-  device. It reads the whole memory, which the tool keeps on your computer,
-  then puts the device's own Sonoff firmware back, and the tool waits until
+  replaces the Sonoff firmware for a few minutes. It sets none of the
+  device's pins, so it holds no relay on: expect what the device switches to
+  lose power until Sonoff's firmware is back, though what a real relay does
+  as the device restarts is not known. The relay is then as its power-on
+  state in eWeLink says. The program reads the whole memory, which the tool
+  keeps on your computer, then puts the device's own Sonoff firmware back, and the tool waits until
   the restarted device shows online in eWeLink. This is shown in the
   emulator.
 - **Any other chip**: nothing is sent to the device. The readout is the
   firmware eWeLink offers it, and what the device and eWeLink say it is.
 
-Whichever it is, the device keeps its Sonoff firmware, its settings and its
-eWeLink pairing. The copy kept on your computer is filed under the device's
+Whichever it is, the device ends on Sonoff's firmware, its settings and
+eWeLink pairing kept - a Beken device on the version eWeLink offers, which
+may be newer than the one it had. The copy kept on your computer is filed under the device's
 hardware address; where the tool cannot tell it, it says the copy is not
 kept, and the readout goes on.
 

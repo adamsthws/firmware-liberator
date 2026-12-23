@@ -987,7 +987,9 @@ only to its relay switching, not to a meter seeing it. The Orb Socket's
 update file is not published, so its check takes your copy, named in
 `AUTOFLASH_BEKEN_EMU_OFFICIAL`, and refuses any other
 ([adding a Beken device](adding-a-device.md#the-steps-beken)); its board is
-the S61's.
+the S61's. The Orb Socket Type E's check runs from that same file, as none of
+its own has been seen, and the stub names the device in the account by the key
+given, as the two share a firmware.
 
 ### Known gaps (Beken)
 

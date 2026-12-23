@@ -61,6 +61,9 @@ class WiringTests(unittest.TestCase):
                              "button")
         self.assertIsNotNone(re.search(rf"id: relay\n(?:.*\n){{0,3}}\s+pin: P{gs.relay}\n", config), "relay")
 
+    def test_the_orb_sockets_type_e_runs_on_the_type_fs_board(self):
+        self.assertIs(board.WIRING["sonoff-ws01tpe-e"], board.WIRING["sonoff-ws01tpf-e"])
+
     def test_the_orb_sockets_are_its_openbeken_table_and_esphome_config(self):
         ws01 = board.WIRING["sonoff-ws01tpf-e"]
         self.assertEqual(ws01, S61, "read from its firmware: the S61's pins")

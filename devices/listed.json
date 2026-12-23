@@ -239,17 +239,5 @@
     "chip": "EFR32MG22",
     "family": "none",
     "what": "A battery-powered Zigbee radiator valve."
-  },
-  "sonoff-ws01tpe-e": {
-    "name": "Sonoff Orb Socket Type E",
-    "products": [
-      "WS01TPE-E"
-    ],
-    "firmware_models": [
-      "SN-BK7238-WS01-01"
-    ],
-    "chip": "BK7238",
-    "family": "beken",
-    "what": "An in-wall Type E socket with Wi-Fi, Matter and an energy meter, the Orb Socket's Type E version."
   }
 }

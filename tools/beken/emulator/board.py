@@ -82,6 +82,8 @@ WIRING = {
 # (devices/sonoff-ws01tpf-e/research.md), and the S61's trim, as its flash is
 # rebuilt from the S61's dump.
 WIRING["sonoff-ws01tpf-e"] = WIRING["sonoff-s61"]
+# The Type E's board is not known: the Type F's, whose firmware it runs here.
+WIRING["sonoff-ws01tpe-e"] = WIRING["sonoff-ws01tpf-e"]
 
 
 def inputs(kind: str) -> dict[str, tuple[int, ...]]:

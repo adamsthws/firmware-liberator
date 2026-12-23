@@ -116,7 +116,6 @@ class Instance(fault_suite.Instance):
     def __init__(self, n: int, crew=None):
         super().__init__(n, crew)
         self.state = EMU / f"state-{n}"
-        self.since = 0   # how long the stub's log was as the device last started
         self.env = {key: value for key, value in os.environ.items() if key != "AUTOFLASH_ESP8266_EMU_NETWORK"}
         self.env.update(AUTOFLASH_ESP8266_EMU_COMPUTER=self.computer, AUTOFLASH_ESP8266_EMU_FLASH_DEVICE=STATS_DEVICE.key)
 
@@ -156,10 +155,6 @@ class Instance(fault_suite.Instance):
     def online(self, since: int | None = None) -> bool:
         """Sonoff's firmware online at its stub since it last started."""
         return ONLINE in self.stub_said()[self.since if since is None else since:]
-
-    def start(self, firmware: str, wait: float = fault_suite.ONLINE_WITHIN) -> bool:
-        self.since = len(self.stub_said())
-        return super().start(firmware, wait)
 
 
 def fresh_flash(state: Path, options: tuple[str, ...], script: Callable[..., object]) -> None:

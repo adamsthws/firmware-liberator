@@ -35,6 +35,8 @@ What was found out about one device is kept with its files, in its
 - [Sonoff Basic Gen5](../devices/sonoff-basic-1gs/research.md): its flash size.
 - [Sonoff Orb Socket](../devices/sonoff-ws01tpf-e/research.md): its chip, and
   its pins, read from Sonoff's firmware and confirmed in the emulator.
+- [Sonoff Orb Socket Type E](../devices/sonoff-ws01tpe-e/research.md): why its
+  firmware is taken to be the Type F's, and what a readout does to its relay.
 - [Sonoff S20](../devices/sonoff-s20/research.md): its route, its own 3.8.2
   and the helper's reads in the ESP8266 emulator.
 - [Sonoff S26](../devices/sonoff-s26/research.md): its Sonoff firmware, the

@@ -20,7 +20,8 @@ for every device the tool converts, so a new one has it by being added.
         flash rebuilt from the S61's and its official update file
         (rebuilt_flash): one whose file is not published, by hand, from your
         copy named in AUTOFLASH_BEKEN_EMU_OFFICIAL (OFFICIAL_FILES), as list
-        leaves it out. An ESP8266 device runs the Sonoff app published for
+        leaves it out. A Beken device the tool only reads out is read out,
+        and a conversion of it turned down. An ESP8266 device runs the Sonoff app published for
         its model on an S26R2's public dump, or the one flash.DONORS names
         for it, its own or a near device's, read out first, then each final
         firmware installed and taken back to Sonoff's
@@ -104,7 +105,9 @@ NOTHING_TO_RUN: set[str] = set()
 # (public_copies.UNPUBLISHED), by the file's SHA-256: checked by hand from a
 # copy of it named in OFFICIAL_SETTING, which must be that file, and given no
 # job by list, as CI has none.
-OFFICIAL_FILES = {"sonoff-ws01tpf-e": "e24405ad2d1b154fc35063909020c91c458182c37085944fc9c9bf40daf596b9"}
+# The Orb Socket Type E's is not known: it runs from the Type F's.
+OFFICIAL_FILES = dict.fromkeys(("sonoff-ws01tpf-e", "sonoff-ws01tpe-e"),
+                               "e24405ad2d1b154fc35063909020c91c458182c37085944fc9c9bf40daf596b9")
 OFFICIAL_SETTING = "AUTOFLASH_BEKEN_EMU_OFFICIAL"
 # The Beken device whose public dump gives a rebuilt flash its bootloader,
 # radio data and settings (rebuilt_flash).
@@ -532,8 +535,10 @@ BETWEEN_PRESSES = 1.5
 # emulator missed every 0.1 s press, in two runs, where the other devices'
 # took it. As OpenBeken's, a press as long as a finger's; its long press
 # starts at 4 s (SetOption32). A press Tasmota misses says its LoadAvg
-# (tasmota_load), how long its loops take.
-HELD = {"openbeken": 0.3, "tasmota": 0.3}
+# (tasmota_load), how long its loops take. Sonoff's firmware on a Beken device
+# (the Orb Socket's 1.0.4) missed a 0.1 s press in about half the checks, and
+# none of 0.3 s.
+HELD = {"openbeken": 0.3, "tasmota": 0.3, "sonoff": 0.3}
 # How long after a push button is let go its relay is read again, to see the
 # release switched nothing (s): well past Tasmota's switch debounce
 # (SwitchDebounce, 50 ms) and a loop, and ESPHome's 10 ms filter. A switch
@@ -775,6 +780,40 @@ class Device:
                 return f"asked to learn a code, it sent no {RADIO_LEARN.hex(' ')} on its serial line"
             time.sleep(LOOK_EVERY)
         return None
+
+
+class SonoffDevice(Device):
+    """A Beken device on Sonoff's firmware, which has no page: its relay as
+    the device last told its stub, kept in `reported` (cloud_stub.remember)."""
+
+    def __init__(self, reported: Path) -> None:
+        super().__init__("", "sonoff")
+        self.reported = reported
+
+    # How long it is given, once online, to tell its stub its relay's state (s):
+    # it is taken to be online a second or so before it does.
+    SETTLES = 10.0
+
+    def answers(self, within: float = BACK_WITHIN) -> bool:
+        time.sleep(self.SETTLES)
+        return self.relay_becomes(1) is not None
+
+    def inputs_problem(self, buttons: emulator_buttons.Buttons, pins: dict[str, tuple[int, ...]]) -> str | None:
+        """As every firmware's, its button pressed once before: in the
+        emulator the Orb Socket's 1.0.4 takes no notice of the first press
+        after it starts, however long (devices/sonoff-ws01tpf-e/research.md)."""
+        for pin in pins["buttons"][:1]:
+            self.press(buttons, pin)
+            time.sleep(BETWEEN_PRESSES)
+        return super().inputs_problem(buttons, pins)
+
+    def relay(self, n: int) -> bool | None:
+        try:
+            (device,) = json.loads(self.reported.read_text(encoding="utf-8")).values()
+            state = {item["outlet"]: item["switch"] for item in device["params"]["switches"]}.get(n - 1)
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+        return state == "on" if state in ("on", "off") else None
 
 
 class MotorDevice(Device):
@@ -1238,11 +1277,12 @@ def check_esp8266(kind: kinds.Kind, numbers: list[str]) -> int:
                            env=env)
 
 
-# The devices a check can be asked for: every one the tool converts, and the
-# ESP8266 devices not ready yet, whose routes are built and proven in the
-# emulator first (tools/autoflash/routes/esp8266/__init__.py). Those are run by
-# hand: list, which CI's jobs come from, has only the ready ones.
-CHECKED = kinds.READY + tuple(kind for kind in kinds.NOT_READY_YET if kind.family == "esp8266")
+# The devices a check can be asked for: every one the tool converts, and those
+# not ready yet of the ESP8266, whose routes are built and proven in the
+# emulator first (tools/autoflash/routes/esp8266/__init__.py), and of Beken,
+# read out and turned down (the Beken fault_suite.READ_OUT_WAYS). Those are run
+# by hand: list, which CI's jobs come from, has only the ready ones.
+CHECKED = kinds.READY + tuple(kind for kind in kinds.NOT_READY_YET if kind.family in ("esp8266", "beken"))
 # The emulators a device's check runs side by side: one for each way.
 SIDE_BY_SIDE = len(ESPRESSIF_WAYS)
 

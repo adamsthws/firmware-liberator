@@ -19,7 +19,9 @@ does for the Espressif devices.
                                         --check only says what is not ready
     fault_suite.py check [--instances N,M]
                                         the final firmware, with no faults: each installed
-                                        from Sonoff's, then each device taken to the other,
+                                        from Sonoff's, then each device taken to the other
+                                        (one the tool only reads out: read out, and a
+                                        conversion of it turned down),
                                         on the two emulators numbered, else on two free ones
                                         (tools/repo/emulator_check.py)
     fault_suite.py list                 every scenario
@@ -169,7 +171,7 @@ from typing import Callable
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO))
-from tools.autoflash import output  # noqa: E402
+from tools.autoflash import account, output  # noqa: E402
 from tools.autoflash.output import CTRL_C_LOGGED  # noqa: E402
 from tools.autoflash import esphome, esphome_ota, helper_protocol, kinds, openbeken, plans, records  # noqa: E402
 from tools.autoflash import run_record  # noqa: E402
@@ -767,6 +769,7 @@ class Instance:
         self.named = False
         # Whether its scenario's start is the installer up on its own network (the suite's NAMED_STARTS).
         self.own_network_start = False
+        self.since = 0   # how long the stub's log was as the device last started
         self.env = {key: value for key, value in os.environ.items() if key != "AUTOFLASH_BEKEN_EMU_NETWORK"}
         self.env["AUTOFLASH_BEKEN_EMU_COMPUTER"] = self.computer
         self.starts = self.new_starts()
@@ -889,10 +892,11 @@ class Instance:
         except OSError:
             return b""
 
-    def online(self, since: int = 0) -> bool:
+    def online(self, since: int | None = None) -> bool:
         """Sonoff's firmware in its eWeLink: the time zone it asks once there -
-        since the stub's log was `since` bytes long."""
-        return b'"TZ":{' in self.stub_said()[since:]
+        since the stub's log was `since` bytes long, else since the device last
+        started (start): the log goes on from one start to the next."""
+        return b'"TZ":{' in self.stub_said()[self.since if since is None else since:]
 
     def account(self, sc: dict, folder: Path) -> None:
         """The scenario's account, as the stub lists it and the API beside the
@@ -924,6 +928,7 @@ class Instance:
         self.crew.register(self.device, self.computer)   # no API beside the device: tool() starts one
         started = True
         self.start_failed = None
+        self.since = len(self.stub_said())
         try:
             self.sh("device", timeout=600, check=True)
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
@@ -3348,14 +3353,21 @@ def earlier_on(suite: Path, first: int) -> None:
 
 # The check: two ways, each a final firmware installed, then that device taken to
 # the other, as tools/espressif/emulator/public_devices.py's for the S60.
-CHECK_WAYS = (("sonoff>openbeken", "openbeken>esphome"), ("sonoff>esphome", "esphome>openbeken"))
+CONVERTED_WAYS = (("sonoff>openbeken", "openbeken>esphome"), ("sonoff>esphome", "esphome>openbeken"))
+# A device the tool reads out but does not convert (Status.READOUT_WANTED):
+# read out, and a conversion of it turned down.
+READ_OUT_WAYS = (("sonoff>readout",), ("sonoff>refused",))
+# The step a conversion finds its device in the account at, sending it nothing.
+ACCOUNT_STEP = "A1"
+CHECK_WAYS = CONVERTED_WAYS if STATS_DEVICE.ready else READ_OUT_WAYS
 
 
 def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
     """One way of the check (check): on emulator `n`, the device from
     Sonoff's firmware taken along `routes` in turn, each converted with no
     fault, judged by its names and its end-of-run checks, or read out
-    ("sonoff>readout", readout_way_problems), then started again on what it
+    ("sonoff>readout", readout_way_problems) or turned down
+    ("sonoff>refused", refused_way_problems), then started again on what it
     ended on and its button pressed. `suite` is what the device
     is, this module by default, or another emulator's module of the same
     names (suite_of lists them), which a check of a device on bekensim runs
@@ -3385,8 +3397,13 @@ def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
             target = route.split(">")[1]
             log = suite.OUT / f"check-{route.replace('>', '-')}.log"
             instance.before = {fault_verdicts.filed_as(path) for path in instance.all_runs()}
+            # Left on Sonoff's firmware, not converted.
+            stays = target in ("readout", "refused")
+            ends_on = "sonoff" if stays else target
             if target == "readout":
                 problems = readout_way_problems(instance, log)
+            elif target == "refused":
+                problems = refused_way_problems(instance, log)
             else:
                 for attempt in range(RECOVERY_RUNS):
                     instance.tool(target, log, new=attempt == 0).wait(timeout=RUN_LIMIT)
@@ -3396,13 +3413,13 @@ def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
                         instance.power("cycle")
                         instance.ready(target)
                 problems = [] if converted(log) else ["not converted"]
-            problems += instance.name_problems(target)
-            checks = None if target == "readout" else fault_verdicts.checks_problem(
+            problems += instance.name_problems("sonoff" if target == "refused" else target)
+            checks = None if stays else fault_verdicts.checks_problem(
                 instance.last_log(), target, suite.meter_demand(instance.last_state(), target),
                 instance.last_outcome(started))
             if checks:
                 problems.append(checks)
-            kept = None if target == "readout" else suite.identity_problem(instance.last_state(), target)
+            kept = None if stays else suite.identity_problem(instance.last_state(), target)
             if kept:
                 problems.append(kept)
             print(f"{'FAIL' if problems else 'PASS'}  {route}{': ' + ', '.join(problems) if problems else ''}", flush=True)
@@ -3411,8 +3428,7 @@ def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
                                      cloud="stub")
             if problems:
                 return 1
-            # Switched off and on: on what the run left it, Sonoff's firmware after a readout.
-            ends_on = "sonoff" if target == "readout" else target
+            # Switched off and on: on what the run left it.
             instance.starts.starting()   # its own restart, as the scenarios' are
             instance.stop()
             if target == "readout":
@@ -3462,7 +3478,12 @@ def readout_way_problems(instance: Instance, log: Path) -> list[str]:
     problems = [f"the readout ended with exit status {run.returncode}"] if run.returncode else []
     kept = readout_problems(instance)
     problems += ["no readout kept"] if kept is None else kept
-    read_as = (instance.last_state().get("inputs") or {}).get("device_kind")
+    inputs = instance.last_state().get("inputs") or {}
+    read_as = inputs.get("device_kind")
+    if read_as is None and instance.kind.family == "beken":
+        # A Beken device's reader needs no kind and records none: the product model read out tells it.
+        by_product = kinds.for_account(inputs.get("product_model"), None, kinds.EVERY)
+        read_as = by_product.key if by_product else None
     if read_as != instance.kind.key:
         problems.append(f"read out as {read_as or 'no kind'}, not {instance.kind.key}")
     deadline = time.monotonic() + ONLINE_WITHIN
@@ -3474,9 +3495,30 @@ def readout_way_problems(instance: Instance, log: Path) -> list[str]:
     return problems
 
 
+def refused_way_problems(instance: Instance, log: Path) -> list[str]:
+    """What is wrong with how a conversion of a device the tool only reads out
+    was turned down (a way's "sonoff>refused"): one run, as a person would
+    start it, must end with a failure at the account's devices
+    (ACCOUNT_STEP), the last step it began, so before any that sends the
+    device anything: the device listed there, by its product model, and none
+    the tool converts (account.NO_SUPPORTED_DEVICE), which an empty account
+    is told too. The check then judges its names, switches it off and on and
+    presses its button there (check_way)."""
+    run = instance.tool("openbeken", log, new=True)
+    run.wait(timeout=RUN_LIMIT)
+    problems = [] if run.returncode else ["the run ended with no failure"]
+    said, last = instance.last_log(), [item["step"] for item in instance.last_events() if item["event"] == "began"][-1:]
+    if account.NO_SUPPORTED_DEVICE not in said or last != [ACCOUNT_STEP]:
+        problems.append("not turned down at the account's devices")
+    elif f"({instance.kind.example_product_model})" not in said:
+        problems.append(f"no {instance.kind.example_product_model} among the account's devices")
+    return problems
+
+
 def inputs_problem(instance: Instance, firmware: str, pins: dict[str, tuple[int, ...]] | None = None) -> str | None:
     """What is wrong with how the device, running `firmware`, follows its
-    button as its board presses it (emulator_check.Device.inputs_problem);
+    button as its board presses it (emulator_check.Device.inputs_problem),
+    on Sonoff's firmware by what it tells its stub (SonoffDevice);
     None if nothing. `pins`, its buttons and wall switches: the board's of
     the device the suite runs (board_inputs) unless given, as another
     emulator's device on bekensim gives its own."""
@@ -3485,7 +3527,8 @@ def inputs_problem(instance: Instance, firmware: str, pins: dict[str, tuple[int,
     address = instance.lease()
     if not address:
         return "the device has no address"
-    device = emulator_check.Device(address, firmware)
+    device = (emulator_check.SonoffDevice(instance.state / "stub-reported.json") if firmware == "sonoff"
+              else emulator_check.Device(address, firmware))
     if not device.answers(60):
         return "the device did not answer"
     return device.inputs_problem(board.buttons(instance.state), pins or board_inputs(STATS_DEVICE))

@@ -2494,7 +2494,9 @@ computer, which it claims while it runs. It is what `tools/repo/emulator_check.p
 device: the S61 from its public dump, the Basic Gen5 from a flash rebuilt
 from that dump and the Basic Gen5's official file, the Orb Socket the same
 from your copy of its file (`AUTOFLASH_BEKEN_EMU_OFFICIAL`), each with its logs in
-`captures/emulation/device-check/DEVICE/`. Checks started at once on one
+`captures/emulation/device-check/DEVICE/`. A device the tool only reads out
+is read out instead, and a conversion of it turned down (`READ_OUT_WAYS`),
+each then to switch its relay by its button on Sonoff's firmware. Checks started at once on one
 computer each take their own emulators. The ESP8266 emulator's device is
 checked by the same `check`, given its own (`check_way`'s `suite`):
 `tools/espressif/emulator/esp8266/check.py`, which `emulator_check.py

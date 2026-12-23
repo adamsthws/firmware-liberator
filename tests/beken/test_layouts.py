@@ -5,6 +5,7 @@ import struct
 import unittest
 from pathlib import Path
 
+from tests.autoflash.test_kinds import NO_ESPHOME_YET
 from tools.autoflash import kinds
 from tools.beken import layouts
 
@@ -110,7 +111,7 @@ class CalibrationTests(unittest.TestCase):
         start, length = next((at, size) for name, at, size in layouts.BEKEN_4M.partitions if name == "RF Firmware")
         root = Path(__file__).resolve().parents[2]
         for kind in kinds.EVERY:
-            if kind.family != "beken":
+            if kind.family != "beken" or kind.key in NO_ESPHOME_YET:
                 continue
             with self.subTest(kind=kind.key):
                 config = (root / kind.folder / "esphome.yaml").read_text(encoding="utf-8")

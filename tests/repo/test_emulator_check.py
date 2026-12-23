@@ -309,6 +309,14 @@ class BekenCheckTests(unittest.TestCase):
         self.assertEqual(env["AUTOFLASH_BEKEN_EMU_FLASH_DEVICE"], "sonoff-ws01tpf-e")
         rebuilt.assert_called_once_with(kinds.find("sonoff-ws01tpf-e"), b"official")
 
+    def test_a_beken_device_read_out_only_can_be_checked_by_hand(self):
+        type_e = kinds.SONOFF_WS01_TYPE_E
+        self.assertFalse(type_e.ready)
+        with mock.patch.object(check, "check_device", return_value=0) as ran:
+            self.assertEqual(check.main([type_e.key]), 0)
+        self.assertIs(ran.call_args.args[0], type_e)
+        self.assertNotIn(type_e.key, keys(None))   # no job in CI
+
     def test_the_orb_socket_stops_before_anything_starts_with_no_file_or_another(self):
         with tempfile.TemporaryDirectory() as tmp:
             other = Path(tmp) / "other.bin"
@@ -955,6 +963,49 @@ class InputsCheckTests(unittest.TestCase):
 # on a kind wired as the 4CH Pro R3, relays 2 to 4 its fan's.
 FAN_SPEEDS = ((), (2,), (2, 3), (2, 4))
 FAN_KIND = dataclasses.replace(kinds.SONOFF_4CHPROR3, fan_speeds=FAN_SPEEDS)
+
+
+class SonoffDeviceTests(unittest.TestCase):
+    """A Beken device's relay on Sonoff's firmware, as its stub last heard it."""
+
+    def relay(self, text):
+        with tempfile.TemporaryDirectory() as tmp:
+            reported = Path(tmp) / "stub-reported.json"
+            if text is not None:
+                reported.write_text(text, encoding="utf-8")
+            return check.SonoffDevice(reported).relay(1)
+
+    def test_it_is_what_the_device_last_said(self):
+        for state, on in (("on", True), ("off", False), ("other", None)):
+            with self.subTest(state):
+                self.assertIs(self.relay(json.dumps(
+                    {"1000abcdef": {"params": {"switches": [{"outlet": 0, "switch": state}]}}})), on)
+
+    def pressed(self, ignored):
+        """inputs_problem for a device that takes no notice of its first `ignored` presses."""
+        device, presses = check.SonoffDevice(Path("/nowhere")), []
+        with mock.patch.object(check.time, "sleep"), mock.patch.object(check, "SHOWS_WITHIN", 1.0), \
+                mock.patch.object(device, "press", side_effect=lambda _, pin: presses.append(pin)), \
+                mock.patch.object(device, "relay", side_effect=lambda n: max(0, len(presses) - ignored) % 2 == 1):
+            return device.inputs_problem(mock.Mock(), {"buttons": (9,), "switches": ()}), presses
+
+    def test_it_is_given_time_to_tell_its_stub_its_relay(self):
+        device = check.SonoffDevice(Path("/nowhere"))
+        with mock.patch.object(check.time, "sleep") as slept, \
+                mock.patch.object(device, "relay_becomes", return_value=False):
+            self.assertTrue(device.answers())
+        slept.assert_called_once_with(device.SETTLES)
+
+    def test_the_first_press_after_a_start_is_not_counted(self):
+        for ignored in (0, 1):
+            with self.subTest(ignored=ignored):
+                self.assertEqual(self.pressed(ignored), (None, [9, 9, 9]))
+        self.assertEqual(self.pressed(2)[0], "relay 1 stayed off with its button pressed (GPIO9)")
+
+    def test_one_that_has_said_nothing_yet_has_none_to_read(self):
+        for text in (None, "", "{}", '{"1000abcdef": {"params": {}}}'):
+            with self.subTest(text):
+                self.assertIsNone(self.relay(text))
 
 
 class Fan:

@@ -142,7 +142,8 @@ class OneNamingSourceTests(unittest.TestCase):
         self.assertEqual(names.firmware_name(self.MAC, "openbeken", kinds.SONOFF_WS01), "openbeken-abcdef")
         self.assertEqual(names.firmware_name(self.MAC, "esphome", kinds.SONOFF_WS01), "esphome-abcdef")
         # Every other kind goes by its family's.
-        self.assertEqual({kind.key for kind in kinds.EVERY if kind.sonoff_name_prefix}, {kinds.SONOFF_WS01.key})
+        self.assertEqual({kind.key for kind in kinds.EVERY if kind.sonoff_name_prefix},
+                         {kinds.SONOFF_WS01.key, kinds.SONOFF_WS01_TYPE_E.key})
 
     def test_tasmotas_own_names(self):
         # Any device's, as join.name_with_the_wifi looks for one.

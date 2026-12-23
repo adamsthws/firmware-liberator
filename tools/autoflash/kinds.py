@@ -448,11 +448,10 @@ SONOFF_WS01 = Kind(
     name="Sonoff Orb Socket",
     maker="Sonoff",
     short="WS01",
-    # The Type F alone, the one whose firmware was read. Sonoff sells a Type E,
-    # the WS01TPE-E, beside it, taken to run the same firmware, but none of its
-    # has been seen: it is a listed device (devices/sonoff-ws01tpe-e/), and its
-    # product model decides (product_model_decides), so that one calling
-    # itself SN-BK7238-WS01-01 is not converted on the Type F's pins.
+    # The Type F alone, the one whose firmware was read. The Type E
+    # (SONOFF_WS01_TYPE_E) is taken to run the same firmware, so the product
+    # model decides (product_model_decides): one calling itself
+    # SN-BK7238-WS01-01 is not converted on the Type F's pins.
     product=re.compile(r"WS01TPF-E"),
     stock_model="SN-BK7238-WS01-01",
     wrapper_model="FWSW-01-WS01-BK7238",
@@ -469,6 +468,15 @@ SONOFF_WS01 = Kind(
     # Its 1.0.4's own, not the S61's wlan0: docs/device-names.md.
     sonoff_name_prefix="sonoffws01-",
 )
+
+# The Type E, read out only. That its firmware is the Type F's is inferred:
+# Sonoff sells the two as one product, and one owner names a Type E's version,
+# 1.0.4, and its chip, but no source gives its stock model, firmware name or
+# pins (devices/sonoff-ws01tpe-e/README.md). A readout uses no pin of it: the
+# reading firmware sets none, and goes only to a device eWeLink offers a file
+# of this wrapper_model. No OpenBeken or ESPHome is built for it.
+SONOFF_WS01_TYPE_E = replace(SONOFF_WS01, key="sonoff-ws01tpe-e", name="Sonoff Orb Socket Type E", short="WS01TPE-E",
+                             product=re.compile(r"WS01TPE-E"), example_product_model="WS01TPE-E")
 
 SONOFF_POW_ELITE = Kind(
     key="sonoff-pow-elite",
@@ -1053,7 +1061,8 @@ SONOFF_M5_3C = _sonoff_m5(3, (33, 0, 0, 0, 32, 576, 0, 0, 0, 0, 0, 34, 0, 0, 0, 
 
 # Every kind, the S60 first.
 EVERY = (SONOFF_S60, SONOFF_S61, SONOFF_POW_ELITE, SONOFF_POW_ELITE_20A, SONOFF_POWR316, SONOFF_POWCT,
-         SONOFF_TH_ELITE, SONOFF_TH_ELITE_16A, SONOFF_DUALR3, SONOFF_BASIC_1GS, SONOFF_WS01, SONOFF_NSPANEL,
+         SONOFF_TH_ELITE, SONOFF_TH_ELITE_16A, SONOFF_DUALR3, SONOFF_BASIC_1GS, SONOFF_WS01,
+         SONOFF_WS01_TYPE_E, SONOFF_NSPANEL,
          SONOFF_BASICR4, SONOFF_MINIR4, SONOFF_M5_1C, SONOFF_M5_2C, SONOFF_M5_3C, SONOFF_S20, SONOFF_S26, SONOFF_SV,
          SONOFF_S26R2,
          SONOFF_DUALR2,

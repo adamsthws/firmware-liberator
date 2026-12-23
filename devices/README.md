@@ -10,7 +10,7 @@ badges).
 |---|---|---|---|
 | **Supported** | `supported` | A real one has been converted and reported | Converts it |
 | **Testers wanted** | `testers-wanted` | It converts in the emulator, or was added from its official update file and a published pin map, or pins read from that file's firmware and confirmed in the emulator; no real one has been reported yet | Converts it, after a go-ahead that says so |
-| **Readout wanted** | `readout-wanted` | It does not convert yet, but a readout of it through the bridge or the installer is proven in the emulator to leave it on its Sonoff firmware | Turns a conversion down; reads it out in full |
+| **Readout wanted** | `readout-wanted` | It does not convert yet, but a readout of it through the bridge, the installer or a Beken device's reading firmware is proven in the emulator to leave it on its Sonoff firmware | Turns a conversion down; reads it out in full |
 | **Not supported yet** | `not-supported` | Neither | Turns it down, as it does a device it does not know; its readout is only what Sonoff's own firmware and eWeLink say ([docs/readouts.md](../docs/readouts.md)) |
 
 To hear when one becomes supported, [get an email as more devices are
@@ -46,6 +46,7 @@ None has been converted for real.
 | [TH16 R2](sonoff-th16r2/README.md) | Readout wanted | As the S20, on a build of Sonoff's firmware of its own (`PSA-BHA-GL`): a readout puts the installer beside Sonoff's firmware and restarts into it, shown on the published flash of a TH10 or TH16, which holds that build, with the 3.6.3 eWeLink offers a `TH16R2`, and with the 3.5.0 that flash holds, eWeLink's product model `TH16R2` named (some report 3.4.1, which none publishes, some 3.6.3); its pins are Blakadder's and ESPHome's for the TH10 and TH16, which name no R2. Sonoff's auto mode goes with Sonoff's firmware: once converted, its relay does not follow the temperature ([where it stops](sonoff-th16r2/README.md#where-it-stops)) | A real TH16R2 read out, then converted |
 | [RF Bridge 433](sonoff-rfbridge433/README.md) | Readout wanted | As the S20, on a build of Sonoff's firmware of its own (`PSF-BRA-GL`): a readout puts the installer beside Sonoff's firmware and restarts into it, shown on the S26R2's published flash with the 3.6.2 eWeLink offers an `RFBRIDGE433`, that product model named; no RF bridge's own flash is used. It has no relay: a second chip sends and receives the radio codes, on firmware of its own the tool leaves alone, which Tasmota, on Tasmota's own Sonoff Bridge module, and this project's ESPHome each speak to; the emulator has no such chip. Remotes and sensors taught to it in eWeLink are not carried to Tasmota or ESPHome ([where it stops](sonoff-rfbridge433/README.md#where-it-stops)) | A real RFBRIDGE433 read out, then converted |
 | [TH10 R2](sonoff-th10r2/README.md) | Readout wanted | As the S20, on the TH16 R2's build of Sonoff's firmware (`PSA-BHA-GL`): a readout puts the installer beside Sonoff's firmware and restarts into it, shown on the published flash of a TH10 or TH16, which holds that build, with the 3.6.3 eWeLink offers a `TH10R2`, and with the 3.5.0 that flash holds, eWeLink's product model `TH10R2` named; its pins are Blakadder's and ESPHome's for the TH10 and TH16, which name no R2, and its relay is rated 10 A, by sources on the TH10. Sonoff's auto mode goes with Sonoff's firmware: once converted, its relay does not follow the temperature ([where it stops](sonoff-th10r2/README.md#where-it-stops)) | A real TH10R2 read out, then converted |
+| [Orb Socket Type E](sonoff-ws01tpe-e/README.md) | Readout wanted | A readout swaps Sonoff's firmware for a reading one that sets no pins, then puts Sonoff's back, shown on the Type F's 1.0.4 on the S61's published flash, eWeLink's product model `WS01TPE-E` named; that a Type E runs that firmware, and its pins, are inferred ([where it stops](sonoff-ws01tpe-e/README.md#where-it-stops)) | A real Type E read out, then converted |
 
 ## Devices listed without a kind
 
@@ -122,7 +123,6 @@ read from a name, or "not known", and a status of **Not supported yet**.
 | [Sonoff SNZB-02D](sonoff-snzb-02d/README.md) | SNZB-02D | EFR32MG22 |
 | [Sonoff SNZB-06P](sonoff-snzb-06p/README.md) | SNZB-06P | EFR32MG22 |
 | [Sonoff TRVZB](sonoff-trvzb/README.md) | TRVZB | EFR32MG22 |
-| [Sonoff Orb Socket Type E](sonoff-ws01tpe-e/README.md) | WS01TPE-E | BK7238 |
 
 To work on one in the emulator, set `AUTOFLASH_NOT_READY_YET=1`, and build its
 ESPHome with `tools/repo/update_firmware.py esphome --device KEY`. A device

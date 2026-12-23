@@ -19,8 +19,9 @@ meter work: nobody has checked its pins on a real one.
 An in-wall Type F socket with Wi-Fi, Matter and an energy meter, sold as the Orb
 Socket. Sonoff sells it as the WS01TPF-E; its page gives a load of up to 16 A.
 A Type E version, the WS01TPE-E, is sold beside it, but its firmware has not
-been seen, so the tool does not convert it, nor a device eWeLink gives no
-product model for ([its page](../sonoff-ws01tpe-e/README.md)). A teardown of a
+been seen, so the tool only reads it out
+([its page](../sonoff-ws01tpe-e/README.md)), and converts neither it nor a
+device eWeLink gives no product model for. A teardown of a
 Type E shows a BK7238B on its radio board, with test pads for the serial port
 ([research](research.md#the-chip-and-its-test-pads)).
 

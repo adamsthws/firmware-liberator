@@ -101,17 +101,23 @@ the computer's time):
   capture channel on its own pins, and its CF1 is the voltage's only while SEL
   is driven high, so both readings right means CF on P8, CF1 on P6 and SEL on
   P24, the right way round. Twice, the same.
-- **P9 held low for 0.6 s and let go**, twice, 12 s apart: the relay went off
-  as the first was let go, and on at the second. P7 and P20 held low the same
-  way changed nothing.
+- **P9 held low for 0.6 s and let go**, twice, 12 s apart, with the relay
+  on, switched through the stub beforehand: it went off as the first was let
+  go, and on at the second. P7 and P20 held low the same way changed nothing.
+- **P9 pressed with nothing having switched the relay since the start**, seen
+  on 23 December 2026: 1.0.4 took no notice of the first press, of 0.1 to
+  1.5 s and up to 25 s after it was online, then switched the relay at each
+  press of 0.3 s. One of 0.1 s it sometimes missed. In the run above the stub
+  had switched the relay since the start, which may be why its first press
+  counted. Whether a real one does so is not known.
 - **The home Wi-Fi switched off for 75 s:** P1 went low for about 0.1 s every
   2 s until the device was back online, then stayed high.
 
 So each pin is read from the firmware and seen driven or read by it. What
 this does not show: the board of a real Orb Socket. A firmware sets the pins
 its board was built for, but nobody has checked these on a device. The Type
-E's firmware has not been seen: it is listed on [a page of its
-own](../sonoff-ws01tpe-e/README.md), and not converted.
+E's firmware has not been seen: whether it is this one is
+[on a page of its own](../sonoff-ws01tpe-e/research.md#is-its-firmware-the-type-fs).
 
 ## Its name on Sonoff's firmware
 

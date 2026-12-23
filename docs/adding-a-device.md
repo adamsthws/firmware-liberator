@@ -501,6 +501,15 @@ named in `AUTOFLASH_BEKEN_EMU_OFFICIAL` (`OFFICIAL_FILES` in
 [emulator_check.py](../tools/repo/emulator_check.py) pins it), and has no run
 in CI.
 
+**One read out only**, on inferred pins, stops short of step 5: it has no
+OpenBeken or ESPHome (`NO_ESPHOME_YET` in `tests/autoflash/test_kinds.py`
+says why), as the reading firmware is one for every Beken device and sets no
+pins. Its check reads it out and has a conversion of it turned down
+(`READ_OUT_WAYS` in
+[fault_suite.py](../tools/beken/emulator/fault_suite.py)). Nothing holds its relay
+on meanwhile, which its page tells a person deciding. The
+[Orb Socket Type E](../devices/sonoff-ws01tpe-e/README.md) was the first.
+
 #### What the tool checks
 
 A device added from its official file, with no dump, is offered for these
@@ -540,6 +549,7 @@ the stub.
 | Basic Gen5 `BASIC-1GS` | `FWSW-01-BASICR5-BK7238`, `SN-BK7238-BASICR5-01` | [one person's template](https://www.elektroda.com/rtvforum/topic4167932.html), in OpenBeken's device list | yes |
 | DIN rail `BASIC-1GSP` | `FWSW-01-BASIC1GSP-BK7238`, `SN-BK7238-BASIC1GSP-01` | none published. It has a meter, and forum questions describe a latching relay driven by pulses, which a wrong map could harm | no |
 | Orb Socket `WS01TPF-E` | `FWSW-01-WS01-BK7238`, `SN-BK7238-WS01-01` | none published: [read from its own firmware](../devices/sonoff-ws01tpf-e/research.md#its-pins-read-from-sonoffs-firmware) and confirmed in the emulator, the S61's | yes |
+| Orb Socket Type E `WS01TPE-E` | taken to be the Type F's: no file of its own seen | none published: [inferred](../devices/sonoff-ws01tpe-e/README.md#where-it-stops), the Type F's | read out only |
 | `S41STPB` (S41s, US) | `FWSW-01-S41-BK7238`, `SN-BK7238-S41-01` | none published. Built from the S61's source tree (`BK7238_S61_S41`), which does not make its pins the S61's | no |
 | T6 `T6-1C/2C/3C-120M` (TX Gen2) | `FWSW-06-SWITCHES-BK7238`, `SN-BK7238-T6C3-01` | [one two-pad unit's](https://github.com/saltech1/esphome-sonoff-t6-uart): relays P6 and P26, LED P9. No third relay is known, and its touch pads talk over a UART protocol (P1), which OpenBeken has no driver for | no |
 

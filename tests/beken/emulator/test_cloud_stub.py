@@ -106,6 +106,13 @@ class StubModelTests(unittest.TestCase):
                 record = self.stub.device(flash, state)
         self.assertEqual((record["model"], record["productModel"]), ("SN-BK7238-WS01-01", "WS01TPF-E"))
 
+    def test_of_two_kinds_on_one_firmware_it_is_the_one_emulated(self):
+        for key, model, product in (("sonoff-ws01tpe-e", "SN-BK7238-WS01-01", "WS01TPE-E"),
+                                    ("sonoff-ws01tpf-e", "SN-BK7238-WS01-01", "WS01TPF-E"),
+                                    ("sonoff-ws01tpe-e", "SN-BK7238-S61-01", "S61STPF")):   # another's firmware on it
+            with self.subTest(key=key, model=model), mock.patch.object(self.stub.device_state, "KIND", key):
+                self.assertEqual(self.stub.kind_of(model).example_product_model, product)
+
     def test_with_none_to_read_it_is_an_s61(self):
         with tempfile.TemporaryDirectory() as tmp:
             flash = Path(tmp, "flash.bin")

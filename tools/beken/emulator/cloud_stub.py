@@ -97,10 +97,12 @@ def device(flash: Path, state: Path) -> dict:
 
 
 def kind_of(model: str) -> kinds.Kind | None:
-    """The Beken kind whose Sonoff firmware says it is `model`. By that alone,
-    as the stub knows no product model: kinds.for_account turns down a kind its
-    product model decides (the Orb Socket's), which here must be found."""
-    return next((kind for kind in kinds.EVERY if kind.family == "beken" and kind.stock_model == model), None)
+    """The Beken kind whose Sonoff firmware says it is `model`: where several
+    share it, the device emulated (device_state.KIND), else the first. By that
+    alone, as the stub knows no product model: kinds.for_account turns down a
+    kind its product model decides (the Orb Socket's), which here must be found."""
+    found = [kind for kind in kinds.EVERY if kind.family == "beken" and kind.stock_model == model]
+    return next((kind for kind in found if kind.key == device_state.KIND), found[0] if found else None)
 
 
 def offered(flash: Path, state: Path, model: str) -> Update | None:

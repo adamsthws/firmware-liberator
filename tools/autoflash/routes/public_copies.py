@@ -55,7 +55,7 @@ COPIES: dict[str, tuple[str, str]] = {
 # firmware with no backup takes the file eWeLink offers it alone, as an
 # ESP8266 kind does. Named here by decision, as a kind missing from COPIES
 # otherwise fails a test.
-UNPUBLISHED = frozenset({"sonoff-ws01tpf-e"})
+UNPUBLISHED = frozenset({"sonoff-ws01tpf-e", "sonoff-ws01tpe-e"})
 # Where a copy fetched is kept, under its own name: fetched once.
 KEPT = records.CAPTURES / "public-copies"
 # What the run says it took Sonoff's firmware from, when from here.

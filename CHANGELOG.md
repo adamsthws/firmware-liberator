@@ -79,6 +79,9 @@ check.
   the device, still on the reader. Where no Sonoff firmware for it can be had,
   the readout now fails and says what to do; stopped, or not gone ahead with,
   it says how to go back.
+- The readouts page now says that a Beken device's relay is not held on while
+  its memory is read, so what it switches is expected to lose power until
+  Sonoff's firmware is back ([readouts](docs/readouts.md#what-happens-to-your-device)).
 - Back on Sonoff's firmware, a device that drops its connection to eWeLink
   part way through the relay check is waited for and its meter read again
   once it is back, and a reading it sent as it dropped is kept, rather than
@@ -248,9 +251,15 @@ check.
   In the emulator it was converted to OpenBeken and to ESPHome from Sonoff's
   1.0.4 and back to Sonoff's, and the tool stopped, writing nothing, at a
   partition table it does not know.
-  The Type E, the WS01TPE-E, whose firmware has not been seen, is listed on a
-  page of its own and turned down. Before, the Orb Socket was listed and read
-  only as far as Sonoff's firmware and eWeLink tell.
+  Before, the Orb Socket was listed and read only as far as Sonoff's firmware
+  and eWeLink tell.
+- The Sonoff Orb Socket Type E (WS01TPE-E) is now **Readout wanted**: the tool
+  turns a conversion of it down, and reads one out in full where eWeLink
+  offers it a file of the Type F's firmware, which it is taken to run. No
+  Type E's firmware has been seen, and its pins are inferred. Shown in the
+  emulator on the Type F's 1.0.4. The socket is expected to be off while it
+  is read: see its page before you start
+  ([its page](devices/sonoff-ws01tpe-e/README.md#before-you-read-one-out)).
 - The Sonoff S26R2 is now **Readout wanted**, read out as the S20 is, on
   its own Sonoff firmware (`PSF-B01-GL`). Shown in the emulator on an
   S26R2's own flash and firmware as published
