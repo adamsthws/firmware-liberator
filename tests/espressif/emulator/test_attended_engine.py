@@ -34,15 +34,18 @@ class PrepTests(unittest.TestCase):
 
     def test_a_partition_wizard_on_no_tasmota_layout_fails_the_prep_as_any_other(self):
         # Seen by review: its ValueError went up and ended the whole suite.
+        # Seen: its stop not stood in for, the test stopped a real emulator 81 running beside it.
         with tempfile.TemporaryDirectory() as folder, \
                 mock.patch.object(engine.subprocess, "call", return_value=0), \
                 mock.patch.object(attended_common, "docker"), \
+                mock.patch.object(engine.emulator_harness, "stop") as stopped, \
                 mock.patch.object(engine, "state", return_value=Path(folder)), \
                 mock.patch.object(engine.partition_wizard, "apply",
                                   side_effect=ValueError("the device is not on a Tasmota layout")):
             log = io.StringIO()
             done = engine.prepare(81, {"prep": [["partition wizard", 64]]}, Path(folder), log, "12:34:56:ab:cd:ef")
         self.assertIsNone(done)
+        stopped.assert_called_once_with("autoflash-emu-81")
         self.assertIn("PREP partition wizard: the device is not on a Tasmota layout", log.getvalue())
 
 

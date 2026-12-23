@@ -65,9 +65,11 @@ class DockerTimeoutTests(unittest.TestCase):
                 mock.patch.object(attended_engine, "state", return_value=Path(tmp)), \
                 mock.patch.object(attended_engine.shutil, "copyfile"), \
                 mock.patch.object(attended_engine.subprocess, "call", return_value=0), \
+                mock.patch.object(attended_engine, "stop") as stopped, \
                 mock.patch.object(attended_engine.time, "sleep"):
             Path(tmp, "work").mkdir()
             attended_engine.prepare(3, scenario, Path(tmp), io.StringIO(), "12:34:56:ab:cd:ef")
+        stopped.assert_called_once_with(3)   # stood in for: it stopped a real emulator 3 running beside the test
         timeouts = [call.kwargs.get("timeout", emulator_harness.DOCKER_TIMEOUT) for call in in_container.call_args_list]
         self.assertEqual(timeouts, [attended_common.WORK_TIMEOUT, emulator_harness.DOCKER_TIMEOUT])
 
