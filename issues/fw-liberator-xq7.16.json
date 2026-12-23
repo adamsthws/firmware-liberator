@@ -14,11 +14,15 @@
     {
       "text": "2026-12-23: eWeLink's offered 3.6.2 (PSF-BRA-GL, both slots) is now held: SHA-256 498922fabfc2... (user1) and a060be53c80e... (user2), 446452 bytes each, ESP8266. First stages show 3.5.0, 3.6.0, 3.6.1 and 3.6.2; a product RFBRIDGE reports the same firmware model on 1.1.0.",
       "timestamp": "2026-12-23T19:29:15Z"
+    },
+    {
+      "text": "Plan attached. Trial: Sonoff's 3.6.2 starts, registers and stays up in the emulator with no radio chip answering; readout, to Tasmota (module 25) and back passed with a prototype kind. Decided on its defaults: RFBRIDGE433 alone is taken, not RFBRIDGE (nothing shows it is this device); a serial_radio field and a radio step in the check; the S26R2's flash as donor; no emulator image change. No earlier public app exists, so the check runs on 3.6.2 alone.",
+      "timestamp": "2026-12-23T21:27:52Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "RFBRIDGE433: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-23T20:43:45Z"
+  "updated_at": "2026-12-23T21:27:52Z"
 }
