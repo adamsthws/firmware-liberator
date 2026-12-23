@@ -650,6 +650,10 @@ def identity_problem(state: dict, firmware: str) -> str | None:
 # none, as no Beken kind has a fan (Kind.fan_speeds), so this suite has no
 # fan_problem. The ESP8266's check has its own (check.py).
 FAN_FIRMWARES: tuple[str, ...] = ()
+# The firmwares the check asks to learn a radio code: none, as no Beken kind
+# has a radio chip on its serial line (Kind.serial_radio), so this suite has
+# no radio_problem. The ESP8266's check has its own too.
+RADIO_FIRMWARES: tuple[str, ...] = ()
 
 
 class Instance:
@@ -2667,8 +2671,13 @@ def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
     its logs go), STATS_DEVICE (its kind), meter_demand, identity_problem,
     board_inputs and inputs_problem (tools/espressif/emulator/esp8266/check.py, the
     ESP8266's), FAN_FIRMWARES and fan_problem, which set a fan
-    (Kind.fan_speeds) to each speed on the firmwares that have them, and
-    copy_problem, which judges the readout's kept copy with the device off.
+    (Kind.fan_speeds) to each speed on the firmwares that have them,
+    RADIO_FIRMWARES and radio_problem, which ask a device with a radio chip on
+    its serial line (Kind.serial_radio) to learn a code, and copy_problem,
+    which judges the readout's kept copy with the device off. A button is
+    pressed for its relay to switch, so on a kind with no relay
+    (Kind.has_relay) it is not pressed: started again on Sonoff's firmware,
+    such a device is held to coming online alone.
     What a run is given and how it is judged stay this module's, for every
     suite alike: RUN_LIMIT, RECOVERY_RUNS, converted and fault_verdicts."""
     suite = suite or sys.modules[__name__]
@@ -2723,7 +2732,7 @@ def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
             if not instance.start(ends_on):
                 print(f"FAIL  {route}: the device did not start again on {ends_on}", flush=True)
                 return 1
-            if suite.board_inputs(suite.STATS_DEVICE)["buttons"]:
+            if suite.STATS_DEVICE.has_relay and suite.board_inputs(suite.STATS_DEVICE)["buttons"]:
                 problem = suite.inputs_problem(instance, ends_on)
                 print(f"{'FAIL' if problem else 'PASS'}  {route}, its button: "
                       f"{problem or 'each press switched its relay'}", flush=True)
@@ -2733,6 +2742,12 @@ def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
                 problem = suite.fan_problem(instance, ends_on)
                 print(f"{'FAIL' if problem else 'PASS'}  {route}, its fan: "
                       f"{problem or 'each speed switched its relays'}", flush=True)
+                if problem:
+                    return 1
+            if suite.STATS_DEVICE.serial_radio and ends_on in suite.RADIO_FIRMWARES:
+                problem = suite.radio_problem(instance, ends_on)
+                print(f"{'FAIL' if problem else 'PASS'}  {route}, its radio chip: "
+                      f"{problem or 'asked on its serial line to learn a code'}", flush=True)
                 if problem:
                     return 1
         return 0

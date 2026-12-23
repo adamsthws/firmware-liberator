@@ -27,8 +27,9 @@ for every device the tool converts, so a new one has it by being added.
         its app from AUTOFLASH_ESP8266_EMU_APP
         (tools/espressif/emulator/esp8266/check.py). On the firmware each
         way ends on, the device's button and wall switches are pressed, each
-        to switch its relay (Device.inputs_problem), and a fan set to each
-        of its speeds (Device.fan_problem). An ESP8266 device not
+        to switch its relay (Device.inputs_problem), a fan set to each
+        of its speeds (Device.fan_problem), and a radio chip on its serial
+        line told to learn a code (Device.radio_problem). An ESP8266 device not
         ready yet is checked too, asked for by its key (CHECKED), though list
         leaves it out until it is ready.
     .venv/bin/python -I tools/repo/emulator_check.py DEVICE --motor [COPY] [--instances N,M]
@@ -543,6 +544,13 @@ PUSH_SETTLES = 1.0
 # How long a wall switch pressed as a push-button is held before it is let go
 # (s): long enough to see that the motor waits for it to be let go.
 SWITCH_HELD = 1.0
+# What an RF bridge's radio chip is sent to learn a code: start, learn, stop.
+# Tasmota's SonoffBridgeLearn (xdrv_06_snfbridge.ino) and ESPHome's
+# RFBridgeComponent::learn (rf_bridge.cpp) both write it.
+RADIO_LEARN = bytes.fromhex("aaa155")
+# What Tasmota answers RfKey<n> 2: as it sends that frame, or while it still
+# learns from the last, as a request sent again finds it.
+TASMOTA_LEARNS = ("Start learning", "Learning active")
 
 
 class Device:
@@ -734,6 +742,39 @@ class Device:
             if after != light:
                 how = "could not be read" if after is None else "changed"
                 return f"relay 1 {how} as the fan was set to speed {speed}"
+        return None
+
+    def learn(self) -> str | int | None:
+        """The device asked to learn a radio code: Tasmota's RfKey1 2,
+        ESPHome's button named Learn. The page answered, or an HTTP error's
+        status; None where no answer came."""
+        if self.firmware == "esphome":
+            return self.get("/button/Learn/press", post=True, errors=True)
+        return self.get("/cm?" + urllib.parse.urlencode({"cmnd": "RfKey1 2"}), errors=True)
+
+    def radio_problem(self, show: Callable[[], None], sent: Callable[[], bytes]) -> str | None:
+        """What is wrong with how the firmware tells the radio chip on its
+        serial line to learn a code; None if nothing. Asked to (learn) - again
+        while no answer comes, until BACK_WITHIN has passed; an HTTP error, or
+        a Tasmota that says it is not learning, fails at once - it must have
+        sent RADIO_LEARN: `sent`, its serial output since before it was
+        asked, read once `show` has had the emulator write out what it holds,
+        for at most SHOWS_WITHIN."""
+        started = time.monotonic()
+        while (answer := self.learn()) is None:
+            if time.monotonic() - started > BACK_WITHIN:
+                return "asked to learn a code, the request never got through"
+            time.sleep(LOOK_EVERY)
+        if isinstance(answer, int):
+            return f"asked to learn a code, the firmware answered HTTP {answer}"
+        if self.firmware == "tasmota" and not any(said in answer for said in TASMOTA_LEARNS):
+            return f"asked to learn a code, Tasmota answered {answer.strip()[:80]}"
+        show()
+        started = time.monotonic()
+        while RADIO_LEARN not in sent():
+            if time.monotonic() - started > SHOWS_WITHIN:
+                return f"asked to learn a code, it sent no {RADIO_LEARN.hex(' ')} on its serial line"
+            time.sleep(LOOK_EVERY)
         return None
 
 

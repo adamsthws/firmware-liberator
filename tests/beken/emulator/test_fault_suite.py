@@ -1690,6 +1690,62 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(fault_suite.FAN_FIRMWARES, ())
         self.assertFalse([kind.key for kind in kinds.EVERY if kind.family == "beken" and kind.fan_speeds])
 
+    def radio_way(self, radio=None, **own):
+        """The ESP8266 check's two routes of a way on a kind with no relay and
+        a radio chip on its serial line, but for what `own` gives its kind;
+        its suite's radio_problem finding `radio` (nothing wrong by default),
+        and its button's as a relay that is not there."""
+        import dataclasses
+        import io
+        import types
+        from contextlib import redirect_stdout
+        from tools.autoflash import kinds
+        log = "[10:00:00] === run started ===\n[10:00:02]     Checks passed: True\n"
+        device = mock.Mock(all_runs=list, last_state=dict, name_problems=mock.Mock(return_value=[]),
+                           last_log=lambda: log)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite, "converted", return_value=True), \
+                mock.patch.object(fault_suite.emulator_stats, "check_run"), redirect_stdout(io.StringIO()) as out:
+            suite = types.SimpleNamespace(
+                Instance=mock.Mock(return_value=device), OUT=Path(tmp),
+                STATS_DEVICE=dataclasses.replace(kinds.SONOFF_S20, **{"has_relay": False, "serial_radio": True, **own}),
+                meter_demand=mock.Mock(return_value=None), identity_problem=mock.Mock(return_value=None),
+                board_inputs=lambda kind: {"buttons": (0,), "switches": ()},
+                inputs_problem=mock.Mock(return_value="relay 1 could not be read before its button pressed"),
+                RADIO_FIRMWARES=("tasmota", "esphome"), radio_problem=mock.Mock(return_value=radio))
+            status = fault_suite.check_way(5, ("sonoff>tasmota", "tasmota>sonoff"), suite=suite)
+        return status, out.getvalue(), device, suite
+
+    def test_a_device_with_no_relay_is_asked_to_learn_a_code_and_its_button_left_alone(self):
+        status, said, device, suite = self.radio_way()
+        self.assertEqual(status, 0, said)
+        suite.inputs_problem.assert_not_called()
+        # On Tasmota, not on Sonoff's firmware back again.
+        suite.radio_problem.assert_called_once_with(device, "tasmota")
+        self.assertEqual(said.splitlines(), ["PASS  sonoff>tasmota", "PASS  sonoff>tasmota, its radio chip: asked on "
+                                             "its serial line to learn a code", "PASS  tasmota>sonoff"])
+
+    def test_a_button_pressed_for_a_relay_that_is_not_there_would_fail(self):
+        status, said, _, _ = self.radio_way(has_relay=True)
+        self.assertEqual(status, 1)
+        self.assertIn("its button: relay 1 could not be read", said)
+
+    def test_a_device_with_no_radio_chip_is_not_asked(self):
+        status, _, _, suite = self.radio_way(serial_radio=False)
+        self.assertEqual(status, 0)
+        suite.radio_problem.assert_not_called()
+
+    def test_a_way_whose_radio_chip_was_not_told_to_learn_has_failed(self):
+        status, said, device, _ = self.radio_way("asked to learn a code, it sent no aa a1 55 on its serial line")
+        self.assertEqual(status, 1)
+        self.assertTrue(said.endswith("FAIL  sonoff>tasmota, its radio chip: asked to learn a code, it sent no "
+                                      "aa a1 55 on its serial line\n"), said)
+        self.assertEqual(device.tool.call_count, 1, "the way stops there")
+
+    def test_no_beken_kind_has_a_radio_chip_to_ask(self):
+        from tools.autoflash import kinds
+        self.assertEqual(fault_suite.RADIO_FIRMWARES, ())
+        self.assertFalse([kind.key for kind in kinds.EVERY if kind.family == "beken" and kind.serial_radio])
+
     def test_a_way_whose_report_says_the_identity_was_not_kept_has_failed(self):
         import io
         import types

@@ -242,6 +242,11 @@ class Kind:
     # Tasmota's module and the kind's ESPHome each hold the table themselves,
     # and the kinds' test holds both to this.
     fan_speeds: tuple[tuple[int, ...], ...] = ()
+    # Whether a second chip on its serial line sends and learns radio codes for
+    # it, as an RF bridge's does. Only the emulator's check asks
+    # (emulator_check.Device.radio_problem): Tasmota's module and the kind's
+    # ESPHome each speak to that chip themselves.
+    serial_radio: bool = False
 
     @property
     def status(self) -> Status:

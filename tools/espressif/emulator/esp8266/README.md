@@ -249,7 +249,21 @@ timed out (10 s), is sent again until 240 s (`BACK_WITHIN`) have passed,
 then fails as never got through, and one answered with an HTTP error fails
 naming it. Sonoff's firmware has no page
 to set a fan through, so on it the button alone is pressed
-(`FAN_FIRMWARES`), and any speeds it has go unchecked. Between Tasmota and ESPHome no
+(`FAN_FIRMWARES`), and any speeds it has go unchecked. A device with no
+relay (`Kind.has_relay`) has its button left alone, as a press is judged by
+its relay: on Sonoff's firmware it must come online, no more. One with a
+radio chip on its serial line (`Kind.serial_radio`) is asked, on Tasmota and
+ESPHome (`RADIO_FIRMWARES`), to learn a radio code (`RfKey1 2`, the `Learn`
+button), and must send the frame that tells the chip to, `AA A1 55`, read in
+its `serial.log` (`radio_problem`); a request with no answer is sent again as
+a fan's is. The emulator writes serial output only as a line ends, or as it
+writes a line of its own, and the frame ends no line: so the home access
+point is switched off, which it says there, and on again, and the device then
+switched off and on before the way goes on, as Tasmota was not seen to join
+again by itself (150 s, 23 December 2026). That log holds every serial port's
+output, with no word of which or at what speed, and nothing answers there: the
+step shows the firmware sends the frame, not that a radio chip would take it.
+Between Tasmota and ESPHome no
 move is built on the ESP8266, so no way takes one.
 
 The device runs the 3.8.2 published for its model (`flash.py --device`),

@@ -299,6 +299,74 @@ class FanTests(unittest.TestCase):
             self.assertEqual(check.fan_problem(instance, "esphome"), "the device did not answer")
 
 
+class RadioTests(unittest.TestCase):
+    """A device with a radio chip on its serial line asked to learn a code on
+    Tasmota and ESPHome (radio_problem)."""
+
+    def test_only_tasmota_and_esphome_are_asked(self):
+        self.assertEqual(set(check.RADIO_FIRMWARES), {"tasmota", "esphome"})
+
+    def ask(self, instance, firmware, problem=None):
+        """radio_problem on an instance whose serial.log held a learn frame
+        already, the access point's switch writing out what came since; what
+        Device.radio_problem read, and each step in order."""
+        from tools.repo import emulator_check
+        steps, read = [], []
+        serial = instance.state / "serial.log"
+        serial.write_bytes(b"before" + emulator_check.RADIO_LEARN)
+
+        def router(how):
+            steps.append(f"router {how}")
+            if how == "off":
+                with open(serial, "ab") as log:
+                    log.write(b"since")
+
+        def asked(show, sent):
+            read.append(sent())
+            show()
+            read.append(sent())
+            return problem
+        instance.router = router
+        instance.starts = mock.Mock(starting=lambda: steps.append("starting"))
+        with mock.patch.object(instance, "lease", return_value="192.0.2.53"), \
+                mock.patch.object(instance, "stop", side_effect=lambda: steps.append("stop")), \
+                mock.patch.object(instance, "start", side_effect=lambda on: steps.append(f"start {on}") or self.starts), \
+                mock.patch.object(check, "tasmota_settled") as settled, \
+                mock.patch.object(emulator_check.Device, "answers", return_value=True), \
+                mock.patch.object(emulator_check.Device, "radio_problem", side_effect=asked):
+            found = check.radio_problem(instance, firmware)
+        self.assertEqual(settled.call_count, int(firmware == "tasmota"))
+        return found, read, steps
+
+    starts = True
+
+    def test_its_serial_output_is_read_from_where_it_was_and_the_device_started_again(self):
+        for firmware in check.RADIO_FIRMWARES:
+            with self.subTest(firmware), tempfile.TemporaryDirectory() as tmp:
+                instance = check.Instance(4)
+                instance.state = Path(tmp)
+                self.assertEqual(self.ask(instance, firmware),
+                                 (None, [b"", b"since"],
+                                  ["router off", "router on", "starting", "stop", f"start {firmware}"]))
+
+    def test_a_problem_found_or_a_device_that_does_not_start_again_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            instance = check.Instance(4)
+            instance.state = Path(tmp)
+            self.assertEqual(self.ask(instance, "esphome", "no frame")[0], "no frame")
+            self.starts = False
+            self.assertEqual(self.ask(instance, "esphome")[0], "the device did not start again on esphome after it")
+
+    def test_a_device_with_no_address_or_no_answer_fails(self):
+        from tools.repo import emulator_check
+        instance = check.Instance(4)
+        with mock.patch.object(instance, "lease", return_value=None):
+            self.assertEqual(check.radio_problem(instance, "esphome"), "the device has no address")
+        with mock.patch.object(instance, "lease", return_value="192.0.2.53"), \
+                mock.patch.object(emulator_check.Device, "answers", return_value=False):
+            self.assertEqual(check.radio_problem(instance, "esphome"), "the device did not answer")
+
+
 def readout_tar(flash_bin: bytes) -> bytes:
     """A readout.tar keeping `flash_bin` as a readout keeps it."""
     out = io.BytesIO()

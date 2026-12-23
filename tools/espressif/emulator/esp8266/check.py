@@ -27,7 +27,10 @@ left and its button pressed, which must switch its relay each time - read
 from Tasmota or ESPHome as the Beken check reads them, and on Sonoff's
 firmware, which has no page, from the relay's pin, pressing the button it
 switches relay 1 from (relay_problem, SONOFF_BUTTON); and a fan's set to each
-speed on Tasmota and ESPHome, its relays read at their pins (fan_problem). The two
+speed on Tasmota and ESPHome, its relays read at their pins (fan_problem);
+and one with a radio chip on its serial line asked on Tasmota and ESPHome to
+learn a code, the frame that tells the chip to read in its serial output
+(radio_problem). A device with no relay has its button left alone. The two
 ways run side by side, on the emulators numbered, else on two free ones,
 claimed while they run. Between Tasmota and ESPHome no move is built on the
 ESP8266 (tools/autoflash/routes/esp8266/__init__.py), so no way takes one.
@@ -351,6 +354,47 @@ def fan_problem(instance: Instance, firmware: str) -> str | None:
         levels = output_levels(instance)
         return None if levels is None else {n: bool(levels >> pin & 1) for n, pin in pins.items()}
     return device.fan_problem(STATS_DEVICE, lines)
+
+
+# The firmwares the check asks to learn a radio code, on a kind with a radio
+# chip on its serial line (Kind.serial_radio): those with a page to ask
+# through, as FAN_FIRMWARES.
+RADIO_FIRMWARES = ("tasmota", "esphome")
+
+
+def radio_problem(instance: Instance, firmware: str) -> str | None:
+    """What is wrong with how `firmware`, one of RADIO_FIRMWARES, tells the
+    device's radio chip to learn a code (emulator_check.Device.radio_problem),
+    read in serial.log from where it was; None if nothing. bekensim holds
+    serial output back until a line ends or it writes a line of its own, and
+    the frame ends no line: the home access point switched off has it write
+    one. Tasmota was not seen to join again once it was back (23 December
+    2026), so the device is then switched off and on, on either firmware. The
+    emulator has no radio chip: this is what the firmware sends, on whichever
+    serial port, at whatever speed."""
+    from tools.repo import emulator_check
+    address = instance.lease()
+    if not address:
+        return "the device has no address"
+    if firmware == "tasmota":
+        tasmota_settled(address)
+    device = emulator_check.Device(address, firmware)
+    if not device.answers(ANSWERS_WITHIN):
+        return "the device did not answer"
+    serial = instance.state / "serial.log"
+    since = serial.stat().st_size
+
+    def sent() -> bytes:
+        with open(serial, "rb") as log:
+            log.seek(since)
+            return log.read()
+    problem = device.radio_problem(lambda: instance.router("off"), sent)
+    if problem:
+        return problem
+    instance.router("on")
+    instance.starts.starting()   # its own restart, as check_way's are
+    instance.stop()
+    return None if instance.start(firmware) else f"the device did not start again on {firmware} after it"
 
 
 # How long the readout's kept copy runs (bekensim's EMU_MAX_INSNS): Sonoff's

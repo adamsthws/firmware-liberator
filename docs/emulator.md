@@ -598,6 +598,13 @@ have it set to each speed and off through their pages, each to say that
 speed and drive exactly that speed's relays (`Device.fan_problem`). Only
 the ESP8266's check sets a fan: no ESP32 or Beken kind has one, and a test
 for each family says so, so that one given a fan is not left unchecked.
+One with a radio chip on its serial line (`Kind.serial_radio`) is asked on
+Tasmota and ESPHome to learn a radio code, and must send the frame that tells
+the chip to (`Device.radio_problem`), read in the device's serial output; the
+other families' tests say the same of it as of a fan. The emulator has no such
+chip, so this shows what the firmware sends, not that a code is learnt. A
+button is pressed only on a device with a relay (`Kind.has_relay`) for it to
+switch.
 A press is held as long as each firmware needs to see it (`HELD` in
 `tools/repo/emulator_check.py` says why for each): the POWCT's Tasmota missed
 every 0.1 s press in the emulator, where the other devices' Tasmota took

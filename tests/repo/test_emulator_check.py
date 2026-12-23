@@ -1166,6 +1166,82 @@ class FanCheckTests(unittest.TestCase):
         self.assertFalse([kind.key for kind in kinds.EVERY if kind.family == "espressif" and kind.fan_speeds])
 
 
+class RadioCheckTests(unittest.TestCase):
+    """A device asked to learn a radio code, the frame its radio chip is sent
+    read in its serial output (Device.radio_problem)."""
+
+    LEARNS = {"tasmota": '{"RfKey1":"Start learning"}', "esphome": ""}
+
+    def ask(self, firmware, answers, frame=check.RADIO_LEARN, shown_after=1):
+        """`firmware` asked, answering `answers` in turn, the last for good,
+        and sending `frame`, seen at the read numbered `shown_after` once the
+        emulator is told to write out what it holds: what was wrong, and each
+        request."""
+        device = check.Device("127.0.0.1:8081", firmware)
+        requests, reads, clock = [], [], [0.0]
+        said = itertools.chain(answers[:-1], itertools.repeat(answers[-1]))
+
+        def get(path, post=False, errors=False):
+            self.assertTrue(errors, "an HTTP error is an answer")
+            requests.append((path, post))
+            clock[0] += 10
+            return next(said)
+        device.get = get
+        shown = []
+
+        def sent():
+            reads.append(None)
+            return b"HDW: ESP8285\r\n" + (frame if shown and len(reads) >= shown_after else b"")
+        with mock.patch.object(check.time, "sleep", side_effect=lambda s: clock.__setitem__(0, clock[0] + s)), \
+                mock.patch.object(check.time, "monotonic", side_effect=lambda: clock[0]):
+            return device.radio_problem(lambda: shown.append(None), sent), requests
+
+    def test_the_learn_frame_is_found_once_the_emulator_writes_it_out(self):
+        for firmware, asked in (("tasmota", ("/cm?cmnd=RfKey1+2", False)), ("esphome", ("/button/Learn/press", True))):
+            for shown_after in (1, 5):
+                with self.subTest(firmware=firmware, shown_after=shown_after):
+                    self.assertEqual(self.ask(firmware, [self.LEARNS[firmware]], shown_after=shown_after),
+                                     (None, [asked]))
+
+    def test_no_frame_or_another_fails(self):
+        for firmware, learns in self.LEARNS.items():
+            # Another command's, as Tasmota sends one at each start.
+            for frame in (b"", bytes.fromhex("aaa755"), bytes.fromhex("aaa1")):
+                with self.subTest(firmware=firmware, frame=frame):
+                    self.assertEqual(self.ask(firmware, [learns], frame)[0],
+                                     "asked to learn a code, it sent no aa a1 55 on its serial line")
+
+    def test_a_request_that_did_not_get_through_is_sent_again(self):
+        for firmware, learns in self.LEARNS.items():
+            with self.subTest(firmware):
+                problem, requests = self.ask(firmware, [None, None, learns])
+                self.assertIsNone(problem)
+                self.assertEqual(len(requests), 3)
+        # The first got through after all, its answer lost.
+        self.assertIsNone(self.ask("tasmota", [None, '{"RfKey1":"Learning active"}'])[0])
+
+    def test_one_that_never_gets_through_fails_saying_so(self):
+        for firmware in self.LEARNS:
+            with self.subTest(firmware):
+                self.assertEqual(self.ask(firmware, [None])[0], "asked to learn a code, the request never got through")
+
+    def test_an_http_error_answered_fails_saying_so_at_once(self):
+        # As an ESPHome with no button named Learn, or a Tasmota with a web password.
+        for firmware in self.LEARNS:
+            with self.subTest(firmware):
+                problem, requests = self.ask(firmware, [404])
+                self.assertEqual(problem, "asked to learn a code, the firmware answered HTTP 404")
+                self.assertEqual(len(requests), 1)
+
+    def test_a_tasmota_off_its_bridge_module_fails_on_its_answer(self):
+        self.assertEqual(self.ask("tasmota", ['{"Command":"Unknown","Input":"RFKEY1"}'])[0],
+                         'asked to learn a code, Tasmota answered {"Command":"Unknown","Input":"RFKEY1"}')
+
+    def test_no_esp32_kind_has_a_radio_chip_to_ask(self):
+        # Nor does the ESP32's check ask one, as FanCheckTests says of a fan.
+        self.assertFalse([kind.key for kind in kinds.EVERY if kind.family == "espressif" and kind.serial_radio])
+
+
 class PublicDumpInputsTests(unittest.TestCase):
     """A public dump's check presses the inputs of the firmware each way ends on."""
 
