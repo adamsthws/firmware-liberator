@@ -22,11 +22,15 @@
     {
       "text": "Built (b918b390f on branch mini, in review): the check passed whole on 3.8.1 and 3.6.0; full suite exit 0. Wall switch on GPIO4 switches the relay on each change, as the MINIR4's does.",
       "timestamp": "2026-12-23T20:31:18Z"
+    },
+    {
+      "text": "Landed 5fcc42338. The check passed whole on 3.8.1 and 3.6.0; full suite 7890 tests, exit 0, on a VM. Its test copy is a public Mini R2 flash, whose record names PSF-BD1-GL. Left open, on its pages: what swMode in Sonoff's firmware does (a switch mode set in eWeLink is not carried across), no MINI's own flash or board seen, and 3.3.0, 3.7.6 and 3.8.0 not run. At the next rebuild of its esphome.yaml: its comments name the ESP8285 as fact, where it rests on one of ESPHome's two configs.",
+      "timestamp": "2026-12-23T20:43:44Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "MINI: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-23T20:31:18Z"
+  "updated_at": "2026-12-23T20:43:44Z"
 }
