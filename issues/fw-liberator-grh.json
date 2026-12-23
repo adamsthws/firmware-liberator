@@ -261,11 +261,15 @@
     {
       "text": "2026-12-23: mtime fix round done, tip 24aefecee (27 signed, on aabd9ddcf). An unpacked start keeps each file's and folder's time. Confirmed at that tip from received starts on three machines: Beken gate small 61/61 PASS and safemode-ten PASS on two receiving machines; ESP8266 gate small 79 PASS + 7 EXPECTED-BRICK; Espressif gate small (stand-in cloud) 108 PASS + 1 EXPECTED-BRICK + 3 EMULATOR-RESTARTED, each PASS on rerun. Unit 8322 OK. Found: test_attended_engine's partition-wizard test ran a real 'docker stop autoflash-emu-81', on main too, so any unit suite run ended the emulator on instance 81 there: the likely cause of those three; fixed on its own branch (a4ac1ae38), landing first. main gained 5 commits touching the ESP8266 emulator: rebase conflicts in docs/emulator.md, esp8266/check.py, esp8266/flash.py and emulator_check.py; a fresh agent is resolving them and re-checking (unit suites, emulator check on the S20 and two of main's new devices, ESP8266 gate small), then grh lands.",
       "timestamp": "2026-12-23T22:01:26Z"
+    },
+    {
+      "text": "2026-12-23: landed on main first, on its own: 64a209bf4, two attended-engine unit tests no longer run a real docker stop (autoflash-emu-81 and autoflash-emu-3). Whole suite on it 7896 OK, with every docker stop/kill recorded: none asked for. grh's rebase picks it up.",
+      "timestamp": "2026-12-23T22:25:54Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-23T22:01:26Z"
+  "updated_at": "2026-12-23T22:25:54Z"
 }
