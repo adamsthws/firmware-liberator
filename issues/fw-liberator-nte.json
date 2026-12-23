@@ -137,11 +137,15 @@
     {
       "text": "FLAKE 2026-12-23 | harness: tests/run.py (whole unit suite, -j 8) | s60vm2 (load ~15: another session's emulators and unit suite beside it) | fix/test-stops-emulator 64a209bf4 | hung with no output for 13 min instead of ending in 3: seven of eight pool workers gone, the last idle on the pool's lock, no test running; no out-of-memory kill found; stopped by PID; cause not established (run.py calls pool.terminate() after a test is over its time)",
       "timestamp": "2026-12-23T22:20:24Z"
+    },
+    {
+      "text": "FLAKE 2026-12-23 | tests: repo.test_helper_core (7) and test_esp8266_helper (1) in one full run, test_helper_core (3) in the next | test VM loaded by other suites | rfbridge433, before 33f47b82e (fw-liberator-xq7.16) | C builds past their 45 s limit, and a 60 s test time-out; all passed on a less busy VM",
+      "timestamp": "2026-12-23T22:25:50Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-23T22:20:24Z"
+  "updated_at": "2026-12-23T22:25:50Z"
 }
