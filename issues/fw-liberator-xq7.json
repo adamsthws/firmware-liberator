@@ -24,11 +24,15 @@
     {
       "text": "2026-12-23: maintainer's instruction: two devices at a time from here on (was one). Under way: 4CHPROR2 and MINI.",
       "timestamp": "2026-12-23T19:51:03Z"
+    },
+    {
+      "text": "Maintainer's decision 2026-12-23: no additional on-screen warning before PROCEED for now (auto mode on the TH16 R2 and TH Elites, alarms and sensors on the RF Bridge); the warnings stay on the devices' pages.",
+      "timestamp": "2026-12-23T22:49:29Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "Every reachable listed device is Readout wanted, one device at a time",
   "type": "epic",
-  "updated_at": "2026-12-23T19:51:03Z"
+  "updated_at": "2026-12-23T22:49:29Z"
 }
