@@ -6,6 +6,13 @@
 
 ## Testing
 
+**Once converted, the relay no longer follows the temperature or humidity.**
+Sonoff's auto mode is part of Sonoff's firmware, and your limits are not
+carried across. If a heater, a boiler, a cooler or anything else it must not
+leave on is wired to it, read
+[what to do first](#auto-mode-stops-with-sonoffs-firmware) before you convert
+it or read it out.
+
 **In the emulator:** it converts, from a public dump of a stock one, to Tasmota
 and to ESPHome and back to Sonoff's firmware. The emulator has none of its
 hardware, so its wiring below is what its sources say, not what was seen.
@@ -77,6 +84,69 @@ was taken out without swapping the pins; this project's ESPHome config had
 followed it until 2026.10.0-5. The page's fix was sent upstream
 ([Fixes sent upstream](../../docs/upstream-contributions.md#the-th-elite-20as-main-relay)).
 
+### Where its auto mode runs
+
+Sonoff's help page for the two models
+([THR316D/THR320D](https://help.sonoff.tech/docs/thr316-20d)) has auto mode
+switch the device at the temperature or humidity you set, turned on and off by
+pressing the device's button twice, with a green LED on it for on. Both
+versions of its firmware read name a process for it, `autoControlProcess`, and
+the settings `autoControl`, `autoControlEnabled` and `autoConfigs`; the public
+dump of a THR320D, on 1.0.2, has `autoConfigs` in the settings it keeps on the
+device. So the firmware on the device runs it. This was read in the names the
+firmware holds (23 December 2026), not seen at work, and Sonoff's page does
+not say whether auto mode goes on without Wi-Fi.
+
+## Auto mode stops with Sonoff's firmware
+
+In eWeLink's auto mode the device switches as the temperature or humidity
+passes the limits you set
+([Sonoff's help page](https://help.sonoff.tech/docs/thr316-20d)). Sonoff's
+firmware on the device does that ([how this is known](#where-its-auto-mode-runs)).
+On Tasmota and on this project's ESPHome nothing does until you set it up, so
+however hot or cold it gets:
+
+- **The main relay stays as it was last switched**, on or off. It is a
+  latching one, so it should hold its position with no power too (inferred
+  from its kind, not seen).
+- **The dry contact stays as it was last switched too, and no longer follows
+  the main relay**, as it does on Sonoff's firmware. It is a relay of its own,
+  `Power2` on Tasmota and `Dry contact` on ESPHome, and the button switches
+  the main relay alone. What is wired to its NC and COM terminals is on while
+  the dry contact is off.
+
+What to do:
+
+- **Before you convert it**, disconnect a heater, a cooler or anything else it
+  must not leave on, from the main relay and from the dry contact, and note
+  your limits. During the run nothing follows the temperature, and at its end
+  the tool switches the main relay over and back, to check it
+  ([when](../../docs/what-happens.md#at-the-end)).
+- **After it**, set up your own rule, in Home Assistant or in Tasmota's own
+  rules, for the relay your load is on, and see it work before you connect the
+  load again. Tasmota reads no sensor until you give GPIO25 yours, on its web
+  page under Configuration, then Module.
+- **When Home Assistant or your Wi-Fi is down**, a rule in Home Assistant does
+  nothing, and each relay stays as it is, on or off.
+- **After a power cut**, the main relay comes back as it was last switched, so
+  a heater that was on comes on again
+  ([more](../../docs/what-happens.md#after-a-power-cut)). To have it come back
+  off, type `PowerOnState 0` in Tasmota's console, or set
+  `Relay power-on state` to `Off` on ESPHome. A latching relay that was on
+  may still be on until the firmware has started and switched it off
+  (inferred). The dry contact comes back as Tasmota is set, as the main relay
+  does; on ESPHome it is always off after a restart.
+- **For a heater**, do not count on any such rule alone: keep a thermostat or
+  a cut-out of its own on it.
+- **Before a readout**, disconnect the load too: nothing follows the
+  temperature while the tool's reading program runs, and what the relay and
+  the dry contact do meanwhile is not known. A readout that stops part way
+  takes longer, so leave the load off until eWeLink shows the device online
+  again ([if one stops](../../docs/readouts.md#what-happens-to-your-device)).
+- **After a readout, or a return to Sonoff's firmware**, check in the eWeLink
+  app that auto mode is on, with your limits, before you connect the load
+  again: whether it comes back by itself is not known.
+
 ## Files
 
 - **Tasmota**: the official release, unchanged, given the template in
@@ -95,7 +165,10 @@ followed it until 2026.10.0-5. The page's fix was sent upstream
 - **Back to Sonoff**: the tool writes back the device's own backup, taken before
   anything of Sonoff's is written over; without it, Sonoff's official firmware for
   it, with the identity the device keeps or your eWeLink account holds
-  ([how](../../docs/what-happens.md#changing-firmware-later)).
+  ([how](../../docs/what-happens.md#changing-firmware-later)). Whether auto
+  mode comes back with it is not known: check it in the eWeLink app, with your
+  limits, before you connect the load again
+  ([more](#auto-mode-stops-with-sonoffs-firmware)).
 - **How it is converted**: as the S60 is ([`docs/what-happens.md`](../../docs/what-happens.md)),
   with the firmware for its chip. [`docs/adding-a-device.md`](../../docs/adding-a-device.md)
   says how a device is added.

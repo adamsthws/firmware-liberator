@@ -68,6 +68,13 @@ check.
   Sonoff's own firmware and the Tasmota template do. Before, switching it on
   pulsed the pin that turns it off, and the other way round
   ([why](devices/sonoff-th-elite/README.md#which-relay-sonoffs-firmware-drives)).
+- The pages of the TH Elite 20A and 16A now say that Sonoff's auto mode, which
+  switches them at the temperature or humidity you set, stops with Sonoff's
+  firmware: on Tasmota or ESPHome each relay stays as it was last switched
+  until you set up a rule of your own. If a heater or a cooler is on one, read
+  what to do before you convert it or read it out
+  ([20A](devices/sonoff-th-elite/README.md#auto-mode-stops-with-sonoffs-firmware),
+  [16A](devices/sonoff-th-elite-16a/README.md#auto-mode-stops-with-sonoffs-firmware)).
 - The Sonoff MINIR4 (MINI Extreme) is now **Supported**: real ones have been
   converted to ESPHome over the air and reported, and in the emulator it
   converts to Tasmota or ESPHome, from either to the other, and back to
