@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-23T23:17:48Z",
@@ -9,8 +9,8 @@
     "espressif"
   ],
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "TH Elite 20A and 16A: the dry contact follows the main relay on Tasmota and ESPHome, as on Sonoff's firmware",
   "type": "feature",
-  "updated_at": "2026-12-23T23:17:48Z"
+  "updated_at": "2026-12-23T23:18:22Z"
 }
