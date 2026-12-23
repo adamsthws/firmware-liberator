@@ -18,11 +18,15 @@
     {
       "text": "Plan attached. Trial: Sonoff's 3.6.2 starts, registers and stays up in the emulator with no radio chip answering; readout, to Tasmota (module 25) and back passed with a prototype kind. Decided on its defaults: RFBRIDGE433 alone is taken, not RFBRIDGE (nothing shows it is this device); a serial_radio field and a radio step in the check; the S26R2's flash as donor; no emulator image change. No earlier public app exists, so the check runs on 3.6.2 alone.",
       "timestamp": "2026-12-23T21:27:52Z"
+    },
+    {
+      "text": "Built (92374c78c, 33f47b82e on branch rfbridge433, in review): the check passed whole on 3.6.2, ESPHome's way included, both mutations failed as wanted. Found on the way: Sonoff's firmware keeps learnt radio codes in clear in the flash, so the readout's copy now has them made up before it is sent. No whole readout of a device on this firmware model has been sent in.",
+      "timestamp": "2026-12-23T22:25:50Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "RFBRIDGE433: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-23T21:27:52Z"
+  "updated_at": "2026-12-23T22:25:50Z"
 }
