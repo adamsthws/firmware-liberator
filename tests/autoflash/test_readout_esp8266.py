@@ -116,6 +116,11 @@ class ReadoutTests(unittest.TestCase):
         self.assertTrue(readout.became(self.ctx).whole)
         self.assertEqual(self.ctx.state.input(readout.STATE_KEY), "sent")
 
+    def test_the_scrub_is_told_the_model_of_the_kind_it_was_read_out_as(self):
+        with mock.patch.object(esp8266_scrub, "scrub", wraps=esp8266_scrub.scrub) as scrub:
+            self.run_it(self.reading())
+        self.assertEqual(scrub.call_args.kwargs["model"], S20.stock_model)
+
     def test_nothing_is_written_on_the_device_but_by_sonoffs_updater(self):
         # The installer's run record is the conversion's: a readout keeps none.
         self.run_it(self.reading())

@@ -39,6 +39,15 @@ the chip seal):
   not a chip of this flash's size) has its word zeroed, as it would only
   give the chip id away, and the copy then starts on no chip. The rest of
   its sector is the factory's filler, kept: it names nothing.
+- **An RF bridge's learnt remotes**: on a flash of Sonoff's RF bridge
+  (is_rf_bridge), the code of each remote and sensor its owner taught it,
+  which anyone could send again at a gate or an alarm. Where and how is
+  known of its 3.6.2 alone, so nothing there is read to be taken out: all
+  is erased but what is known to hold none (rf_bridge_room); a store's
+  field not named in STORE_FIELDS is left out, its name with it (_known);
+  and an app is kept only where it is whole (whole_apps). A code found in
+  the shape 3.6.2 keeps it in (RADIO_SLOT) is noted first, to be replaced in
+  what is kept. No other device's flash is changed by this.
 - **The helper's tail** (routes/esp8266/images.py, RECORD_AT to TAIL_END):
   the run's record - the device's MAC as its SHA-256 - and the Wi-Fi sector,
   from a conversion before, erased: Sonoff's firmware keeps nothing there.
@@ -78,8 +87,9 @@ calibration on an ESP8266".)
 Last, the copy is searched for every value taken out, in all those forms
 (anonymise.check); and, this family's own, every store in it read again,
 each sector of the stores found erased or a sound record, the SDK's Wi-Fi
-fields found starred or empty, the seal made again and the helper's tail
-erased, no whole kept identity left holding a value taken out, and
+fields found starred or empty, the seal made again, the helper's tail and
+all an RF bridge's copy must have erased found so, its records found with no
+field not known, no whole kept identity left holding a value taken out, and
 nothing else left that says it is such a record (TRACES): anything left
 raises Missed, and nothing is sent.
 """
@@ -96,6 +106,7 @@ from tools.autoflash import anonymise
 from tools.autoflash.anonymise import (MADE_UP_MAC, MIN_LEN, Missed, Taken, mac_bytes, mac_forms, made_up,
                                        replace_taken, star_field)
 from tools.autoflash.routes.esp8266 import images
+from tools.autoflash.routes.esp8266.identity import STOCK_SLOT
 from tools.beken import aes
 from tools.espressif import (esp8266_boot, esp8266_identity, esp8266_image, esp8266_seal,
                              esp8266_stores as stores, sonoff_identity)
@@ -107,11 +118,19 @@ SECTOR = stores.SECTOR
 # erased: what it holds cannot be read, so cannot be taken out. The device
 # is back on its own flash by then; only the copy is scrubbed.
 STORE_SECTORS = stores.SECTORS
+# The run's record and the Wi-Fi sector a conversion before left.
+TAIL = range(images.RECORD_AT, images.TAIL_END)
 # The made-up MAC a copy holds in place of its router's, beside the one in
 # place of the device's (anonymise.MADE_UP_MAC).
 MADE_UP_ROUTER = "12:34:56:00:00:01"
 # The password Sonoff's firmware gives the device's own setup network.
 SETUP_PASSWORD = "12345678"
+# The model Sonoff's firmware for the RF Bridge 433 calls itself, and what
+# holds a radio code it learnt as its 3.6.2 keeps them, at 0x7C000 or 0x7D000:
+# a byte that says the slot is used, 18 hexadecimal digits, and a 0
+# (docs/espressif-research.md, "The RF Bridge 433's build").
+RF_BRIDGE = "PSF-BRA-GL"
+RADIO_SLOT = re.compile(rb"[\0\1]([0-9A-Fa-f]{18})\0")
 # eWeLink's own dispatch servers, by name, the same for everyone in a region.
 EWELINK_HOST = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)*\.coolkit\.(cc|cn)")
 # What becomes of each field of the stores' records (3.8.2's settings and
@@ -305,16 +324,25 @@ def _in_text(value: Any, taken: Taken) -> Any:
     return out.decode("utf-8", "replace")
 
 
-def _stores(flash: bytes, out: bytearray, key: bytes, kept: list[range], taken: Taken) -> tuple[int, list[range]]:
+def _known(fields: dict[str, Any]) -> dict[str, Any]:
+    """`fields` but those STORE_FIELDS does not name, whose names, or whose
+    flags one by one, could themselves hold a radio code."""
+    return {name: value for name, value in fields.items() if name in STORE_FIELDS}
+
+
+def _stores(flash: bytes, out: bytearray, key: bytes, kept: list[range], taken: Taken,
+            rf_bridge: bool) -> tuple[int, list[range]]:
     """Every store's record taken out (STORE_FIELDS) and written again, an
     unsound one erased, and every sector of the stores (STORE_SECTORS) not
     written again so erased too; how many, and where each now is. Every
     record's fields are read first, so a value one names is taken out of
-    all."""
+    all. An RF bridge's keeps only the fields known (_known)."""
     found = records(flash, key, kept)
     read = {at: (_read(body, key) if sound else None) for at, sound, body in found}
     made = {at: {name: _field(name, value, taken) for name, value in record.items()}
             for at, record in read.items() if isinstance(record, dict)}
+    if rf_bridge:
+        made = {at: _known(fields) for at, fields in made.items()}
     changed, written, rewritten = 0, [], set()
     for at, _sound, body in found:
         taken.whole[body] = "a store's record as it was"
@@ -370,17 +398,17 @@ def _fields_of(identity: sonoff_identity.Identity) -> list[tuple[str, Any]]:
     return fields
 
 
-def _kept_identity(flash: bytes, code: list[range],
-                   taken: Taken) -> list[tuple[sonoff_identity.Kept, dict[str, Any]]]:
+def _kept_identity(flash: bytes, code: list[range], taken: Taken,
+                   rf_bridge: bool) -> list[tuple[sonoff_identity.Kept, dict[str, Any]]]:
     """The fields of every whole identity record in the flash, an ESP32's
     too, noted to be replaced wherever they are (_field), as a store's
     are; each ESP8266 one (kept_identities), with its factory record's
-    fields as made up."""
+    fields as made up, an RF bridge's only those known (_known)."""
     made = []
     for kept in whole_identities(flash, code):
         fields = {name: _field(name, value, taken) for name, value in _fields_of(kept.identity)}
         if kept.identity.entry(sonoff_identity.FACTORY) is not None:
-            made.append((kept, fields))
+            made.append((kept, _known(fields) if rf_bridge else fields))
     return made
 
 
@@ -540,6 +568,80 @@ def _sdk_wifi(flash: bytes, out: bytearray, taken: Taken) -> int:
     return changed
 
 
+def is_rf_bridge(flash: bytes, key: bytes, code: list[range], model: str = "") -> bool:
+    """Whether anything says `flash` is an RF bridge's (RF_BRIDGE): `model`,
+    the firmware model of the kind it was read out as; its name anywhere in
+    the flash, as an app holds it, whole or not; or the device_model of a
+    store's record, sound or not, or of an identity a conversion kept."""
+    named = [_read(body, key) for _at, _sound, body in records(flash, key, code)]
+    named += [kept.identity.factory for kept in kept_identities(flash, code)]
+    return (model == RF_BRIDGE or RF_BRIDGE.encode() in flash
+            or any(isinstance(record, dict) and record.get("device_model") == RF_BRIDGE for record in named))
+
+
+def whole_apps(flash: bytes, code: list[range]) -> list[range]:
+    """Those of an RF bridge's app images (`code`) that are whole: no longer
+    than Sonoff's updater writes one (STOCK_SLOT), and ending in their own
+    CRC-32, as every Sonoff app seen does, and the installer. A header saying
+    its app is longer than it is would have what is past it kept too. One not
+    whole is erased with the rest (rf_bridge_room), but Missed where it is
+    the one the device starts: the copy would not start without it. Missed
+    too where the flash is not the size its header says, which is what says
+    where the SDK's parameters, kept, are."""
+    layout = esp8266_boot.layout(flash)
+    if layout.size != len(flash):
+        raise Missed(f"the device's memory is {len(flash):,} bytes, not the {layout.size:,} its start-up code says, "
+                     "so what may hold a radio code is not known")
+    whole = [app for app in code if len(app) <= STOCK_SLOT
+             and esp8266_image.sealed(flash[app.start:app.stop]) == flash[app.start:app.stop]]
+    if whole != code:
+        start = esp8266_boot.chosen(flash[esp8266_boot.live_params(flash):][:8], layout).start
+        if start not in [app.start for app in whole]:
+            raise Missed(f"the app it starts, at 0x{start:x}, is not whole, so may hold a radio code")
+    return whole
+
+
+def rf_bridge_room(flash: bytes, code: list[range]) -> list[range]:
+    """Where an RF bridge's flash may hold a radio code: all of it but
+    boot.bin's sector, the app images (`code`), the stores' sectors (each
+    written again or erased: _stores), the seal's word, and the radio's init
+    data and the SDK's parameters, which the SDK alone writes. So its own
+    records from 0x7A000, 0x80000, what is left after each app, and the
+    settings of a Tasmota or ESPHome it ran before are in it."""
+    top = esp8266_boot.layout(flash)
+    kept = [range(SECTOR), *code, *(range(at, at + SECTOR) for at in STORE_SECTORS),
+            *(range(esp8266_seal.AT + at, esp8266_seal.AT + at + 1) for at in esp8266_seal.OFFSETS),
+            range(top.init_data, top.size)]
+    room, at = [], 0
+    for area in sorted(kept, key=lambda area: area.start):
+        if area.start > at:
+            room.append(range(at, area.start))
+        at = max(at, area.stop)
+    return room
+
+
+def _radio_codes(flash: bytes, room: list[range], taken: Taken) -> None:
+    """Each radio code in `room` in the shape 3.6.2 keeps it in (RADIO_SLOT),
+    noted to be replaced wherever else it is: its digits as they are, and the
+    9 bytes they write, whose hex is those digits in either case
+    (anonymise.text_forms)."""
+    for area in room:
+        for slot in RADIO_SLOT.finditer(flash, area.start, area.stop):
+            digits = slot[1].decode()
+            taken.value(digits, made_up(digits), "a radio code it learnt")
+            taken.value(bytes.fromhex(digits), bytes.fromhex(made_up(digits)), "a radio code it learnt")
+
+
+def _erased(out: bytearray, areas: Iterable[range]) -> int:
+    """Each of `areas` erased in `out`; how many held anything."""
+    changed = 0
+    for area in areas:
+        if out[area.start:area.stop] != b"\xff" * len(area):
+            out[area.start:area.stop] = b"\xff" * len(area)
+            changed += 1
+    return changed
+
+
 def _seal(flash: bytes, out: bytearray, taken: Taken) -> int:
     """The chip seal made again for the made-up MAC, the flash chip's id
     kept; zeroed where it decodes for none of the device's MACs. How many
@@ -559,11 +661,12 @@ def _seal(flash: bytes, out: bytearray, taken: Taken) -> int:
 
 
 def scrub(flash: bytes, macs: Iterable[str] = (), values: Iterable[str] = (),
-          taken: Taken | None = None) -> tuple[bytes, int]:
+          taken: Taken | None = None, model: str = "") -> tuple[bytes, int]:
     """`flash` with what is the device's and its owner's taken out, and how
     many places were changed. `macs` and `values`: what else is known of the
     device (its MAC and eWeLink id, as its account gives them), taken out
-    and searched for too. What was taken out is noted in `taken`, with this
+    and searched for too. `model`: the firmware model of the kind it was read
+    out as (is_rf_bridge). What was taken out is noted in `taken`, with this
     family's own searches. Missed where anything is left."""
     out = bytearray(flash)
     taken = Taken() if taken is None else taken
@@ -575,23 +678,25 @@ def scrub(flash: bytes, macs: Iterable[str] = (), values: Iterable[str] = (),
             taken.mac(mac_bytes(mac), mac_bytes(MADE_UP_MAC))
     for value in values:
         taken.value(value, made_up(value), "an identity the account gives")
-    kept_made = _kept_identity(flash, code, taken)
-    changed, written = _stores(flash, out, key, code, taken)
+    rf_bridge = is_rf_bridge(flash, key, code, model)
+    if rf_bridge:
+        code = taken.kept = whole_apps(flash, code)
+    room = rf_bridge_room(flash, code) if rf_bridge else []
+    _radio_codes(flash, room, taken)
+    kept_made = _kept_identity(flash, code, taken, rf_bridge)
+    changed, written = _stores(flash, out, key, code, taken, rf_bridge)
     kept = _kept_again(out, kept_made, taken)
     changed += len(kept)
     written += kept
     changed += _sdk_wifi(flash, out, taken)
     changed += _seal(flash, out, taken)
-    tail = range(images.RECORD_AT, images.TAIL_END)
-    if out[tail.start:tail.stop] != b"\xff" * len(tail):
-        out[tail.start:tail.stop] = b"\xff" * len(tail)
-        changed += 1
+    changed += _erased(out, [TAIL, *room])
     # The rewritten records are kept too: written under the stores' key, no
     # value is there as it was, and bytes of them changed would spoil them.
     changed += replace_taken(out, taken, code + written)
     # Last, so a record a replacement spoilt is erased too.
     changed += len(_traces_erased(out, code))
-    taken.checks.append(lambda copy: family_leftovers(copy, flash, taken, key, code))
+    taken.checks.append(lambda copy: family_leftovers(copy, flash, taken, key, code, room))
     anonymise.check({anonymise.FLASH: bytes(out)}, taken)
     return bytes(out), changed
 
@@ -603,12 +708,14 @@ def leftovers(out: bytes, flash: bytes, taken: Taken, key: bytes, code: list[ran
     return sorted({*anonymise.leftovers(out, taken, code), *family_leftovers(out, flash, taken, key, code)})
 
 
-def family_leftovers(out: bytes, flash: bytes, taken: Taken, key: bytes, code: list[range]) -> list[str]:
+def family_leftovers(out: bytes, flash: bytes, taken: Taken, key: bytes, code: list[range],
+                     room: Iterable[range] = ()) -> list[str]:
     """What an ESP8266 copy alone may still hold: a record that reads with
     a value or MAC taken out in it, a store that does not read, the SDK's
     Wi-Fi, the seal as it was, the helper's tail, a whole identity record
-    a conversion kept that holds a value taken out, and anything else that
-    says it is one (traces)."""
+    a conversion kept that holds a value taken out, anything else that says
+    it is one (traces), and, of an RF bridge, anything at all in `room`
+    (rf_bridge_room) and a field not known (_known)."""
     # Its values as the stores' JSON holds them: escaped, where not ASCII.
     secrets = [form for old in taken.values for form in (old, anonymise.escaped(old))]
     secrets += [form for mac in taken.macs for form in mac_forms(mac)[2:]]
@@ -620,7 +727,9 @@ def family_leftovers(out: bytes, flash: bytes, taken: Taken, key: bytes, code: l
             plain = aes.cbc_decrypt(key, stores.IV, body)
         except ValueError:
             plain = body
-        if any(secret in plain for secret in secrets if len(secret) >= MIN_LEN):
+        fields = _read(body, key) if room else None
+        if (any(secret in plain for secret in secrets if len(secret) >= MIN_LEN)
+                or isinstance(fields, dict) and _known(fields) != fields):
             left.add(f"a store's record at 0x{at:x}")
     for at in STORE_SECTORS:
         sector = out[at:at + SECTOR]
@@ -632,6 +741,8 @@ def family_leftovers(out: bytes, flash: bytes, taken: Taken, key: bytes, code: l
     seal = esp8266_seal.word(flash[esp8266_seal.AT:esp8266_seal.AT + SECTOR])
     if seal not in (0, 0xFFFFFFFF) and esp8266_seal.word(out[esp8266_seal.AT:esp8266_seal.AT + SECTOR]) == seal:
         left.add("the chip seal")
-    if out[images.RECORD_AT:images.TAIL_END] != b"\xff" * (images.TAIL_END - images.RECORD_AT):
+    if out[TAIL.start:TAIL.stop].strip(b"\xff"):
         left.add("the helper's tail")
+    if any(out[area.start:area.stop].strip(b"\xff") for area in room):
+        left.add("what an RF bridge may keep its radio codes in")
     return sorted(left)

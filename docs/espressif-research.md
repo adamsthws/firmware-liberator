@@ -1634,6 +1634,50 @@ build drives one relay, GPIO12, from its button on GPIO0, and by itself in
 eWeLink's auto mode, as seen in the emulator
 ([the TH16 R2's research](../devices/sonoff-th16r2/research.md)).
 
+### The RF Bridge 433's build
+
+Sonoff's firmware for the RF Bridge 433 is another build, `FWRF-BG85`, which
+calls itself `PSF-BRA-GL`. FlashDumps publishes its 3.6.2, at the commit
+`public_dump.COMMIT` pins, as
+`SONOFF_RFBridge433_(FWRF-BG85)_ESP8266_v3.6.2_user1.bin` and `..._user2.bin`
+(446,452 bytes each).
+
+It keeps the codes of the remotes and sensors it learnt in its flash, in
+clear. What 3.6.2 writes there was read from its user1 build (23 December
+2026), every place its own code calls the SDK's erase and write:
+
+| Where | What |
+|---|---|
+| 0x78000, 0x79000 | the settings, and at 0x7A000 which of the two is live |
+| 0x7C000, 0x7D000 | the learnt codes: after 4 bytes, 64 slots of 20, each a flag, 18 hexadecimal digits and a 0; at 0x7E000 which of the two is live |
+| 0x7F000 | its CA |
+| 0x80000 | a table of eight entries, each with up to three texts: its timers, by the code around it. Read as it starts after a restart of its own, then erased. The code that writes it is there, but nothing was found that calls it |
+| 0xF8000 to 0xFAFFF | the chip seal and the factory record |
+| the other app slot | an update |
+
+The SDK writes its own sectors: its radio calibration at 0xFB000, and its
+parameters from 0xFD000. Of the other versions real ones
+report (3.5.0, 3.6.0, 3.6.1) no app was found published, so where and how they
+keep the codes is not known, nor whether a timer's text can hold one.
+
+So a readout's copy of a flash of this model has no part read for codes: all
+of it is erased but boot.bin, the apps, the stores (written again), the seal's
+word, the radio's init data and the SDK's parameters, and a copy with anything
+else in it is not sent (`rf_bridge_room` in
+[`esp8266_scrub.py`](../tools/espressif/esp8266_scrub.py)). The stores are
+written again with only the fields it knows. An app is kept only where it is no
+longer than its slot and ends in its own CRC-32, as every Sonoff app and every
+build of the installer to hand did (36 images, on their own and in whole
+flashes, a few of them the emulator's, whose CRC its builder makes; 23 December
+2026): one that does not is erased, or, where it is the one
+the device starts, the copy is not sent. Nor is it where the flash is not the
+size its header says, which is what says where the SDK's parameters are. What
+is kept could hold a code only if a version not seen writes one into it.
+
+That covers what a Tasmota it ran before kept too: its learnt keys are raw
+bytes in its settings (`rf_code`, in 0xF4000 to 0xFBFFF), so 0xFB000 is erased
+with the rest and the firmware makes its calibration again.
+
 ### The chip seal (ESP8266)
 
 Sonoff's ESP8266 firmware keeps a sector at `0xF8000` that binds the flash to

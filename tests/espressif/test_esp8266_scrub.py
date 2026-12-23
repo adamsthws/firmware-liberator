@@ -16,7 +16,7 @@ from tests.espressif.test_esp8266_stores import KEY
 from tools.autoflash import anonymise, helper_protocol, names, run_record
 from tools.beken import aes
 from tools.autoflash.routes.esp8266 import images
-from tools.espressif import (esp8266_boot, esp8266_identity, esp8266_scrub as scrub, esp8266_seal,
+from tools.espressif import (esp8266_boot, esp8266_identity, esp8266_image, esp8266_scrub as scrub, esp8266_seal,
                              esp8266_stores as stores, sonoff_identity)
 from tools.espressif.emulator.esp8266 import flash as emulator_flash
 
@@ -64,7 +64,7 @@ def device() -> bytes:
     extra = (IDENTITY.mac.upper().encode() + b" " + base64.b64encode(IDENTITY.deviceid.encode()) + b" "
              + IDENTITY.apikey.encode().hex().encode() + b" " + MAC[::-1])
     out[0x7A100:0x7A100 + len(extra)] = extra
-    return bytes(out)
+    return with_app(bytes(out), esp8266_boot.USER1)   # its app ending in its CRC, as Sonoff's do
 
 
 def forms_of(value: str) -> list[bytes]:
@@ -523,6 +523,184 @@ class AnyScriptTests(unittest.TestCase):
                 for form in anonymise.text_forms(name.encode()):
                     self.assertNotIn(form, out)
                 self.assertEqual(identity_left(out), [])
+
+
+# A radio code an RF bridge learnt, made up.
+CODE = "2F4A01660483ABC123"
+RAW = bytes.fromhex(CODE)
+SEEN = b"\xff" * 4 + b"\1" + CODE.encode() + b"\0" + bytes(20 * 63 + 2)
+# Each shape a code may be kept in, and where: as Sonoff's 3.6.2 was seen to
+# (0x7C000, a flag, 18 digits and a 0), and others nobody has seen.
+SHAPES = {
+    "as seen": (0x7C000, SEEN), "as seen, the second copy": (0x7D000, SEEN),
+    "another flag": (0x7C000, SEEN.replace(b"\1", b"\2")),
+    "no 0 after": (0x7C000, SEEN[:23] + b"\1" + SEEN[24:]),
+    "cut short": (0x7C000, SEEN[:20] + b"\xff" * 40), "raw": (0x7C004, RAW),
+    "separated": (0x7C004, b"2F4A,0166,0483,ABC123"),
+    "json": (0x7C004, b'{"rfChl":0,"rfVal":"' + CODE.encode() + b'"}'),
+    "not hexadecimal": (0x7C004, b"\1" + CODE[:-1].encode() + b"G\0"),
+    **{f"as seen at 0x{at:x}": (at, SEEN) for at in (0x7A000, 0x7B000, 0x7E000, 0x7F000, 0x80000)},
+    # After each app, and in the settings of a Tasmota it ran before (rf_code).
+    "after the app": (0x70000, RAW), "after the second app": (0xC0000, SEEN), "tasmota's settings": (0xF7800, RAW), "tasmota's last": (0xFB800, RAW),
+    "the seal's filler": (0xF8200, RAW),
+}
+
+
+def with_codes(flash: bytes, at: int, data: bytes) -> bytes:
+    return flash[:at] + data + flash[at + len(data):]
+
+
+def with_app(flash: bytes, at: int, sound: bool = True) -> bytes:
+    """`flash`, the app at `at` in it ending in its own CRC, or in another."""
+    app = flash[at:at + esp8266_image.ea_size(flash, at)]
+    word = esp8266_image.sealed(app)[-4:]
+    return with_codes(flash, at + len(app) - 4, word if sound else bytes([word[0] ^ 1]) + word[1:])
+
+
+def starting(flash: bytes, user2: bool) -> bytes:
+    """`flash` set to start user2, or user1, as Sonoff's updater leaves it."""
+    at = esp8266_boot.live_params(flash)
+    return with_codes(flash, at, esp8266_boot.normal(bytes([0, 0x87]) + flash[at + 2:at + 8], user2))
+
+
+class RfBridgeTests(unittest.TestCase):
+    """A flash of Sonoff's RF bridge: whatever may hold a radio code erased,
+    whatever its shape."""
+
+    @classmethod
+    def setUpClass(cls):
+        plain = starting(device(), user2=False)
+        user2 = esp8266_boot.layout(plain).user2
+        named = ea_image(irom=b"PSF-BRA-GL\0\0" + b"\x11" * 0x100)
+        settled = bytearray(plain)
+        for at in stores.FACTORY:
+            settled[at:at + stores.SECTOR] = stores.written(
+                {**stores.read(plain[at:at + stores.SECTOR], KEY), "device_model": "PSF-BRA-GL"}, KEY)
+        kept = sonoff_identity.from_factory({"device_model": "PSF-BRA-GL", "deviceid": IDENTITY.deviceid,
+                                             "factory_apikey": IDENTITY.apikey, "sta_mac": IDENTITY.mac})
+        # Each way of telling the model alone: the flash, and what the readout says.
+        cls.told = {
+            "the kind it was read out as": (plain, "PSF-BRA-GL"),
+            "an app in user2": (with_codes(plain, user2, named), "PSA-B01-GL"),
+            "an app in user1, not whole": (with_codes(plain, 0x3000, b"PSF-BRA-GL\0\0"), ""),
+            "the factory record": (bytes(settled), ""),
+            # Its text in Tasmota's Rule3, so the model's name is nowhere in the flash as it is.
+            "an identity a conversion kept": (with_codes(plain, 0xF4000, esp8266_identity.tasmota_rule(
+                bytes(stores.SECTOR), kept)), ""),
+        }
+        cls.plain = plain
+
+    def test_a_code_in_any_shape_is_erased_however_the_model_is_told(self):
+        # Every shape on the first; how the model is told changes only whether any is erased, so two on the rest.
+        first, *_others = self.told
+        for how, (flash, model) in self.told.items():
+            for shape in SHAPES if how == first else ("as seen", "tasmota's settings"):
+                at, data = SHAPES[shape]
+                with self.subTest(how=how, shape=shape):
+                    out, _ = scrub.scrub(with_codes(flash, at, data), macs=[IDENTITY.mac], model=model)
+                    held = out[at:at + len(data)]
+                    self.assertEqual(bytes(b for i, b in enumerate(held, at - esp8266_seal.AT)
+                                           if i not in esp8266_seal.OFFSETS).strip(b"\xff"), b"")
+                    self.assertEqual(out[0x7A000:0x81000], b"\xff" * 0x7000)
+                    self.assertNotIn(CODE[:10].encode(), out)
+                    self.assertNotIn(RAW, out)
+
+    def test_nothing_it_needs_is_erased(self):
+        for how, (flash, model) in self.told.items():
+            with self.subTest(how):
+                out, _ = scrub.scrub(flash, macs=[IDENTITY.mac], model=model)
+                code = scrub.apps(flash)
+                self.assertEqual(len(code), 2)
+                for area in (range(0x1000), *code):
+                    self.assertEqual(out[area.start:area.stop], flash[area.start:area.stop])
+                self.assertEqual(emulator_flash.sealed_for(out),
+                                 (bytes.fromhex(scrub.MADE_UP_MAC.replace(":", "")), FLASH_ID))
+                for at in stores.SECTORS:
+                    self.assertTrue(stores.sound(out[at:at + stores.SECTOR]))
+                self.assertEqual(out[0xFC000:0xFD000], flash[0xFC000:0xFD000])
+                self.assertEqual(identity_left(out), [])
+
+    def test_a_code_found_is_replaced_in_what_is_kept(self):
+        flash = bytearray(with_codes(self.plain, 0x7C000, SEEN))
+        params = esp8266_boot.layout(bytes(flash)).params[0]
+        for at, form in ((0x600, CODE.encode()), (0x640, CODE.lower().encode()), (0x680, RAW)):
+            flash[params + at:params + at + len(form)] = form
+        out, _ = scrub.scrub(bytes(flash), model="PSF-BRA-GL")
+        self.assertEqual(out[params + 0x600:params + 0x612], b"2" + b"0" * 17)
+        self.assertEqual(out[params + 0x640:params + 0x652], b"2" + b"0" * 17)
+        self.assertEqual(out[params + 0x680:params + 0x689], b"\x20" + bytes(8))
+
+    def test_anything_left_where_a_code_may_be_stops_it_whatever_was_found(self):
+        for shape, (at, data) in SHAPES.items():
+            with self.subTest(shape), mock.patch.object(scrub, "_erased", return_value=0), \
+                    self.assertRaisesRegex(scrub.Missed, "may keep its radio codes in"):
+                scrub.scrub(with_codes(scrub.scrub(self.plain, model="PSF-BRA-GL")[0], at, data), model="PSF-BRA-GL")
+
+    def test_the_factory_record_and_a_kept_identity_name_the_model_where_nothing_else_does(self):
+        for how in ("the factory record", "an identity a conversion kept"):
+            self.assertNotIn(b"PSF-BRA-GL", self.told[how][0], how)
+
+    def test_only_the_settings_known_are_written_again(self):
+        # A code in a setting's name, or spelt one character or one flag at a time.
+        unknown = {f"rf{CODE}": 1, "digits": list(CODE), "bits": [True, False] * 36, "remotes": {CODE: "gate"}}
+        flash, known = bytearray(self.plain), {}
+        for at in stores.SECTORS:
+            record = stores.read(flash[at:at + stores.SECTOR], KEY)
+            known[at] = [name for name in record if name in scrub.STORE_FIELDS]
+            flash[at:at + stores.SECTOR] = stores.written({**record, **unknown}, KEY)
+        out, _ = scrub.scrub(bytes(flash), model="PSF-BRA-GL")
+        for at in stores.SECTORS:
+            self.assertEqual(list(stores.read(out[at:at + stores.SECTOR], KEY)), known[at], hex(at))
+        with mock.patch.object(scrub, "_known", side_effect=lambda fields: fields):
+            left, _ = scrub.scrub(bytes(flash), model="PSF-BRA-GL")
+        named = [f"a store's record at 0x{at:x}" for at in stores.SECTORS]
+        for room, found in (([range(0x7A000, 0x7B000)], named), ([], [])):   # an RF bridge's, another model's
+            self.assertEqual(scrub.family_leftovers(left, bytes(flash), scrub.Taken(), KEY, scrub.apps(flash), room),
+                             found)
+
+    def test_an_identity_kept_where_a_store_was_keeps_no_setting_not_known(self):
+        kept = sonoff_identity.to_record(sonoff_identity.from_factory({
+            "device_model": "PSF-BRA-GL", "deviceid": IDENTITY.deviceid, "factory_apikey": IDENTITY.apikey, f"rf{CODE}": 1}))
+        torn = with_codes(self.plain, 0x78000, kept + b"\xff" * (stores.SECTOR - len(kept)))
+        out, _ = scrub.scrub(torn, model="PSF-BRA-GL")
+        self.assertEqual(out[0x78000:0x79000], b"\xff" * stores.SECTOR)
+
+    def test_an_app_not_whole_is_erased_where_the_device_starts_the_other_else_refused(self):
+        user1, user2 = scrub.apps(self.plain)
+        # A header that says its app is longer than its slot, a code within it, its CRC good.
+        long = ea_image(irom=RAW.ljust(0x73000, b"\x11"))
+        for what, flash in (("its CRC does not hold", with_app(self.plain, user2.start, sound=False)),
+                            ("longer than its slot", with_codes(self.plain, user2.start, long))):
+            with self.subTest(what):
+                out, _ = scrub.scrub(flash, model="PSF-BRA-GL")
+                self.assertEqual(out[user2.start:0xF5000], b"\xff" * (0xF5000 - user2.start))
+                self.assertEqual(out[user1.start:user1.stop], flash[user1.start:user1.stop])
+                with self.assertRaisesRegex(scrub.Missed, "the app it starts, at 0x81000, is not whole"):
+                    scrub.scrub(starting(flash, user2=True), model="PSF-BRA-GL")
+        spoilt = with_app(self.plain, user1.start, sound=False)
+        with self.assertRaisesRegex(scrub.Missed, "the app it starts, at 0x1000, is not whole"):
+            scrub.scrub(spoilt, model="PSF-BRA-GL")
+        # Another model's is kept as it is.
+        self.assertEqual(scrub.scrub(spoilt)[0][user1.start:user1.stop], spoilt[user1.start:user1.stop])
+
+    def test_a_flash_not_of_the_size_its_header_says_is_refused(self):
+        # Size map 0 has the SDK's parameters, which are kept, at 0x7D000.
+        flash = with_codes(with_codes(self.plain, 0x7D000, SEEN), 3, b"\x00")
+        self.assertEqual(esp8266_boot.layout(flash).params[0], 0x7D000)
+        with self.assertRaisesRegex(scrub.Missed, "not the 524,288 its start-up code says"):
+            scrub.scrub(flash, model="PSF-BRA-GL")
+
+    def test_a_code_as_bytes_is_looked_for_as_digits_in_either_case(self):
+        forms = anonymise.text_forms(RAW)
+        self.assertIn(CODE.lower().encode(), forms)
+        self.assertIn(CODE.upper().encode(), forms)
+
+    def test_another_models_copy_keeps_what_is_there(self):
+        for shape, (at, data) in SHAPES.items():
+            if at not in range(images.RECORD_AT, images.TAIL_END):
+                with self.subTest(shape):
+                    out, _ = scrub.scrub(with_codes(self.plain, at, data), macs=[IDENTITY.mac], model="PSF-B01-GL")
+                    self.assertEqual(out[at:at + len(data)], data)
 
 
 class MadeUpTests(unittest.TestCase):

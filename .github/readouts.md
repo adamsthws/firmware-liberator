@@ -57,8 +57,12 @@ its Sonoff backup. The copy that is sent is anonymised first.
 
 - **Taken out:** the Wi-Fi network's name and every Wi-Fi password the
   settings show, with each older copy the settings store has left behind and
-  every other copy of the same bytes; and the device's eWeLink identity,
-  replaced everywhere by made-up values of the same shape.
+  every other copy of the same bytes; the device's eWeLink identity,
+  replaced everywhere by made-up values of the same shape; and, on an RF
+  bridge (`PSF-BRA-GL`), everything but its firmware, the settings known and
+  the chip's own parameters, erased whatever it is, as where it keeps the
+  radio codes it learnt is known of one firmware version alone; what is kept
+  could hold one only if a version not seen writes it there.
 - **Left:** the firmware itself, byte for byte, as it is Sonoff's published
   code. The device's own setup network's name stays, with its device id made
   up. On a Beken device the `factory` record stays, as it holds the device's

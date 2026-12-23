@@ -306,6 +306,13 @@ check.
   those. Sonoff's auto mode is Sonoff's firmware's: once converted, the relay
   no longer follows the temperature by itself
   ([its page](devices/sonoff-th16r2/README.md#auto-mode-stops-with-sonoffs-firmware)).
+- A readout of a device on the RF Bridge 433's Sonoff firmware
+  (`PSF-BRA-GL`) sends nothing known to hold a radio code its remotes and
+  sensors taught it: all of the copy but its firmware, the settings the tool
+  knows and the chip's own parameters is erased first, and a copy with
+  anything left there is not sent
+  ([what is taken out](docs/readouts.md#what-is-taken-out)). Nor does the
+  log of an upgrade show a code, or when a sensor was last heard.
 - The Sonoff Dual R3 is now **Supported**: two real ones, with the CSE7761
   meter, were converted to ESPHome and reported, one in motor mode, which the
   tool carried across, and another to Tasmota. The go-ahead before a run's

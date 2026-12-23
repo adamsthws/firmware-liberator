@@ -357,6 +357,14 @@ class DescribeCloudTests(unittest.TestCase):
         self.assertNotIn("secret", line)
         self.assertNotIn("Home", line)
 
+    def test_an_rf_bridges_codes_and_when_a_sensor_fired_are_never_shown(self):
+        from tools.ewelink.ota_push import describe_cloud
+        params = {"cmd": "trigger", "rfVal": "2F4A01660483ABC123", "rfChl": 0, "rfTrig0": "2026-12-23T07:15:00.000Z",
+                  "rfTrig12": "2026-12-23T07:16:00.000Z"}
+        self.assertEqual(describe_cloud({"action": "update", "params": params}, "1"),
+                         'Cloud: the device reported {"cmd": "trigger"}')
+        self.assertEqual(describe_cloud({"action": "other", "params": params}, "1"), 'Cloud: other {"cmd": "trigger"}')
+
     def test_empty_messages_stay_quiet(self):
         from tools.ewelink.ota_push import describe_cloud
         self.assertIsNone(describe_cloud({"action": "update", "params": {}}, "1"))

@@ -167,6 +167,15 @@ computer:
   and the seal binding its memory to its chip, which holds part of its
   address. A Beken device's address is not taken out yet: its memory is
   sent with it as it was.
+- **An RF bridge's learnt remotes and sensors**: anyone who had the radio
+  code of one could send it. On a device whose Sonoff firmware is the RF
+  Bridge 433's (`PSF-BRA-GL`), the tool erases every part of the memory's
+  copy but its firmware, the settings it knows (as above), its chip seal and
+  its Wi-Fi chip's own parameters, rather than look for the codes; if anything
+  is left there, or the firmware it starts is not whole, the copy is not sent.
+  None of what is kept is known to hold a code
+  ([what that rests on](espressif-research.md#the-rf-bridge-433s-build)).
+  The device and your backup keep them.
 - **On an ESP8266 device** also any network the chip's own Wi-Fi settings
   keep and the run record a conversion may have left are cleared, as is any
   part of its settings the tool cannot read; and the Sonoff identity a

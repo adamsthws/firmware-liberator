@@ -216,8 +216,11 @@ def parse_single_range(value: str, total: int) -> tuple[int, int]:
     return lo, hi
 
 
-# Never printed: they identify the account, the device or the network.
+# Never printed: they identify the account, the device or the network; nor
+# what an RF bridge says of its remotes and sensors, each key of which starts
+# with CLOUD_RADIO: a code (rfVal), when one was last heard (rfTrig0...).
 CLOUD_PRIVATE_KEYS = {"apikey", "deviceid", "at", "ssid", "bssid", "ip", "mac", "staMac", "userAgent"}
+CLOUD_RADIO = "rf"
 
 
 def describe_cloud(message: dict[str, Any], seq: str) -> str | None:
@@ -235,8 +238,8 @@ def describe_cloud(message: dict[str, Any], seq: str) -> str | None:
     if action == "sysmsg" and "online" in params:
         return ("Cloud: the device is back online" if params["online"]
                 else "Cloud: the device went offline - expected while it restarts to install")
-    shown = {key: value for key, value in params.items()
-             if key not in CLOUD_PRIVATE_KEYS and isinstance(value, (str, int, float, bool))}
+    shown = {key: value for key, value in params.items() if isinstance(value, (str, int, float, bool))
+             and key not in CLOUD_PRIVATE_KEYS and not key.startswith(CLOUD_RADIO)}
     if action == "update":
         return f"Cloud: the device reported {json.dumps(shown, sort_keys=True)}" if shown else None
     if action is None and message.get("error", 0) == 0:

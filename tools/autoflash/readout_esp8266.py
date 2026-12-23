@@ -244,7 +244,9 @@ def restore(ctx: Context, layout: esp8266_boot.Layout, got: Read, device: dict[s
 def anonymise(ctx: Context, got: Read, taken: Taken) -> tuple[dict[str, bytes], int]:
     """The flash read, what is the device's and its owner's taken out
     (tools/espressif/esp8266_scrub.py) - its MAC, as its account gives it,
-    too - noted in `taken`; and how many places were."""
-    mac = ctx.state.input("device_mac")
-    flash, changed = esp8266_scrub.scrub(got.flash, macs=[mac] if mac else [], taken=taken)
+    too - noted in `taken`; and how many places were. The scrub is told the
+    firmware model of the kind the run read it as (read)."""
+    mac, kind = ctx.state.input("device_mac"), kinds.find(ctx.state.input("device_kind"))
+    flash, changed = esp8266_scrub.scrub(got.flash, macs=[mac] if mac else [], taken=taken,
+                                         model=kind.stock_model if kind else "")
     return {"flash.bin": flash}, changed
