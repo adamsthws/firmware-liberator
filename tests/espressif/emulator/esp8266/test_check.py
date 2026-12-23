@@ -90,6 +90,9 @@ class WaysTests(unittest.TestCase):
         # The MINI's button, and the wall switch across its S1 and S2, no push button.
         self.assertEqual(check.board_inputs(kinds.SONOFF_MINI), {"buttons": (0,), "switches": (4,), "pushed": ()})
         self.assertEqual(check.relay_pin(kinds.SONOFF_MINI), 12)
+        # The RF Bridge 433's one button, and no relay.
+        self.assertEqual(check.board_inputs(kinds.SONOFF_RFBRIDGE433), {"buttons": (0,), "switches": (), "pushed": ()})
+        self.assertEqual(check.relay_pins(kinds.SONOFF_RFBRIDGE433), {})
 
 
 class IdentityTests(unittest.TestCase):

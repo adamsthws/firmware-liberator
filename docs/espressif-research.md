@@ -1637,13 +1637,20 @@ eWeLink's auto mode, as seen in the emulator
 ### The RF Bridge 433's build
 
 Sonoff's firmware for the RF Bridge 433 is another build, `FWRF-BG85`, which
-calls itself `PSF-BRA-GL`. FlashDumps publishes its 3.6.2, at the commit
-`public_dump.COMMIT` pins, as
+calls itself `PSF-BRA-GL`; eWeLink offers an `RFBRIDGE433` its 3.6.2.
+FlashDumps publishes it, at the commit `public_dump.COMMIT` pins, as
 `SONOFF_RFBridge433_(FWRF-BG85)_ESP8266_v3.6.2_user1.bin` and `..._user2.bin`
-(446,452 bytes each).
+(446,452 bytes each, `BRA_USER1` and `BRA_USER2` in
+[`flash.py`](../tools/espressif/emulator/esp8266/flash.py)): byte for byte the
+two files offered to one whose first stage was sent in (compared 23 December
+2026). It keeps its stores under the S20's key. It drives no relay and
+reports none.
 
 It keeps the codes of the remotes and sensors it learnt in its flash, in
-clear. What 3.6.2 writes there was read from its user1 build (23 December
+clear, and says them to eWeLink as it comes online; with none kept, it asks
+eWeLink for its list (`rfList`), as seen in the emulator
+([the RF Bridge 433's research](../devices/sonoff-rfbridge433/research.md#where-it-keeps-the-remotes)).
+What 3.6.2 writes there was read from its user1 build (23 December
 2026), every place its own code calls the SDK's erase and write:
 
 | Where | What |

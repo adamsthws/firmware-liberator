@@ -189,7 +189,8 @@
     "sonoff-ifan02": "Sonoff iFan02",
     "sonoff-4chpror2": "Sonoff 4CH Pro R2",
     "sonoff-mini": "Sonoff MINI",
-    "sonoff-th16r2": "Sonoff TH16 R2"
+    "sonoff-th16r2": "Sonoff TH16 R2",
+    "sonoff-rfbridge433": "Sonoff RF Bridge 433"
   },
   "convertedKinds": [
     "sonoff-s60",
@@ -237,12 +238,12 @@
       "IFAN02",
       "4CHPROR2",
       "MINI",
-      "TH16R2"
+      "TH16R2",
+      "RFBRIDGE433"
     ],
     "names": [
       "G1",
       "POW",
-      "RFBRIDGE433",
       "MINI-1GSP",
       "MINI-1GSP-TEST",
       "MINI-2GS",
@@ -410,6 +411,7 @@
           "sonoff-4chpror2",
           "sonoff-mini",
           "sonoff-th16r2",
+          "sonoff-rfbridge433",
           null
         ]
       },
@@ -872,6 +874,7 @@
         "sonoff-4chpror2",
         "sonoff-mini",
         "sonoff-th16r2",
+        "sonoff-rfbridge433",
         null
       ]
     },

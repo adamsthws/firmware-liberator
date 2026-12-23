@@ -23,18 +23,6 @@
     "family": "esp8266",
     "what": "A Wi-Fi switch with a power meter."
   },
-  "sonoff-rfbridge433": {
-    "name": "Sonoff RF Bridge 433",
-    "products": [
-      "RFBRIDGE433"
-    ],
-    "firmware_models": [
-      "PSF-BRA-GL"
-    ],
-    "chip": "ESP8285",
-    "family": "esp8266",
-    "what": "A bridge between Wi-Fi and 433 MHz radio remotes and sensors."
-  },
   "sonoff-mini-1gsp": {
     "name": "Sonoff MINI ONE PM",
     "products": [

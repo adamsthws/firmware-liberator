@@ -225,6 +225,25 @@ class KnownByTests(unittest.TestCase):
                 self.assertIs(kinds.for_account(product, "PSA-BHA-GL", among=kinds.EVERY), elite)
                 self.assertIs(kinds.for_account("TH16R2", elite.stock_model, among=kinds.EVERY), kind)
 
+    def test_the_rf_bridge_is_its_kind_by_its_product_model_alone(self):
+        kind = kinds.SONOFF_RFBRIDGE433
+        for product in ("RFBRIDGE433", "RFBridge433"):
+            for stock in ("PSF-BRA-GL", ""):
+                with self.subTest(product=product, stock=stock):
+                    self.assertIs(kinds.for_account(product, stock, among=kinds.EVERY), kind)
+        self.assertTrue(kind.product_model_decides)
+        self.assertNotIn(kind, kinds.READY)
+        self.assertIsNone(kinds.for_account("RFBRIDGE433", "PSF-BRA-GL"))
+        # RFBRIDGE reports the same firmware model, and nothing shows it is this
+        # device; a Zigbee bridge as SonoffLAN's list names it, and its name run on.
+        for other in ("RFBRIDGE", "RF_BRIDGE", "RFBRIDGE433R2", "RFBRIDGE-U", "RFBRIDGER2", "ZBBRIDGE", "RF", "",
+                      "OTHER"):
+            with self.subTest(other):
+                self.assertIsNone(kinds.for_account(other, "PSF-BRA-GL", among=kinds.EVERY))
+                self.assertIsNone(kinds.for_account(other, "", among=kinds.EVERY))
+        self.assertTrue(kind.names_its_tasmota("Sonoff-RFBRIDGE433"))
+        self.assertFalse(kind.names_its_tasmota("Sonoff Bridge"))
+
     def test_the_devices_on_psf_b01_gl_are_told_apart_by_their_product_model(self):
         # Readouts show other devices' firmware calling itself PSF-B01-GL too
         # (devices/listed.json), and the product 0185 with it: only a kind's
@@ -300,6 +319,11 @@ class KnownByTests(unittest.TestCase):
             # Blakadder's TH10/TH16 template: the S20's button, relay and LED,
             # and a jack for a sensor.
             (kinds.SONOFF_TH16R2, kinds.SONOFF_S20, {"tasmota_gpio", "stock_model", "sensors"}),
+            # The RF Bridge 433, on a build of its own (PSF-BRA-GL): no relay,
+            # a radio chip on its serial line, its template on Tasmota's Sonoff
+            # Bridge module; its ESPHome saving no entity.
+            (kinds.SONOFF_RFBRIDGE433, kinds.SONOFF_S20,
+             {"tasmota_gpio", "stock_model", "tasmota_base", "has_relay", "esphome_saved_entities", "serial_radio"}),
         )
         for kind, base, own in made_from:
             with self.subTest(kind.key):
@@ -351,6 +375,36 @@ class KnownByTests(unittest.TestCase):
         template = json.loads(kinds.SONOFF_MINI.tasmota_template())
         self.assertEqual({key: value for key, value in template.items() if key != "NAME"},
                          {"GPIO": [32, 0, 0, 0, 160, 0, 0, 0, 224, 320, 0, 0, 1, 0], "FLAG": 0, "BASE": 1})
+
+    def test_the_rf_bridges_template_is_the_one_tasmota_publishes_for_it(self):
+        # Tasmota 16.0.0's TEMPLATES.md's, whole but for its name: on its Sonoff
+        # Bridge module, whose driver alone speaks to the radio chip.
+        template = json.loads(kinds.SONOFF_RFBRIDGE433.tasmota_template())
+        self.assertEqual({key: value for key, value in template.items() if key != "NAME"},
+                         {"GPIO": [32, 3200, 1, 3232, 1, 1, 0, 0, 1, 320, 1, 0, 0, 0], "FLAG": 0, "BASE": 25})
+        self.assertEqual(kinds.SONOFF_RFBRIDGE433.tasmota_settings(), ())
+
+    def test_the_rf_bridges_esphome_is_on_its_templates_pins(self):
+        from tools.espressif.emulator.board import BUTTON1, TEMPLATE_GPIOS
+        kind = kinds.SONOFF_RFBRIDGE433
+        pins = {code: gpio for gpio, code in zip(TEMPLATE_GPIOS[kind.chip], kind.tasmota_gpio)}
+        # Tasmota's codes for the serial line to the chip, and an inverted LED.
+        serial_tx, serial_rx, led = 3200, 3232, 320
+        config = (ROOT / kind.folder / "esphome.yaml").read_text(encoding="utf-8")
+        self.assertIn(f"\nuart:\n  tx_pin: GPIO{pins[serial_tx]}\n  rx_pin: GPIO{pins[serial_rx]}\n"
+                      "  baud_rate: 19200\n", config)
+        # Its log kept off that line.
+        self.assertIn("\nlogger:\n  baud_rate: 0\n", config)
+        self.assertIn(f"\nstatus_led:\n  pin:\n    number: GPIO{pins[led]}\n    inverted: true\n", config)
+        self.assertRegex(config, rf'  - platform: gpio\n    name: "Button"\n    pin:\n      number: GPIO{pins[BUTTON1]}\n'
+                                 r"      mode: INPUT_PULLUP\n      inverted: true\n")
+        # The button the emulator's check presses (emulator_check.Device.learn).
+        self.assertIn('  - platform: template\n    name: "Learn"\n    on_press:\n      - rf_bridge.learn\n', config)
+
+    def test_only_a_kind_on_the_bridge_module_has_a_radio_chip_on_its_serial_line(self):
+        for kind in kinds.EVERY:
+            with self.subTest(kind.key):
+                self.assertEqual(kind.serial_radio, kind.tasmota_base == kinds.TASMOTA_BRIDGE)
 
     def test_the_minis_wall_switch_switches_its_relay_as_the_minir4s_does(self):
         # Each time it changes, as a rocker wants: Tasmota's own SwitchMode, no

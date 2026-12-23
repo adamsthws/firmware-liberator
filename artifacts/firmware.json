@@ -623,6 +623,21 @@
         "size": 455600,
         "sha256": "1576fc1dbf92d3cfced16a4f861191c272e827aba383b566b0b3517b2495e361"
       }
+    },
+    "sonoff-rfbridge433": {
+      "esphome": {
+        "file": "artifacts/esphome-sonoff-rfbridge433-imprintable-2026.10.0-1.bin",
+        "config": "devices/sonoff-rfbridge433/esphome.yaml",
+        "version": "2026.10.0-1",
+        "esphome": "2026.10.0",
+        "arduino": "3.1.2-esphome.3",
+        "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
+        "inputs_sha256": "31a4bcde5aa60974925dd3efba0f8faa1ef7df5af8e589164dfb4789643e9d61",
+        "built": "2026-12-23 21:35:40 +0000",
+        "earlier_builds": [],
+        "size": 447136,
+        "sha256": "3c53cf82021b42d0c0a6ce17b5f893fb86ee04c22028d0c164c6cb22c2146edf"
+      }
     }
   },
   "beken": {

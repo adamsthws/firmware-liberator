@@ -122,7 +122,11 @@ For a listed device, what the tool does depends on its chip:
   its Sonoff firmware next, and sets that where it would not, restarts the
   device and waits for its Sonoff firmware to answer. Where it cannot set
   that, it does not restart the device, and says what to do. This is shown
-  in the emulator.
+  in the emulator. **An RF Bridge 433 passes on no code** from when the
+  installer starts until its Sonoff firmware is back online: do not count on
+  an alarm, or a door, motion or smoke sensor, that reaches you through it
+  while it is read out
+  ([its page](../devices/sonoff-rfbridge433/README.md#where-it-stops)).
 - **Beken BK7238** (the S61): with only one firmware slot, a small program
   replaces the Sonoff firmware for a few minutes, switching nothing on the
   device. It reads the whole memory, which the tool keeps on your computer,

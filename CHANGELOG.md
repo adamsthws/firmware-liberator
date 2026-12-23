@@ -306,6 +306,14 @@ check.
   those. Sonoff's auto mode is Sonoff's firmware's: once converted, the relay
   no longer follows the temperature by itself
   ([its page](devices/sonoff-th16r2/README.md#auto-mode-stops-with-sonoffs-firmware)).
+- The Sonoff RF Bridge 433 (eWeLink's `RFBRIDGE433`) is now **Readout
+  wanted**, read out as the S20 is, on its own Sonoff firmware (`PSF-BRA-GL`).
+  Shown in the emulator with the 3.6.2 eWeLink offers it, on the S26R2's
+  published flash. Its radio is a second chip, which the tool leaves alone
+  and the emulator does not have. Remotes and sensors taught to it in
+  eWeLink, and any alarm or scene that uses them, stop reaching you once it is
+  converted, until you set them up again
+  ([its page](devices/sonoff-rfbridge433/README.md#where-it-stops)).
 - A readout of a device on the RF Bridge 433's Sonoff firmware
   (`PSF-BRA-GL`) sends nothing known to hold a radio code its remotes and
   sensors taught it: all of the copy but its firmware, the settings the tool

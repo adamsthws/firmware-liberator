@@ -1,0 +1,118 @@
+# ESPHome for the Sonoff RF Bridge 433 (an ESP8285 by Tasmota's page, an
+# ESP8266 by ESPHome's own; 1 MB), on Arduino.
+#
+# The conversion tool installs this pre-built (artifacts/README.md says how it
+# is built), with no Wi-Fi and no passwords in it: it writes the device's own
+# Wi-Fi into the two placeholders in devices/shared-esphome/wifi-esp32.yaml
+# (tools/autoflash/imprint.py). The installer writes the image raw from its
+# high link, as it writes Tasmota: Arduino's eboot in the first sector, then the
+# app from 0x1000. What every device has is in devices/shared-esphome/, which
+# Home Assistant fetches with this config when it adopts the device
+# (dashboard_import) and builds it there.
+#
+# Its pins are those of Tasmota's Sonoff Bridge module
+# (devices/sonoff-rfbridge433/README.md): the button, the LED, and the serial
+# line to a second chip, which sends and receives the 433 MHz codes on
+# firmware of its own. A conversion leaves that chip as it is.
+
+esphome:
+  # Named as every firmware the conversion installs is, whatever the device.
+  name: esphome
+  friendly_name: esphome
+  comment: Sonoff-RFBRIDGE433
+  name_add_mac_suffix: true
+  project:
+    name: liberator.sonoff-rfbridge433
+    version: "2026.10.0-1"
+
+# Adopting the device in Home Assistant's ESPHome builder takes this config as
+# a package. update_firmware.py writes the release.
+dashboard_import:
+  package_import_url: github://adamsthws/firmware-liberator/devices/sonoff-rfbridge433/esphome.yaml@v4.0.0
+  import_full_config: false
+
+# 1 MB, no filesystem: ESPHome's preferences take the sector at 0xFB000, in
+# front of the SDK's radio calibration and parameters
+# (devices/sonoff-rfbridge433/esphome.md).
+esp8266:
+  board: esp01_1m
+  # What an entity saves is written to flash, as on every other device. None
+  # here saves anything: this is for one you add. On an ESP8266 ESPHome keeps
+  # it in RTC memory otherwise, which a power cut loses.
+  restore_from_flash: true
+
+# The serial port is the radio chip's: a log written there would reach it.
+logger:
+  baud_rate: 0
+
+status_led:
+  pin:
+    number: GPIO13
+    inverted: true
+
+# What every device has (devices/shared-esphome/README.md), then this one's own.
+# wifi-esp32.yaml for an ESP8266 too: the tool writes its placeholders whatever
+# the Espressif chip, and this one's Sonoff store is not one ESPHome can read.
+# No relay.yaml: it has no relay.
+packages:
+  base: !include ../shared-esphome/base.yaml
+  wifi: !include ../shared-esphome/wifi-esp32.yaml
+
+# The radio chip, at the speed ESPHome's rf_bridge asks for.
+uart:
+  tx_pin: GPIO1
+  rx_pin: GPIO3
+  baud_rate: 19200
+
+# Each code the radio chip hears, and each it learns, is told to Home
+# Assistant as an event, its numbers in hexadecimal, as ESPHome's page for the
+# component has it. Nothing is kept on the device.
+rf_bridge:
+  on_code_received:
+    - homeassistant.event:
+        event: esphome.rf_code_received
+        data:
+          sync: !lambda 'char buf[5]; return format_hex_to(buf, data.sync);'
+          low: !lambda 'char buf[5]; return format_hex_to(buf, data.low);'
+          high: !lambda 'char buf[5]; return format_hex_to(buf, data.high);'
+          code: !lambda 'char buf[9]; return format_hex_to(buf, data.code);'
+
+# Home Assistant sends a code with the four numbers such an event gave, as
+# whole numbers.
+api:
+  actions:
+    - action: send_rf_code
+      variables:
+        sync: int
+        low: int
+        high: int
+        code: int
+      then:
+        - rf_bridge.send_code:
+            sync: !lambda 'return sync;'
+            low: !lambda 'return low;'
+            high: !lambda 'return high;'
+            code: !lambda 'return code;'
+    - action: learn
+      then:
+        - rf_bridge.learn
+
+# Learning a code from the device's own page. The emulator's check presses it
+# by this name (tools/repo/emulator_check.py, Device.learn).
+button:
+  - platform: template
+    name: "Learn"
+    on_press:
+      - rf_bridge.learn
+
+# The button on its case, shown and doing nothing by itself.
+binary_sensor:
+  - platform: gpio
+    name: "Button"
+    pin:
+      number: GPIO0
+      mode: INPUT_PULLUP
+      inverted: true
+    filters:
+      - delayed_on: 10ms
+      - delayed_off: 10ms

@@ -86,6 +86,10 @@ What was found out about one device is kept with its files, in its
   firmware, a build of its own, the published flash of a TH10 or TH16, what
   sources say of the device, its sensors and its auto mode, and its check in
   the ESP8266 emulator, on 3.6.3 and on 3.5.0.
+- [Sonoff RF Bridge 433](../devices/sonoff-rfbridge433/research.md): its
+  Sonoff firmware, a build of its own, where it keeps the remotes it learnt,
+  its radio chip and what the ESP says to it, its revisions, and its check in
+  the ESP8266 emulator.
 
 The emulators most of it was found with are described in
 [emulator.md](emulator.md) and

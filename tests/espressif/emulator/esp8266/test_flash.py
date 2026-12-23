@@ -411,10 +411,11 @@ class MainTests(unittest.TestCase):
         from tools.autoflash import kinds
         apps = {"PSA-B01-GL": APP + b"PSA-B01-GL\0\0ITA-GZ1-GL\0\0", "PSF-B01-GL": APP + b"PSF-B01-GL\0\0",
                 "PSF-B04-GL": APP + b"PSF-B04-GL\0\0", "PSF-BD1-GL": APP + b"PSF-BD1-GL\0\0",
-                "PSA-BHA-GL": APP + b"PSA-BHA-GL\0\0"}
+                "PSA-BHA-GL": APP + b"PSA-BHA-GL\0\0",
+                "PSF-BRA-GL": APP + b"PSF-BRA-GL\0\0"}
         fetched = {flash.DONOR.file: donor(), flash.PSA_USER1.file: apps["PSA-B01-GL"],
                    flash.PSF_USER1.file: apps["PSF-B01-GL"], flash.B04_USER1.file: apps["PSF-B04-GL"],
-                   flash.BD1_USER1.file: apps["PSF-BD1-GL"],
+                   flash.BD1_USER1.file: apps["PSF-BD1-GL"], flash.BRA_USER1.file: apps["PSF-BRA-GL"],
                    flash.DUALR2_DONOR.file: donor(mac=bytes.fromhex("58cf79040506"),
                                                   factory={**FACTORY, "device_model": "PSF-B04-GL"}),
                    flash.BASICR2_DONOR.file: donor(mac=bytes.fromhex("58cf79070809")),
@@ -521,6 +522,12 @@ class MainTests(unittest.TestCase):
             with self.subTest(len(dump)):
                 self.assertEqual(flash.one_flash(dump), dump)
 
+    def test_the_rf_bridges_release_is_its_own_models_on_the_s26r2s_flash(self):
+        from tools.autoflash import kinds
+        self.assertEqual(flash.release(kinds.SONOFF_RFBRIDGE433),
+                         flash.Release("3.6.2", flash.BRA_USER1, flash.BRA_USER2))
+        self.assertIs(flash.donor(kinds.SONOFF_RFBRIDGE433), flash.DONOR)
+
     def test_a_device_with_no_app_published_for_its_model_is_refused(self):
         from tools.autoflash import kinds
         with mock.patch.object(flash.public_dump, "fetched", return_value=donor()):
@@ -611,8 +618,8 @@ class MainTests(unittest.TestCase):
     def test_the_pinned_files_are_flashdumps_at_public_dumps_commit(self):
         for published in (flash.DONOR, flash.PSF_USER1, flash.PSF_USER2, flash.PSA_USER1, flash.PSA_USER2,
                           flash.B04_USER1, flash.B04_USER2, flash.BD1_USER1, flash.BD1_USER2,
-                          flash.BHA_USER1, flash.BHA_USER2, flash.DUALR2_DONOR, flash.BASICR2_DONOR,
-                          flash.MINIR2_DONOR, flash.TH_DONOR):
+                          flash.BHA_USER1, flash.BHA_USER2, flash.BRA_USER1, flash.BRA_USER2,
+                          flash.DUALR2_DONOR, flash.BASICR2_DONOR, flash.MINIR2_DONOR, flash.TH_DONOR):
             self.assertIn(flash.public_dump.COMMIT, published.url)
             self.assertTrue(published.url.endswith(published.file))
             self.assertRegex(published.sha256, r"^[0-9a-f]{64}$")

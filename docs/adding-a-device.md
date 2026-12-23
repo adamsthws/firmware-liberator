@@ -159,7 +159,8 @@ Stop, record what you found on its page, and keep it listed, where:
   from the ESP's lines, as on the iFan02, needs Tasmota's own module for it
   (`tasmota_base`), any setting it needs (`tasmota_options`), an ESPHome
   that drives what the second chip expects, and a check that reads it
-  (`fan_speeds`); build those first, each in a commit of its own
+  (`fan_speeds`, or `serial_radio` for a chip that sends radio codes, as on
+  the RF Bridge 433); build those first, each in a commit of its own
   ([the iFan02's](../devices/sonoff-ifan02/research.md)).
 
 ## An Espressif device
@@ -295,7 +296,9 @@ to follow: the latest commit adding one shows every file it touches.
    whole. Where it differs from the S20, it sets its own:
    `tasmota_gpio`, `tasmota_base`, `tasmota_options`, `esphome_saved_entities`
    (what its ESPHome saves: a relay's state and power-on choice are two, a
-   fan's four), `fan_speeds`. The test that each made-from kind changes only
+   fan's four), `fan_speeds`, `has_relay` (with no relay its config includes
+   no `relay.yaml`, and the tool knows its ESPHome by its `comment` alone) and
+   `serial_radio` (a radio chip on its serial line). The test that each made-from kind changes only
    what it must lists what it may.
 2. **Its test copy.** `flash.py --device KEY` writes its model's release
    (`RELEASES`) into user1 of the S26R2's public flash, or of the one `DONORS`

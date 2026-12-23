@@ -7,7 +7,7 @@ import re
 import unittest
 from pathlib import Path
 
-from tools.autoflash import motor
+from tools.autoflash import kinds, motor
 from tools.autoflash.esphome import COVER
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -165,15 +165,23 @@ class RelayTests(unittest.TestCase):
         for device, config in configs().items():
             included = {relay: name for _, relay, name, _, _ in RELAY.findall(config)}
             with self.subTest(device=device):
-                self.assertTrue(relays(config))
+                self.assertEqual(bool(relays(config)), kinds.find(device).has_relay)
                 self.assertEqual(included, relays(config))
+
+    def test_a_device_with_no_relay_includes_none_of_a_relays_settings(self):
+        without = {device: config for device, config in configs().items() if not kinds.find(device).has_relay}
+        self.assertTrue(without)
+        for device, config in without.items():
+            with self.subTest(device=device):
+                self.assertNotIn("relay.yaml,", config)
+                self.assertNotIn("relay.yaml\n", config)
 
     def test_each_relays_countdown_has_a_name_of_its_own(self):
         # Countdown, as the S60's and S61's first had it, then Countdown 2...
         for device, config in configs().items():
             names = [countdown for *_, countdown in RELAY.findall(config)]
             with self.subTest(device=device):
-                self.assertEqual(names, ["Countdown"] + [f"Countdown {n}" for n in range(2, len(names) + 1)])
+                self.assertEqual(names, ["Countdown", *(f"Countdown {n}" for n in range(2, len(names) + 1))][:len(names)])
 
     def test_no_relay_restores_itself_before_its_choice_is_known(self):
         # Restored at setup, a relay set to "Off" would be on until on_boot.
