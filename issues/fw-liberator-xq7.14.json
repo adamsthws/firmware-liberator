@@ -14,11 +14,15 @@
     {
       "text": "2026-12-08: FlashDumps publishes the Mini R2's ESP8266 update, SONOFF_Mini-R2_(FWSW-01DIY85)_ESP8266_v3.8.1_user1.bin: 3.8.1 is the version three MINI readouts agree on.",
       "timestamp": "2026-12-08T21:07:37Z"
+    },
+    {
+      "text": "2026-12-23: eWeLink's offered 3.8.1 (PSF-BD1-GL, both slots) is now held: SHA-256 0057dc6d7ee1... (user1) and d92d72dc62f9... (user2), 464276 bytes each, ESP8266 SDK of Jun 12 2019, build name FWSW-01DIY85. First stages show 3.3.0, 3.6.0, 3.7.6, 3.8.0 and 3.8.1. Most asked for of the devices without a readout route (13 devices), so next after the 4CH Pro R2.",
+      "timestamp": "2026-12-23T19:29:15Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "MINI: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-08T21:07:37Z"
+  "updated_at": "2026-12-23T19:29:15Z"
 }
