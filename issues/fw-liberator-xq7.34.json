@@ -9,9 +9,15 @@
     "ewelink"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "2026-12-23: the update file eWeLink offers a B05-B (WTW-SNL-05 1.3.2, SHA-256 6ca75afe9f7f681e4aae22f40ec187b7fb33ddfeabe46c23e29b289a3133f6d0) names SSV.tiramisu.6x66.18Q4 and iComm Company, as the B02-F's does: an iComm SV6x66-series chip, which no route takes. The exact part is not named. Left: the B05-B and B02-F pages and listed.json.",
+      "timestamp": "2026-12-23T19:29:14Z"
+    }
+  ],
   "priority": 4,
   "status": "open",
   "title": "B05-B: what chip and route the B05-B bulb (WTW-SNL-05) has",
   "type": "research",
-  "updated_at": "2026-12-10T11:41:22Z"
+  "updated_at": "2026-12-23T19:29:14Z"
 }
