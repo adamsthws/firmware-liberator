@@ -145,9 +145,8 @@ class RunStepsTests(unittest.TestCase):
             code = runner.run_steps(self.ctx)
         return code, ran, stand_ins
 
-    def test_a_step_gone_back_to_is_drawn_afresh_with_nothing_of_why(self):
-        # For a person who knows nothing of the steps: a step a later one found
-        # had not taken is done again unseen, as if the first time.
+    def final_screen(self, execute, **options):
+        """The screen run_steps leaves, each step done by `execute`(ctx, step)."""
         import io
         import os
         from tools.repo import unattended_run
@@ -155,6 +154,51 @@ class RunStepsTests(unittest.TestCase):
         class Terminal(io.StringIO):
             def isatty(self):
                 return True
+        self.terminal = Terminal()
+        with mock.patch("sys.stdout", self.terminal), mock.patch.object(output, "colour_ok", return_value=True), \
+             mock.patch("shutil.get_terminal_size", return_value=os.terminal_size((100, 40))):
+            output.start(self.root / "run.log", verbose=False)
+            try:
+                code, _, _ = self.run_steps(execute_with_retries=mock.Mock(side_effect=execute), output=output,
+                                            say=output.say, tell=output.tell, skip=False, **options)
+            finally:
+                output.finish()
+        self.assertEqual(code, 0)
+        screen = unattended_run.Screen(100, 40)
+        screen.feed(self.terminal.getvalue().replace("\n", "\r\n"))
+        return screen.render(colour=False)
+
+    def test_a_dry_contact_left_apart_is_said_on_the_screen_the_run_ends_on(self):
+        # A stage's own lines go from the screen as it completes.
+        from tests.autoflash.test_dry_contact import THEIRS, FakeRuleSets
+        from tools.autoflash import dry_contact, kinds, tasmota_rules
+
+        def left(source, rules=""):
+            device = FakeRuleSets()
+            for name in tasmota_rules.RULE_SETS if rules else ():
+                device.command(f"Backlog {name} {rules}; {name} 1")
+
+            def execute(ctx, step):
+                output.stage_begin(int(step[1]), "Setting up")
+                if step == "S1":
+                    ctx.device = device
+                    dry_contact.set_up_tasmota(ctx)
+                output.stage_end("complete")
+                return 0
+            with mock.patch.object(kinds, "of_run", return_value=kinds.SONOFF_TH_ELITE):
+                return self.final_screen(execute, run_source=mock.Mock(return_value=source))
+        for source, rules, why in (("untemplated", "", "apart"), ("sonoff", THEIRS, "no free rule set")):
+            with self.subTest(why):
+                screen = left(source, rules)
+                said = " ".join(screen.split("Conversion complete!")[1].split())
+                self.assertEqual(said.count(dry_contact.LEFT_APART[why]), 1, screen)
+                self.assertIn(dry_contact.PAGE, said)
+        self.assertNotIn("dry contact", left("sonoff"))
+
+    def test_a_step_gone_back_to_is_drawn_afresh_with_nothing_of_why(self):
+        # For a person who knows nothing of the steps: a step a later one found
+        # had not taken is done again unseen, as if the first time.
+        from tools.repo import unattended_run
         found = []
 
         def execute(ctx, step):
@@ -168,23 +212,11 @@ class RunStepsTests(unittest.TestCase):
                 return 0
             output.stage_end("complete")
             return 0
-        terminal = Terminal()
-        with mock.patch("sys.stdout", terminal), mock.patch.object(output, "colour_ok", return_value=True), \
-             mock.patch("shutil.get_terminal_size", return_value=os.terminal_size((100, 40))):
-            output.start(self.root / "run.log", verbose=False)
-            try:
-                code, _, _ = self.run_steps(execute_with_retries=mock.Mock(side_effect=execute), output=output,
-                                            say=output.say, tell=output.tell, skip=False)
-            finally:
-                output.finish()
-        screen = unattended_run.Screen(100, 40)
-        screen.feed(terminal.getvalue().replace("\n", "\r\n"))
-        rows = [row for row in screen.render(colour=False).splitlines()
-                if unattended_run.STAGE_ROW.match(row)]
-        self.assertEqual(code, 0)
+        screen = self.final_screen(execute)
+        rows = [row for row in screen.splitlines() if unattended_run.STAGE_ROW.match(row)]
         self.assertEqual([row.split(" - ")[-1] for row in rows], ["Complete"] * 3, rows)
-        self.assertNotIn("Doing S2 again", screen.render(colour=False))
-        drawn = output.ANSI_RE.sub("", terminal.getvalue())
+        self.assertNotIn("Doing S2 again", screen)
+        drawn = output.ANSI_RE.sub("", self.terminal.getvalue())
         self.assertIn("Stage 2 - Second - Retrying", drawn)   # each step done again says so
         self.assertIn("Stage 3 - Third - Retrying", drawn)
         self.assertNotIn("Stage 1 - First - Retrying", drawn)

@@ -555,6 +555,8 @@ class MotorSetUpTests(unittest.TestCase):
                                   side_effect=lambda ctx: order.append("settings") or {}), \
                 mock.patch.object(tasmota.motor, "set_up_tasmota",
                                   side_effect=lambda ctx: order.append("motor") or {"motor": "set up"}), \
+                mock.patch.object(tasmota.dry_contact, "set_up_tasmota",
+                                  side_effect=lambda ctx: order.append("contact") or {"dry_contact": "follows"}), \
                 mock.patch.object(tasmota, "calibrate_tasmota_meter",
                                   side_effect=lambda ctx: order.append("meter") or {"changed": False}), \
                 mock.patch.object(tasmota, "scan_at_start",
@@ -564,8 +566,9 @@ class MotorSetUpTests(unittest.TestCase):
 
     def test_after_the_template_and_before_the_meter(self):
         order, result = self.configure("sonoff")
-        self.assertEqual(order, ["template", "settings", "motor", "meter", "scan"])
+        self.assertEqual(order, ["template", "settings", "motor", "contact", "meter", "scan"])
         self.assertEqual(result["motor"], "set up")
+        self.assertEqual(result["dry_contact"], "follows")
         self.assertIs(result["scan_at_start"], True)
 
     def test_one_not_saying_once_it_was_set_is_recorded_as_unknown(self):
@@ -575,7 +578,7 @@ class MotorSetUpTests(unittest.TestCase):
     def test_a_tasmota_in_use_keeps_its_owners_scan_setting(self):
         # As it keeps SetOption127 (WIFI_AWAKE).
         order, result = self.configure("untemplated")
-        self.assertEqual(order, ["template", "settings", "motor", "meter"])
+        self.assertEqual(order, ["template", "settings", "motor", "contact", "meter"])
         self.assertNotIn("scan_at_start", result)
 
 

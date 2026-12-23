@@ -215,6 +215,11 @@ class Kind:
     # its relays (the Dual R3's motor mode): the mode is carried across
     # (tools/autoflash/motor.py), and its ESPHome has a build of its own for it.
     motor_mode: bool = False
+    # Whether its relay 2 is a dry contact that Sonoff's firmware switches with
+    # its main relay, never by itself: it goes on following it on Tasmota
+    # (tools/autoflash/dry_contact.py) and on ESPHome
+    # (devices/shared-esphome/dry-contact.yaml), until its owner separates them.
+    contact_follows: bool = False
     # Whether its stock firmware is Sonoff's ais SDK, which keeps its eWeLink
     # identity in records of its own (tools/espressif/ais_records.py), not the
     # frame_params tools/espressif/sonoff_identity.py keeps and rebuilds: it
@@ -651,6 +656,7 @@ SONOFF_TH_ELITE = Kind(
     sensors=("temperature", "humidity"),
     product_model_decides=True,
     example_product_model="THR320D",
+    contact_follows=True,
 )
 
 SONOFF_TH_ELITE_16A = Kind(
@@ -682,6 +688,7 @@ SONOFF_TH_ELITE_16A = Kind(
     sensors=("temperature", "humidity"),
     product_model_decides=True,
     example_product_model="THR316D",
+    contact_follows=True,
 )
 
 # Known from eWeLink's public firmware for them, not from a dump of one: eWeLink's

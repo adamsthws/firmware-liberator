@@ -245,8 +245,8 @@
         "esphome": "2026.10.0",
         "esp_idf": "5.5.6",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "inputs_sha256": "1e27d16b1a5222b9fe07c154b1fd565499479e10e60f62e65c4cfcefa39636c7",
-        "built": "2026-12-08 21:31:29 +0000",
+        "inputs_sha256": "f3e87d16511261161a067c5da3407d1092f38b3d5338a9f13725c33f21ff86b6",
+        "built": "2026-12-24 00:58:46 +0000",
         "earlier_builds": [
           "2026-11-06 01:04:22 +0000",
           "2026-11-06 22:25:23 +0000",
@@ -254,8 +254,8 @@
           "2026-11-20 02:26:59 +0000",
           "2026-11-21 23:16:19 +0000"
         ],
-        "size": 889456,
-        "sha256": "965ad7ea68aa55b3642ba9524516c9cdb91e1e30fca68fe73b1dcfacae874376"
+        "size": 890304,
+        "sha256": "e48d29884001ab4c62e750b488fa6aa46806e4d6b7f5bd0c30267d473a22592b"
       },
       "table": {
         "file": "artifacts/sonoff-th-elite-partition-table.bin",
@@ -377,11 +377,11 @@
         "esphome": "2026.10.0",
         "esp_idf": "5.5.6",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "inputs_sha256": "a0595dd03f49d5ec6cdadbb68bc122de15a35293b4c8701e1a75a1ab3be0bcfe",
-        "built": "2026-12-08 21:48:53 +0000",
+        "inputs_sha256": "918794fa0e9d2ee26809ede03fa945eab9d9e8d4cbec4c116027382397918a7a",
+        "built": "2026-12-24 01:01:18 +0000",
         "earlier_builds": [],
-        "size": 887808,
-        "sha256": "f4a1171523002c1fe9adb03b47c0388a37a32efacd9dc29a407d383b733090db"
+        "size": 889200,
+        "sha256": "74266339fcf61d425665c46159972b737923b7bbd29edb672497171cfb3368ac"
       }
     },
     "sonoff-s26": {

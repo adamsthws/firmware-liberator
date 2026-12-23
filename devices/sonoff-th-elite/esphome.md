@@ -9,14 +9,20 @@ memory only.
 
 It shows on its display, and reports, the temperature and humidity of a Sonoff
 THS01 on its socket. It switches the main relay from its button and over the
-network, and the dry contact over the network. The main relay latches: each of
-its two pins is pulsed for half a second, interlocked with the other. Its state
-cannot be read back, so what is shown is what it was last told.
+network, and the dry contact with it, as Sonoff's firmware does. The main relay
+latches: each of its two pins is pulsed for half a second, interlocked with the
+other. Its state cannot be read back, so what is shown is what it was last
+told.
 
 The main relay is off after a first start, and otherwise as last told before a
-power cut, unless you set its power-on state to `On` or `Off`; the dry contact
-is off at every start. Its `Countdown` switches the main relay over after the
-seconds you set.
+power cut, unless you set its power-on state to `On` or `Off`. Its
+`Countdown` switches the main relay over after the seconds you set.
+
+The dry contact follows the main relay however that is switched, and as the
+device starts; `Dry contact` switched by itself goes back at once. Switch
+`Dry contact follows relay` off and `Dry contact` is a switch of its own, off
+at every start
+([more](README.md#the-dry-contact-follows-the-main-relay)).
 
 ## Adopted into Home Assistant
 

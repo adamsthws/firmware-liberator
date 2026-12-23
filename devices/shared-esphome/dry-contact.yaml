@@ -1,0 +1,59 @@
+# A dry contact that follows the device's main relay, as Sonoff's own firmware
+# has it, so that what is wired to it is switched as before a conversion:
+# whatever switches the relay - its button, the network, its countdown, its
+# power-on state at each start - switches the contact with it, and the contact
+# is never switched by itself. A setting, kept over a restart, separates the
+# two; the contact is then a switch of its own, off at each start. A device's
+# config includes this once, naming in vars:
+#
+#   relay      the relay switch's id, one relay.yaml is included for
+#   pin        the contact's pin
+#
+# The contact saves nothing itself: it takes the relay's saved state.
+
+esphome:
+  on_boot:
+    # After the switches (setup_priority::HARDWARE), before the relay is put as
+    # its power-on state says (relay.yaml, 700), which the contact then follows.
+    - priority: 750
+      then:
+        - lambda: |-
+            // Following on a first start, unless the relay has a state saved
+            // already: a device updated from a build in which the two were
+            // apart, whose owner may have wired each to something else, is
+            // left so. relay.yaml gives the relay this same mode.
+            id(dry_contact_follows).set_restore_mode(switch_::SWITCH_RESTORE_DEFAULT_ON);
+            id(${relay}).set_restore_mode(switch_::SWITCH_RESTORE_DEFAULT_OFF);
+            const bool updated = id(${relay}).get_initial_state().has_value();
+            id(dry_contact_follows).control(id(dry_contact_follows).get_initial_state().value_or(!updated));
+
+switch:
+  - platform: gpio
+    id: dry_contact
+    name: "Dry contact"
+    pin: ${pin}
+    restore_mode: ALWAYS_OFF
+    # Following, and switched by itself, it goes back to the relay's state at
+    # once: in the same call, so what is wired to it does not notice.
+    on_state:
+      - lambda: |-
+          if (id(dry_contact_follows).state) id(dry_contact).control(id(${relay}).state);
+  - platform: template
+    id: dry_contact_follows
+    name: "Dry contact follows relay"
+    icon: mdi:link-variant
+    entity_category: config
+    optimistic: true
+    restore_mode: DISABLED
+    # Written to flash now, as relay.yaml writes the relay's state. Switched
+    # on, the contact goes to the relay's state at once.
+    on_turn_on:
+      - lambda: |-
+          global_preferences->sync();
+          id(dry_contact).control(id(${relay}).state);
+    on_turn_off:
+      - lambda: global_preferences->sync();
+  - id: !extend ${relay}
+    on_state:
+      - lambda: |-
+          if (id(dry_contact_follows).state) id(dry_contact).control(x);

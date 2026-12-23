@@ -14,6 +14,7 @@ from typing import Any, Callable, TYPE_CHECKING
 from tools.autoflash import (
     __version__,
     device,
+    dry_contact,
     errors,
     esphome,
     firewall,
@@ -757,5 +758,8 @@ def run_steps(ctx: Context) -> int:
         output.tell(f"The device is running {running}{':' if url else '.'}")
         if url:
             output.show_link(url, "Your device")
+        if firmware == "tasmota":
+            for line in dry_contact.left_apart(ctx):
+                output.tell(line)
     report.invite_report(ctx, time.monotonic() - started - output.waited(), resumed)
     return 0

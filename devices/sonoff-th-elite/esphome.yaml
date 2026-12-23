@@ -60,6 +60,7 @@ packages:
   base: !include ../shared-esphome/base.yaml
   wifi: !include ../shared-esphome/wifi-esp32.yaml
   relay: !include {file: ../shared-esphome/relay.yaml, vars: {relay: relay, name: "Relay", default: "false", countdown: "Countdown"}}
+  dry_contact: !include {file: ../shared-esphome/dry-contact.yaml, vars: {relay: relay, pin: GPIO4}}
 
 # The main relay latches: a pulse on GPIO22 turns it on, a pulse on GPIO19
 # off, as Sonoff's firmware pulses them (devices/sonoff-th-elite/README.md).
@@ -98,11 +99,6 @@ switch:
     turn_off_action:
       - switch.turn_on: relay_off_pin
       - output.turn_off: relay_led
-  - platform: gpio
-    id: dry_contact
-    name: "Dry contact"
-    pin: GPIO4
-    restore_mode: ALWAYS_OFF
   # Powers the sensor on the RJ9 socket.
   - platform: gpio
     id: sensor_power

@@ -28,10 +28,12 @@ for every device the tool converts, so a new one has it by being added.
         (tools/espressif/emulator/esp8266/check.py). On the firmware each
         way ends on, the device's button and wall switches are pressed, each
         to switch its relay (Device.inputs_problem), a fan set to each
-        of its speeds (Device.fan_problem), and a radio chip on its serial
-        line told to learn a code (Device.radio_problem). An ESP8266 device not
-        ready yet is checked too, asked for by its key (CHECKED), though list
-        leaves it out until it is ready.
+        of its speeds (Device.fan_problem), a radio chip on its serial
+        line told to learn a code (Device.radio_problem), and a dry contact
+        seen to follow its relay until it is separated
+        (ContactDevice.problem). A device not ready yet is checked too where
+        it has a check, asked for by its key (CHECKED), though list leaves it
+        out until it is ready.
     .venv/bin/python -I tools/repo/emulator_check.py DEVICE --motor [COPY] [--instances N,M]
         the same for a device with a motor mode, from its test copy set up to
         drive a motor (public_dump.MOTOR_COPIES: calibrated, its travel timed,
@@ -59,6 +61,7 @@ import argparse
 import dataclasses
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -73,7 +76,7 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from tools.autoflash import kinds, motor as motor_setup, tasmota_rules  # noqa: E402
+from tools.autoflash import dry_contact, kinds, motor as motor_setup, tasmota_rules  # noqa: E402
 from tools.espressif import layouts  # noqa: E402
 from tools.repo import cpu_load, emulator_buttons, emulator_cap, emulator_stats  # noqa: E402
 
@@ -272,6 +275,12 @@ def check_public_dump(kind: kinds.Kind, instances: list[int], motor: str = "") -
                           f"{problem or 'each press and each change switched its relay'}", flush=True)
                 if problem not in (None, NO_INPUTS):
                     return 1
+                if kind.contact_follows:
+                    problem = contact_problem(kind, instance, firmware, folder / f"{instance}-{firmware}-contact.log")
+                    print(f"{'FAIL' if problem else 'PASS'}  {kind.key} on {firmware} has its dry contact follow its "
+                          f"relay: {problem or CONTACT_DONE}", flush=True)
+                    if problem:
+                        return 1
             if motor:
                 # Where another firmware follows, this one is then set to
                 # moved_setup and kept so, for the next to carry across from
@@ -374,9 +383,10 @@ def espressif_inputs_problem(kind: kinds.Kind, instance: int, firmware: str) -> 
     """What is wrong with how `kind`, on `firmware` in Espressif emulator
     `instance`, left running by its run, follows its button and wall switches
     (Device.inputs_problem); None if nothing, NO_INPUTS for a device with
-    neither. The emulator is stopped after."""
+    neither. The emulator is stopped after, but where nothing is wrong and
+    the device has a dry contact to look at next (contact_problem)."""
     from tools.espressif.emulator import board, fault_suite
-    container = fault_suite.name(instance)
+    container, kept = fault_suite.name(instance), False
     try:
         pins = board.inputs(kind)
         if not any(pins.values()):
@@ -384,7 +394,46 @@ def espressif_inputs_problem(kind: kinds.Kind, instance: int, firmware: str) -> 
         device = Device(f"127.0.0.1:{8080 + instance}", firmware)
         if not device.answers():
             return "the device did not answer after its run"
-        return device.inputs_problem(board.buttons(container), pins)
+        problem = device.inputs_problem(board.buttons(container), pins)
+        kept = kind.contact_follows and problem is None
+        return problem
+    finally:
+        if not kept:
+            subprocess.run(["docker", "stop", container], capture_output=True, check=False)
+
+
+# What contact_problem finds right, as the check's line says it.
+CONTACT_DONE = ("by its button, over the network and after each power cut, and back to it after a double press or "
+                "switched by itself; and not once separated, nor after a power cut then; each seen on its pins")
+
+
+def contact_problem(kind: kinds.Kind, instance: int, firmware: str, log: Path) -> str | None:
+    """What is wrong with how `kind`'s dry contact, on `firmware` in Espressif
+    emulator `instance`, left running, follows its relay
+    (ContactDevice.problem); None if nothing. What it saw is in `log`. The
+    emulator is stopped after."""
+    from tools.espressif.emulator import board, fault_suite
+    container = fault_suite.name(instance)
+    try:
+        with open(log, "w", encoding="utf-8") as out:
+            began = time.monotonic()
+
+            def note(text: str) -> None:
+                out.write(f"{time.monotonic() - began:7.1f} s  {text}\n")
+                out.flush()
+            device = ContactDevice(f"127.0.0.1:{8080 + instance}", firmware, note, board.relay_pins(kind),
+                                   lambda: board.outputs(container))
+            button = board.inputs(kind)["buttons"][0]
+            # In one docker exec: with one for each change the two presses
+            # come too far apart to be a double press.
+            held = f"echo {button} > {board.RUN}/{emulator_buttons.FILE}; sleep {DOUBLE_PRESS}; " \
+                   f": > {board.RUN}/{emulator_buttons.FILE}"
+            return device.problem(
+                lambda: device.press(board.buttons(container), button),
+                lambda: subprocess.run(["docker", "exec", container, "sh", "-c",
+                                        f"{held}; sleep {DOUBLE_PRESS}; {held}"], capture_output=True, check=False),
+                lambda: subprocess.run(["docker", "exec", container, fault_suite.DEVICE_CMD, "restart"],
+                                       capture_output=True, check=False))
     finally:
         subprocess.run(["docker", "stop", container], capture_output=True, check=False)
 
@@ -814,6 +863,193 @@ class SonoffDevice(Device):
         except (OSError, ValueError, KeyError, TypeError):
             return None
         return state == "on" if state in ("on", "off") else None
+
+
+# How many times ContactDevice presses a button whose press switched nothing,
+# or whose double press was not taken as one.
+PRESSES = 3
+# How long each press of a double press is held, and let go before the second
+# (s): Tasmota's two within its DOUBLE_CLICK_WINDOW, 500 ms.
+DOUBLE_PRESS = 0.2
+
+
+class ContactDevice(Device):
+    """A device on Tasmota or ESPHome whose relay 2 is a dry contact that
+    follows relay 1 (kinds.Kind.contact_follows): switched through its page,
+    its pins read by `outputs` (board.outputs), `pins` saying which is which
+    (board.relay_pins)."""
+
+    # What the device's own page calls each, on ESPHome and on Tasmota; what
+    # has the contact follow is a rule there, found by its text.
+    NAMES = {"relay": ("Relay", "Power1"), "contact": ("Dry contact", "Power2"),
+             "following": ("Dry contact follows relay", "")}
+
+    def __init__(self, address: str, firmware: str, note, pins: dict[str, int],
+                 outputs: Callable[[], list[int]]) -> None:
+        super().__init__(address, firmware, note)
+        self.outputs = outputs
+        self.contact = next(pin for number, pin in pins.items() if number not in ("1", "on", "off"))
+        self.relay_pin, self.coils = pins.get("1"), (pins["on"], pins["off"]) if "on" in pins else ()
+
+    def switch(self, what: str, on: bool) -> None:
+        """`what` (NAMES) switched on or off over the network."""
+        self.note(f"{what} asked {'on' if on else 'off'}")
+        esphome, tasmota = self.NAMES[what]
+        if self.firmware == "esphome":
+            self.get(f"/switch/{urllib.parse.quote(esphome)}/turn_{'on' if on else 'off'}", post=True)
+        elif tasmota:
+            self.tasmota(f"{tasmota} {'ON' if on else 'OFF'}")
+        else:
+            rules = {name: self.tasmota(name).get(name) for name in tasmota_rules.RULE_SETS}
+            for name in tasmota_rules.owned(dry_contact.RULE_FEATURE, rules):
+                self.tasmota(f"{name} {int(on)}")
+
+    def wrong(self, relay: bool, contact: bool) -> str | None:
+        """What is not as it should be now: the relay as the firmware says it
+        and, where it has a pin of its own, on it; the contact on its pin; and
+        a latching relay's two coils never both on since the start."""
+        history = self.outputs()
+        if not history:
+            return "the pins could not be read"
+        if self.coils and any(all(pins >> coil & 1 for coil in self.coils) for pins in history):
+            return "both of the latching relay's coils were on together"
+        state = {True: "on", False: "off", None: "not read"}
+        said, pin = self.relay(1), None if self.relay_pin is None else bool(history[-1] >> self.relay_pin & 1)
+        found = bool(history[-1] >> self.contact & 1)
+        self.note(f"relay {state[said]}{'' if pin is None else f' (GPIO{self.relay_pin} {state[pin]})'}, "
+                  f"contact GPIO{self.contact} {state[found]}; pins {', '.join(f'{pins:#x}' for pins in history[-4:])}")
+        if said is relay and pin in (None, relay) and found is contact:
+            return None
+        return f"the relay {state[said]}{'' if pin is None else f' (its pin {state[pin]})'} and the contact " \
+               f"{state[found]}, not {state[relay]} and {state[contact]}"
+
+    def become(self, what: str, relay: bool, contact: bool, within: float = SHOWS_WITHIN) -> str | None:
+        """What is wrong `within` seconds after `what`, and still so
+        PUSH_SETTLES later: a contact to stay as it was is given as long to
+        move as one to follow."""
+        started = time.monotonic()
+        while (found := self.wrong(relay, contact)) and time.monotonic() - started < within:
+            time.sleep(LOOK_EVERY)
+        if not found:
+            time.sleep(PUSH_SETTLES)
+            found = self.wrong(relay, contact)
+        return found and f"{what}: {found}"
+
+    def double_presses(self) -> set[str]:
+        """The lines of Tasmota's log, as its console page holds it, that say
+        it took two presses for one double press: each with its time."""
+        log = self.get("/cs?c2=0")
+        return set(re.findall(r"[\d:.]+ BTN: Button1 multi-press 2\b", log)) if isinstance(log, str) else set()
+
+    def pressed_twice(self, press_twice: Callable[[], object]) -> str | None:
+        """The button pressed twice, on Tasmota again until it says it was a
+        double press; what is wrong where it never did. ESPHome has none:
+        there each press switches the relay."""
+        for _ in range(PRESSES):
+            before = self.double_presses() if self.firmware == "tasmota" else set()
+            self.note("its button pressed twice")
+            press_twice()
+            time.sleep(BETWEEN_PRESSES)
+            if self.firmware != "tasmota" or self.double_presses() - before:
+                return None
+            self.note(f"not taken as a double press{self.tasmota_load()}")
+        return f"its button pressed twice was never a double press{self.tasmota_load()}"
+
+    def problem(self, press: Callable[[], None], press_twice: Callable[[], object],
+                power_cut: Callable[[], object]) -> str | None:
+        """What is wrong with how the contact follows the relay; None if
+        nothing. Following: by the button, over the network, and after a
+        power cut with the relay on and with it off, the two left apart first
+        where the firmware lets them be (Tasmota), so that only following
+        puts it right; and the contact back as the relay is after a double
+        press, which on Tasmota toggles it, and switched by itself. Then
+        separated: the relay leaves it, and it the relay, a power cut keeps
+        them separated and the contact starts as the firmware has it; then
+        following again."""
+        def cut(what: str, relay: bool, contact: bool) -> str | None:
+            # What was just switched is saved within a second (SaveData 1).
+            time.sleep(BETWEEN_PRESSES)
+            self.note("a power cut")
+            power_cut()
+            time.sleep(TASMOTA_BACKLOG)
+            if not self.answers():
+                return f"{what}: the device did not answer"
+            return self.become(what, relay, contact, BACK_WITHIN)
+
+        def pressed(on: bool) -> None:
+            # Again where Tasmota missed it (HELD): inputs_problem judges its
+            # button, this what the contact does once the relay has switched.
+            for _ in range(PRESSES):
+                self.note("its button pressed")
+                press()
+                if self.relay_becomes(1, on) is on:
+                    return
+                self.note(f"the relay did not switch{self.tasmota_load()}")
+
+        on = self.relay_becomes(1)
+        if on is None:
+            return "the relay could not be read"
+        if self.firmware == "tasmota":
+            self.tasmota("WebLog 3")   # its button's lines, on its console page (double_presses)
+        found = self.become("after the run", on, on)
+        for _ in range(2):
+            if found:
+                return found
+            on = not on
+            pressed(on)
+            found = self.become("its button pressed", on, on)
+            time.sleep(BETWEEN_PRESSES)
+        for wanted in (not on, on):
+            if found:
+                return found
+            self.switch("relay", wanted)
+            found = self.become("the relay switched over the network", wanted, wanted)
+        for on in (True, False):
+            if found:
+                return found
+            self.switch("relay", on)
+            found = self.become("the relay switched over the network", on, on)
+            for asked in (not on, on):
+                self.switch("contact", asked)
+                found = found or self.become("the contact switched by itself", on, on)
+            found = found or self.pressed_twice(press_twice)
+            if found:
+                return found
+            # As it was, unless one press of the two was missed, and the other
+            # switched it over: the contact must be as it is either way.
+            on = bool(self.relay_becomes(1))
+            found = self.become("its button pressed twice", on, on)
+            self.switch("following", False)
+            self.switch("contact", not on)
+            self.switch("following", True)
+            found = found or cut("after a power cut", on, on)
+        if not found:
+            # Off, whichever way a double press missed left it.
+            self.switch("relay", False)
+            found = self.become("the relay switched over the network", False, False)
+        if found:
+            return found
+        self.switch("following", False)
+        self.switch("relay", True)
+        found = self.become("separated, the relay switched", True, False)
+        if found:
+            return found
+        self.switch("contact", True)
+        self.switch("relay", False)
+        found = self.become("separated, the relay switched off", False, True) \
+            or cut("separated, after a power cut", False, self.firmware == "tasmota")
+        if found:
+            return found
+        self.switch("contact", False)
+        pressed(True)
+        found = self.become("separated, after a power cut its button pressed", True, False)
+        if found:
+            return found
+        self.switch("following", True)
+        for on in (False, True):
+            self.switch("relay", on)
+            found = found or self.become("following again, the relay switched", on, on)
+        return found
 
 
 class MotorDevice(Device):
@@ -1278,11 +1514,13 @@ def check_esp8266(kind: kinds.Kind, numbers: list[str]) -> int:
 
 
 # The devices a check can be asked for: every one the tool converts, and those
-# not ready yet of the ESP8266, whose routes are built and proven in the
-# emulator first (tools/autoflash/routes/esp8266/__init__.py), and of Beken,
+# not ready yet whose routes are built and proven in the emulator first: the
+# ESP8266's (tools/autoflash/routes/esp8266/__init__.py), an Espressif device
+# with a dry contact, which its firmware is seen to switch, and the Beken ones,
 # read out and turned down (the Beken fault_suite.READ_OUT_WAYS). Those are run
 # by hand: list, which CI's jobs come from, has only the ready ones.
-CHECKED = kinds.READY + tuple(kind for kind in kinds.NOT_READY_YET if kind.family in ("esp8266", "beken"))
+CHECKED = kinds.READY + tuple(kind for kind in kinds.NOT_READY_YET
+                              if kind.family in ("esp8266", "beken") or kind.contact_follows)
 # The emulators a device's check runs side by side: one for each way.
 SIDE_BY_SIDE = len(ESPRESSIF_WAYS)
 
@@ -1298,6 +1536,8 @@ def check_device(kind: kinds.Kind, instances: list[int] | None, motor: str = "")
         return check_beken(kind, numbers)
     if kind.family == "esp8266":
         return check_esp8266(kind, numbers)
+    if not kind.ready:   # which the tool turns down, in the emulator too, unless told
+        os.environ["AUTOFLASH_NOT_READY_YET"] = "1"
     claimed = emulator_cap.chosen("espressif", instances, SIDE_BY_SIDE, chip=kind.chip)
     return check_public_dump(kind, claimed, motor)
 

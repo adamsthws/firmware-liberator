@@ -14,10 +14,14 @@ leave on is wired to it, read
 it or read it out.
 
 **In the emulator:** it converts, from a public dump of a stock one, to Tasmota
-and to ESPHome and back to Sonoff's firmware. The emulator has none of its
+and to ESPHome and back to Sonoff's firmware. On each, the dry contact's pin
+follows the main relay until you separate them, and goes back to it when it is
+switched by itself or the button is pressed twice
+([how](#the-dry-contact-follows-the-main-relay)). The emulator has none of its
 hardware, so its wiring below is what its sources say, not what was seen.
 
-**Worth checking:** whether the relay, display, sensor, button and LEDs work,
+**Worth checking:** whether the relay, dry contact, display, sensor, button and
+LEDs work,
 and whether a run leaving Tasmota came through its temporary layout table.
 
 ## The device
@@ -62,9 +66,16 @@ on every switch, with no pin read to tell them apart:
 The pulse ends on a one-shot timer, `timerFor20ASw`: of 30 FreeRTOS ticks in
 1.0.2, 75 in 1.3.0. At start-up the firmware does the same from the state it
 kept. Each board has
-only its own relay fitted, so the other's pins drive nothing. GPIO4, the dry
-contact here, follows the main relay in Sonoff's firmware; this project's
-Tasmota and ESPHome switch it on its own, as their sources do.
+only its own relay fitted, so the other's pins drive nothing.
+
+GPIO4, the dry contact, is on whenever the main relay is on and off whenever it
+is off. The firmware sets it in the same few instructions, and nowhere else:
+of the calls of its two pin functions, those for GPIO4 are in the relay's
+switch and in the start-up alone (1.0.2 and 1.3.0, read on 23 December 2026),
+so it is never switched by itself. The published template and ESPHome page make
+it a relay of its own; this project has it
+[follow the main relay](#the-dry-contact-follows-the-main-relay), as Sonoff's
+firmware does.
 
 This was read in the code of the public dump's 1.0.2 and of eWeLink's 1.3.0
 update (`public_copies.py`'s file): the relay's switch, which sets each pin
@@ -97,6 +108,66 @@ device. So the firmware on the device runs it. This was read in the names the
 firmware holds (23 December 2026), not seen at work, and Sonoff's page does
 not say whether auto mode goes on without Wi-Fi.
 
+## The dry contact follows the main relay
+
+On Tasmota and on this project's ESPHome the dry contact is switched with the
+main relay, as on Sonoff's firmware
+([how this is known](#which-relay-sonoffs-firmware-drives)), so what is wired
+to it is switched after a conversion as before it: by the button, over the
+network, by a countdown, and as the device starts after a power cut. What is
+wired to its NC and COM terminals is on while the main relay is off.
+
+It still shows a switch of its own, `Power2` on Tasmota and `Dry contact` on
+ESPHome. Switched there while it follows, it goes back to the main relay's
+state: at once on ESPHome, and on Tasmota within a tenth of a second.
+
+**Pressing the button twice** no longer switches auto mode, which stops with
+Sonoff's firmware ([more](#auto-mode-stops-with-sonoffs-firmware)):
+
+- **On Tasmota**, a double press leaves the main relay as it is and switches
+  the dry contact over and back, for less than a tenth of a second: Tasmota's
+  button toggles the second relay on a double press, and the rule puts it back.
+  In the emulator it was over for about 50 ms each time, and for about 10 ms
+  on the TH Elite 16A. If what is on the contact must not see even that, do
+  not press the button twice.
+- **On ESPHome** each press switches the main relay, so two switch it, and the
+  contact with it, over and back.
+
+To separate the two, so that each is switched only by itself:
+
+- **On Tasmota**, type `Rule1 0` in its console. The tool puts a rule there
+  that has the contact follow; `Rule1` shows it, and `Rule1 1` switches it on
+  again, from the next time either is switched. Separated, the contact is
+  switched by `Power2` and by a double press of the button, stays as it was
+  last switched, and comes back so after a power cut, unless you set
+  `PowerOnState` otherwise. Put a rule of your own in `Rule2` or `Rule3`:
+  written to `Rule1`, it takes this one's place.
+- **On ESPHome**, switch `Dry contact follows relay` off, in Home Assistant or
+  on the device's page. Separated, the contact is switched by `Dry contact`
+  alone, and is off after every restart. Switched on again, it goes to the main
+  relay's state at once.
+
+If `Rule1` held a rule of yours when the tool gave it, it is in the first of
+`Rule2` and `Rule3` that was empty: type that one's name instead. If all three
+held rules of yours, it gave none, and said so at the end of the run.
+
+Your choice is kept over a restart, but not carried across when you take the
+device from one of the two firmwares to the other: look at it there before you
+connect what is on the contact.
+
+**If you converted yours before 4.0.0**, its two outputs are apart, as they
+were in earlier releases, and stay so: neither running the tool again nor an
+update of Tasmota or ESPHome ties them together. To have the contact follow,
+switch `Dry contact follows relay` on in the updated ESPHome or, on a Tasmota
+whose `Rule1` is empty, type this in its console (or with `Rule2` or `Rule3`,
+if that is the empty one, in both places). The same joins them on a Tasmota
+that lost its template and was given it back by a later run, which writes no
+rule and says at its end that the two are apart:
+
+```
+Backlog Rule1 ON Power1#Boot DO Power2 %value% ENDON ON Power1#State DO Power2 %value% ENDON ON Power2#State DO Power2 %power1% ENDON; Rule1 1
+```
+
 ## Auto mode stops with Sonoff's firmware
 
 In eWeLink's auto mode the device switches as the temperature or humidity
@@ -109,33 +180,35 @@ however hot or cold it gets:
 - **The main relay stays as it was last switched**, on or off. It is a
   latching one, so it should hold its position with no power too (inferred
   from its kind, not seen).
-- **The dry contact stays as it was last switched too, and no longer follows
-  the main relay**, as it does on Sonoff's firmware. It is a relay of its own,
-  `Power2` on Tasmota and `Dry contact` on ESPHome, and the button switches
-  the main relay alone. What is wired to its NC and COM terminals is on while
-  the dry contact is off.
+- **The dry contact stays with it**: it follows the main relay, as on Sonoff's
+  firmware, until you separate the two
+  ([how](#the-dry-contact-follows-the-main-relay)). What is wired to its NC and
+  COM terminals is on while the main relay is off.
 
 What to do:
 
 - **Before you convert it**, disconnect a heater, a cooler or anything else it
   must not leave on, from the main relay and from the dry contact, and note
   your limits. During the run nothing follows the temperature, and at its end
-  the tool switches the main relay over and back, to check it
+  the tool switches the main relay over and back, to check it, and the dry
+  contact moves with it
   ([when](../../docs/what-happens.md#at-the-end)).
 - **After it**, set up your own rule, in Home Assistant or in Tasmota's own
-  rules, for the relay your load is on, and see it work before you connect the
-  load again. Tasmota reads no sensor until you give GPIO25 yours, on its web
-  page under Configuration, then Module.
+  rules, for the main relay, which the dry contact follows, and see it work
+  before you connect the load again. Tasmota reads no sensor until you give
+  GPIO25 yours, on its web page under Configuration, then Module.
 - **When Home Assistant or your Wi-Fi is down**, a rule in Home Assistant does
-  nothing, and each relay stays as it is, on or off.
+  nothing, and the main relay and the dry contact stay as they are, on or off.
 - **After a power cut**, the main relay comes back as it was last switched, so
   a heater that was on comes on again
   ([more](../../docs/what-happens.md#after-a-power-cut)). To have it come back
   off, type `PowerOnState 0` in Tasmota's console, or set
   `Relay power-on state` to `Off` on ESPHome. A latching relay that was on
   may still be on until the firmware has started and switched it off
-  (inferred). The dry contact comes back as Tasmota is set, as the main relay
-  does; on ESPHome it is always off after a restart.
+  (inferred). The dry contact comes back as the main relay does, on both
+  firmwares. Separated from it, it comes back as it was last switched on
+  Tasmota, unless you set `PowerOnState` otherwise, and on ESPHome it is off
+  after every restart.
 - **For a heater**, do not count on any such rule alone: keep a thermostat or
   a cut-out of its own on it.
 - **Before a readout**, disconnect the load too: nothing follows the

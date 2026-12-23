@@ -12,6 +12,7 @@ a device added later gets all of it by including the same files.
 | [`wifi-esp32.yaml`](wifi-esp32.yaml) | The network to start on, from the placeholders the conversion tool writes into the image | by every Espressif device |
 | [`wifi-bk72xx.yaml`](wifi-bk72xx.yaml) | The network to start on, from the stock firmware's store, read with [`ef40.h`](ef40.h) | by every Beken device |
 | [`relay.yaml`](relay.yaml) | A relay's power-on state (`Off`, `On`, `Last state`), its state written to flash as it switches, and its countdown | once for each relay |
+| [`dry-contact.yaml`](dry-contact.yaml) | A dry contact that follows the relay, as Sonoff's firmware has it, and the setting that separates them | once by each device whose contact Sonoff's firmware switches with its relay (`contact_follows` in `tools/autoflash/kinds.py`) |
 | [`fan.yaml`](fan.yaml) | A fan's power-on state, as a relay's (`On` at the speed it last ran at, full speed if it never ran), what it was written to flash as it changes, and its countdown | once for each fan |
 | [`meter-report.yaml`](meter-report.yaml) | How often a meter's readings are sent: substitutions for its voltage, current and power and for the files below, which the owner's own config can set, and when a relay of the device last switched (`meter_switched_at`), after which every reading is sent for 12 s | once by each device with a meter |
 | [`energy-totals.yaml`](energy-totals.yaml) | A meter's daily, monthly, yearly and total energy, kept through restarts and updates | once for each meter channel |

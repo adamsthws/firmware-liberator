@@ -38,6 +38,7 @@ SHARED_ONLY = {
     "wifi-bk72xx.yaml": (r'ef40_read\("wifi-', r"struct Ef40"),
     "relay.yaml": (r"power-on state", r"restore_mode: RESTORE_", r"name: \"?Countdown"),
     "fan.yaml": (r"restore_mode: NO_RESTORE", r"_saved\)\.state"),
+    "dry-contact.yaml": (r'name: "Dry contact', r"id: dry_contact"),
     "energy-totals.yaml": (r'name: "(Daily|Monthly|Yearly|Total) energy', r"energy_\w+_wh\) \+=", r'name: "Energy'),
     "power-reading.yaml": (r"id: power_reading",),
     "overload.yaml": (r'name: "Overload', r"overload_threshold"),
@@ -158,6 +159,42 @@ class SharedTests(unittest.TestCase):
         for shared, patterns in SHARED_ONLY.items():
             with self.subTest(shared=shared):
                 self.assertRegex((SHARED / shared).read_text(encoding="utf-8"), re.compile(patterns[0], re.M))
+
+
+class DryContactTests(unittest.TestCase):
+    INCLUDE = re.compile(r"^  dry_contact: !include \{file: \.\./shared-esphome/dry-contact\.yaml, "
+                         r"vars: \{relay: relay, pin: GPIO(\d+)\}\}$", re.M)
+
+    def test_each_kind_whose_contact_follows_includes_it_on_its_templates_pin_and_no_other_does(self):
+        from tools.espressif.emulator import board
+        for device, config in configs().items():
+            kind = kinds.find(device)
+            with self.subTest(device=device):
+                found = self.INCLUDE.findall(config)
+                self.assertEqual(len(found), int(kind.contact_follows))
+                if found:
+                    self.assertIn(int(found[0]), board.relay_pins(kind).values())
+
+    def test_a_device_updated_from_a_build_with_the_two_apart_stays_apart(self):
+        # Its relay has a state saved and the setting none; a first start has
+        # neither, and follows. Its owner may have a heater on each output.
+        # Held by the lines' text alone, which no check runs: the emulator
+        # check's devices are all converted afresh.
+        shared = (SHARED / "dry-contact.yaml").read_text(encoding="utf-8")
+        self.assertIn("const bool updated = id(${relay}).get_initial_state().has_value();\n", shared)
+        self.assertIn("id(dry_contact_follows).control(id(dry_contact_follows).get_initial_state().value_or(!updated));\n",
+                      shared)
+        self.assertEqual(shared.count("id(dry_contact_follows).control("), 1)
+
+    def test_the_contact_switched_by_itself_goes_back_to_the_relay_only_while_it_follows(self):
+        back = "if (id(dry_contact_follows).state) id(dry_contact).control(id(${relay}).state);\n"
+        contact = item((SHARED / "dry-contact.yaml").read_text(encoding="utf-8"), "dry_contact")
+        self.assertIn(f"    on_state:\n      - lambda: |-\n          {back}", contact)
+
+    def test_the_contact_follows_before_the_relay_is_put_as_its_power_on_state_says(self):
+        def priority(name):
+            return int(re.search(r"- priority: (\d+)", (SHARED / name).read_text(encoding="utf-8")).group(1))
+        self.assertGreater(priority("dry-contact.yaml"), priority("relay.yaml"))
 
 
 class RelayTests(unittest.TestCase):

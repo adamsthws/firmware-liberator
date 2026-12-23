@@ -356,7 +356,9 @@ ESPHome, or eWeLink for Sonoff's own. On a device with a power meter, the meter
 is read after each switch, and read again for a few seconds more while its
 reading has not caught up with the switch: some meters report the state
 before it for a while. Whatever is plugged in is switched for a few
-seconds, and the device ends as it started.
+seconds, and the device ends as it started. On a TH Elite the dry contact
+follows the main relay, so what is wired to it is switched too
+([more](../devices/sonoff-th-elite/README.md#the-dry-contact-follows-the-main-relay)).
 
 A Dual R3 that drives a motor is not switched: over and back, the motor
 would run one way, then the other. Its Relay line says `Motor mode` instead,
@@ -422,6 +424,10 @@ instead, as Sonoff's own firmware does:
   the last state.
 - **OpenBeken**: `SetStartValue <channel> 0` (off) or `1` (on), for each relay;
   `-1` is the last state.
+
+A TH Elite's dry contact comes back as its main relay does, unless you have
+separated the two
+([how](../devices/sonoff-th-elite/README.md#the-dry-contact-follows-the-main-relay)).
 
 A Dual R3 that drives a motor comes back with both outputs off, on
 either firmware, whatever they were before

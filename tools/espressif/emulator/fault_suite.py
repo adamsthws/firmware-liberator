@@ -5124,6 +5124,8 @@ OFF_THE_PATH = {
                             "does not run",
     "tasmota_options": "settings F4 gives after the template, with push_button_switches' modes, by the same "
                        "commands (give_kind_settings): no ESP32 kind has any, and this suite runs no other",
+    "contact_follows": "a rule F4 gives after the template, by commands seen taken and given again where not "
+                       "(dry_contact.set_up_tasmota), which emulator_check.ContactDevice sees followed",
     "fan_speeds": "the emulator's check alone (emulator_check.Device.fan_problem)",
     "serial_radio": "the emulator's check alone (emulator_check.Device.radio_problem)",
     "esphome_saved_entities": "the room an ESP8266 kind's Sonoff identity has in ESPHome's preferences "

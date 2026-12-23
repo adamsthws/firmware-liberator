@@ -1293,6 +1293,162 @@ class RadioCheckTests(unittest.TestCase):
         self.assertFalse([kind.key for kind in kinds.EVERY if kind.family == "espressif" and kind.serial_radio])
 
 
+class FollowedContact:
+    """A TH Elite 16A on `firmware`, its relay on GPIO21 and its contact on
+    GPIO4 as the tool leaves them, but for `fault`: "apart", the contact never
+    follows; "start", not at a start; "stuck", a setting that separates
+    nothing; "forgets", separated only until a power cut; "coils", a latching
+    relay's two coils driven together; "alone", the contact switched by itself
+    stays so, by a double press of Tasmota's button too; "single", a double
+    press Tasmota takes for two; "lost", a separated contact that starts the
+    other way from how its firmware has it."""
+
+    def __init__(self, firmware, fault=""):
+        self.firmware, self.fault = firmware, fault
+        self.on, self.contact, self.following = False, False, True
+        self.device = check.ContactDevice("127.0.0.1:8081", firmware, lambda text: None,
+                                          {"off": 19, "on": 22, "3": 4} if fault == "coils" else {"1": 21, "2": 4},
+                                          self.outputs)
+        self.device.relay = lambda n: self.on
+        self.device.answers = lambda within=None: True
+        self.device.switch = self.switch
+        self.device.tasmota, self.doubles = lambda command: {}, 0
+        self.device.get = lambda path: "".join(f"00:00:0{n}.000 BTN: Button1 multi-press 2\n"
+                                               for n in range(self.doubles))
+
+    def outputs(self):
+        coils = 1 << 19 | 1 << 22 if self.fault == "coils" else 0
+        return [coils, self.on << 21 | self.contact << 4]
+
+    def follow(self):
+        if self.following and self.fault != "apart":
+            self.contact = self.on
+
+    def switch(self, what, on):
+        if what == "contact":
+            self.contact = on
+            self.follow_back()
+        elif what == "following":
+            self.following = on or self.fault == "stuck"
+            if self.firmware == "esphome":
+                self.follow()
+        elif on != self.on:
+            self.press() if what == "relay" else None
+
+    def follow_back(self):
+        if self.fault != "alone":
+            self.follow()
+
+    def press(self):
+        self.on = not self.on
+        self.follow()
+
+    def press_twice(self):
+        if self.firmware == "esphome" or self.fault == "single":
+            self.press()
+            self.press()
+        else:
+            self.doubles += 1
+            self.contact = not self.contact
+            self.follow_back()
+
+    def power_cut(self):
+        if self.fault == "forgets":
+            self.following = True
+        if self.firmware == "esphome":
+            self.contact = False
+        if self.fault == "lost" and not self.following:
+            self.contact = not self.contact
+        if self.fault != "start":
+            self.follow()
+
+    def problem(self):
+        clock = iter(range(0, 1000000))
+        with mock.patch.object(check.time, "sleep"), mock.patch.object(check.time, "monotonic", lambda: next(clock)):
+            return self.device.problem(self.press, self.press_twice, self.power_cut)
+
+
+class ContactCheckTests(unittest.TestCase):
+    """A dry contact followed on its pins, through its firmware's own page."""
+
+    def test_one_that_follows_until_separated_passes(self):
+        for firmware in ("tasmota", "esphome"):
+            with self.subTest(firmware):
+                self.assertIsNone(FollowedContact(firmware).problem())
+
+    def test_each_way_it_can_fail_does(self):
+        for fault, said in (("apart", "its button pressed: the relay on (its pin on) and the contact off, not on and on"),
+                            ("start", "after a power cut: "),
+                            ("stuck", "separated, the relay switched: "),
+                            ("alone", "the contact switched by itself: "),
+                            ("lost", "separated, after a power cut: "),
+                            ("coils", "after the run: both of the latching relay's coils were on together")):
+            for firmware in ("tasmota", "esphome"):
+                with self.subTest(fault, firmware=firmware):
+                    self.assertIn(said, FollowedContact(firmware, fault).problem() or "")
+
+        # Tasmota's contact was on before the cut, and the relay off.
+        self.assertIn("separated, after a power cut: ", FollowedContact("tasmota", "forgets").problem())
+        self.assertIn("separated, after a power cut its button pressed: ",
+                      FollowedContact("esphome", "forgets").problem())
+
+    def test_a_double_press_must_be_one_to_tasmota_and_leave_the_contact_as_the_relay(self):
+        self.assertIn("was never a double press", FollowedContact("tasmota", "single").problem())
+        followed = FollowedContact("tasmota")
+        followed.press_twice = lambda: setattr(followed, "doubles", followed.doubles + 1) \
+            or setattr(followed, "contact", not followed.contact)
+        self.assertIn("its button pressed twice: the relay on (its pin on) and the contact off", followed.problem())
+
+    def test_a_double_press_taken_for_one_press_is_pressed_again(self):
+        # The relay on or off before it: one press switches it over, and what
+        # follows must start from the same state all the same.
+        for missed in ([True], [True, False]):
+            with self.subTest(missed=missed):
+                followed = FollowedContact("tasmota")
+                twice = followed.press_twice
+                followed.press_twice = lambda missed=missed, followed=followed, twice=twice: \
+                    followed.press() if missed and missed.pop() else twice()
+                self.assertIsNone(followed.problem())
+                self.assertEqual(missed, [])
+                self.assertGreater(followed.doubles, 1)
+
+    def test_a_press_the_firmware_missed_is_pressed_again(self):
+        followed = FollowedContact("tasmota")
+        missed, press = [True], followed.press
+        followed.press = lambda: missed.pop() if missed else press()
+        self.assertIsNone(followed.problem())
+        self.assertEqual(missed, [])
+
+    def test_each_is_switched_as_its_firmware_names_it(self):
+        esphome = check.ContactDevice("127.0.0.1:8081", "esphome", lambda text: None, {"1": 21, "2": 4}, list)
+        esphome.get = mock.Mock()
+        esphome.switch("following", False)
+        esphome.get.assert_called_once_with("/switch/Dry%20contact%20follows%20relay/turn_off", post=True)
+        shared = (ROOT / "devices/shared-esphome/dry-contact.yaml").read_text(encoding="utf-8")
+        for what in ("contact", "following"):
+            self.assertIn(f'name: "{check.ContactDevice.NAMES[what][0]}"', shared)
+        # On Tasmota its rule, in whichever set it is, and no other.
+        rule = check.tasmota_rules.written(check.dry_contact.RULE_FEATURE, check.dry_contact.FOLLOWS)
+        held, sent = {"Rule1": "ON System#Boot DO Var1 1 ENDON", "Rule2": rule, "Rule3": ""}, []
+        tasmota = check.ContactDevice("127.0.0.1:8081", "tasmota", lambda text: None, {"1": 21, "2": 4}, list)
+        tasmota.tasmota = lambda command: {command: {"State": "ON", "Rules": held[command]}} if command in held \
+            else sent.append(command) or {}
+        tasmota.switch("following", False)
+        tasmota.switch("contact", True)
+        self.assertEqual(sent, ["Rule2 0", "Power2 ON"])
+
+    def test_a_kind_with_one_can_be_checked_before_it_is_ready_and_is_told_to_the_tool(self):
+        kind = kinds.SONOFF_TH_ELITE_16A
+        self.assertFalse(kind.ready)
+        with mock.patch.dict(os.environ), mock.patch.object(check, "missing_packages", return_value=None), \
+                mock.patch.object(check, "check_public_dump", return_value=0) as ran, redirect_stdout(io.StringIO()):
+            os.environ.pop("AUTOFLASH_NOT_READY_YET", None)
+            self.assertEqual(check.main([kind.key]), 0)
+            self.assertEqual(os.environ["AUTOFLASH_NOT_READY_YET"], "1")
+        self.assertIs(ran.call_args.args[0], kind)
+        self.assertNotIn(kind.key, keys(None))
+
+
 class PublicDumpInputsTests(unittest.TestCase):
     """A public dump's check presses the inputs of the firmware each way ends on."""
 

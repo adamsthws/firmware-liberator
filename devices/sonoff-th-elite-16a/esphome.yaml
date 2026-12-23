@@ -59,6 +59,7 @@ packages:
   base: !include ../shared-esphome/base.yaml
   wifi: !include ../shared-esphome/wifi-esp32.yaml
   relay: !include {file: ../shared-esphome/relay.yaml, vars: {relay: relay, name: "Relay", default: "false", countdown: "Countdown"}}
+  dry_contact: !include {file: ../shared-esphome/dry-contact.yaml, vars: {relay: relay, pin: GPIO4}}
 
 switch:
   - id: relay
@@ -69,11 +70,6 @@ switch:
       - output.turn_on: relay_led
     on_turn_off:
       - output.turn_off: relay_led
-  - platform: gpio
-    id: dry_contact
-    name: "Dry contact"
-    pin: GPIO4
-    restore_mode: ALWAYS_OFF
   # Powers the sensor on the RJ9 socket.
   - platform: gpio
     id: sensor_power

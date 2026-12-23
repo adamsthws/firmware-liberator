@@ -82,13 +82,17 @@ so it stops whenever that firmware is not running.
   again: whether it comes back by itself is not known.
 - **On Tasmota or this project's ESPHome**, nothing follows the temperature
   until you set up a rule of your own, and your limits are not carried across.
-  The main relay and the dry contact, which no longer follow each other, each
-  stay as last switched. After a power cut the main relay comes back as it was
-  last switched, on if it was on, unless you set otherwise
-  ([how](../../docs/what-happens.md#after-a-power-cut)); the dry contact does
-  too on Tasmota, and is off on ESPHome. Set up your rule before you connect
-  the load. One in Home Assistant does nothing while Home Assistant or your
-  Wi-Fi is down.
+  The main relay stays as last switched, and the dry contact follows it, as on
+  Sonoff's firmware, until you separate the two
+  ([how](../sonoff-th-elite/README.md#the-dry-contact-follows-the-main-relay),
+  as on the TH Elite 20A, and what pressing the button twice does). After a
+  power cut the main relay comes back as it was last switched, on if it was
+  on, unless you set otherwise
+  ([how](../../docs/what-happens.md#after-a-power-cut)), and the dry contact
+  with it. At the end of a conversion the tool switches the main relay over
+  and back, and the dry contact moves with it. Set up your rule before you
+  connect the load. One in Home Assistant does nothing while Home Assistant or
+  your Wi-Fi is down.
 - **For a heater**, do not count on any such rule alone: keep a thermostat or
   a cut-out of its own on it.
 

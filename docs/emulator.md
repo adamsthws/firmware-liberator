@@ -595,6 +595,21 @@ the ESP8266's too; [Beken](../tools/beken/emulator/board.py)). `emulator_check.p
 on every firmware a check ends on: the button toggles the relay, each wall
 switch its own relay each time it changes, and on a Dual R3 in motor mode (`--motor`) wall switch 1 opens and 2 closes,
 each stopping the motor when opened again, and the button starts and stops it.
+On a TH Elite it then follows the dry contact (`ContactDevice.problem`): the
+contact's pin must go with the relay, pressed, switched over the network, and
+after a power cut with the relay on and off, a Tasmota's two left apart before
+each cut so that only following puts them right; and go back to it once the
+contact is switched by itself or the button pressed twice, both presses in one
+`docker exec`, which Tasmota's console must say it took for a double press.
+Then, separated by the firmware's own setting, neither moves the other, and
+after a power cut the contact is off on ESPHome and as it was on Tasmota. The
+pins are the chip's own, each change of those driven high kept by the board,
+since the device started, in its `outputs` file
+(`docker exec autoflash-emu-N cat /run/autoflash-emu/outputs`): seconds, then
+the pins as bits. It looks ten times a second (`RELAY_POLL` in the board), and
+on a device with a latching relay a hundred (`COIL_POLL`), as its coils' pulses
+are some tens of milliseconds. What it saw is in
+`N-FIRMWARE-contact.log` beside the run's.
 On an ESP8266 device with a fan (`Kind.fan_speeds`), Tasmota and ESPHome
 have it set to each speed and off through their pages, each to say that
 speed and drive exactly that speed's relays (`Device.fan_problem`). Only

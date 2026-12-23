@@ -93,9 +93,23 @@ check.
   Sonoff's own firmware and the Tasmota template do. Before, switching it on
   pulsed the pin that turns it off, and the other way round
   ([why](devices/sonoff-th-elite/README.md#which-relay-sonoffs-firmware-drives)).
+- On the TH Elite 20A and 16A, the dry contact now follows the main relay on
+  Tasmota and on this project's ESPHome, as it does on Sonoff's firmware, so
+  what is wired to it is switched after a conversion as before it: by the
+  button, over the network and as the device starts. Switched by itself, it goes
+  back to the main relay's state, as it does within a tenth of a second when
+  you press Tasmota's button twice, which toggles it. Before, it was a relay of
+  its own that nothing switched with the main one. To separate the two, type
+  `Rule1 0` in Tasmota's console, or switch `Dry contact follows relay` off on
+  ESPHome. The tool's end-of-run check, which switches the main relay over and
+  back, now moves the contact too. **A device you have already converted keeps
+  its two outputs apart**, through an update of its firmware and a run of the
+  tool on it: its page says how to have the contact follow. Taken from Tasmota
+  to ESPHome or the other way, it follows there until you separate it
+  ([more](devices/sonoff-th-elite/README.md#the-dry-contact-follows-the-main-relay)).
 - The pages of the TH Elite 20A and 16A now say that Sonoff's auto mode, which
   switches them at the temperature or humidity you set, stops with Sonoff's
-  firmware: on Tasmota or ESPHome each relay stays as it was last switched
+  firmware: on Tasmota or ESPHome the relay stays as it was last switched
   until you set up a rule of your own. If a heater or a cooler is on one, read
   what to do before you convert it or read it out
   ([20A](devices/sonoff-th-elite/README.md#auto-mode-stops-with-sonoffs-firmware),
