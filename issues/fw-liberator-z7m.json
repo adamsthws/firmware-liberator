@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T23:17:48Z",
+  "description": "Sonoff's firmware switches the TH Elites' dry contact (GPIO4) with the main relay; after a conversion it was a relay of its own, so a boiler on it no longer answers to the button or to a rule for the main relay. Maintainer's decision 2026-12-23: it follows by default on both firmwares, so that nothing changes for what is wired to it, with a setting to separate the two. Done when: on both firmwares and both kinds the contact follows the main relay however that is switched (button, network, start-up, after a power cut), shown in the emulator; an existing Rule1 or Rule2 of an owner's is never overwritten; the pages say what happens and how to separate them; the changelog says what changes for a device already converted.",
+  "id": "fw-liberator-z7m",
+  "labels": [
+    "espressif"
+  ],
+  "priority": 1,
+  "status": "open",
+  "title": "TH Elite 20A and 16A: the dry contact follows the main relay on Tasmota and ESPHome, as on Sonoff's firmware",
+  "type": "feature",
+  "updated_at": "2026-12-23T23:17:48Z"
+}
