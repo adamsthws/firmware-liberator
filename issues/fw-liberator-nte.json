@@ -113,6 +113,10 @@
     {
       "text": "FLAKE 2026-12-23 | tests: test_esp8266_helper (class not noted) | test VM, load about 16 beside emulators | mini, before b918b390f (fw-liberator-xq7.14) | timed out in one full run; passed on the next two",
       "timestamp": "2026-12-23T20:31:18Z"
+    },
+    {
+      "text": "FLAKE 2026-12-23 | tests: test_helper_core (class not noted) | test VM, load about 16 beside emulators | mini, before b918b390f (fw-liberator-xq7.14) | timed out in one full run; passed on the next two",
+      "timestamp": "2026-12-23T20:31:18Z"
     }
   ],
   "priority": 3,
