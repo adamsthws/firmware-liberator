@@ -253,11 +253,15 @@
     {
       "text": "2026-12-11: six scenarios moved to NOT_YET in the ESP8266 suite (keyed by id, naming fw-liberator-f41 and fw-liberator-0cj), tip 3048b5ac4 (27 signed); lists 762/611/672/86. Confirmation at the tip: ESP8266 145 run (gate small + every readdress-new, double-*, badimage-once, *parameters* cut): 138 PASS, 7 EXPECTED-BRICK in windows; Espressif gate small (stub) 110 PASS + 1 EXPECTED-BRICK (+1 flake); Beken 74 run: 73 PASS, 1 real failure: esphome\u003eopenbeken:start:safemode-ten failed twice on a machine that received its start by the spread. Cause: saved_starts unpack writes files without the pack's mtimes, and runs.run_directories orders a device's runs by autoflash-state.json's mtime, so left_on_esphome took the wrong latest run (passes on the machine that made the start). A bug of this branch's fast prep. Decision: a small fix round (unpack keeps each member's mtime), then rerun that scenario on a receiving machine and the families' small gates from gathered starts, then land.",
       "timestamp": "2026-12-11T19:22:42Z"
+    },
+    {
+      "text": "2026-12-23: resumed. The mtime fix round stopped on 2026-12-11 at a usage limit, with its edit uncommitted; read and found to be what was asked (unpack restores each file's and folder's time; a test of the runs' order). main unmoved (aabd9ddcf), branch still 3048b5ac4, test machines idle. The same agent finishes the round: fold, unit suite, then the three families' small gates from received starts and the failing Beken scenario. Lands if they pass.",
+      "timestamp": "2026-12-23T19:07:05Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-11T19:22:42Z"
+  "updated_at": "2026-12-23T19:07:05Z"
 }
