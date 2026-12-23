@@ -121,11 +121,15 @@
     {
       "text": "FLAKE 2026-12-23 | tests: espressif.emulator.esp8266.test_esp8266_emu_sh.ComputerTests.test_its_readouts_go_to_the_api_beside_the_device | test VM, load about 5 beside emulators | th16r2 e7fc9e4a6 (fw-liberator-xq7.17) | temp dir ENOTEMPTY as its TemporaryDirectory is removed; third time (own issue filed)",
       "timestamp": "2026-12-23T21:34:50Z"
+    },
+    {
+      "text": "FLAKE 2026-12-23 | scenario: espressif tasmota\u003eesphome:L2:deviceoff-600 (S60, stand-in cloud) | s60vm2 | esp8266-fault-suite 24aefecee (fw-liberator-grh) | EMULATOR-RESTARTED on instance 81, PASS alone on 91; likely a unit suite's docker stop of emulator 81 (test_attended_engine), inferred",
+      "timestamp": "2026-12-23T22:01:25Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-23T21:34:50Z"
+  "updated_at": "2026-12-23T22:01:25Z"
 }
