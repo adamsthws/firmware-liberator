@@ -88,6 +88,7 @@ LOAD = Load()
 BUTTON1 = 32                        # Button1 .. Button8: 32 .. 39
 SWITCH1 = kinds.TASMOTA_SWITCH1    # Switch1 .. Switch8: 160 .. 167
 RELAY1 = 224                        # Relay1 .. Relay8: 224 .. 231
+RELAY_LATCHING = 9312               # Relay_b1, Relay_b2: a latching relay's two coils, off and on
 CSE7766_RX = 3104                   # the chip's TX, a UART RX of the SoC
 CSE7761_TX, CSE7761_RX = 7296, 7328  # CSE7761_RX + 1 is the POWCT's
 # The GPIO each slot of a template is for: an ESP32's and an ESP8266's skip the flash's pins.
@@ -501,6 +502,13 @@ class Qmp:
 
 # --- the board -----------------------------------------------------------------
 
+# Every change of the pins driven high, a line each: seconds (monotonic) and
+# the pins as bits, in hex. Read as often as the relays are (relay_poll), a
+# pulse shorter than that may be missed. Written afresh each time the device
+# starts.
+OUTPUTS = "outputs"
+
+
 def unread(conn: socket.socket) -> int:
     """The bytes sent on `conn` that its peer has not read yet (Linux's SIOCOUTQ)."""
     try:
@@ -513,12 +521,15 @@ class Board:
     """QEMU's serial ports and monitor, served on sockets in `run`, and the
     meter on whichever UARTs reach its pins."""
 
-    RELAY_POLL, ROUTING_POLL = 0.1, 1.0
+    # How often the relays' pins are read (s), a latching relay's oftener, to
+    # see each pulse of its coils: Tasmota's is 40 ms, Sonoff's 30 to 75.
+    RELAY_POLL, COIL_POLL, ROUTING_POLL = 0.1, 0.01, 1.0
 
     def __init__(self, chip: str, kind: kinds.Kind | None, run: Path, console):
         self.soc = SOCS[chip]
         self.held_low = HELD_LOW.get(kind.key, ()) if kind else ()
         self.wiring = Wiring.of(kind) if kind else None
+        self.relay_poll = self.COIL_POLL if kind and "on" in relay_pins(kind) else self.RELAY_POLL
         self.meter = None
         if self.wiring is not None:
             self.meter = (Cse7766 if self.wiring.chip == "cse7766" else Cse7761)(self.wiring)
@@ -562,10 +573,12 @@ class Board:
                 self.qmp = Qmp(conn)
             threading.Thread(target=self.press, daemon=True).start()
             routed, said = 0.0, set()
+            (self.run / OUTPUTS).unlink(missing_ok=True)
             while True:
                 try:
                     with self.lock:
-                        self.outputs = relay_outputs(self.soc, self.qmp.read)
+                        outputs = relay_outputs(self.soc, self.qmp.read)
+                    self.note_outputs(outputs)
                     if self.motor is not None:
                         self.motor.moved(self.outputs, self.motor_relays(), time.monotonic())
                     if time.monotonic() - routed >= self.ROUTING_POLL:
@@ -573,13 +586,21 @@ class Board:
                         self.motor = Motor.of(self.run, self.motor) if self.motor_relays() else None
                         routed = time.monotonic()
                 except (ValueError, RuntimeError, IndexError) as exc:
-                    if repr(exc) not in said:   # once each, not every 100 ms
+                    if repr(exc) not in said:   # once each, not every look
                         said.add(repr(exc))
                         sys.stderr.write(f"board: the monitor's answer was not a register's: {exc!r}\n")
-                time.sleep(self.RELAY_POLL)
+                time.sleep(self.relay_poll)
         except OSError:
             self.qmp = None
             return   # QEMU has gone, and its monitor with it
+
+    def note_outputs(self, outputs: int) -> None:
+        """The pins driven high as just read, a change kept in OUTPUTS."""
+        path = self.run / OUTPUTS
+        if outputs != self.outputs or not path.exists():
+            with path.open("a", encoding="ascii") as out:
+                out.write(f"{time.monotonic():.3f} {outputs:#x}\n")
+        self.outputs = outputs
 
     def hold(self, pin: int) -> None:
         """A button or wall switch on `pin` pressed: the pin driven low."""
@@ -720,6 +741,23 @@ def buttons(container: str) -> emulator_buttons.Buttons:
     return emulator_buttons.Buttons(read, write)
 
 
+def outputs(container: str) -> list[int]:
+    """The pins the device in the emulator's `container` has driven high since
+    it started, as bits, one for each change (OUTPUTS), the last as they are
+    now; [] where they cannot be read."""
+    said = subprocess.run(["docker", "exec", container, "cat", str(RUN / OUTPUTS)], capture_output=True, text=True,
+                          check=False).stdout
+    return [int(line.split()[1], 16) for line in said.splitlines() if len(line.split()) == 2]
+
+
+def relay_pins(kind: kinds.Kind) -> dict[str, int]:
+    """The GPIOs of `kind`'s relays, from its Tasmota template: each by its
+    number there ("1"), a latching pair's as "off" and "on"."""
+    names = {RELAY_LATCHING: "off", RELAY_LATCHING + 1: "on", **{RELAY1 + n: str(n + 1) for n in range(8)}}
+    return {names[code]: gpio for gpio, code in zip(TEMPLATE_GPIOS.get(kind.chip, ()), kind.tasmota_gpio)
+            if code in names}
+
+
 def find_kind(key: str) -> kinds.Kind | None:
     return next((kind for kind in kinds.EVERY if kind.key == key), None) if key else None
 
@@ -778,7 +816,7 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         if qemu.poll() is None:
             qemu.kill()
-        for name in [f"uart{n}.sock" for n in range(board.soc.uarts)] + ["board-qmp.sock"]:
+        for name in [f"uart{n}.sock" for n in range(board.soc.uarts)] + ["board-qmp.sock", OUTPUTS]:
             try:
                 os.unlink(board.run / name)
             except OSError:

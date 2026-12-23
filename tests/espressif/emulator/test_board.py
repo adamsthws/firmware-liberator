@@ -264,6 +264,29 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(board.relay_outputs(soc, self.registers({soc.gpio_out: 0x30, soc.gpio_enable: 0x20})), 0x20)
 
 
+class OutputsTests(unittest.TestCase):
+    def test_each_change_of_the_pins_is_kept_once_and_read_back(self):
+        with tempfile.TemporaryDirectory() as run:
+            the_board = board.Board("esp32", board.find_kind("sonoff-th-elite"), Path(run), io.BytesIO())
+            for outputs in (0, 0, 1 << 22, 1 << 22, 1 << 4):
+                the_board.note_outputs(outputs)
+            kept = (Path(run) / board.OUTPUTS).read_text(encoding="ascii")
+        with mock.patch.object(board.subprocess, "run", return_value=mock.Mock(stdout=kept)):
+            self.assertEqual(board.outputs("autoflash-emu-3"), [0, 1 << 22, 1 << 4])
+        with mock.patch.object(board.subprocess, "run", return_value=mock.Mock(stdout="")):
+            self.assertEqual(board.outputs("autoflash-emu-3"), [])
+
+    def test_the_th_elites_relays_and_their_contact(self):
+        self.assertEqual(board.relay_pins(board.find_kind("sonoff-th-elite")), {"off": 19, "on": 22, "3": 4})
+        self.assertEqual(board.relay_pins(board.find_kind("sonoff-th-elite-16a")), {"1": 21, "2": 4})
+
+    def test_a_latching_relays_pins_are_read_often_enough_to_see_its_pulses(self):
+        for key, poll in (("sonoff-th-elite", board.Board.COIL_POLL), ("sonoff-th-elite-16a", board.Board.RELAY_POLL)):
+            with self.subTest(key), tempfile.TemporaryDirectory() as run:
+                self.assertEqual(board.Board("esp32", board.find_kind(key), Path(run), io.BytesIO()).relay_poll, poll)
+        self.assertLess(board.Board.COIL_POLL, 0.03)   # the shortest: Sonoff's 1.0.2
+
+
 class SendTests(unittest.TestCase):
     def test_what_a_uart_has_not_taken_is_not_queued(self):
         """A firmware that reads late gets the meter's frames from now, not
