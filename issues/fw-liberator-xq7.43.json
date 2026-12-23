@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T19:34:05Z",
+  "description": "Sonoff POW R3 (eWeLink product POWR3), firmware model PSF-P76-R3, build name FWSW_01P76OYO. A first stage shows 1.0.0, offered 1.2.1. After the POWR2, whose build name is close (FWSW-01P76). eWeLink's offered file is held (both slots), so the check can run on it. It measures power: as the POWR2's issue. Not listed yet, so it needs a page. Steps, as docs/adding-a-device.md says: its pins from a source, or inferred and said to be; a kind; its ESPHome; the emulator check on the offered version, and on an earlier public one if there is one; its page and research. Done when: its status is readout-wanted, its readout proven in the emulator, with tests.",
+  "id": "fw-liberator-xq7.43",
+  "labels": [
+    "espressif"
+  ],
+  "parent": "fw-liberator-xq7",
+  "priority": 3,
+  "status": "open",
+  "title": "POWR3: Readout wanted, its readout proven in the emulator",
+  "type": "task",
+  "updated_at": "2026-12-23T19:34:05Z"
+}
