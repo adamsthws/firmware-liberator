@@ -97,11 +97,15 @@
     {
       "text": "FLAKE 2026-12-11 | tests: test_remote_tree BackupTests.test_stop_ends_a_batch... | test VM | esp8266-fault-suite 79dcf10e6 (fw-liberator-grh) | exit 137 where 143 wanted; passed on next run",
       "timestamp": "2026-12-11T19:22:42Z"
+    },
+    {
+      "text": "FLAKE 2026-12-23 | tests: test_claude_bash_guard (class not noted) | test VM, load about 16 beside emulators | mini, before b918b390f (fw-liberator-xq7.14) | timed out in one full run; passed on the next two",
+      "timestamp": "2026-12-23T20:31:17Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-11T19:22:42Z"
+  "updated_at": "2026-12-23T20:31:17Z"
 }
