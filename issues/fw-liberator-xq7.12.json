@@ -23,11 +23,15 @@
     {
       "text": "Maintainer's decision 2026-12-23: the 4CH Pro R3's Tasmota template moves to Tasmota's own Sonoff 4CH Pro module (base 23), as the R2's is. Being done on branch 4chpror3-module; its ESPHome stays as it is, which toggles on press and has no reset on a held button.",
       "timestamp": "2026-12-23T23:12:25Z"
+    },
+    {
+      "text": "Landed ac858d1f8: the R3's Tasmota template is on Tasmota's Sonoff 4CH Pro module, as the R2's. The check passed whole on 3.8.2 and 3.4.1; a button line held low for 50 s in the emulator reset nothing; full suite 7895 tests, exit 0, on a VM. Its ESPHome is unchanged.",
+      "timestamp": "2026-12-23T23:41:13Z"
     }
   ],
   "priority": 3,
   "status": "closed",
   "title": "4CHPROR3: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-23T23:12:25Z"
+  "updated_at": "2026-12-23T23:41:13Z"
 }
