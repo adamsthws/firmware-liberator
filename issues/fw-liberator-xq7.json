@@ -20,11 +20,15 @@
     {
       "text": "2026-12-23: 14 products added as children (xq7.36 to xq7.49), from readouts sent in. Order: 4CHPROR2 (.30, under way), MINI (.14), TH16R2 (.17), RFBRIDGE433 (.16), WS01TPE-E (.31), POW (.15), then the new ones by demand and by how close a finished sibling is. Offered Sonoff files are held on the website, listed by tools/repo/readouts.py firmware. Maintainer's instruction: run tests on the VMs, not on the laptop.",
       "timestamp": "2026-12-23T19:34:21Z"
+    },
+    {
+      "text": "2026-12-23: maintainer's instruction: two devices at a time from here on (was one). Under way: 4CHPROR2 and MINI.",
+      "timestamp": "2026-12-23T19:51:03Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "Every reachable listed device is Readout wanted, one device at a time",
   "type": "epic",
-  "updated_at": "2026-12-23T19:34:21Z"
+  "updated_at": "2026-12-23T19:51:03Z"
 }
