@@ -9,9 +9,15 @@
     "ewelink"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "2026-12-23: the update file eWeLink offers a MICRO (CKA-DM4-GL 3.7.1, SHA-256 b103aec895d54536a67a4577ea2f11876cb300a07672a0f3083f660d8f04a199) is built with iComm's SDK: source paths under Tiramisu_release/WSDK.18Q4 and ckw04-code-base, the string icomm1234567890, build name FWSWES-SV04MATE. So an iComm chip (CKW04, the marking the B02-F teardown gives its SV6166F), which no route takes. The exact part is read from names, not seen on a board. Left: the page and listed.json.",
+      "timestamp": "2026-12-23T19:29:14Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "MICRO: what chip and route the Sonoff MICRO (CKA-DM4-GL) has",
   "type": "research",
-  "updated_at": "2026-12-10T11:41:21Z"
+  "updated_at": "2026-12-23T19:29:14Z"
 }
