@@ -16,11 +16,15 @@
     {
       "text": "2026-12-23: eWeLink's offered 3.6.3 (PSA-BHA-GL, both slots) is now held: SHA-256 30215b247d54... (user1) and c44066457433... (user2), 458308 bytes each, ESP8266, build name FWSW-01TH. First stages show 3.4.1 and 3.6.3; a TH10R2 reports the same firmware model.",
       "timestamp": "2026-12-23T19:29:15Z"
+    },
+    {
+      "text": "Landed 877a8cd78 (the TH Elite 20A's and 16A's pages say auto mode stops with Sonoff's firmware, and the dry contact no longer follows the main relay) and e7fc9e4a6. The check passed whole on 3.6.3 and 3.5.0; full suite 7896 tests, exit 0, on a VM, after one run failed on a known flake (fw-liberator-l0g). Its test copy is a public TH10's or TH16's flash. On-screen warning before PROCEED: with the maintainer. Left open, on its pages: whether auto mode comes back by itself after a readout, no sensor read, no R2's board seen, 3.4.1 not run.",
+      "timestamp": "2026-12-23T21:39:08Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "TH16R2: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-23T20:16:02Z"
+  "updated_at": "2026-12-23T21:39:08Z"
 }
