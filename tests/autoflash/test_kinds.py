@@ -201,6 +201,30 @@ class KnownByTests(unittest.TestCase):
         self.assertTrue(kind.names_its_tasmota("Sonoff-MINI"))
         self.assertFalse(kinds.SONOFF_MINIR4.names_its_tasmota("Sonoff-MINI"))
 
+    def test_the_th16r2_is_its_kind_by_its_product_model_alone(self):
+        # Its firmware calls itself PSA-BHA-GL, as other THs' does: only its
+        # product model says it is a TH16 R2.
+        kind = kinds.SONOFF_TH16R2
+        for product in ("TH16R2", "th16r2"):
+            for stock in ("PSA-BHA-GL", ""):
+                with self.subTest(product=product, stock=stock):
+                    self.assertIs(kinds.for_account(product, stock, among=kinds.EVERY), kind)
+        self.assertTrue(kind.product_model_decides)
+        self.assertNotIn(kind, kinds.READY)
+        self.assertIsNone(kinds.for_account("TH16R2", "PSA-BHA-GL"))
+        # The first TH16 and the TH10 R2, as SonoffLAN's tests and list name
+        # them, the TH10, the TH Origins, as Blakadder's templates name them,
+        # and the TH16 R2's name written otherwise, cut short or run on.
+        for other in ("TH16", "TH10R2", "TH10", "THR316", "THR320", "TH16-R2", "TH16R", "TH16R2X", "TH16R3", ""):
+            with self.subTest(other):
+                self.assertIsNone(kinds.for_account(other, "PSA-BHA-GL", among=kinds.EVERY))
+                self.assertIsNone(kinds.for_account(other, "", among=kinds.EVERY))
+        # The TH Elites are kinds of their own, whatever model is given with them.
+        for product, elite in (("THR320D", kinds.SONOFF_TH_ELITE), ("THR316D", kinds.SONOFF_TH_ELITE_16A)):
+            with self.subTest(product):
+                self.assertIs(kinds.for_account(product, "PSA-BHA-GL", among=kinds.EVERY), elite)
+                self.assertIs(kinds.for_account("TH16R2", elite.stock_model, among=kinds.EVERY), kind)
+
     def test_the_devices_on_psf_b01_gl_are_told_apart_by_their_product_model(self):
         # Readouts show other devices' firmware calling itself PSF-B01-GL too
         # (devices/listed.json), and the product 0185 with it: only a kind's
@@ -274,6 +298,10 @@ class KnownByTests(unittest.TestCase):
             # The MINI, on a build of its own (PSF-BD1-GL), wired as Blakadder's
             # Sonoff Mini template: the S20's button, relay and LED, and a wall switch.
             (kinds.SONOFF_MINI, kinds.SONOFF_S20, {"tasmota_gpio", "stock_model"}),
+            # The TH16 R2, on a build of its own (PSA-BHA-GL), wired as
+            # Blakadder's TH10/TH16 template: the S20's button, relay and LED,
+            # and a jack for a sensor.
+            (kinds.SONOFF_TH16R2, kinds.SONOFF_S20, {"tasmota_gpio", "stock_model", "sensors"}),
         )
         for kind, base, own in made_from:
             with self.subTest(kind.key):
@@ -341,6 +369,34 @@ class KnownByTests(unittest.TestCase):
             self.assertIn(f"number: {pin}\n", switch[0], kind.key)
             switches.append(switch[0].replace(pin, "PIN"))
         self.assertEqual(*switches)
+
+    def test_the_th16r2s_template_is_the_one_tasmota_publishes_for_the_th(self):
+        # Blakadder's Sonoff TH10/TH16 template, as Tasmota 16.0.0's
+        # TEMPLATES.md carries it, but for its name and its module: Sonoff TH
+        # (4) there, Sonoff Basic's own template under another name.
+        template = json.loads(kinds.SONOFF_TH16R2.tasmota_template())
+        self.assertEqual({key: value for key, value in template.items() if key != "NAME"},
+                         {"GPIO": [32, 1, 0, 1, 1, 0, 0, 0, 224, 320, 1, 0, 0, 0], "FLAG": 0,
+                          "BASE": kinds.TASMOTA_BASIC})
+
+    def test_the_th16r2s_esphome_switches_the_relay_its_template_has(self):
+        from tools.espressif.emulator.board import RELAY1, TEMPLATE_GPIOS
+        kind = kinds.SONOFF_TH16R2
+        relay = dict(zip(kind.tasmota_gpio, TEMPLATE_GPIOS[kind.chip]))[RELAY1]
+        config = (ROOT / kind.folder / "esphome.yaml").read_text(encoding="utf-8")
+        self.assertRegex(config, rf'(?m)^  - id: relay\n    platform: gpio\n    name: "Relay"\n    pin: GPIO{relay}$')
+
+    def test_the_th16r2_reads_the_th_elites_sensor_and_leaves_tasmotas_to_its_owner(self):
+        # Every TH reads one kind of sensor in ESPHome, and its Tasmota
+        # template leaves the sensor's pin free (1), for the owner to say
+        # which is plugged in.
+        from tools.espressif.emulator.board import TEMPLATE_GPIOS
+        for kind, pin in ((kinds.SONOFF_TH16R2, 14), (kinds.SONOFF_TH_ELITE, 25), (kinds.SONOFF_TH_ELITE_16A, 25)):
+            with self.subTest(kind.key):
+                config = (ROOT / kind.folder / "esphome.yaml").read_text(encoding="utf-8")
+                self.assertRegex(config, rf"  - platform: dht\n(?:    id: \w+\n)?    pin: GPIO{pin}\n    model: SI7021\n")
+                self.assertEqual(dict(zip(TEMPLATE_GPIOS[kind.chip], kind.tasmota_gpio))[pin], 1)
+                self.assertEqual(kind.sensors, ("temperature", "humidity"))
 
     def test_the_ifan02s_template_is_the_one_tasmota_publishes_for_it(self):
         # Blakadder's Sonoff iFan02 template, as Tasmota 16.0.0's TEMPLATES.md

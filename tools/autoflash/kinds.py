@@ -977,6 +977,21 @@ SONOFF_IFAN02 = replace(SONOFF_S20, key="sonoff-ifan02", name="Sonoff iFan02", s
 SONOFF_MINI = replace(SONOFF_S20, key="sonoff-mini", name="Sonoff MINI", short="MINI",
                       product=re.compile(r"MINI"), stock_model="PSF-BD1-GL", example_product_model="MINI",
                       tasmota_gpio=(32, 0, 0, 0, 160, 0, 0, 0, 224, 320, 0, 0, 1, 0))
+# The TH16 R2, a 16 A switch with a sensor jack (devices/sonoff-th16r2/):
+# eWeLink's product model TH16R2, its firmware a build of its own (FWSW-01TH,
+# 3.6.3 the version eWeLink offers) that calls itself PSA-BHA-GL, as other
+# THs' does: only its product model says it is a TH16 R2, matched whole. Its
+# pins are Blakadder's Sonoff TH10/TH16 template's, in Tasmota's TEMPLATES.md
+# too: button GPIO0, relay GPIO12, LED GPIO13 (inverted), GPIO1, 3 and 4 free,
+# and the jack's data pin GPIO14, free too, so that its owner says in Tasmota
+# which sensor is plugged in, as on the TH Elites. That template is on
+# Tasmota's Sonoff TH module (BASE 4), which in 16.0.0 is its Sonoff Basic
+# under another name (tasmota_template.h); this one is on Sonoff Basic.
+SONOFF_TH16R2 = replace(SONOFF_S20, key="sonoff-th16r2", name="Sonoff TH16 R2", short="TH16R2",
+                        product=re.compile(r"TH16R2"), stock_model="PSA-BHA-GL", example_product_model="TH16R2",
+                        tasmota_gpio=(32, 1, 0, 1, 1, 0, 0, 0, 224, 320, 1, 0, 0, 0),
+                        # What a sensor on its jack measures, if one is plugged in.
+                        sensors=("temperature", "humidity"))
 
 
 def _sonoff_m5(gang: int, gpio: tuple[int, ...]) -> Kind:
@@ -1028,7 +1043,8 @@ EVERY = (SONOFF_S60, SONOFF_S61, SONOFF_POW_ELITE, SONOFF_POW_ELITE_20A, SONOFF_
          SONOFF_4CHPROR3,
          SONOFF_IFAN02,
          SONOFF_4CHPROR2,
-         SONOFF_MINI)
+         SONOFF_MINI,
+         SONOFF_TH16R2)
 # Every kind the tool converts.
 READY = tuple(kind for kind in EVERY if kind.ready)
 # Being worked on: not converted yet. For the emulator, this variable has the

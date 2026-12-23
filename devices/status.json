@@ -34,7 +34,7 @@
   "sonoff-g1": "not-supported",
   "sonoff-pow": "not-supported",
   "sonoff-rfbridge433": "not-supported",
-  "sonoff-th16r2": "not-supported",
+  "sonoff-th16r2": "readout-wanted",
   "sonoff-mini-1gsp": "not-supported",
   "sonoff-mini-2gs": "not-supported",
   "sonoff-minir4m": "not-supported",

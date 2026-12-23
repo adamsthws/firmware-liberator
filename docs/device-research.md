@@ -81,6 +81,10 @@ What was found out about one device is kept with its files, in its
   build of its own, a Mini R2's published flash, its pins and its wall
   switch, Sonoff's DIY mode, and its check in the ESP8266 emulator, on 3.8.1
   and on 3.6.0.
+- [Sonoff TH16 R2](../devices/sonoff-th16r2/research.md): its Sonoff
+  firmware, a build of its own, the published flash of a TH10 or TH16, what
+  sources say of the device, its sensors and its auto mode, and its check in
+  the ESP8266 emulator, on 3.6.3 and on 3.5.0.
 
 The emulators most of it was found with are described in
 [emulator.md](emulator.md) and

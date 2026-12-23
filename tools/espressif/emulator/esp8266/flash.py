@@ -176,6 +176,14 @@ BD1_USER1 = Published(BD1_FILE.format(1), "0057dc6d7ee110f81cd003e7d7cb986f3d9c5
                       f"{public_dump.OTA_FIRMWARE}/{BD1_FILE.format(1)}")
 BD1_USER2 = Published(BD1_FILE.format(2), "d92d72dc62f9155ca9bbec31b0ec99d6ca8b215b5e5bbebafa3a6c0a0053e99d",
                       f"{public_dump.OTA_FIRMWARE}/{BD1_FILE.format(2)}")
+# Sonoff's 3.6.3 for the TH10 and TH16 (FWSW-01TH), whose firmware calls itself
+# PSA-BHA-GL, as FlashDumps publishes it: byte for byte the two files eWeLink
+# offers a TH16R2 (docs/espressif-research.md, "The TH16's build").
+BHA_FILE = "SONOFF_TH10-TH16_(FWSW-01TH)_ESP8266_v3.6.3_user{}.bin"
+BHA_USER1 = Published(BHA_FILE.format(1), "30215b247d5497195dea984d28a892b85d1640443aaa164db8d9c191e38141af",
+                      f"{public_dump.OTA_FIRMWARE}/{BHA_FILE.format(1)}")
+BHA_USER2 = Published(BHA_FILE.format(2), "c44066457433f51ff601707ac9645fc660116599c617fca687780e40ddb6f9c3",
+                      f"{public_dump.OTA_FIRMWARE}/{BHA_FILE.format(2)}")
 # A real Dual R2's whole flash (an ESP8285), on 3.4.1, the file Sonoff then
 # published for the 4CH Pro: its own stores and radio calibration, its boot.bin
 # the S26R2's. Its factory record holds no uiid (stub_device).
@@ -193,12 +201,21 @@ BASICR2_DONOR = Published("eWeLink_Sonoff_Basic_R2_ESP8285_1mb.bin",
 # calibration, its boot.bin byte for byte the S26R2's. No MINI's is public.
 MINIR2_DONOR = Published("Sonoff-Mini-R2.bin", "1fb083f65d49965e9f91073f75fe9a0053a2ef7a87e9f18c21bdbe1b3dedb03e",
                          f"{FLASH_DUMPS}/Sonoff-Mini-R2.bin")
+# A real TH10's or TH16's whole flash (an ESP8266), on 3.5.0 of the TH16's
+# build (FWSW-01TH), its factory record naming PSA-BHA-GL: its own stores and
+# radio calibration, its boot.bin the S26R2's but for the flash mode in its
+# header. It is a 1 MB flash read as 2 MB, so it holds the same twice
+# (one_flash). Its file does not say which of the two it is, nor a revision.
+TH_DONOR = Published("ESP8266_WS_03H1-aka-_Sonoff_TH10slash16.bin",
+                     "4210752678d1d1cdc246b9911c60bee2e6fcefad1a75b29a76f26570fd091df4",
+                     f"{FLASH_DUMPS}/ESP8266_WS_03H1-aka-_Sonoff_TH10slash16.bin")
 # The flash a kind's test copy is built on, where a dump of its own is
 # public, or, as the MINI's, of a device on its own firmware build; the
 # S26R2's (DONOR) for every other. A record with no uiid, as the Dual R2's
 # and the Mini R2's, has the stub's account give -1 for it (stub_device),
 # where a real account gives eWeLink's number for the kind.
-DONORS = {"sonoff-dualr2": DUALR2_DONOR, "sonoff-basicr2": BASICR2_DONOR, "sonoff-mini": MINIR2_DONOR}
+DONORS = {"sonoff-dualr2": DUALR2_DONOR, "sonoff-basicr2": BASICR2_DONOR, "sonoff-mini": MINIR2_DONOR,
+          "sonoff-th16r2": TH_DONOR}
 
 
 @dataclass(frozen=True)
@@ -217,7 +234,8 @@ class Release:
 RELEASES = {"PSA-B01-GL": Release("3.8.2", PSA_USER1, PSA_USER2),
             "PSF-B01-GL": Release("3.8.2", PSF_USER1, PSF_USER2),
             "PSF-B04-GL": Release("3.8.2", B04_USER1, B04_USER2),
-            "PSF-BD1-GL": Release("3.8.1", BD1_USER1, BD1_USER2)}
+            "PSF-BD1-GL": Release("3.8.1", BD1_USER1, BD1_USER2),
+            "PSA-BHA-GL": Release("3.6.3", BHA_USER1, BHA_USER2)}
 
 
 def release(kind: kinds.Kind) -> Release:
@@ -231,6 +249,14 @@ def donor(kind: kinds.Kind | None) -> Published:
     """The flash `kind`'s test copy is built on (DONORS); the S26R2's for
     none."""
     return DONORS.get(kind.key, DONOR) if kind else DONOR
+
+
+def one_flash(dump: bytes) -> bytes:
+    """The 1 MB flash `dump` holds: a chip read past its end answers from its
+    start again, so a 1 MB one read as 2 MB is the same megabyte twice. Any
+    other dump as it is (built refuses one that is not 1 MB)."""
+    half = dump[:FLASH_SIZE]
+    return half if dump == half * 2 else dump
 
 
 @dataclass(frozen=True)
@@ -606,7 +632,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         app = Path(given["--app"]).read_bytes() if "--app" in given else \
             public_dump.fetched(release(kind).user1 if kind else PSF_USER1)
-        flash = built(public_dump.fetched(donor(kind)), app, made_up(instance), ca_pem=ca_pem,
+        flash = built(one_flash(public_dump.fetched(donor(kind))), app, made_up(instance), ca_pem=ca_pem,
                       model=kind.stock_model if kind else None)
     out = Path(rest[0]) if rest else instance_out(instance)
     out.parent.mkdir(parents=True, exist_ok=True)

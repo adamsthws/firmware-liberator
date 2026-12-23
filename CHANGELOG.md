@@ -292,6 +292,14 @@ check.
   changes, as Sonoff's firmware does unless set otherwise in eWeLink; a
   switch mode set there is not carried across
   ([its page](devices/sonoff-mini/README.md#where-it-stops)).
+- The Sonoff TH16 R2 (eWeLink's `TH16R2`), a 16 A switch with a jack for a
+  temperature or humidity sensor, is now **Readout wanted**, read out as the
+  S20 is, on its own Sonoff firmware (`PSA-BHA-GL`). Shown in the emulator
+  with the 3.6.3 eWeLink offers it and with 3.5.0, on the published flash of a
+  TH10 or TH16. Its pins are Blakadder's template and ESPHome's page for
+  those. Sonoff's auto mode is Sonoff's firmware's: once converted, the relay
+  no longer follows the temperature by itself
+  ([its page](devices/sonoff-th16r2/README.md#auto-mode-stops-with-sonoffs-firmware)).
 - The Sonoff Dual R3 is now **Supported**: two real ones, with the CSE7761
   meter, were converted to ESPHome and reported, one in motor mode, which the
   tool carried across, and another to Tasmota. The go-ahead before a run's
