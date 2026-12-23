@@ -10,9 +10,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "2026-12-23: eWeLink's offered 3.6.2 (PSF-BRA-GL, both slots) is now held: SHA-256 498922fabfc2... (user1) and a060be53c80e... (user2), 446452 bytes each, ESP8266. First stages show 3.5.0, 3.6.0, 3.6.1 and 3.6.2; a product RFBRIDGE reports the same firmware model on 1.1.0.",
+      "timestamp": "2026-12-23T19:29:15Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "RFBRIDGE433: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-08T20:26:06Z"
+  "updated_at": "2026-12-23T19:29:15Z"
 }
