@@ -141,11 +141,15 @@
     {
       "text": "FLAKE 2026-12-23 | tests: repo.test_helper_core (7) and test_esp8266_helper (1) in one full run, test_helper_core (3) in the next | test VM loaded by other suites | rfbridge433, before 33f47b82e (fw-liberator-xq7.16) | C builds past their 45 s limit, and a 60 s test time-out; all passed on a less busy VM",
       "timestamp": "2026-12-23T22:25:50Z"
+    },
+    {
+      "text": "CORRECTION 2026-12-23: the three Espressif EMULATOR-RESTARTED entries of 2026-12-23 (tasmota\u003eesphome:L2:deviceoff-600, tasmota\u003eesphome:I1:deviceoff-180, sonoff\u003etasmota:S1nvs@before:deviceoff-1, all on instance 81) are not to be counted as flakes. Another session confirms it ran unit suites from older trees on those two machines in that window, and those suites ran a real docker stop of emulators 3 and 81. For the two on s60vm3 a suite was seen running at that moment; for the one on s60vm2 the window fits, the exact time is not known. Fixed on main in 64a209bf4. An earlier EMULATOR-RESTARTED on instance 3 or 81 may have had the same cause.",
+      "timestamp": "2026-12-23T23:07:28Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-23T22:25:50Z"
+  "updated_at": "2026-12-23T23:07:28Z"
 }
