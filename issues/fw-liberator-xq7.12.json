@@ -19,11 +19,15 @@
     {
       "text": "Reworked after review and landed on main as 3aee9b20e (emulator test copy names the device's model where its app names none), 808be34d7 (each ESP8266 kind's identity room from its own ESPHome's saved entities: Kind.esphome_saved_entities, 2 by default, 4 Dual R2/TX2C; single-relay kinds' room 288, two-relay 272; a test holds each count to its config) and 0c072afb4 (the 4CH Pro R3, 8 entities, room 240; scrub test restored). Tasmota: on BASE 1, a button held 40 s with SetOption1 off runs Reset 1 (support_button_v4.ino, 16.0.0); the 4CH Pro module's branch never does: if the STM32 held a button pin low, Tasmota could reset and lose Rule3 and Wi-Fi. Recorded as an open question; settings unchanged. Not seen: the 8-entity ESPHome keeping the record (no harness path converts to ESPHome and returns with no backup). Suite OK at commits 2 and 3.",
       "timestamp": "2026-12-09T19:13:05Z"
+    },
+    {
+      "text": "Maintainer's decision 2026-12-23: the 4CH Pro R3's Tasmota template moves to Tasmota's own Sonoff 4CH Pro module (base 23), as the R2's is. Being done on branch 4chpror3-module; its ESPHome stays as it is, which toggles on press and has no reset on a held button.",
+      "timestamp": "2026-12-23T23:12:25Z"
     }
   ],
   "priority": 3,
   "status": "closed",
   "title": "4CHPROR3: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-09T19:13:05Z"
+  "updated_at": "2026-12-23T23:12:25Z"
 }
