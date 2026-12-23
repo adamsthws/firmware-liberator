@@ -9,9 +9,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "Correction: the THR316's offered file is one ESP32 update file (SHA-256 ec8251c25abe...), not one for each slot.",
+      "timestamp": "2026-12-23T19:34:19Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "THR316: Readout wanted, on its sibling's firmware",
   "type": "task",
-  "updated_at": "2026-12-23T19:34:06Z"
+  "updated_at": "2026-12-23T19:34:19Z"
 }
