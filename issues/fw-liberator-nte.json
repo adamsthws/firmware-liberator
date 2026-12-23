@@ -125,6 +125,10 @@
     {
       "text": "FLAKE 2026-12-23 | scenario: espressif tasmota\u003eesphome:L2:deviceoff-600 (S60, stand-in cloud) | s60vm2 | esp8266-fault-suite 24aefecee (fw-liberator-grh) | EMULATOR-RESTARTED on instance 81, PASS alone on 91; likely a unit suite's docker stop of emulator 81 (test_attended_engine), inferred",
       "timestamp": "2026-12-23T22:01:25Z"
+    },
+    {
+      "text": "FLAKE 2026-12-23 | scenario: espressif tasmota\u003eesphome:I1:deviceoff-180 (S60, stand-in cloud) | s60vm3 | esp8266-fault-suite 24aefecee (fw-liberator-grh) | EMULATOR-RESTARTED on instance 81, PASS alone on 91; a unit suite was running there at that moment, whose test_attended_engine stopped emulator 81",
+      "timestamp": "2026-12-23T22:01:25Z"
     }
   ],
   "priority": 3,
