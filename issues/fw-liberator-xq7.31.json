@@ -10,9 +10,15 @@
     "emulator"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "Built (3a57d34ec on branch ws01tpe-e, in review), on inferred firmware and pins. New source: a real Type E reports 1.0.4 on a BK7238 over Matter (krissvia, MATTER.md at 848dccfb). The readout is sent only where eWeLink offers the file named FWSW-01-WS01-BK7238 with the known partition table; a conversion is turned down. Seen in the emulator: a Beken readout turns the relay off until Sonoff's firmware is back, which docs/readouts.md had said it did not.",
+      "timestamp": "2026-12-23T23:31:53Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "WS01TPE-E: Readout wanted, on the Beken route as the Type F is",
   "type": "task",
-  "updated_at": "2026-12-23T21:39:11Z"
+  "updated_at": "2026-12-23T23:31:53Z"
 }
