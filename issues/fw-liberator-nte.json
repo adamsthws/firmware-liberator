@@ -117,11 +117,15 @@
     {
       "text": "FLAKE 2026-12-23 | tests: test_helper_core (class not noted) | test VM, load about 16 beside emulators | mini, before b918b390f (fw-liberator-xq7.14) | timed out in one full run; passed on the next two",
       "timestamp": "2026-12-23T20:31:18Z"
+    },
+    {
+      "text": "FLAKE 2026-12-23 | tests: espressif.emulator.esp8266.test_esp8266_emu_sh.ComputerTests.test_its_readouts_go_to_the_api_beside_the_device | test VM, load about 5 beside emulators | th16r2 e7fc9e4a6 (fw-liberator-xq7.17) | temp dir ENOTEMPTY as its TemporaryDirectory is removed; third time (own issue filed)",
+      "timestamp": "2026-12-23T21:34:50Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-23T20:31:18Z"
+  "updated_at": "2026-12-23T21:34:50Z"
 }
