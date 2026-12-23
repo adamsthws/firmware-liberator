@@ -22,11 +22,15 @@
     {
       "text": "Built (92374c78c, 33f47b82e on branch rfbridge433, in review): the check passed whole on 3.6.2, ESPHome's way included, both mutations failed as wanted. Found on the way: Sonoff's firmware keeps learnt radio codes in clear in the flash, so the readout's copy now has them made up before it is sent. No whole readout of a device on this firmware model has been sent in.",
       "timestamp": "2026-12-23T22:25:50Z"
+    },
+    {
+      "text": "Review: the first scrub let codes stored in any other shape through. Redone (71d5eb3cf on the branch): for this model everything that may hold a code is erased in the copy sent, and nothing is sent unless it is blank. In review again.",
+      "timestamp": "2026-12-23T23:06:52Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "RFBRIDGE433: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-23T22:25:50Z"
+  "updated_at": "2026-12-23T23:06:52Z"
 }
