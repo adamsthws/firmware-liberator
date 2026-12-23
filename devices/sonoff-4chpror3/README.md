@@ -6,11 +6,11 @@
 
 ## Where it stops
 
-The device eWeLink calls `4CHPROR3` runs Sonoff's firmware `PSF-B04-GL`,
-the name the [Dual R2's](../sonoff-dualr2/README.md) build of that firmware
-calls itself, whose 3.8.2 eWeLink offers the devices on `PSF-B04-GL`. Which
-version a `4CHPROR3` runs is not known: no first stage from one has been
-sent in. The tool takes it the S20's way, as it takes the Dual R2: its
+The device eWeLink calls `4CHPROR3` reports Sonoff's firmware `PSF-B04-GL`
+3.8.2 (a first stage sent in from one), the name the
+[Dual R2's](../sonoff-dualr2/README.md) build of that firmware calls itself,
+and eWeLink offers it the same 3.8.2 as every device on `PSF-B04-GL` seen.
+The tool takes it the S20's way, as it takes the Dual R2: its
 routes to Tasmota and to ESPHome, and back to Sonoff's firmware, are the
 [S20's](../sonoff-s20/README.md#where-it-stops), with this device's own
 template and ESPHome. No real one has been converted or read out.

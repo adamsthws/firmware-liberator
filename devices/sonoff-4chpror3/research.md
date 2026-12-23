@@ -139,15 +139,18 @@ is held for.
 
 ## Its Sonoff firmware
 
-No first stage from a 4CHPROR3 has been sent in, so which version a real
-one runs is not known. [A first stage sent in](../../docs/espressif-research.md#learning-the-firmware-name)
-from a 4CHPROR2 shows that model on `PSF-B04-GL` 3.4.1, and offers reported
-to the tool show eWeLink offering the 4CH Pro R2 and R3 the 3.8.2 below; as
-eWeLink offers firmware by model name, that offer says nothing of the board.
-That 3.8.2 is the two files FlashDumps publishes as
+A first stage sent in from a 4CHPROR3 (seen 23 December 2026) shows it
+reporting `PSF-B04-GL` 3.8.2, and eWeLink offering it that same version. A
+first stage gives the model, the version and the file offered, nothing of
+the board; as eWeLink offers firmware by model name, the offer says nothing
+of it either. First stages from the 4CH Pro R2 show 3.4.1 on some and 3.8.2
+on others.
+The files offered are the two FlashDumps publishes as
 `SONOFF_Dual-R2-TwoGang_(FWSWES-0485)_ESP8266_v3.8.2_user1.bin` and
 `..._user2.bin` (`B04_USER1` and `B04_USER2` in
-[`flash.py`](../../tools/espressif/emulator/esp8266/flash.py)), the Dual
+[`flash.py`](../../tools/espressif/emulator/esp8266/flash.py)), the same
+SHA-256 each, so the 3.8.2 the test copy below runs is the one eWeLink
+offers a 4CHPROR3: the Dual
 R2's own build ([the Dual R2's research](../sonoff-dualr2/research.md#its-sonoff-firmware-and-flash)).
 
 That build is one fixed four-channel build for every device on
@@ -215,13 +218,13 @@ status 0, all ten results passing:
   [`esp8266_identity.py`](../../tools/espressif/esp8266_identity.py)); the
   record fitted, and the report said it was kept.
 
-**On 3.4.1.** Which version a 4CHPROR3 runs is not known, so the check
-was run again the same day with the 4CH Pro's 3.4.1 above as the app the
+**On 3.4.1.** Which version a 4CHPROR3 reports was not known then, so the
+check was run again the same day with the 4CH Pro's 3.4.1 above as the app the
 device runs (`AUTOFLASH_ESP8266_EMU_STOCK_APP` to
 [`check.py`](../../tools/espressif/emulator/esp8266/check.py)), the stub
 still offering the 3.8.2 above. Of the public apps of that build, 3.4.1 is
-the one published as the 4CH Pro's, and the version a 4CHPROR2's first
-stage shows; 3.5.1, a two-gang wall switch's, is no 4CH Pro's and was not
+the one published as the 4CH Pro's, and a version 4CHPROR2s'
+first stages show; 3.5.1, a two-gang wall switch's, is no 4CH Pro's and was not
 run. The first try stopped at once, nothing
 sent: the 3.4.1 names no model of its own and reports the one its factory
 record names, which on the test copy was still the S26R2 donor's
@@ -246,8 +249,8 @@ reaching the readout service.
 
 So the tool reads out and converts a device eWeLink calls a 4CHPROR3 as it
 does the Dual R2, on the S26R2's flash, from 3.4.1 as from 3.8.2. What it
-does not show is a 4CHPROR3's own flash, boot.bin, flash chip and app, as
-which version one runs is not known, or its board: its buttons, relays,
+does not show is a 4CHPROR3's own flash, boot.bin, flash chip and app, of
+which a first stage gives only the version, or its board: its buttons, relays,
 LED and second chip, and whether they are where the sources put them.
 
 ## Questions still open
@@ -265,9 +268,9 @@ LED and second chip, and whether they are where the sources put them.
   known.
 - Whether the status LED switches relay 4 on as the device starts, as
   ESPHome's page says of the R2.
-- Which version a 4CHPROR3 runs, and whether the tool's installer goes into
-  it through Sonoff's updater as into 3.4.1 and 3.8.2: no first stage from
-  one has been sent in, and no 4CHPROR3's flash has been read.
+- Whether the tool's installer goes into a real 4CHPROR3 through Sonoff's
+  updater as into the emulator's 3.4.1 and 3.8.2: no 4CHPROR3's flash has
+  been read.
 - Whether a real 4CHPROR3's boot.bin and flash chip are the S26R2's, and
   whether it starts the ESPHome and Tasmota the tool installs: the emulator
   has neither its ESP8285 nor its flash chip.
