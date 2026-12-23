@@ -265,11 +265,15 @@
     {
       "text": "2026-12-23: landed on main first, on its own: 64a209bf4, two attended-engine unit tests no longer run a real docker stop (autoflash-emu-81 and autoflash-emu-3). Whole suite on it 7896 OK, with every docker stop/kill recorded: none asked for. grh's rebase picks it up.",
       "timestamp": "2026-12-23T22:25:54Z"
+    },
+    {
+      "text": "2026-12-23: a run for the RF bridge (fw-liberator-xq7.16) stopped this suite's emulator autoflash-esp8266-emu-81 at 22:46:13, so its prep of tasmota2 failed: not a flake. remote_tree.py run --family takes only beken or espressif, so for an ESP8266 run it gave out an instance in use.",
+      "timestamp": "2026-12-23T23:06:51Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-23T22:25:54Z"
+  "updated_at": "2026-12-23T23:06:51Z"
 }
