@@ -145,11 +145,15 @@
     {
       "text": "CORRECTION 2026-12-23: the three Espressif EMULATOR-RESTARTED entries of 2026-12-23 (tasmota\u003eesphome:L2:deviceoff-600, tasmota\u003eesphome:I1:deviceoff-180, sonoff\u003etasmota:S1nvs@before:deviceoff-1, all on instance 81) are not to be counted as flakes. Another session confirms it ran unit suites from older trees on those two machines in that window, and those suites ran a real docker stop of emulators 3 and 81. For the two on s60vm3 a suite was seen running at that moment; for the one on s60vm2 the window fits, the exact time is not known. Fixed on main in 64a209bf4. An earlier EMULATOR-RESTARTED on instance 3 or 81 may have had the same cause.",
       "timestamp": "2026-12-23T23:07:28Z"
+    },
+    {
+      "text": "FLAKE 2026-12-23 | tests: the runner itself (tests/run.py), after its tests had run | test VM | ws01tpe-e, before 3a57d34ec (fw-liberator-xq7.31) | hung as its worker pool closed, one worker dead from SIGTERM; stopped by hand, passed on the rerun. Taken for Pool.terminate's deadlock, not confirmed",
+      "timestamp": "2026-12-23T23:31:53Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-23T23:07:28Z"
+  "updated_at": "2026-12-23T23:31:53Z"
 }
