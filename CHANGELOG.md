@@ -105,6 +105,11 @@ check.
   Beken device whose hardware address cannot be told is said not to have
   its backup kept, where it was left out unsaid
   ([readouts](docs/readouts.md#what-is-taken-out)).
+- A readout makes up a name or key written in any script - Chinese,
+  Cyrillic, Greek, accented letters - where a setting it does not know, or one
+  of the device's identity, holds one. Before, it made up plain ASCII letters
+  and digits alone, so such a character was left in the copy as it was
+  ([readouts](docs/readouts.md#what-is-taken-out)).
 - A readout of a MINIR4 on Sonoff's 1.0.1 keeps its pair record with only
   your Wi-Fi's name and password taken out, where the whole record was
   blanked as one of a layout not known.

@@ -17,6 +17,37 @@ class SweepsTests(unittest.TestCase):
         self.assertEqual(taken.names, {b"Hm"})   # its PMK still made, however short
 
 
+# A name in several scripts, and one of no letter in any: made up.
+NAMES = ("客厅的灯", "Кухня", "Σαλόνι", "éàüß", "リビング", "غرفة", "💡💡", "!?$%&")
+
+
+class MadeUpTests(unittest.TestCase):
+    def test_an_ascii_value_keeps_its_first_character_and_its_shape(self):
+        for value, made in (("1000abcdef", "1000000000"), ("12ab-Cd:9.f", "1000-00:0.0"), ("", ""), ("a", "a")):
+            self.assertEqual(anonymise.made_up(value), made)
+            self.assertEqual(anonymise.made_up(value.encode()), made.encode())
+
+    def test_every_character_of_a_name_in_any_script_is_replaced_its_bytes_as_many(self):
+        for name in NAMES:
+            with self.subTest(name):
+                self.assertEqual(anonymise.made_up(name), "0" * len(name.encode()))
+                self.assertEqual(anonymise.made_up(name.encode()), b"0" * len(name.encode()))
+        self.assertEqual(anonymise.made_up("Zoë 客厅"), "Z000 000000")
+        self.assertEqual(anonymise.made_up("Élise"), "000000")
+
+    def test_such_a_name_is_replaced_and_looked_for_in_every_form(self):
+        for name in NAMES:
+            for form in anonymise.text_forms(name.encode()):
+                with self.subTest(name=name, form=form):
+                    taken = anonymise.Taken()
+                    taken.value(name, anonymise.made_up(name), "a name")
+                    copy = bytearray(b"\xff" * 8 + form + b"\xff" * 8)
+                    self.assertEqual(anonymise.leftovers(bytes(copy), taken), ["a name"])
+                    anonymise.replace_taken(copy, taken)
+                    self.assertEqual(len(copy), len(form) + 16)
+                    self.assertEqual(anonymise.leftovers(bytes(copy), taken), [])
+
+
 class ReplaceTests(unittest.TestCase):
     def test_every_form_is_replaced_at_its_own_length_but_in_the_firmware(self):
         taken = anonymise.Taken(kept=[range(0, 8)])

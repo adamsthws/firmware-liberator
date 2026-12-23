@@ -81,7 +81,7 @@ def scrub(flash: bytes, taken: Taken | None = None) -> tuple[bytes, int]:
             # obfuscated apiKey) is zeroed whole, so no byte of it is left.
             printable = data.rstrip(b"\0")
             if printable and all(0x20 <= byte < 0x7F for byte in printable):
-                new = made_up(data.decode("latin1")).encode("latin1")
+                new = made_up(data)
             else:
                 new = bytes(length)
             taken.value(data, new, name.decode("latin1"))
@@ -89,8 +89,7 @@ def scrub(flash: bytes, taken: Taken | None = None) -> tuple[bytes, int]:
             new = bytes(length)
         else:
             for found in JSON_IDENTITY.finditer(data):
-                taken.value(found.group(2), made_up(found.group(2).decode("latin1")).encode("latin1"),
-                            found.group(1).decode("latin1"))
+                taken.value(found.group(2), made_up(found.group(2)), found.group(1).decode("latin1"))
             # A network named in a JSON setting, however short: starred there.
             new = bytearray(data)
             for found in JSON_SSID.finditer(data):

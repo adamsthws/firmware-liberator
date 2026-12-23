@@ -157,7 +157,9 @@ computer:
   settings name them, along with every other copy of them in the memory.
 - **The device's eWeLink identity** (its device id and keys) is replaced
   everywhere by made-up values of the same shape, each keeping only its
-  first character, so a device id still reads as one.
+  first character, so a device id still reads as one. A character outside
+  plain ASCII is never kept, nor any of a value with no plain letter or digit
+  in it.
 - **Its hardware address** is replaced by one made-up address, the same in
   every file sent: on an ESP32 or ESP32-C3 device in its memory and in its
   chip's fixed settings (`efuse.bin`), with the addresses its firmware makes

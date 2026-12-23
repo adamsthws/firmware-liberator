@@ -19,9 +19,9 @@ the chip seal):
   its app carries, each kept twice. Every sector of the flash whose record
   decrypts under that key is one, wherever it is: each is read, its fields
   taken out by STORE_FIELDS (a field not named there made up whole: every
-  letter and digit of its text, and every number, made 0 but the first,
-  its shape and type kept), and written again as the firmware writes it,
-  its CRC good. One that is not sound - torn, or marked gone - is never read
+  letter and digit of its text, in any script, and every number, made 0 but
+  the first, its shape and type kept), and written again as the firmware
+  writes it, its CRC good. One that is not sound - torn, or marked gone - is never read
   by the firmware, so is erased whole, as is any other sector of the stores
   (STORE_SECTORS) that does not read: what it holds cannot be taken out.
 - **The SDK's parameters** (esp8266_boot.py): the station MAC, and the soft
@@ -479,7 +479,8 @@ def _kept_again(out: bytearray, kept_made: list[tuple[sonoff_identity.Kept, dict
     in its form, its fields as made up (_kept_identity) with every value
     taken out replaced in their text; erased where made up it is not the
     same length (it is, as made_up and _made_up_number keep each value's,
-    but for a fraction of 17 digits whose made-up form reads back shorter).
+    but for a fraction of 17 digits whose made-up form reads back shorter,
+    and text JSON escapes - not ASCII, say - whose made-up form it does not).
     Where each now is."""
     written = []
     for kept, fields in kept_made:
@@ -608,7 +609,9 @@ def family_leftovers(out: bytes, flash: bytes, taken: Taken, key: bytes, code: l
     Wi-Fi, the seal as it was, the helper's tail, a whole identity record
     a conversion kept that holds a value taken out, and anything else that
     says it is one (traces)."""
-    secrets = [old for old in taken.values] + [form for mac in taken.macs for form in mac_forms(mac)[2:]]
+    # Its values as the stores' JSON holds them: escaped, where not ASCII.
+    secrets = [form for old in taken.values for form in (old, anonymise.escaped(old))]
+    secrets += [form for mac in taken.macs for form in mac_forms(mac)[2:]]
     left = {f"a kept Sonoff identity at 0x{kept.where.start:x}" for kept in kept_identities(out, code)
             if any(secret in sonoff_identity.to_record(kept.identity) for secret in secrets if len(secret) >= MIN_LEN)}
     left |= {f"a kept Sonoff identity, not whole or an ESP32's, at 0x{where.start:x}" for where in traces(out, code)}

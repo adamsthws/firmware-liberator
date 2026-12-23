@@ -472,6 +472,59 @@ class EscapedTests(unittest.TestCase):
         self.assertNotIn(escaped, after)
 
 
+# An owner's name for a device or a network, in several scripts.
+NAMES = ("客厅的灯", "Кухня", "Σαλόνι", "éàüß", "غرفة")
+
+
+class AnyScriptTests(unittest.TestCase):
+    """A name with no ASCII letter in it, in a setting not known: made up as
+    any other is."""
+
+    def test_a_name_in_a_setting_not_known_is_made_up_and_every_copy_of_it(self):
+        flash = bytearray(device())
+        settings = stores.read(stores.current(bytes(flash), stores.SETTINGS), KEY)
+        settings.update({f"name{n}": name for n, name in enumerate(NAMES)}, channels=list(NAMES), lanPwd=NAMES[0])
+        for at in stores.SETTINGS:
+            flash[at:at + stores.SECTOR] = stores.written(settings, KEY)
+        copies = b"|".join(form for name in NAMES for form in anonymise.text_forms(name.encode()))
+        flash[0x7A200:0x7A200 + len(copies)] = copies
+        out, _ = scrub.scrub(bytes(flash))
+        made = stores.read(stores.current(out, stores.SETTINGS), KEY)
+        zeros = ["0" * len(name.encode()) for name in NAMES]
+        self.assertEqual([made[f"name{n}"] for n in range(len(NAMES))], zeros)
+        self.assertEqual((made["channels"], made["lanPwd"]), (zeros, zeros[0]))
+        for name in NAMES:
+            for form in anonymise.text_forms(name.encode()):
+                self.assertNotIn(form, out)
+
+    def test_one_left_in_a_record_stops_it(self):
+        # Within the record it is JSON-escaped, and the record encrypted.
+        flash = device()
+        out = bytearray(scrub.scrub(flash)[0])
+        settings = stores.read(stores.current(bytes(out), stores.SETTINGS), KEY)
+        for name in NAMES:
+            with self.subTest(name):
+                taken = scrub.Taken()
+                taken.value(name, scrub.made_up(name), "a name")
+                out[0x79000:0x7A000] = stores.written({**settings, "other": name}, KEY)
+                self.assertIn("a store's record at 0x79000",
+                              scrub.family_leftovers(bytes(out), flash, taken, KEY, scrub.apps(flash)))
+
+    def test_one_in_an_identity_a_conversion_kept_is_not_sent(self):
+        for name in NAMES:
+            with self.subTest(name):
+                factory = {"device_model": "PSA-B01-GL", "deviceid": IDENTITY.deviceid, "factory_apikey": IDENTITY.apikey,
+                           "sta_mac": IDENTITY.mac, "sap_mac": IDENTITY.mac, "uiid": "6", "name": name}
+                flash = bytearray(device())
+                at = esp8266_identity.SETTINGS_AT
+                flash[at:at + stores.SECTOR] = esp8266_identity.esphome_settings(sonoff_identity.from_factory(factory),
+                                                                                S20_SAVED_ENTITIES)
+                out, _ = scrub.scrub(bytes(flash), macs=[IDENTITY.mac])
+                for form in anonymise.text_forms(name.encode()):
+                    self.assertNotIn(form, out)
+                self.assertEqual(identity_left(out), [])
+
+
 class MadeUpTests(unittest.TestCase):
     def test_a_number_made_up_is_written_as_long(self):
         for value in (48271, -123, -5, 0, 123.456, -0.25, 100.0, 1.5e+20, 5e-324, 0.30000000000000004):

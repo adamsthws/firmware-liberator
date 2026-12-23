@@ -2,6 +2,7 @@
 current one, one replaced before, Sonoff's copy, its PMK, wherever they are)
 and no eWeLink identity, and still with every settings checksum good."""
 import hashlib
+import json
 import struct
 import unittest
 import zlib
@@ -123,6 +124,20 @@ class IdentityTests(unittest.TestCase):
         self.assertEqual(len(out), len(flash()))
         self.assertGreaterEqual(count, 4)
 
+    def test_an_identity_in_any_script_is_made_up_too(self):
+        for value in ("客厅的灯", "Кухня", "Σαλόνι", "éàüß"):
+            with self.subTest(value):
+                record = dict(FACTORY_VALUES, deviceid=value)
+                nvs = page([entry(0, 0x01, "frame_params", data=b"\x01"), entry(0, 0x01, "factory", data=b"\x02"),
+                            *variable(1, 0x21, "content", json.dumps({"apikey": value}, ensure_ascii=False).encode()),
+                            *variable(2, 0x41, "info", ais_records.factory_record(record, 138))])
+                out, _ = scrub.identity((b"\xff" * scrub.NVS_OFFSET + nvs).ljust(0x40000, b"\xff"))
+                self.assertNotIn(value.encode(), out)
+                made = b"0" * len(value.encode())
+                self.assertIn(b'{"apikey": "' + made + b'"}', out)
+                self.assertIn(made + b"\0", out)
+                self.assertEqual(bad_checksums(out), [])
+
     def test_a_flash_with_no_sonoff_settings_is_returned_as_it_was(self):
         blank = b"\xff" * 0x20000
         self.assertEqual(scrub.identity(blank), (blank, 0))
@@ -137,9 +152,10 @@ class ChecksumTests(unittest.TestCase):
 
 # The ais SDK's (the BASICR4's): its Wi-Fi and identity in records of its own.
 AIS_KEY = "00000000-1111-2222-3333-444444444444"
-FACTORY = ais_records.factory_record({
+FACTORY_VALUES = {
     "chip_mac": "123456ABCDEF", "device_model": "SN-ESP32C3-BASICR4-01", "deviceid": "1000abcdee",
-    "factory_apikey": AIS_KEY, "sta_mac": "12:34:56:AB:CD:EF", "sap_mac": "12:34:56:AB:CD:F0"}, 138)
+    "factory_apikey": AIS_KEY, "sta_mac": "12:34:56:AB:CD:EF", "sap_mac": "12:34:56:AB:CD:F0"}
+FACTORY = ais_records.factory_record(FACTORY_VALUES, 138)
 
 
 def ais_flash() -> bytes:

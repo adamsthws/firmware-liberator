@@ -234,8 +234,7 @@ def identity(flash: bytes, taken: Taken | None = None) -> tuple[bytes, int]:
         elif ais_records.is_factory(flash[at : at + length]):
             for name in FACTORY_IDENTITY:
                 value = ais_records.text(flash[at : at + length], ais_records.FACTORY_FIELDS, name)
-                text = value.decode("ascii", "replace")
-                taken.value(text, made_up(text), name)
+                taken.value(value, made_up(value), name)
     apps = taken.kept = _apps(flash)
     replaced = replace_taken(out, taken, apps)
     for _, _, at, length in _all_entries(flash):

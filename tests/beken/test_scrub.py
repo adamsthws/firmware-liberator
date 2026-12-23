@@ -76,6 +76,16 @@ class ScrubTests(unittest.TestCase):
         self.assertEqual(kept, bytes(len(blob)))
         self.assertNotIn(blob, out)
 
+    def test_an_identity_in_any_script_is_made_up_where_a_setting_names_it(self):
+        for value in ("客厅的灯", "Кухня", "Σαλόνι", "éàüß"):
+            with self.subTest(value):
+                image = bytearray(b"\xff" * 0x400000)
+                store = ef40.encode_node("lan&info", b'{"deviceid":"' + value.encode() + b'","port":8081}')
+                image[0x3E2000:0x3E2000 + len(store)] = store
+                out, _ = scrub.scrub(bytes(image))
+                self.assertEqual(nodes(out)["lan&info"],
+                                 b'{"deviceid":"' + b"0" * len(value.encode()) + b'","port":8081}')
+
     def test_a_short_name_is_starred_where_a_setting_names_it(self):
         image = bytearray(b"\xff" * 0x400000)
         store = ef40.encode_node("wifi-ssid", b"Hm") + ef40.encode_node("lan&cfg", b'{"ssid":"Hm"}')

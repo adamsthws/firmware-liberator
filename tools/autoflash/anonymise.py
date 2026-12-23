@@ -9,7 +9,7 @@ replaces it, a made-up value of its shape (made_up) or stars - and then
 replace_taken replaces every other copy of it throughout the flash, in every
 form it may be kept in (text_forms, mac_forms), and every Wi-Fi key made
 from a password it took (pmks). A made-up value keeps the first character
-of the value it replaces (made_up), so a device id still reads as the kind
+of the value it replaces, where that is ASCII (made_up), so a device id still reads as the kind
 it is (10000...): one character, the same for every device of a kind, is
 all it gives away. Nothing in the firmware's own code (Taken.kept)
 is changed: a value found there is the firmware's.
@@ -37,7 +37,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass, field
-from typing import Callable, Iterable, Mapping
+from typing import AnyStr, Callable, Iterable, Mapping
 
 # The shortest value looked for across the whole flash (sweeps): a shorter
 # one turns up by chance in bytes that are not it.
@@ -55,10 +55,18 @@ class Missed(ValueError):
     never sent. Says what, never the value."""
 
 
-def made_up(value: str) -> str:
-    """A value in the form of `value`, the same length, naming nobody: each
-    letter or digit a 0 but the first, kept, so a device id still starts 1000."""
-    return value[:1] + re.sub(r"[0-9A-Za-z]", "0", value[1:])
+def made_up(value: AnyStr) -> AnyStr:
+    """A value in the form of `value`, as many bytes long, naming nobody: each
+    letter, digit and byte outside ASCII (a character there is two to four 0s)
+    a 0, but an ASCII first character, kept, so a device id still starts 1000.
+    One with no ASCII letter or digit, a name in Chinese say, has no form to
+    keep: every character of it is made 0s."""
+    data = value.encode() if isinstance(value, str) else value
+    if re.search(rb"[0-9A-Za-z]", data):
+        made = (data[:1] if data[:1].isascii() else b"0") + re.sub(rb"[0-9A-Za-z\x80-\xff]", b"0", data[1:])
+    else:
+        made = re.sub(rb"[^\0-\x1f]", b"0", data)
+    return made.decode() if isinstance(value, str) else made
 
 
 def sweeps(value: bytes) -> bool:
