@@ -53,11 +53,15 @@
     {
       "text": "Step E's review findings are fixed (branch at 9b61dbe14), and its final build is pinned. A short restart of the installer in the middle of the way back now has the step repeated, seen in the emulator to end on Sonoff's firmware in one run. The SDK's check byte: neither the installer nor the tool leaves it wrong. The S20, Dual R2, S26R2, the installer's own checks and the whole suite (8900 tests) pass. Now running: the other 22 kinds' checks and the fault suite's gate, on those bytes; then it lands.",
       "timestamp": "2026-12-24T19:47:59Z"
+    },
+    {
+      "text": "Work paused 2026-12-24 at the maintainer's word once the proofs now running come back (24 kinds and the fault suite's gate, on 9b61dbe14). Then, when work resumes: land that branch if they pass, rebased over 57799e6b9 (firmware.json and SHA256SUMS on both sides; the installer's files must stay the proven bytes), and go on with step F.",
+      "timestamp": "2026-12-24T19:49:18Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "One new ESP8266 installer: flashes laid out for more than 1 MB, and Sonoff's earlier settings",
   "type": "feature",
-  "updated_at": "2026-12-24T19:47:59Z"
+  "updated_at": "2026-12-24T19:49:18Z"
 }
