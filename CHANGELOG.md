@@ -502,6 +502,14 @@ check.
   page says what stops once it is converted, and that some L1s are said to have
   another maker's chip, which cannot be
   ([its page](devices/sonoff-l1/README.md#where-it-stops)).
+- The Sonoff iFan04 (eWeLink's `IFAN04`), a ceiling fan and light controller,
+  is now **Readout wanted**, read out as the S20 is, on its own Sonoff firmware
+  (`PSF-BFB-GL`). Shown in the emulator with the 3.6.1 eWeLink offers it and
+  with a real one's 3.5.0. Its pins are Tasmota's templates for the iFan04-L and
+  iFan04-H, and its fan's relays are driven as Sonoff's own firmware was seen to
+  drive them. Its page says what to know before you start: switch the fan off
+  first, and eWeLink's timers stop once it is converted
+  ([its page](devices/sonoff-ifan04/README.md#where-it-stops)).
 - A readout of a device on the RF Bridge 433's Sonoff firmware
   (`PSF-BRA-GL`) sends nothing known to hold a radio code its remotes and
   sensors taught it: all of the copy but its firmware, the settings the tool

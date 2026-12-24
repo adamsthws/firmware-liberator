@@ -1,0 +1,296 @@
+# ESPHome for the Sonoff iFan04 (IFAN04; an ESP8285, 1 MB inside the chip), on Arduino.
+#
+# The conversion tool installs this pre-built (artifacts/README.md says how it
+# is built), with no Wi-Fi and no passwords in it: it writes the device's own
+# Wi-Fi into the two placeholders in devices/shared-esphome/wifi-esp32.yaml
+# (tools/autoflash/imprint.py). The installer writes the image raw from its
+# high link, as it writes Tasmota: Arduino's eboot in the first sector, then the
+# app from 0x1000. What every device has is in devices/shared-esphome/, which
+# Home Assistant fetches with this config when it adopts the device
+# (dashboard_import) and builds it there.
+#
+# Its ESP8285 drives the relays itself: the light's, and three that put the fan
+# across the mains through one capacitor, through another, or directly. Which
+# are on at each speed, and in what order they switch, is what Sonoff's own
+# 3.5.0 and 3.6.1 do, seen on these pins in the emulator
+# (devices/sonoff-ifan04/research.md). A second chip hears the 433 MHz remote
+# and says each press on the serial line. The pins are those of the iFan04
+# templates in Tasmota's own list.
+
+esphome:
+  # Named as every firmware the conversion installs is, whatever the device.
+  name: esphome
+  friendly_name: esphome
+  comment: Sonoff-IFAN04
+  name_add_mac_suffix: true
+  project:
+    name: liberator.sonoff-ifan04
+    version: "2026.10.0-1"
+
+# Adopting the device in Home Assistant's ESPHome builder takes this config as
+# a package. update_firmware.py writes the release.
+dashboard_import:
+  package_import_url: github://adamsthws/firmware-liberator/devices/sonoff-ifan04/esphome.yaml@v4.0.0
+  import_full_config: false
+
+# 1 MB, no filesystem: ESPHome's preferences take the sector at 0xFB000, in
+# front of the SDK's radio calibration and parameters (devices/sonoff-ifan04/esphome.md).
+esp8266:
+  # The S20's board, which builds for DOUT, as Sonoff's own boot.bin is set on a
+  # real iFan04-H, which leaves GPIO9 and GPIO10 free for the light and the buzzer.
+  board: esp01_1m
+  # What relay.yaml, fan.yaml and the buzzer save, written to flash, as on every
+  # other device. On an ESP8266 ESPHome keeps it in RTC memory otherwise, which
+  # a power cut loses.
+  restore_from_flash: true
+
+# The serial port is the second chip's: a log written there would reach it.
+logger:
+  baud_rate: 0
+
+status_led:
+  pin:
+    number: GPIO13
+    inverted: true
+
+# What every device has (devices/shared-esphome/README.md), then this one's own.
+# wifi-esp32.yaml for an ESP8266 too: the tool writes its placeholders whatever
+# the Espressif chip, and this one's Sonoff store is not one ESPHome can read.
+# The light on at a first start, as Sonoff's firmware has it; the fan off.
+packages:
+  base: !include ../shared-esphome/base.yaml
+  wifi: !include ../shared-esphome/wifi-esp32.yaml
+  relay: !include {file: ../shared-esphome/relay.yaml, vars: {relay: relay, name: "Relay", default: "true", countdown: "Countdown"}}
+  fan: !include {file: ../shared-esphome/fan.yaml, vars: {fan: ceiling_fan, name: "Fan", countdown: "Fan countdown"}}
+
+# An update from Home Assistant or the conversion tool holds up everything else
+# the device does until it ends, move_fan's waits too. So the fan's relays go
+# straight to a speed's own as it begins, never left between two for so long:
+# to the speed wanted, or from a stop to speed 2, which it starts at. move_fan
+# goes on from there where the update fails. (One sent to the device's own web
+# page holds nothing up.)
+ota:
+  - platform: esphome
+    on_begin:
+      - lambda: |-
+          const int to = id(fan_at) == 0 && id(fan_wanted) != 0 ? 2 : id(fan_wanted);
+          id(write_fan_lines).execute(id(fan_lines)[to]);
+
+# The relays, and the buzzer. The fan's are not switches: nothing switches one
+# alone, so the fan has only the relays on that the tables below give.
+output:
+  - id: light_line
+    platform: gpio
+    pin:
+      number: GPIO9
+      inverted: true
+  - id: buzzer_line
+    platform: gpio
+    pin:
+      number: GPIO10
+      inverted: true
+  - id: fan_line_2
+    platform: gpio
+    pin: GPIO14
+  - id: fan_line_3
+    platform: gpio
+    pin: GPIO12
+  - id: fan_line_4
+    platform: gpio
+    pin: GPIO15
+  # The fan's speed as it sets it, 0 off to 1 at speed 3: move_fan takes its
+  # relays there, from wherever they are.
+  - id: fan_speed
+    platform: template
+    type: float
+    write_action:
+      - lambda: |-
+          id(fan_wanted) = lroundf(state * 3);
+          if (!id(move_fan).is_running()) {
+            id(move_fan).execute();
+          }
+
+switch:
+  # The light: relay 1, as Tasmota's iFan03 module has it, named as every
+  # device's first relay is.
+  - id: relay
+    platform: output
+    name: "Relay"
+    output: light_line
+  # Whether a press of the remote beeps, as its own button for that switches in
+  # Sonoff's firmware too.
+  - id: buzzer
+    platform: template
+    name: "Buzzer"
+    icon: mdi:volume-high
+    entity_category: config
+    # Left as saved at a start: a template switch is turned off otherwise.
+    restore_mode: DISABLED
+    lambda: return id(beeps);
+    turn_on_action:
+      - globals.set:
+          id: beeps
+          value: "true"
+    turn_off_action:
+      - globals.set:
+          id: beeps
+          value: "false"
+
+fan:
+  - id: ceiling_fan
+    platform: speed
+    name: "Fan"
+    output: fan_speed
+    speed_count: 3
+
+globals:
+  # Whether the remote's presses beep, saved: on until it is switched off.
+  - id: beeps
+    type: bool
+    restore_value: true
+    initial_value: "true"
+  # The fan relays on at each speed, off first: relays 2, 3 and 4 - bits 0, 1
+  # and 2 - as Sonoff's firmware has them: 2; 2 and 3; 4 alone.
+  - id: fan_lines
+    type: std::array<uint8_t, 4>
+    initial_value: "{0b000, 0b001, 0b011, 0b100}"
+  # The speed its relays are at, and the one they are wanted at.
+  - id: fan_at
+    type: int
+    initial_value: "0"
+  - id: fan_wanted
+    type: int
+    initial_value: "0"
+
+script:
+  # The fan relays on, each other off first: never all three for a moment.
+  - id: write_fan_lines
+    parameters:
+      lines: int
+    then:
+      - lambda: |-
+          if (!(lines & 0b001)) id(fan_line_2).turn_off();
+          if (!(lines & 0b010)) id(fan_line_3).turn_off();
+          if (!(lines & 0b100)) id(fan_line_4).turn_off();
+          if (lines & 0b001) id(fan_line_2).turn_on();
+          if (lines & 0b010) id(fan_line_3).turn_on();
+          if (lines & 0b100) id(fan_line_4).turn_on();
+  # The fan's relays taken from the speed they are at to the one wanted, a step
+  # at a time until they are there, each step as Sonoff's firmware switches
+  # them. A speed set meanwhile is taken from the next step on.
+  - id: move_fan
+    then:
+      - while:
+          condition:
+            lambda: "return id(fan_at) != id(fan_wanted);"
+          then:
+            - if:
+                condition:
+                  lambda: "return id(fan_at) == 0;"
+                then:
+                  # From a stop, at speed 2 for 5 s, whatever the speed wanted,
+                  # so that it starts turning; less where it is set off again.
+                  - lambda: id(write_fan_lines).execute(id(fan_lines)[2]);
+                  - wait_until:
+                      condition:
+                        lambda: "return id(fan_wanted) == 0;"
+                      timeout: 5s
+                  - globals.set:
+                      id: fan_at
+                      value: "2"
+                else:
+                  # To a stop, by speed 1 from a higher one.
+                  - script.execute:
+                      id: step_fan
+                      to: !lambda "return id(fan_wanted) == 0 && id(fan_at) > 1 ? 1 : id(fan_wanted);"
+                  - script.wait: step_fan
+                  - if:
+                      condition:
+                        lambda: "return id(fan_at) == 1 && id(fan_wanted) == 0;"
+                      then:
+                        - delay: 500ms
+  # One step of move_fan, from a speed to another. To or from speed 3, its relay
+  # and one capacitor's - the other speed's own, relay 2 at speed 1, relay 3 at
+  # speed 2 - are both on for 500 ms between; the rest switch at once.
+  - id: step_fan
+    parameters:
+      to: int
+    then:
+      - if:
+          condition:
+            lambda: "return id(fan_at) == 3 || to == 3;"
+          then:
+            - lambda: |-
+                const int other = to == 3 ? id(fan_at) : to;
+                id(write_fan_lines).execute(id(fan_lines)[3] | 1 << (other - 1));
+            - delay: 500ms
+      - lambda: |-
+          id(write_fan_lines).execute(id(fan_lines)[to]);
+          id(fan_at) = to;
+  # The buzzer sounded for so many milliseconds, where it is on.
+  - id: beep
+    mode: restart
+    parameters:
+      ms: int
+    then:
+      - if:
+          condition:
+            lambda: return id(beeps);
+          then:
+            - output.turn_on: buzzer_line
+            - delay: !lambda return ms;
+      - output.turn_off: buzzer_line
+
+# The button on its case switches the light, as in Sonoff's firmware.
+binary_sensor:
+  - platform: gpio
+    id: button
+    internal: true
+    pin:
+      number: GPIO0
+      mode: INPUT_PULLUP
+      inverted: true
+    filters:
+      - delayed_on: 10ms
+      - delayed_off: 10ms
+    on_press:
+      - switch.toggle: relay
+
+# The second chip, which learns the remotes itself and says each press as 8
+# bytes: AA 55 01, what (4 the fan or the light, 6 the buzzer, 7 the remotes
+# forgotten, 1 the Wi-Fi button), 0, 1, which, and the sum of the five before.
+# Each is answered with 7, as Sonoff's firmware and Tasmota's driver answer. The
+# port's debugger is what reads it here: ESPHome has no component for this chip.
+uart:
+  id: second_chip
+  tx_pin: GPIO1
+  rx_pin: GPIO3
+  baud_rate: 9600
+  debug:
+    direction: RX
+    dummy_receiver: true
+    after:
+      bytes: 8
+      timeout: 50ms
+    sequence:
+      - lambda: |-
+          if (bytes.size() != 8 || bytes[0] != 0xAA || bytes[1] != 0x55 ||
+              uint8_t(bytes[2] + bytes[3] + bytes[4] + bytes[5] + bytes[6]) != bytes[7]) {
+            return;
+          }
+          const uint8_t what = bytes[3], which = bytes[6];
+          if (what == 4 && which == 0) {
+            id(ceiling_fan).turn_off().perform();
+            id(beep).execute(100);
+          } else if (what == 4 && which <= 3) {
+            id(ceiling_fan).turn_on().set_speed(which).perform();
+            id(beep).execute(100);
+          } else if (what == 4 && which == 4) {
+            id(relay).toggle();
+          } else if (what == 6) {
+            id(buzzer).toggle();
+          } else if (what == 7) {
+            id(beep).execute(200);
+          }
+          const uint8_t answer[] = {0xAA, 0x55, 0x01, what, 0, 0, uint8_t(0x01 + what)};
+          id(second_chip).write_array(answer, sizeof(answer));

@@ -30,9 +30,10 @@ METER_REPORT = re.compile(r"^  meter_report: !include \.\./shared-esphome/meter-
 # A meter that does not measure its relay's own load, so has no overload.
 NO_OVERLOAD = {"sonoff-powct": "its clamp measures a circuit of its own"}
 # What a shared file holds, which no device's own config may hold again: the
-# first of each is in its file as written here.
+# first of each is in its file as written here. An ota: that only adds what a
+# device does as an update begins, as the iFan04's, is its own.
 SHARED_ONLY = {
-    "base.yaml": (r"^wifi:", r"^ota:", r"^web_server:", r"^captive_portal:", r"^preferences:",
+    "base.yaml": (r"^wifi:", r"^ota:(?!\n  - platform: esphome\n    on_begin:\n)", r"^web_server:", r"^captive_portal:", r"^preferences:",
                   r"platform: wifi_signal", r"reboot_timeout", r"action: autoflash_wifi", r"88491487UL",
                   r"platform: sntp", r"set_ap\("),
     "wifi-esp32.yaml": (r"AUTOFLASH-IMPRINT-",),
@@ -266,8 +267,9 @@ class RelayTests(unittest.TestCase):
     def test_a_device_first_started_is_as_it_was_before_the_power_on_state(self):
         # On, as before, where the stock firmware's relay comes on; off elsewhere.
         on = {device for device, config in configs().items() if 'default: "true"' in config}
-        # The iFan02's light, as its second chip's own start has it.
-        self.assertEqual(on, {"sonoff-s60", "sonoff-s61", "sonoff-basic-1gs", "sonoff-ws01tpf-e", "sonoff-ifan02"})
+        # The iFan02's light, as its second chip's own start has it, and the iFan04's, as Sonoff's firmware does.
+        self.assertEqual(on, {"sonoff-s60", "sonoff-s61", "sonoff-basic-1gs", "sonoff-ws01tpf-e", "sonoff-ifan02",
+                              "sonoff-ifan04"})
 
     def test_the_relay_is_set_up_doing_nothing_and_written_as_it_switches(self):
         shared = (SHARED / "relay.yaml").read_text(encoding="utf-8")

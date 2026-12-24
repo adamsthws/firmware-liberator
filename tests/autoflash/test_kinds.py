@@ -305,9 +305,42 @@ class KnownByTests(unittest.TestCase):
         # Its successors, the iFan03 and iFan04 (whose second chip talks to the
         # ESP8285 over a serial line, Tasmota's driver), their regions' models,
         # and the name cut short or run on.
-        for other in ("IFAN03", "IFAN04", "IFAN04-H", "IFAN04-L", "IFAN", "IFAN2", "IFAN02X"):
+        for other in ("IFAN03", "IFAN04-H", "IFAN04-L", "IFAN", "IFAN2", "IFAN02X"):
             with self.subTest(other):
                 self.assertIsNone(kinds.for_account(other, "PSF-B04-GL", among=kinds.EVERY))
+        # The iFan04 is a kind of its own.
+        self.assertIs(kinds.for_account("IFAN04", "PSF-B04-GL", among=kinds.EVERY), kinds.SONOFF_IFAN04)
+
+    def test_the_ifan04_is_its_kind_by_its_product_model_alone(self):
+        # Its firmware calls itself PSF-BFB-GL, which FlashDumps gives the
+        # iFan03 too: only its product model says it is an iFan04.
+        kind = kinds.SONOFF_IFAN04
+        for product in ("IFAN04", "iFan04"):
+            for stock in ("PSF-BFB-GL", ""):
+                with self.subTest(product=product, stock=stock):
+                    self.assertIs(kinds.for_account(product, stock, among=kinds.EVERY), kind)
+        self.assertTrue(kind.product_model_decides)
+        self.assertNotIn(kind, kinds.READY)
+        self.assertIsNone(kinds.for_account("IFAN04", "PSF-BFB-GL"))
+        # The iFan03, on the same firmware; the names on the two iFan04s'
+        # boxes, which no source shows eWeLink using; and the name cut short,
+        # run on or written otherwise.
+        for other in ("IFAN03", "IFAN04-L", "IFAN04-H", "IFAN04L", "IFAN", "IFAN0", "IFAN4", "IFAN04X", "XIFAN04",
+                      "SONOFF IFAN04", "FAN04", ""):
+            with self.subTest(other):
+                self.assertIsNone(kinds.for_account(other, "PSF-BFB-GL", among=kinds.EVERY))
+                self.assertIsNone(kinds.for_account(other, "", among=kinds.EVERY))
+        self.assertIs(kinds.for_account("IFAN02", "PSF-BFB-GL", among=kinds.EVERY), kinds.SONOFF_IFAN02)
+        # On another firmware model it is this kind by its name, not on its firmware.
+        self.assertTrue(kind.on_its_firmware("PSF-BFB-GL"))
+        for stock in ("PSF-B04-GL", "PSF-BRA-GL"):
+            with self.subTest(stock):
+                self.assertIs(kinds.for_account("IFAN04", stock, among=kinds.EVERY), kind)
+                self.assertFalse(kind.on_its_firmware(stock))
+        self.assertTrue(kind.names_its_tasmota("Sonoff-IFAN04"))
+        for name in ("Sonoff-IFAN02", "Sonoff iFan02", "SonoffiFan03", "iFan04-H", "iFan04-L"):
+            with self.subTest(name):
+                self.assertFalse(kind.names_its_tasmota(name))
 
     def test_the_mini_is_its_kind_by_its_product_model_alone(self):
         # Its firmware calls itself PSF-BD1-GL, as a public Mini R2's flash
@@ -607,6 +640,11 @@ class KnownByTests(unittest.TestCase):
             (kinds.SONOFF_4CHR3, kinds.SONOFF_S20, {"tasmota_gpio", "stock_model", "esphome_saved_entities"}),
             # The 4CH, the 4CH R3's in all but its name.
             (kinds.SONOFF_4CH, kinds.SONOFF_4CHR3, set()),
+            # The iFan04, on a build of its own (PSF-BFB-GL), wired as Tasmota's
+            # iFan04 templates on its iFan03 module, with its fan's speeds; its
+            # ESPHome saving its light's entities, its fan's and its buzzer.
+            (kinds.SONOFF_IFAN04, kinds.SONOFF_S20,
+             {"tasmota_gpio", "stock_model", "tasmota_base", "fan_speeds", "esphome_saved_entities"}),
         )
         for kind, base, own in made_from:
             with self.subTest(kind.key):
@@ -858,6 +896,138 @@ class KnownByTests(unittest.TestCase):
         config = (ROOT / kinds.SONOFF_IFAN02.folder / "esphome.yaml").read_text(encoding="utf-8")
         lines = re.search(r'(?m)^  - id: fan_lines\n    type: .*\n    initial_value: "\{(.*)\}"$', config).group(1)
         self.assertEqual(tuple(int(bits, 0) for bits in lines.split(", ")), tasmota)
+
+    def test_the_ifan04s_template_is_the_one_tasmota_publishes_for_both_of_them(self):
+        # The iFan04-L's and the iFan04-H's in Tasmota 16.0.0's TEMPLATES.md, the
+        # same but for their names, on Tasmota's iFan03 module; and never
+        # Option_A8 (5735), whose speed 2 is not Sonoff's.
+        template = json.loads(kinds.SONOFF_IFAN04.tasmota_template())
+        self.assertEqual({key: value for key, value in template.items() if key != "NAME"},
+                         {"GPIO": [32, 3200, 0, 3232, 0, 0, 256, 512, 226, 320, 225, 227, 0, 0], "FLAG": 0, "BASE": 71})
+        self.assertEqual(kinds.TASMOTA_IFAN03, 71)
+        self.assertNotIn(5735, kinds.SONOFF_IFAN04.tasmota_gpio)
+        self.assertEqual(kinds.SONOFF_IFAN04.tasmota_settings(), ())
+
+    # How Sonoff's 3.5.0 and 3.6.1 switch an iFan04's fan, seen on its pins in
+    # the emulator (devices/sonoff-ifan04/research.md): from one speed to
+    # another, the relays on in turn, the last the speed's own.
+    IFAN04_SWITCHES = {
+        (0, 1): ((2, 3), (2,)), (0, 2): ((2, 3),), (0, 3): ((2, 3), (3, 4), (4,)),
+        (1, 0): ((),), (1, 2): ((2, 3),), (1, 3): ((2, 4), (4,)),
+        (2, 0): ((2,), ()), (2, 1): ((2,),), (2, 3): ((3, 4), (4,)),
+        (3, 0): ((2, 4), (2,), ()), (3, 1): ((2, 4), (2,)), (3, 2): ((3, 4), (2, 3)),
+    }
+
+    def test_the_ifan04s_speeds_are_sonoffs_tasmotas_and_its_esphomes(self):
+        # Tasmota 16.0.0's iFan03 module, struct IFAN's speed, its first four:
+        # a bit for each of relays 2 to 4, by speed.
+        tasmota = (0x00, 0x01, 0x03, 0x04)
+        speeds = kinds.SONOFF_IFAN04.fan_speeds
+        self.assertEqual(speeds, tuple(tuple(n + 2 for n in range(3) if bits >> n & 1) for bits in tasmota))
+        self.assertEqual({to: seen[-1] for (_at, to), seen in self.IFAN04_SWITCHES.items()}, dict(enumerate(speeds)))
+        config = (ROOT / kinds.SONOFF_IFAN04.folder / "esphome.yaml").read_text(encoding="utf-8")
+        lines = re.search(r'(?m)^  - id: fan_lines\n    type: .*\n    initial_value: "\{(.*)\}"$', config).group(1)
+        self.assertEqual(tuple(int(bits, 0) for bits in lines.split(", ")), tasmota)
+
+    def test_the_ifan04s_esphome_switches_its_fan_as_sonoffs_firmware_does(self):
+        # move_fan and step_fan, their own expressions read and run: which
+        # relays are on in turn from each speed to each other.
+        config = (ROOT / kinds.SONOFF_IFAN04.folder / "esphome.yaml").read_text(encoding="utf-8")
+        table = [0b000, 0b001, 0b011, 0b100]
+        start = int(re.search(r"- lambda: id\(write_fan_lines\)\.execute\(id\(fan_lines\)\[(\d)\]\);", config).group(1))
+        self.assertIn(f'                  - globals.set:\n                      id: fan_at\n                      value: "{start}"\n', config)
+        self.assertIn('to: !lambda "return id(fan_wanted) == 0 && id(fan_at) > 1 ? 1 : id(fan_wanted);"', config)
+        self.assertIn('lambda: "return id(fan_at) == 3 || to == 3;"', config)
+        self.assertIn("const int other = to == 3 ? id(fan_at) : to;\n"
+                      "                id(write_fan_lines).execute(id(fan_lines)[3] | 1 << (other - 1));\n", config)
+        self.assertIn("id(write_fan_lines).execute(id(fan_lines)[to]);\n          id(fan_at) = to;\n", config)
+
+        def switched(at, wanted):
+            seen = []
+            while at != wanted:
+                if at == 0:
+                    seen.append(table[start])
+                    at = start
+                    continue
+                to = 1 if wanted == 0 and at > 1 else wanted
+                if 3 in (at, to):
+                    seen.append(table[3] | 1 << ((at if to == 3 else to) - 1))
+                seen.append(table[to])
+                at = to
+            return tuple(tuple(n + 2 for n in range(3) if bits >> n & 1) for bits in seen)
+        self.assertEqual({way: switched(*way) for way in self.IFAN04_SWITCHES}, self.IFAN04_SWITCHES)
+        # How long each lasts, as Sonoff's: from a stop 5 s, less where it is
+        # set off again; before the last step to a stop, and with speed 3's
+        # relay and a capacitor's on, 0.5 s.
+        move, step = (re.search(rf"(?ms)^  - id: {script}\n(.*?)(?=^  - id: |^  # |\Z)", config).group(1)
+                      for script in ("move_fan", "step_fan"))
+        self.assertIn('lambda: "return id(fan_wanted) == 0;"\n                      timeout: 5s\n', move)
+        self.assertRegex(move, r'id\(fan_at\) == 1 && id\(fan_wanted\) == 0;"\n +then:\n +- delay: 500ms\n')
+        self.assertRegex(step, r"\| 1 << \(other - 1\)\);\n +- delay: 500ms\n")
+        self.assertEqual(re.findall(r"(?:delay|timeout): (\S+)", move + step), ["5s", "500ms", "500ms"])
+        # Each relay off before another is on, on its template's pin.
+        writes = re.findall(r"if \((!?)\(?lines & (0b\d+)\)?\) id\(fan_line_(\d)\)\.turn_(on|off)\(\);", config)
+        self.assertEqual([(int(n), way, bool(no), int(bits, 0)) for no, bits, n, way in writes],
+                         [(n, way, way == "off", 1 << (n - 2)) for way in ("off", "on") for n in (2, 3, 4)])
+
+    def test_an_update_leaves_the_ifan04s_fan_at_a_speeds_own_relays(self):
+        # The update holds up the steps of move_fan until it ends: as it
+        # begins the relays go to the speed wanted's, or where the fan starts
+        # from a stop, to speed 2's, which it starts at.
+        config = (ROOT / kinds.SONOFF_IFAN04.folder / "esphome.yaml").read_text(encoding="utf-8")
+        self.assertIn("\nota:\n  - platform: esphome\n    on_begin:\n      - lambda: |-\n"
+                      "          const int to = id(fan_at) == 0 && id(fan_wanted) != 0 ? 2 : id(fan_wanted);\n"
+                      "          id(write_fan_lines).execute(id(fan_lines)[to]);\n", config)
+
+    def test_the_ifan04s_esphome_reads_the_remote_as_sonoffs_firmware_does(self):
+        # The second chip's 8 bytes for each press, and the 7 answered, as
+        # Tasmota 16.0.0's driver has them and Sonoff's 3.6.1 was seen to
+        # answer (devices/sonoff-ifan04/research.md).
+        config = (ROOT / kinds.SONOFF_IFAN04.folder / "esphome.yaml").read_text(encoding="utf-8")
+        remote = config[config.index("\nuart:\n"):]
+        self.assertIn("    after:\n      bytes: 8\n", remote)
+        self.assertIn("if (bytes.size() != 8 || bytes[0] != 0xAA || bytes[1] != 0x55 ||\n              "
+                      "uint8_t(bytes[2] + bytes[3] + bytes[4] + bytes[5] + bytes[6]) != bytes[7]) {\n            return;\n",
+                      remote)
+        self.assertIn("const uint8_t what = bytes[3], which = bytes[6];\n", remote)
+        beep, fan = "id(beep).execute({});", "id(ceiling_fan).{}.perform();"
+        does = [(when, " ".join(what.split())) for when, what in re.findall(r"if \((what == [^)]*)\) \{\n(.*?)\n +\}", remote, re.DOTALL)]
+        self.assertEqual(does, [
+            ("what == 4 && which == 0", f"{fan.format('turn_off()')} {beep.format(100)}"),
+            ("what == 4 && which <= 3", f"{fan.format('turn_on().set_speed(which)')} {beep.format(100)}"),
+            ("what == 4 && which == 4", "id(relay).toggle();"),
+            ("what == 6", "id(buzzer).toggle();"),
+            ("what == 7", beep.format(200))])
+        self.assertIn("const uint8_t answer[] = {0xAA, 0x55, 0x01, what, 0, 0, uint8_t(0x01 + what)};\n"
+                      "          id(second_chip).write_array(answer, sizeof(answer));", remote)
+
+    def test_the_ifan04s_esphome_beeps_as_it_was_last_set_to(self):
+        # A template switch with no restore_mode is turned off as it is set up,
+        # its action run: seen to leave the remote mute at a first start.
+        config = (ROOT / kinds.SONOFF_IFAN04.folder / "esphome.yaml").read_text(encoding="utf-8")
+        switch = re.search(r'  - id: buzzer\n    platform: template\n(?:    .*\n)+', config)[0]
+        self.assertIn("    restore_mode: DISABLED\n", switch)
+        self.assertIn("    lambda: return id(beeps);\n", switch)
+        self.assertIn('  - id: beeps\n    type: bool\n    restore_value: true\n    initial_value: "true"\n', config)
+
+    def test_the_ifan04s_esphome_is_on_its_templates_pins(self):
+        from tools.espressif.emulator.board import BUTTON1, RELAY1, TEMPLATE_GPIOS
+        kind = kinds.SONOFF_IFAN04
+        pins = {code: gpio for gpio, code in zip(TEMPLATE_GPIOS[kind.chip], kind.tasmota_gpio)}
+        # Tasmota's codes for a relay and a buzzer on while low, the serial line and an inverted LED.
+        light, buzzer, serial_tx, serial_rx, led = 256, 512, 3200, 3232, 320
+        config = (ROOT / kind.folder / "esphome.yaml").read_text(encoding="utf-8")
+        for name, code in (("light_line", light), ("buzzer_line", buzzer)):
+            self.assertIn(f"  - id: {name}\n    platform: gpio\n    pin:\n      number: GPIO{pins[code]}\n"
+                          "      inverted: true\n", config)
+        for n in (2, 3, 4):
+            self.assertIn(f"  - id: fan_line_{n}\n    platform: gpio\n    pin: GPIO{pins[RELAY1 + n - 1]}\n", config)
+        self.assertRegex(config, rf"  - platform: gpio\n    id: button\n    internal: true\n    pin:\n      number: GPIO{pins[BUTTON1]}\n"
+                                 r"      mode: INPUT_PULLUP\n      inverted: true\n")
+        self.assertIn(f"\nstatus_led:\n  pin:\n    number: GPIO{pins[led]}\n    inverted: true\n", config)
+        # The second chip's line, at the speed Tasmota's module sets (SetSerial(9600)), and its log kept off it.
+        self.assertIn(f"  tx_pin: GPIO{pins[serial_tx]}\n  rx_pin: GPIO{pins[serial_rx]}\n  baud_rate: 9600\n", config)
+        self.assertIn("\nlogger:\n  baud_rate: 0\n", config)
 
     def ifan02_esphome(self) -> str:
         return (ROOT / kinds.SONOFF_IFAN02.folder / "esphome.yaml").read_text(encoding="utf-8")

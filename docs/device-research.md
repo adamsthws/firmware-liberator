@@ -126,6 +126,11 @@ What was found out about one device is kept with its files, in its
   second chip that lights its strip and what each firmware says to it, the L1s
   said to have another maker's chip, what its Sonoff firmware keeps, its
   ESPHome, and its check in the ESP8266 emulator.
+- [Sonoff iFan04](../devices/sonoff-ifan04/research.md): which of its fan's
+  relays are on at each speed and in what order they switch, by source and as
+  Sonoff's own firmware does it, its pins, what its second chip says for the
+  remote, its Sonoff firmware, and its check in the ESP8266 emulator, on 3.6.1
+  and 3.5.0.
 
 The emulators most of it was found with are described in
 [emulator.md](emulator.md) and

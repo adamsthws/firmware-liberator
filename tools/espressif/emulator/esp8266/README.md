@@ -243,6 +243,10 @@ On the patches as they are now (26 November 2026):
 | An RF bridge's learnt codes on that 3.6.2: a stub changed to answer its `rfList` query with two made-up ones, then one that gives none; and a test copy with the two put in its flash, in that shape and in others, read out | written at 0x7C000 in clear, kept over a restart with no list asked for, and said to the stub each time; after the readout still on the device and in its backup, and in no form in the copy to be sent, where all that may hold one was erased and which started on the chip it is sealed for (23 December 2026, [more](../../../../devices/sonoff-rfbridge433/research.md#where-it-keeps-the-remotes)) |
 | The L1's 3.4.3 (`PSF-BTA-GL`) on the S26R2's public flash, its account naming product `L1`: its emulator check (`emulator_check.py sonoff-l1`) | run whole (24 December 2026), exit status 0, each conversion's report saying the Sonoff identity was kept: read out first, back online at the stub by itself, the readout kept whole, the kept copy started on the chip it is sealed for, then converted to Tasmota (on its Sonoff L1 module) and back on one emulator and to ESPHome and back on another, each way passing; it has no relay, so no button was pressed, and on every firmware it ended on, its light switched off and on, it told the light's chip so on its serial output; the emulator has no such chip ([how it went](../../../../devices/sonoff-l1/research.md#in-the-emulator)) |
 | Timers given the L1's 3.4.3 by its stub, then its home Wi-Fi switched off | 58 minutes later it wrote them at 0x80000, in clear, and the emulator, stopped as it did, had them on its flash; the copy a readout would send of that flash had none (24 December 2026) ([more](../../../../docs/espressif-research.md#its-timers-over-a-restart-esp8266)) |
+| The iFan04's 3.6.1 (`PSF-BFB-GL`) on the S26R2's public flash, its account naming product `IFAN04`: its emulator check (`emulator_check.py sonoff-ifan04`) | run whole (24 December 2026), exit status 0, each conversion's report saying the Sonoff identity was kept: read out first, back online at the stub by itself, the readout kept whole, the kept copy started on the chip it is sealed for, then converted to Tasmota and back on one emulator and to ESPHome and back on another, each way passing, its button on GPIO0 switching its light on GPIO9 on every firmware it ends on, and Tasmota and ESPHome setting its fan to each speed with that speed's relays on ([how it went](../../../../devices/sonoff-ifan04/research.md#in-the-emulator)) |
+| The iFan04's check on 3.5.0 of that build (`AUTOFLASH_ESP8266_EMU_STOCK_APP`), a real iFan04-H's own user1, the stub offering 3.6.1 | run whole (24 December 2026), exit status 0, as on 3.6.1, each run starting from 3.5.0 ([how it went](../../../../devices/sonoff-ifan04/research.md#in-the-emulator)) |
+| The iFan04's fan set from each speed to each other by hand, on Sonoff's 3.6.1 and 3.5.0 (told as the app tells it, over the stub's WebSocket), Tasmota and ESPHome, GPIO12, 14 and 15 read on the control port every 20 ms | ESPHome's relays switched in the order and times Sonoff's do; Tasmota's the same at each speed but from 1 to 3, where relay 2 stayed on too (24 December 2026) ([each change](../../../../devices/sonoff-ifan04/research.md#the-order-they-switch-in)) |
+| The iFan04's remote, its second chip's bytes put on the serial port (`run FLASH --uart1-rx`), on Sonoff's 3.6.1, Tasmota and ESPHome | each set the fan and answered as the chip expects (24 December 2026) ([what each did](../../../../devices/sonoff-ifan04/research.md#the-remote-and-the-second-chip)) |
 | This project's helper 5.0.0, sent the S26R2 as `esp8266-emu.sh upgrade` sends an update (`helper_check.py`) | starts from user2, joins the home Wi-Fi 3.8.2 saved; with the router off raises its own network after its window, tries the home network again only once the station has left it, a whole retry period's time later and more, and joins it with the router back, surveying its one access point once for that try (1 December 2026) |
 
 The emulated CPU runs about 11 million instructions a second on one core of
@@ -316,6 +320,18 @@ judged as the frame is (`light_problem`, `problem_on_serial`). Then it is
 switched off, on and off at once, and must send the last.
 Between Tasmota and ESPHome no
 move is built on the ESP8266, so no way takes one.
+
+**Bytes from a second chip** can be put on the ESP8266's serial port by hand, on
+a device started alone (`esp8266-emu.sh run FLASH --hold-clock --control 7000
+--uart1-rx '\xaa\x55...' --uart1-rx-delay INSNS`): bekensim gives them to UART0,
+whatever the option's name, once that many instructions have run, with a line
+end after them. The device runs far fewer a second than one on a network, as it
+idles: some 300,000, so 2,200,000 is about 4 s. Sonoff's firmware stops at the
+first byte (`unsupported memory write at 0x00000000`): its handler writes into a
+buffer the chip's ROM sets up as it starts, which the emulated ROM does not
+([what the iFan04's copy did about it](../../../../devices/sonoff-ifan04/research.md#the-remote-and-the-second-chip)).
+What a firmware sent back is in the run's output once a line ends or the
+emulator writes one of its own, as on `control power off`.
 
 The device runs the release published for its model (`flash.py --device`):
 the S20 FlashDumps' S26R1/SV files, byte for byte the app an eWeLink offer

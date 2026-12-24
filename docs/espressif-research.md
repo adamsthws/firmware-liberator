@@ -1818,7 +1818,9 @@ FlashDumps publishes it, at the commit `public_dump.COMMIT` pins, as
 `SONOFF_iFan03-iFan04_(FWFAN-FB85)_ESP8266_v3.6.1_user1.bin` and
 `..._user2.bin` (456,532 bytes each): byte for byte the two files offered to
 one whose first stage was sent in (compared 24 December 2026). It keeps its
-stores under the S20's key.
+stores under the S20's key. How it switches a fan's three relays, and what the
+second chip tells it, is in
+[the iFan04's research](../devices/sonoff-ifan04/research.md).
 
 What it writes where was read from its code (24 December 2026), every place
 its own code calls the SDK's erase and write, in 3.6.1 and in the 3.5.0 of a

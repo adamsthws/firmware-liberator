@@ -760,6 +760,21 @@
         "size": 461744,
         "sha256": "6219c0e5d80c4fded95d2966b4e4489212adc40a544b7e3ea651c4843de71edb"
       }
+    },
+    "sonoff-ifan04": {
+      "esphome": {
+        "file": "artifacts/esphome-sonoff-ifan04-imprintable-2026.10.0-1.bin",
+        "config": "devices/sonoff-ifan04/esphome.yaml",
+        "version": "2026.10.0-1",
+        "esphome": "2026.10.0",
+        "arduino": "3.1.2-esphome.3",
+        "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
+        "inputs_sha256": "9fe7c5969ceea352804c69a36e505d0062b633823acdebbc8aef3a87dca4651d",
+        "built": "2026-12-24 10:15:34 +0000",
+        "earlier_builds": [],
+        "size": 480640,
+        "sha256": "bcfb9b1f30d675abd289c06c4a1ec62cdd49f1798ec6889591984cf854753bca"
+      }
     }
   },
   "beken": {

@@ -105,11 +105,12 @@ ESPHOME_CONFIGS = "devices/*/esphome*.yaml"
 # template's pins alone say what each does (Kind.tasmota_base); Sonoff 4CH
 # Pro, whose buttons a second chip presses (support_button_v4.ino); Sonoff
 # Bridge, whose driver sends and learns radio codes through a second chip on
-# the serial line (xdrv_06_snfbridge.ino); Sonoff iFan02, whose driver gives
-# a fan its speeds (xdrv_22_sonoff_ifan.ino: FanSpeed, its relays 2 to 4); and
-# Sonoff L1, whose driver has a second chip on the serial line light a strip
-# (xlgt_05_sonoff_l1.ino).
-TASMOTA_BASIC, TASMOTA_4CHPRO, TASMOTA_BRIDGE, TASMOTA_IFAN02, TASMOTA_L1 = 1, 23, 25, 44, 70
+# the serial line (xdrv_06_snfbridge.ino); Sonoff iFan02 and iFan03, whose
+# driver gives a fan its speeds (xdrv_22_sonoff_ifan.ino: FanSpeed, its relays
+# 2 to 4), and on the iFan03's hears the remote from a second chip on the
+# serial line; and Sonoff L1, whose driver has a second chip on the serial line
+# light a strip (xlgt_05_sonoff_l1.ino).
+TASMOTA_BASIC, TASMOTA_4CHPRO, TASMOTA_BRIDGE, TASMOTA_IFAN02, TASMOTA_L1, TASMOTA_IFAN03 = 1, 23, 25, 44, 70, 71
 
 # Tasmota's code for Switch1 in a template (Switch1 to Switch8 follow), and its
 # SwitchMode 3, PUSHBUTTON: the relay switched once as the switch is pressed,
@@ -1196,6 +1197,27 @@ SONOFF_L1 = replace(SONOFF_S20, key="sonoff-l1", name="Sonoff L1", short="L1", p
                     tasmota_base=TASMOTA_L1, has_relay=False, esphome_saved_entities=6,
                     serial_light=True)
 
+# The iFan04, a ceiling fan and light controller on an ESP8285
+# (devices/sonoff-ifan04/): eWeLink's product model IFAN04, its firmware a
+# build of its own (FWFAN-FB85, 3.6.1 the version eWeLink offers) that calls
+# itself PSF-BFB-GL, as FlashDumps names it for the iFan03 too: so its product
+# model alone, matched whole, says a device is one. It comes as an iFan04-L and
+# an iFan04-H, for 100-120 V and 220-240 V, which eWeLink does not tell apart.
+# Unlike the iFan02's, its ESP8285 drives the relays itself: the light's on
+# GPIO9, inverted, the fan's on GPIO14, 12 and 15; a buzzer on GPIO10,
+# inverted, and a second chip that hears the remote on the serial line. Its
+# pins are those of the iFan04-L and iFan04-H templates in Tasmota's
+# TEMPLATES.md, the same, on Tasmota's iFan03 module (TASMOTA_IFAN03), whose
+# driver gives the fan its speeds as Sonoff's own firmware has them
+# (fan_speeds), seen in the emulator. It is not given Option_A8 (GPIO code
+# 5735), with which that driver puts relay 3 on alone at speed 2, on an
+# iFan04-H: Sonoff's firmware never does. serial_radio is not set: that chip
+# learns no code when asked, as an RF bridge's does.
+SONOFF_IFAN04 = replace(SONOFF_S20, key="sonoff-ifan04", name="Sonoff iFan04", short="IFAN04",
+                        product=re.compile(r"IFAN04"), stock_model="PSF-BFB-GL", example_product_model="IFAN04",
+                        tasmota_gpio=(32, 3200, 0, 3232, 0, 0, 256, 512, 226, 320, 225, 227, 0, 0),
+                        tasmota_base=TASMOTA_IFAN03, fan_speeds=((), (2,), (2, 3), (4,)), esphome_saved_entities=7)
+
 
 def _sonoff_m5(gang: int, gpio: tuple[int, ...]) -> Kind:
     """An M5 wall switch of so many gangs: one firmware, wired each its own way.
@@ -1256,7 +1278,8 @@ EVERY = (SONOFF_S60, SONOFF_S61, SONOFF_POW_ELITE, SONOFF_POW_ELITE_20A, SONOFF_
          SONOFF_RF,
          SONOFF_4CHR3,
          SONOFF_4CH,
-         SONOFF_L1)
+         SONOFF_L1,
+         SONOFF_IFAN04)
 # Every kind the tool converts.
 READY = tuple(kind for kind in EVERY if kind.ready)
 # Being worked on: not converted yet. For the emulator, this variable has the

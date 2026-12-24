@@ -199,7 +199,8 @@
     "sonoff-rf": "Sonoff RF",
     "sonoff-4chr3": "Sonoff 4CH R3",
     "sonoff-4ch": "Sonoff 4CH",
-    "sonoff-l1": "Sonoff L1"
+    "sonoff-l1": "Sonoff L1",
+    "sonoff-ifan04": "Sonoff iFan04"
   },
   "convertedKinds": [
     "sonoff-s60",
@@ -257,7 +258,8 @@
       "RF",
       "4CHR3",
       "4CH",
-      "L1"
+      "L1",
+      "IFAN04"
     ],
     "names": [
       "G1",
@@ -442,6 +444,7 @@
           "sonoff-4chr3",
           "sonoff-4ch",
           "sonoff-l1",
+          "sonoff-ifan04",
           null
         ]
       },
@@ -914,6 +917,7 @@
         "sonoff-4chr3",
         "sonoff-4ch",
         "sonoff-l1",
+        "sonoff-ifan04",
         null
       ]
     },
