@@ -12,11 +12,15 @@
     {
       "text": "Built (47b83e6f5, 349161b8d on branch th-dry-contact, in review). ESPHome: a switch, Dry contact follows relay, on by default. Tasmota: a rule in the first free rule set, never over an owner's. A device converted by an earlier release keeps the two apart until its owner changes it. Both kinds' checks passed on both firmwares; the mutation failed as wanted; full suite exit 0.",
       "timestamp": "2026-12-24T00:23:35Z"
+    },
+    {
+      "text": "Review: on Tasmota a double press of the button switched the contact alone (relay 2, SetOption13 off), and Power1 BLINK left it on: being fixed, so that a contact that follows never stays apart from the relay. A later run that gives a lost template back will write no rule, as the pages say.",
+      "timestamp": "2026-12-24T00:43:22Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "TH Elite 20A and 16A: the dry contact follows the main relay on Tasmota and ESPHome, as on Sonoff's firmware",
   "type": "feature",
-  "updated_at": "2026-12-24T00:23:35Z"
+  "updated_at": "2026-12-24T00:43:22Z"
 }
