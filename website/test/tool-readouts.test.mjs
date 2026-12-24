@@ -73,6 +73,8 @@ elif step == "wanted":
                                 device_hash(MAC))
     said = {"wanted": answer.wanted, "why": answer.why, "held": sorted(answer.held), "send": answer.send}
 else:
+    from tests.espressif.test_scrub import flash as s60_flash
+    from tools.espressif import flashmap
     work = Path(tempfile.mkdtemp())
     ctx = SimpleNamespace(state=RunState.open(work / "run"), dir=work, listen_ip=lambda: "192.0.2.141",
                           email=lambda: "", ewelink_env=lambda: {}, helper_env=lambda: {},
@@ -80,7 +82,7 @@ else:
     device = {"deviceid": "1000abcdef", "name": "Hall", "productModel": "S60TPF", "brandName": "SONOFF",
               "extra": {"model": S60.stock_model, "uiid": 190}, "params": {"fwVersion": VERSION, "staMac": MAC}}
     asked = account.Asked(VERSION, S60.stock_model, "S60TPF", [], {"offers": offers}, "1000abcdef")
-    flash = {"flash.bin": bytes(0x400000), "efuse.bin": bytes(124), "info.txt": b"bridge\\n", "report.json": b"{}"}
+    flash = {"flash.bin": s60_flash().ljust(0x400000, b"\\xff"), "efuse.bin": flashmap.esp32c3_efuse(MAC), "info.txt": b"bridge\\n", "report.json": b"{}"}
     if step == "esp8266":
         from tests.espressif.test_esp8266_scrub import device as s20_flash
         S20 = kinds.SONOFF_S20

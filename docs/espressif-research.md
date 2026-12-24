@@ -100,8 +100,8 @@ Each backup logs the fuses too ([below](#what-a-backup-logs)).
 
 All four are 4 MB, with `ota_1` at `0x210000`. A table can hold more than one
 NVS partition, as the BASICR4's does: the firmware's settings are in the one
-labelled `nvs` (`flashmap.nvs()`), and a readout takes the owner's secrets out
-of every one (`scrub.py`). They are a pattern to guess
+labelled `nvs` (`flashmap.nvs()`), and a readout keeps only the settings it
+lists of every one (`scrub.py`). They are a pattern to guess
 from, not to assume: the Dual R3, first guessed S60 style, showed TH style in a
 real one's boot log. So after its backup a device's table is compared, by hash,
 with the one its kind expects, and a run that finds another stops before
@@ -933,7 +933,12 @@ device, `productId/productId` on the S60, and `channel_params/content` and
 `PID/content` on the POWCT. The POW Elite's cached eWeLink server certificates
 (`wss_ca1` to `wss_ca4`, about 5.9 KB) are not identity, nor are the Wi-Fi
 (`nvs.net80211`, and `frame_params`' `ssid` and `passwd`), histories, logs and
-radio calibration. The S60's
+radio calibration. Two that are not the device's identity name its owner:
+`user_unusual`'s `finalUserApikey` is the key of their eWeLink account, and
+`nvs.net80211`'s `sta.apinfo` holds the last five networks the device was on,
+140 bytes each: the name's length (4 bytes), the name (32), the password from
+36 (65), the access point's MAC at 101 and the PMK at 107 (32). One it left
+long ago can be there and nowhere else. The S60's
 stores, key by key, are in [cloud-stub.md](cloud-stub.md#its-identity-in-nvs).
 
 On a real S60, `frame_params.deviceid` is the account record's `deviceid`;
@@ -1373,8 +1378,8 @@ needs:
   ([`ais_records.py`](../tools/espressif/ais_records.py) reads both). Each is a
   blob `info`: the magic `0x55AA` and a version, then NUL-padded text at fixed
   places. A readout's [`scrub.py`](../tools/espressif/scrub.py) takes the
-  Wi-Fi and identity out, and blanks a record of an unknown version whole after
-  its header.
+  Wi-Fi and identity out, by their places, and blanks a record of an unknown
+  version whole after its header.
 
   The **factory record** (namespace `factory`, 178 bytes, version 1 on both)
   holds the eWeLink identity the device registers with. It is written at the
@@ -1426,8 +1431,18 @@ needs:
   SSID was seen at 71, and the password at 104, NUL-padded, also logged as
   `pair info: ssid[...] pwd[...]`. The password's 65 bytes are as in version 1;
   only one over 64 characters could show whether the field runs on into the
-  7 bytes after it, which were 0. The scrub also removes every copy of the
-  password in ESP-IDF's own `nvs.net80211`.
+  7 bytes after it, which were 0.
+
+  The record's two MACs, `sta_mac` and `sap_mac`, are not always the chip's
+  own: they can be no kin of the one in its eFuses, so a readout makes each up
+  by its place.
+
+  **The account's key, and the LAN's.** The key of the eWeLink account the
+  device is paired to is in the 44-byte `info` of namespace `ewelink_device`
+  (the BASICR4) or `device` (the MINIR4): magic and version, then its 36
+  characters from byte 4. `lan`'s `conf`, 46 bytes, holds a flag at 4 and the
+  device's own `factory_apikey` from 5. Both were told by their form and by
+  comparing the keys: the account's is not the device's.
 
   The MINIR4's 1.0.1 keeps a version 1 of its own, 110 bytes, seen in a real
   one's readout. Its places were seen in the emulator, its firmware taken
@@ -1456,9 +1471,11 @@ needs:
   (`stock Wi-Fi read from the ais pair record`).
 - **It boots in normal mode only when nobody answers** the `factory?` it sends
   three times on its serial port with `factory!`, as a production jig would.
-- **Its settings' namespaces** share only `phy` with the S60's: `factory`,
-  `pair`, `pair_bkp`, `pair_run_param`, `ewelink_device`, `outlets`, `scene`
-  and `slisaon`. The donor's `frame_params` and the rest mean nothing to it.
+- **Its settings' namespaces** share only `phy` and Bluetooth's
+  `bt_config.conf` with the S60's: `factory`, `pair`, `pair_bkp`,
+  `pair_run_param`, `ewelink_device` (`device` on the MINIR4), `lan`,
+  `outlets`, `remote`, `scene` and `slisaon`. The donor's `frame_params` and
+  the rest mean nothing to it.
 - **Its dispatch** is `GET https://<host>:<port>/dispatch/device`, with no body,
   through `esp_http_client` with the pinned CA. Its handler copies only a reply
   under 128 bytes and not chunked, then needs `error` 0, and `IP`

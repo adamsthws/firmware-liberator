@@ -19,13 +19,13 @@ def variable(ns: int, kind: int, key: str, payload: bytes, chunk: int = 0xFF) ->
     return [entry(ns, kind, key, span, chunk, meta)] + [padded[i : i + 32] for i in range(0, len(padded), 32)]
 
 
-def page(entries: list[bytes]) -> bytes:
+def page(entries: list[bytes], sequence: int = 0, state: int = 0xFFFFFFFE) -> bytes:
     bitmap = bytearray(b"\xff" * 32)
     for index in range(len(entries)):
         bitmap[index // 4] &= ~(1 << ((index % 4) * 2)) & 0xFF  # 0b10: written
     body = b"".join(entries).ljust(126 * 32, b"\xff")
-    header = struct.pack("<II", 0xFFFFFFFE, 0).ljust(32, b"\xff")
-    return header + bytes(bitmap) + body
+    header = struct.pack("<IIB", state, sequence, 0xFE).ljust(28, b"\xff")
+    return header + struct.pack("<I", zlib.crc32(header[4:], 0xFFFFFFFF)) + bytes(bitmap) + body
 
 
 class InspectStockNvsTests(unittest.TestCase):

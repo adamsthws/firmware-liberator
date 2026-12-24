@@ -51,8 +51,13 @@ neither keeps a copy:
   its chip, its partition table (at 0x8000, or 0xC000 where its firmware is
   built so), and the MAC from its eFuses.
 - **`device_facts.py`** - what a backup says about a device, for the run's log.
-- **`scrub.py`** - takes what is the owner's out of a copy of a whole flash
-  before a readout leaves your computer.
+- **`scrub.py`** - takes what is the owner's or the device's alone out of a
+  copy of a whole flash before a readout leaves your computer: only what it
+  lists is kept.
+- **`scrub_check.py`** - searches that copy, by itself, for anything of theirs
+  still in it.
+- **`nvs_store.py`** - a flash's NVS settings read as ESP-IDF reads them,
+  changed in place, and all it no longer uses cleared.
 - **`flash_readout.py`** - reads a stock device's whole flash over Wi-Fi, then
   puts it back to stock.
 - **`dump_stock_flash.py`**, **`inspect_stock_nvs.py`** - imaging a stock

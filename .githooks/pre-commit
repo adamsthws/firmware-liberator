@@ -54,6 +54,7 @@ tools/autoflash/report_upload.py
 tools/autoflash/routes/esp8266/images.py
 tools/autoflash/runs.py
 tools/autoflash/state.py
+tools/espressif/flashmap.py
 tools/ewelink/firmware_name.py
 tools/ewelink/offered_firmware.py
 tools/ewelink/stub_cloud
@@ -61,6 +62,7 @@ tools/repo/api_health.py
 tools/repo/cloudflare_settings.py
 tools/repo/report_schema.py
 tests/espressif/test_esp8266_scrub.py
+tests/espressif/test_scrub.py
 .github/workflows/release.yml
 NOTICES.md
 docs/what-the-tool-sends.md

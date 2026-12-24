@@ -73,6 +73,8 @@ def outside(flash: bytes, needle: bytes, kept: list[range]) -> bool:
 
 # The chip's MAC, as its eFuses hold it (made up, as every MAC in a test).
 MAC = "12:34:56:0a:0b:0c"
+# And an ESP32-C3's unique number.
+UNIQUE = bytes(range(0x91, 0xA1))
 
 
 def mac_forms(mac: str) -> list[bytes]:
@@ -86,18 +88,19 @@ class Esp32Tests(unittest.TestCase):
     def setUp(self):
         from tools.espressif import flashmap
         start_run(self)
-        flash = bytearray(esp32_flash.flash())
-        flash[0x40:0x40 + 17] = MAC.upper().encode()   # where a firmware kept it as text, say
-        self.efuse = flashmap.esp32c3_efuse(MAC, 3)
+        flash = esp32_flash.flash()   # which holds MAC in its settings
+        efuse = bytearray(flashmap.esp32c3_efuse(MAC, 3))
+        efuse[0x30:0x40] = UNIQUE
+        self.efuse = bytes(efuse)
         self.family = Family(self, readout_espressif, Read(
-            bytes(flash), "192.0.2.77", {"bridge": "autoflash bridge 4.4.6"}, {}, True,
+            flash, "192.0.2.77", {"bridge": "autoflash bridge 4.4.6"}, {}, True,
             files={"efuse.bin": self.efuse, "report.json": b'{"efuse_sha256": "as read"}'}), {"deviceid": "1000abcdef"})
 
     def test_the_packed_readout_holds_none_of_the_identity(self):
         packed = self.family.packed()
         self.assertEqual(set(packed), {"manifest.json", "flash.bin", "efuse.bin", "info.txt", "report.json"})
         for secret in (esp32_flash.NOW, esp32_flash.BEFORE, esp32_flash.PMK, esp32_flash.APIKEY, esp32_flash.SSID,
-                       b"1000abcdef"):
+                       esp32_flash.ACCOUNT, UNIQUE, b"1000abcdef"):
             for name, body in packed.items():
                 self.assertNotIn(secret, body, name)
 
@@ -105,9 +108,16 @@ class Esp32Tests(unittest.TestCase):
         import base64
         with self.assertRaisesRegex(Abort, "could not be prepared, so it was not sent: the copy still holds "
                                            "a Wi-Fi password") as stopped:
-            self.family.packed(self.family.planted(base64.b64encode(esp32_flash.NOW), 0x20))
+            self.family.packed(self.family.planted(base64.b64encode(esp32_flash.NOW), esp32_flash.PAST_AT))
         self.assertEqual(stopped.exception.failure, "preparation")
         self.assertNotIn(esp32_flash.NOW.decode(), str(stopped.exception))
+
+    def test_a_copy_with_something_the_scrub_never_knew_of_is_never_sent(self):
+        with self.assertRaisesRegex(Abort, "the copy still holds something the tool does not know, in storage"):
+            self.family.packed(self.family.planted(b"Kitchen lamp", esp32_flash.STORAGE_AT))
+        for name, at in (("its unique number", 0x30), ("a key burnt", 0x70)):
+            with self.subTest(name), self.assertRaisesRegex(Abort, "the chip's unique number or a key in efuse.bin"):
+                self.family.packed(self.family.planted(b"\1\2\3", at, "efuse.bin"))
 
     def test_its_mac_is_made_up_alike_in_every_file(self):
         from tools.espressif import flashmap
@@ -117,11 +127,11 @@ class Esp32Tests(unittest.TestCase):
                 self.assertNotIn(form, body, name)
         efuse = packed["efuse.bin"]
         # The emulator reads the made-up MAC from it as from a device's own,
-        # and everything else in it is as read: the chip's revision, say.
+        # and what is not the chip's alone is as read: its revision, say.
         self.assertEqual(flashmap.mac_of_efuse(efuse), anonymise.MADE_UP_MAC)
         self.assertEqual([at for at, (a, b) in enumerate(zip(self.efuse, efuse)) if a != b],
-                         [at for at in range(0x18, 0x1E) if self.efuse[at] != efuse[at]])
-        self.assertIn(anonymise.MADE_UP_MAC.upper().encode(), packed["flash.bin"])
+                         [*(at for at in range(0x18, 0x1E) if self.efuse[at] != efuse[at]), *range(0x30, 0x40)])
+        self.assertIn(bytes.fromhex(anonymise.MADE_UP_MAC.replace(":", "")), packed["flash.bin"])
         self.assertEqual(json.loads(packed["report.json"])["efuse_sha256"],
                          hashlib.sha256(efuse).hexdigest())
 

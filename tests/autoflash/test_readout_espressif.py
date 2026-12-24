@@ -15,6 +15,7 @@ from tools.espressif import flashmap
 MINIR4 = kinds.SONOFF_MINIR4
 AS_MINIR4 = account.Asked("1.2.0", MINIR4.stock_model, "MINIR4", [], {}, "1000abcdef")
 DEVICE = record("MINIR4", MINIR4.stock_model)
+EFUSE = flashmap.esp32_efuse("12:34:56:0a:0b:0c")
 
 
 class BridgeTests(unittest.TestCase):
@@ -52,7 +53,7 @@ class BridgeTests(unittest.TestCase):
                 mock.patch.object(hostsys, "run_tool", return_value=0) as sent, \
                 mock.patch.object(readout_espressif, "find_bridge", side_effect=found) as waited, \
                 mock.patch.object(dump_stock_flash, "read_dump",
-                                  return_value=(wifi_flash(), b"\0" * 124, {"size": 1, "sha256": "ab"})), \
+                                  return_value=(wifi_flash(), EFUSE, {"size": 1, "sha256": "ab"})), \
                 mock.patch.object(dump_stock_flash, "summary", return_value=[]), \
                 mock.patch.object(dump_stock_flash, "read_info",
                                   return_value=b"autoflash bridge 4.4.6\nchip: esp32c3\nflash size: 4194304\n"), \
@@ -227,7 +228,7 @@ class BridgeTests(unittest.TestCase):
                 mock.patch.object(hostsys, "run_tool") as sent, \
                 mock.patch.object(readout_espressif, "find_bridge") as waited, \
                 mock.patch.object(dump_stock_flash, "read_dump",
-                                  return_value=(wifi_flash(), b"\0" * 124, {"size": 1, "sha256": "ab"})) as read, \
+                                  return_value=(wifi_flash(), EFUSE, {"size": 1, "sha256": "ab"})) as read, \
                 mock.patch.object(dump_stock_flash, "summary", return_value=[]), \
                 mock.patch.object(dump_stock_flash, "read_info", return_value=None):
             readout_espressif.read_out(self.ctx, readout_espressif.chips.ESP32C3, "FWSW-E32NEW-NEW-ESP32C3", "1.0.0",

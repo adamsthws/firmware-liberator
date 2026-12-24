@@ -202,10 +202,31 @@ computer:
 - **Its hardware address** is replaced by one made-up address, the same in
   every file sent: on an ESP32 or ESP32-C3 device in its memory and in its
   chip's fixed settings (`efuse.bin`), with the addresses its firmware makes
-  from it; on an ESP8266 device in its memory, with your router's address
-  and the seal binding its memory to its chip, which holds part of its
+  from it and the ones its Sonoff record holds; on an ESP8266 device in its
+  memory, with your router's address and the seal binding its memory to its chip, which holds part of its
   address. A Beken device's address is not taken out yet: its memory is
   sent with it as it was.
+- **On an ESP32 or ESP32-C3 device, everything the tool does not know to name
+  no one.** Of the memory, only these are sent: Sonoff's firmware, where it is
+  whole; the table of what is where, and which firmware starts; and the
+  settings on a list, each held to what it should look like
+  ([`RULES`](../tools/espressif/scrub.py)). The list keeps what the copy needs
+  to start as your device does: its model, its radio's and meter's factory
+  calibration, its Wi-Fi radio's settings, how its relays are set (their state,
+  power-on state and inching, and a Dual R3's motor), its overload limits, and
+  the address of the eWeLink server for your part of the world. So these go,
+  among the rest:
+  - the key of your eWeLink account, which the device keeps too;
+  - the Wi-Fi networks it was on before, with their passwords, and your
+    router's hardware address, by which a map can place it;
+  - your time zone, your timers, scenes and climate rules, and the remotes
+    paired to it;
+  - its history: when it switched, its energy use, and the temperatures and
+    humidity it measured;
+  - its Bluetooth keys and the phones they know, any Matter credentials, and
+    a crash's record;
+  - whatever an earlier value left behind, whatever setting it was;
+  - in `efuse.bin`, the chip's unique number and any keys in it.
 - **An RF bridge's learnt remotes and sensors**: anyone who had the radio
   code of one could send it. On a device whose Sonoff firmware is the RF
   Bridge 433's (`PSF-BRA-GL`), the tool erases every part of the memory's
@@ -248,13 +269,19 @@ too short to tell from bytes that only happen to match it is taken out of
 its setting alone. Then, whatever the chip, every file about to be sent is
 searched for every one of those values in all those forms: a readout it
 finds any of them left in is not sent
-([`tools/autoflash/anonymise.py`](../tools/autoflash/anonymise.py)). The
+([`tools/autoflash/anonymise.py`](../tools/autoflash/anonymise.py)). An ESP32
+or ESP32-C3 device's is searched a second way too, which does not rely on what
+was taken out: each place known to hold something of yours is looked at, and
+anything shaped like a key, a hardware address, an email address, a phone
+number, a place or a network's name stops the copy, wherever it is
+([`tools/espressif/scrub_check.py`](../tools/espressif/scrub_check.py)). The
 device is back on its Sonoff firmware before then, so a readout stopped
 there leaves it working as before.
 
-Sonoff's firmware itself, code Sonoff publishes, is left as it is, and so is a
-password a firmware keeps where the tool does not know to look; the readout is
-kept private either way. A Beken device's factory record is left alone too: it holds
+Sonoff's firmware itself, code Sonoff publishes, is left as it is. On an
+ESP8266 or Beken device so is a password a firmware keeps where the tool does
+not know to look; the readout is kept private either way. A Beken device's
+factory record is left alone too: it holds
 the device's own encrypted factory credentials, not yours, and the Sonoff
 firmware does not start if the record is changed at all.
 

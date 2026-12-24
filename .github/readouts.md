@@ -11,7 +11,7 @@ reason, is written beside the code that does it:
 | How a readout is made, for one device or every device in an account | [readout.py](../tools/autoflash/readout.py) |
 | The second stage on an Espressif device, through the bridge | [readout_espressif.py](../tools/autoflash/readout_espressif.py) |
 | The second stage on a Beken device, through the readout OpenBeken | [readout_beken.py](../tools/autoflash/readout_beken.py) |
-| What is taken out of a copy | [tools/espressif/scrub.py](../tools/espressif/scrub.py), [tools/beken/scrub.py](../tools/beken/scrub.py) |
+| What is taken out of a copy | [tools/espressif/scrub.py](../tools/espressif/scrub.py), searched by [scrub_check.py](../tools/espressif/scrub_check.py), [tools/beken/scrub.py](../tools/beken/scrub.py) |
 | What Sonoff's firmware says of the hardware it drives | [firmware_findings.py](../tools/ewelink/firmware_findings.py) |
 | Each path of the API, what it takes and answers | [website/api/openapi.json](../website/api/openapi.json) |
 | How each path is guarded | [website/api/index.js](../website/api/index.js) and the modules beside it |
@@ -68,21 +68,30 @@ its Sonoff backup. The copy that is sent is anonymised first.
   iFan03 or iFan04 (`PSF-BFB-GL`), whose firmware has code to keep a Wi-Fi
   password in clear. On every ESP8266 device, the sector some versions leave
   the owner's timers in is erased too.
+- **On an ESP32, a list of what is sent** instead (`RULES` in `scrub.py`):
+  the firmware images that are whole, the partition table, the boot
+  selection, and each setting listed, held to its form. Every other setting,
+  partition and byte is dropped or erased, as a list of what to take out sends
+  whatever nobody thought to put on it: up to 3.3.0 the account's key and the
+  networks a device was on before were sent. So a new firmware's settings are
+  not in a readout until they are listed: read the firmware for them, and add
+  one only once it is known to name no one, now or in any state it can be in.
 - **Left:** the firmware itself, byte for byte, as it is Sonoff's published
-  code. The device's own setup network's name stays, with its device id made
-  up. On a Beken device the `factory` record stays, as it holds the device's
+  code. On a Beken device the `factory` record stays, as it holds the device's
   own factory credentials, encrypted, and the stock firmware does not start
   with it changed in any way.
-- **Not looked for:** a password that a firmware keeps somewhere its settings
-  do not show. The copy is private, and a question about it would only make
-  an owner hesitate to send it.
+- **Not looked for on an ESP8266 or Beken device:** a password that a firmware
+  keeps somewhere its settings do not show. The copy is private, and a
+  question about it would only make an owner hesitate to send it.
 - **Searched for before it is sent:** every value taken out, in every form
   `tools/autoflash/anonymise.py` knows, in every file of the readout, the
   firmware's own code apart; one with anything left is not sent. Every
   family's readout runs the same search (`readout.read_in_full`). An ESP32's
   MAC is made up in `efuse.bin` (`flashmap.efuse_with_mac`, a classic
   ESP32's CRC with it) and in `flash.bin` alike, and searched for in both;
-  a Beken device's is not taken out yet.
+  a Beken device's is not taken out yet. An ESP32's copy is also searched by
+  place and by shape, by code of its own, which takes only the list of
+  settings from the scrub (`scrub_check.py`).
 
 An anonymised copy is enough because the emulator needs the flash as the
 device has it, not who the device is. Its eWeLink identity matters only to
@@ -91,7 +100,7 @@ emulator's stub. The public test devices are made the same way
 ([public_dump.py](../tools/espressif/emulator/public_dump.py)), and boot and
 convert in the emulator. A readout keeps all that a public dump lacks: the
 device's real partition table, its factory data, its calibration and its own
-settings, which is what the devices not converted yet stop for.
+settings that name no one, which is what the devices not converted yet stop for.
 
 ## Its format
 

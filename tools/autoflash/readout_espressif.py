@@ -8,10 +8,11 @@ switching the device off and on puts it back as it was, settings and pairing
 kept. Only what was in the spare slot is lost (often the Sonoff version before
 the last update).
 
-The copy is anonymised (tools/espressif/scrub.py): its Wi-Fi passwords taken
-out, as far as its settings show them, and its eWeLink identity and the
-chip's MAC - in the flash and the eFuses alike (anonymise) - replaced by
-made-up ones, so it still starts in the emulator as the device did. The copy
+The copy is anonymised (tools/espressif/scrub.py): only its firmware and the
+settings known to name nobody are kept, its networks taken out, and its
+eWeLink identity and the chip's MAC - in the flash and the eFuses alike
+(anonymise) - replaced by made-up ones, so it still starts in the emulator as
+the device did; then searched apart from that (scrub_check.py). The copy
 kept on the computer, as the device's Sonoff backup, is the device's own,
 untouched.
 
@@ -37,7 +38,7 @@ from tools.autoflash.readout_device import BRIDGE_HOST, Read, back_on_sonoff, fi
 from tools.autoflash.routes import arrival
 from tools.autoflash.routes.espressif import identity, images, installer
 from tools.autoflash.runs import ROOT
-from tools.espressif import app_desc, build_vendor_ota, chips, device_facts, dump_stock_flash, flashmap, scrub, serve_tasmota_ota
+from tools.espressif import app_desc, build_vendor_ota, chips, device_facts, dump_stock_flash, flashmap, scrub, scrub_check, serve_tasmota_ota
 from tools.ewelink import firmware_name, ota_push
 from tools.ewelink.get_device_key import CALLS
 
@@ -128,23 +129,25 @@ def _plus(mac: bytes, n: int) -> bytes:
 
 
 def anonymise(ctx: Context, got: Read, taken: Taken) -> tuple[dict[str, bytes], int]:
-    """The flash read, its Wi-Fi and eWeLink identity taken out
-    (tools/espressif/scrub.py), and the chip's MAC made up throughout, in
-    the flash and in the eFuses (flashmap.efuse_with_mac), the same made-up
-    one in both, report.json's efuse_sha256 then the made-up eFuses'. Each
-    value noted in `taken`; the files changed, and how many places were."""
+    """The flash and the eFuses read, with nothing in them of the owner's or
+    the device's alone (tools/espressif/scrub.py), and the chip's MAC made up
+    throughout, the same made-up one in both, report.json's efuse_sha256 then
+    the made-up eFuses'. Each value noted in `taken`, with the family's own
+    search of each (scrub_check.py); the files changed, and how many places
+    were."""
     efuse = got.files["efuse.bin"]
     mac = bytes.fromhex(flashmap.mac_of_efuse(efuse).replace(":", ""))
     made = bytes.fromhex(MADE_UP_MAC.replace(":", ""))
     for n in range(DERIVED_MACS + 1):
         taken.mac(_plus(mac, n), _plus(made, n))
-    out, blanked = scrub.wifi(got.flash, taken)
-    out, replaced = scrub.identity(out, taken)
-    efuse = flashmap.efuse_with_mac(efuse, MADE_UP_MAC)
+    out, changed = scrub.scrub(got.flash, taken)
+    efuse = scrub.efuse(efuse, taken)
+    taken.checks.append(scrub_check.left)
+    taken.file_checks["efuse.bin"] = scrub_check.left_in_efuse
     report = json.loads(got.files["report.json"])
     report["efuse_sha256"] = hashlib.sha256(efuse).hexdigest()
     return {"flash.bin": out, "efuse.bin": efuse, "report.json": json.dumps(report, indent=2).encode()}, \
-        blanked + replaced + 1
+        changed + (efuse != got.files["efuse.bin"])
 
 
 # The bridge's own project name: in the spare slot, where a readout put it.

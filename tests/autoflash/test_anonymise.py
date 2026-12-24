@@ -103,6 +103,17 @@ class ReprTests(unittest.TestCase):
             self.assertNotIn(secret, shown)
 
 
+class MacTests(unittest.TestCase):
+    def test_six_bytes_that_are_no_mac_are_not_looked_for(self):
+        made = bytes.fromhex(anonymise.MADE_UP_MAC.replace(":", ""))
+        for old in (bytes(6), b"\xff" * 6, b"\1" + bytes(5), bytes(5) + b"\1", b"\xff" * 5 + b"\0", b"123456"[:5]):
+            taken = anonymise.Taken()
+            taken.mac(old, made)
+            self.assertEqual(taken.macs, {}, old)
+        taken.mac(b"\0\1\2\0\0\0", made)   # an address kept short, but one
+        self.assertIn(b"\0\1\2\0\0\0", taken.macs)
+
+
 class CheckTests(unittest.TestCase):
     def test_what_is_left_is_named_with_its_file_never_its_value(self):
         taken = anonymise.Taken()
@@ -117,6 +128,12 @@ class CheckTests(unittest.TestCase):
         anonymise.check({"flash.bin": b"clean", "info.txt": b"seal"}, taken)
         with self.assertRaisesRegex(anonymise.Missed, "the chip seal"):
             anonymise.check({"flash.bin": b"seal"}, taken)
+
+    def test_its_search_of_another_file_runs_on_that_one_alone(self):
+        taken = anonymise.Taken(file_checks={"efuse.bin": lambda data: ["the chip's number"] if b"7" in data else []})
+        anonymise.check({"flash.bin": b"7", "info.txt": b"7", "efuse.bin": b""}, taken)
+        with self.assertRaisesRegex(anonymise.Missed, "the chip's number in efuse.bin"):
+            anonymise.check({"efuse.bin": b"7"}, taken)
 
 
 class StarFieldTests(unittest.TestCase):

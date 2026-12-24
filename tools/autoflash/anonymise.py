@@ -26,7 +26,7 @@ Each is still looked for as its own base64.
 
 Then check searches every file a readout would send for every value taken
 out, in all those forms, outside the firmware's code; with the family's own
-searches (Taken.checks) besides. Anything found raises Missed, and the
+searches (Taken.checks, Taken.file_checks) besides. Anything found raises Missed, and the
 readout is not sent (tools/autoflash/readout.py).
 """
 
@@ -42,6 +42,8 @@ from typing import AnyStr, Callable, Iterable, Mapping
 # The shortest value looked for across the whole flash (sweeps): a shorter
 # one turns up by chance in bytes that are not it.
 MIN_LEN = 4
+# The fewest different bytes in a MAC looked for (Taken.mac).
+MAC_VALUES = 3
 # The file of a readout that holds the device's flash: the only one with
 # firmware code in it (Taken.kept).
 FLASH = "flash.bin"
@@ -202,6 +204,8 @@ class Taken:
     kept: list[range] = field(default_factory=list)
     # The family's own searches of the flash, each naming what it finds.
     checks: list[Callable[[bytes], Iterable[str]]] = field(default_factory=list)
+    # Its own search of another file of the readout, by the file's name.
+    file_checks: dict[str, Callable[[bytes], Iterable[str]]] = field(default_factory=dict)
 
     def value(self, old: str | bytes, new: str | bytes, what: str) -> None:
         """`old`, to be replaced by `new` wherever else it is: only one that
@@ -222,8 +226,10 @@ class Taken:
 
     def mac(self, old: bytes, new: bytes) -> None:
         """A MAC, and the one its locally administered form makes, to be
-        replaced by `new` in every form."""
-        if len(old) == 6 and old != new and old not in (bytes(6), b"\xff" * 6):
+        replaced by `new` in every form. Not one of fewer than MAC_VALUES
+        different bytes: no device's address is, and six bytes of a record not
+        filled in, all but one of them 0, are all over a flash."""
+        if len(old) == 6 and old != new and len(set(old)) >= MAC_VALUES:
             self.macs[old] = new
             self.macs.setdefault(bytes([old[0] | 2]) + old[1:], bytes([new[0] | 2]) + new[1:])
 
@@ -280,13 +286,16 @@ def leftovers(data: bytes, taken: Taken, kept: Iterable[range] = ()) -> list[str
 def check(files: Mapping[str, bytes], taken: Taken) -> None:
     """Every file a readout would send searched for what `taken` holds, the
     flash outside its firmware's code (taken.kept), and the flash by the
-    family's own searches too (taken.checks). Missed where anything is found,
-    naming what and in which file, never the value."""
+    family's own searches too (taken.checks), as another file is by the one it
+    has for it (taken.file_checks). Missed where anything is found, naming what
+    and in which file, never the value."""
     left = []
     for name, data in files.items():
         found = leftovers(data, taken, taken.kept if name == FLASH else ())
         if name == FLASH:
             found = sorted({*found, *(what for search in taken.checks for what in search(data))})
+        elif name in taken.file_checks:
+            found = sorted({*found, *taken.file_checks[name](data)})
         left += [what if name == FLASH else f"{what} in {name}" for what in found]
     if left:
         raise Missed(f"the copy still holds {', '.join(left)}: it is not sent")

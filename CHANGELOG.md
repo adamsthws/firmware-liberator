@@ -190,6 +190,13 @@ check.
   name, your device could join a far one, too weak to finish the
   conversion. On the BK7238 the choice is its SDK's, which already ranks
   them by signal.
+- A readout of an ESP32 or ESP32-C3 device sends only Sonoff's firmware and
+  the settings known to name no one. Up to 3.3.0 a copy also held, where the
+  device had them, the key of your eWeLink account (not its password), your
+  router's hardware address, scenes and timers, Bluetooth keys, and, on all but
+  the BASICR4 and MINIR4, Wi-Fi networks it was on before with their passwords,
+  your time zone and its history ([what is taken
+  out](docs/readouts.md#what-is-taken-out)).
 - A Wi-Fi field cleared by its first letter alone, or with a longer name's end
   left after a shorter one, is taken out whole from a readout of any device;
   before, what was left in it was sent.
