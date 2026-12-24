@@ -60,8 +60,9 @@ CTRL_C_LOGGED = "Ctrl-C pressed"
 #            firmware (attempt; tools/ewelink/ota_push.py)
 #   moved    a share of a transfer has gone between this computer and the device,
 #            each time it reaches the next MOVED_STEP percent (what: the transfer,
-#            percent): the fault suites bring a fault part way through a step by
-#            it, not by the time since the step began (moved, MovedShare)
+#            percent; port: this computer's, where the device fetches it):
+#            the fault suites bring a fault part way through a step by it, not
+#            by the time since the step began (moved, MovedShare)
 #   join     the person was asked to join a device's network (network); joined:
 #            this computer has; home: asked to go back to their own Wi-Fi
 #   wait     a wait the run explained on screen began (wait: what for, as working()
@@ -340,10 +341,13 @@ MOVED_POLL = 2.0
 class MovedShare:
     """A transfer's share, told as a "moved" event (EVENTS) each time it reaches
     the next MOVED_STEP percent: one a transfer, its `what` naming it. `write`
-    is the event writer, for a helper program with its own (write_event)."""
+    is the event writer, for a helper program with its own (write_event);
+    `port`, told too, this computer's that the device fetches it from, for
+    one it serves."""
 
-    def __init__(self, what: str, write: Callable[..., None] | None = None) -> None:
+    def __init__(self, what: str, write: Callable[..., None] | None = None, port: int | None = None) -> None:
         self.what, self.write, self.told = what, write or event, 0   # nothing at 0%: no share moved yet
+        self.port = {} if port is None else {"port": port}
 
     def __call__(self, done: int, total: int) -> None:
         if total <= 0:
@@ -351,7 +355,7 @@ class MovedShare:
         percent = min(100, 100 * done // total) // MOVED_STEP * MOVED_STEP
         if percent > self.told:
             self.told = percent
-            self.write("moved", what=self.what, percent=percent)
+            self.write("moved", what=self.what, percent=percent, **self.port)
 
 
 def events_path() -> Path | None:

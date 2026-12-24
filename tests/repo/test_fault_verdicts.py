@@ -6,6 +6,7 @@ import dataclasses
 import hashlib
 import io
 import json
+import os
 import shutil
 import subprocess
 import tarfile
@@ -1715,6 +1716,86 @@ class FaultsJudgedAlikeTests(unittest.TestCase):
                  " Sent 100 bytes 2 pkt (dropped 0)\n")
         self.assertEqual(fault_verdicts.corrupted_packets(shown), 5)
         self.assertEqual(fault_verdicts.corrupted_packets(""), 0)
+        self.assertEqual(fault_verdicts.corrupted_note(shown, None), "3 packet(s), 4096 bytes, to the device; "
+                                                                     "2 packet(s), 100 bytes, from the device, "
+                                                                     "of any the step sent")
+        self.assertEqual(fault_verdicts.corrupted_note("", {"what": "backup", "percent": 5}), "nothing")
+
+    def test_the_note_says_what_the_packets_were_chosen_from_not_what_moved_meanwhile(self):
+        """Seen at D5: packets from the device said to be of the bootloader sent to it, told only once the
+        filters, which took any packet, were on."""
+        shown = "filter protocol ip pref 21 u32\n pedit\n Sent 634 bytes 1 pkt"
+        said = "1 packet(s), 634 bytes, from the device, of "
+        bootloader = {"what": "bootloader", "percent": 100}
+        backup = {"what": "backup", "percent": 5}
+        for chosen, last, of in ((None, bootloader, "any the step sent"),
+                                 (backup, {"what": "backup", "percent": 25}, "backup, 25% of it told as moved"),
+                                 (backup, bootloader, "backup, 5% of it told as moved"),
+                                 ({**backup, "port": 8088}, None, "backup from port 8088, 5% of it told as moved")):
+            with self.subTest(chosen=chosen, last=last):
+                self.assertEqual(fault_verdicts.corrupted_note(shown, chosen, last), said + of)
+
+    BEGAN, DONE = {"at": 1.0, "event": "began", "step": "X3"}, {"at": 9.0, "event": "done", "step": "X3"}
+    MOVED = {"at": 2.0, "event": "moved", "what": "helper", "percent": 5}
+
+    def corrupted(self, shown, events, chosen=None):
+        """What a corrupt fault notes of a step, and what the scenario comes to of it."""
+        notes = {}
+        fault_verdicts.note_corrupted(notes, shown, chosen, events, {"event": "done", "step": "X3"})
+        return "MISTIMED" if notes.get("mistimed") else self.handling("corrupt", "once", notes)
+
+    def test_a_packet_changed_once_the_step_was_over_never_counts(self):
+        """The filters stayed on the next step's packets till the next look, and one changed there passed."""
+        changed = "pref 12 u32\n pedit\n Sent 1500 bytes 1 pkt\nlooked {}\n"
+        after = {"at": 9.1, "event": "began", "step": "R1"}
+        events = [self.BEGAN, self.MOVED, self.DONE, after]
+        self.assertIsNone(self.corrupted(changed.format(8.9), events, self.MOVED))
+        self.assertEqual(self.corrupted(changed.format(9.05), events, self.MOVED), "MISTIMED")
+        self.assertIsNone(self.corrupted(changed.format(9.05), [self.BEGAN, self.MOVED], self.MOVED))
+
+    def test_a_step_whose_data_went_by_untouched_is_run_again_and_one_that_moves_none_is_done(self):
+        """Its data over before the filters were on, a step that moved some was NO-TRAFFIC, done for good."""
+        nothing = "looked 5.0\n"
+        self.assertEqual(self.corrupted(nothing, [self.BEGAN, self.MOVED, self.DONE], self.MOVED), "NOT-FIRED")
+        # Told only once the filters were on.
+        self.assertEqual(self.corrupted(nothing, [self.BEGAN, self.MOVED, self.DONE]), "NOT-FIRED")
+        self.assertEqual(self.corrupted(nothing, [self.BEGAN, self.DONE]), "NO-TRAFFIC")
+        self.assertEqual(self.corrupted(nothing, [
+            self.BEGAN, self.DONE, {"at": 9.1, "event": "began", "step": "R1"}, {**self.MOVED, "at": 9.2}]), "NO-TRAFFIC")
+        self.assertNotIn("NOT-FIRED", fault_verdicts.DONE)
+
+    def test_the_filters_are_looked_at_from_inside_and_taken_off_as_one_has_changed_a_packet(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tc, calls = Path(tmp, "tc"), Path(tmp, "calls")
+            tc.write_text(f"""#!/bin/sh
+echo "$*" >> {calls}
+[ "$(grep -c show {calls})" -ge 5 ] && [ "$6" = egress ] || exit 0
+printf 'filter protocol ip pref 12 u32\\n action order 1: gact\\n Sent 9000 bytes 7 pkt\\n'
+printf ' action order 2: pedit action pipe\\n Sent 1500 bytes 1 pkt (dropped 0)\\n'
+""", encoding="utf-8")
+            tc.chmod(0o755)
+            began = time.time()
+            shown = subprocess.run(["sh", "-c", fault_verdicts.corrupt_look("tap0", "tc off")], text=True, check=True,
+                                   capture_output=True, env={**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}"}).stdout
+            asked = calls.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(asked[-1], "off")
+        self.assertEqual(asked.count("off"), 1)
+        self.assertEqual(fault_verdicts.corrupted_packets(shown), 1)
+        self.assertTrue(began <= float(fault_verdicts.LOOKED.search(shown)[1]) <= time.time())
+
+    def test_a_transfers_packets_alone_are_changed_its_own_way_and_a_still_steps_either_way(self):
+        def ways(what):
+            return {way for way, _, _ in fault_verdicts.corrupt_filters(what and {"what": what, "percent": 5})}
+        self.assertEqual([ways("tasmota.bin.gz"), ways("backup"), ways("read"), ways(None)],
+                         [{"egress"}, {"ingress"}, {"ingress"}, {"egress", "ingress"}])
+        # A request, or a small answer, is shorter than 512 bytes.
+        shortest = [words for _, _, words in fault_verdicts.corrupt_filters({"what": "tasmota.bin.gz", "percent": 5})]
+        self.assertFalse([words for words in shortest if "0x0080" in words or "0x0100 0xff00" in words])
+        self.assertIn("0x0200 0xfe00", shortest[0])
+        self.assertFalse([words for words in shortest if "sport" in words])
+        # One the device fetches: those from the port it is served from, no other the computer sends it.
+        served = fault_verdicts.corrupt_filters({"what": "firmware", "percent": 5, "port": 8090})
+        self.assertTrue(all("match ip sport 8090 0xffff action" in words for _, _, words in served))
 
     def test_the_meter_demanded_is_of_the_kind_the_run_converted(self):
         state = {"inputs": {"device_kind": kinds.SONOFF_S60.key}}

@@ -470,6 +470,16 @@ class HelperLinesTests(unittest.TestCase):
         self.assertIn("#define log_info(...) ESP_LOGI(LOG_TAG, __VA_ARGS__)", log)
 
 
+class MovedInStepTests(unittest.TestCase):
+    def test_the_transfer_under_way_is_the_steps_own_last(self):
+        before = [{"event": "began", "step": "B4"}, {"event": "moved", "what": "backup", "percent": 100}]
+        began = [*before, {"event": "began", "step": "W2"}]
+        self.assertIsNone(fault_points.moved_in_step(began))
+        moved = {"event": "moved", "what": "tasmota.bin.gz", "percent": 10}
+        self.assertEqual(fault_points.moved_in_step([*began, moved, {"event": "phase", "phase": "x"}]), moved)
+        self.assertIsNone(fault_points.moved_in_step([]))
+
+
 class EndCheckTests(unittest.TestCase):
     def test_the_point_is_the_checks_own_event_within_the_run(self):
         from tools.autoflash import output

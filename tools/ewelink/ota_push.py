@@ -443,7 +443,7 @@ def deliver(*, account: Account, device_id: str,
 
         deadline = time.monotonic() + wait
         complete_at: float | None = None
-        moved = MovedShare("firmware", event) if event is not None else None
+        moved = MovedShare("firmware", event, listen_port) if event is not None else None
         while time.monotonic() < deadline:
             if moved is not None:
                 moved(*server.fetched())

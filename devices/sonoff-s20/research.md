@@ -466,7 +466,10 @@ online at the local stub, the tool run unattended:
   update from a URL (`OtaUrl`, `Upgrade 1`, the core's ESP8266HTTPUpdate)
   checks an `x-MD5` header the server sends, before eboot's copy is armed:
   on a mismatch `Update.end` fails, nothing is copied, and Tasmota runs on
-  (read from the sources, not tried yet).
+  (read from the sources, not tried yet). Lite takes the full build so too
+  (24 December 2026, in the emulator): one packet of `tasmota.bin.gz` changed,
+  and the Tasmota eboot inflated from it had one byte of its app wrong, and
+  ran; in another run 35 bytes, and it stopped as it started, every time.
 - **Sonoff's SDK parameters** (B2's flash journal in the emulator): the
   updater's SDK writes its copy as one program of 1180 bytes from the
   copy's first byte, not the whole sector, then the flag's.

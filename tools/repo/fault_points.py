@@ -155,6 +155,31 @@ def moving_again(events: list[dict], before: float, back: float) -> dict:
     return {"moved": 0, **({"what": what} if what else {}), "after": round(back + 2 * MOVED_POLL, 3)}
 
 
+def moved_in_step(events: list[dict]) -> dict | None:
+    """The last "moved" event of the step a run's `events` are in, which says
+    the transfer under way; None where the step has moved nothing."""
+    for item in reversed(events):
+        if item.get("event") == "moved":
+            return item
+        if item.get("event") == "began":
+            return None
+    return None
+
+
+def told(events: list[dict], mark: dict) -> int | None:
+    """Where in a run's `events` the first is that `mark` matches (an event
+    mark, or an "any" of them); None for none."""
+    marks = mark.get("any", [mark])
+    return next((at for at, item in enumerate(events) if any(matches(each, item) for each in marks)), None)
+
+
+def over_by(events: list[dict], end: dict, at: float) -> bool:
+    """Whether a run's `events` told `end`, its step's end, by the epoch's
+    `at`: what a fault did then, it did after its step."""
+    over = told(events, end)
+    return over is not None and events[over].get("at", 0) <= at
+
+
 def again_mark(mark: dict, back: float) -> dict:
     """`mark`, a double's second moment at a step that moves no data (a
     suite's AGAIN_AT), told after `back`, when the first fault was over: a

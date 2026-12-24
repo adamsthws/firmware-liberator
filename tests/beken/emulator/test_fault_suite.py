@@ -4143,17 +4143,17 @@ class HandlingScenarioTests(unittest.TestCase):
 class HandlingFaultTests(unittest.TestCase):
     """What each fault does to the computer, as Docker is asked it."""
 
-    def inject(self, fault, arg, outputs=None, log=""):
+    def inject(self, fault, arg, outputs=None, log="", events=(), **given):
         from unittest import mock
         asked, notes = [], {}
 
         def run(command, **_):
             asked.append(command)
             return SimpleNamespace(returncode=0, stdout=(outputs or {}).get(command[-1], ""), stderr="")
-        instance = SimpleNamespace(network="net", computer="pc", last_log=lambda: log)
+        instance = SimpleNamespace(network="net", computer="pc", last_log=lambda: log, last_events=lambda: list(events))
         with mock.patch.object(fault_suite.time, "sleep"), \
                 mock.patch.object(fault_suite.subprocess, "run", side_effect=run):
-            fault_suite.inject(instance, fault, arg, notes, target="openbeken")
+            fault_suite.inject(instance, fault, arg, notes, target="openbeken", **given)
         return asked, notes
 
     def test_ctrl_c_and_the_window_closed_reach_the_tool_itself(self):
@@ -4189,10 +4189,41 @@ class HandlingFaultTests(unittest.TestCase):
 
     def test_packets_are_changed_until_one_has_been(self):
         shown = "filter pref 10 ... action order 2: pedit ... Sent 1200 bytes 3 pkt\n"
-        asked, notes = self.inject("corrupt", "once", outputs={
-            "tc -s filter show dev eth0 egress; tc -s filter show dev eth0 ingress": shown})
+        asked, notes = self.inject("corrupt", "once", outputs={self.LOOK: shown})
         self.assertEqual(notes["corrupted_packets"], 3)
         self.assertEqual(asked[-1][-1], "tc qdisc del dev eth0 clsact")
+
+    LOOK = fault_verdicts.corrupt_look("eth0", fault_suite.CORRUPT_OFF)
+
+    def test_a_packet_changed_once_the_step_was_over_is_mistimed(self):
+        """The step ended between two looks, and the filters took one of the next step's: a PASS."""
+        events = [{"at": 1.0, "event": "began", "step": "E1"}, {"at": 1.5, "event": "moved", "what": "OpenBeken", "percent": 5},
+                  {"at": 5.0, "event": "done", "step": "E1"}, {"at": 5.1, "event": "began", "step": "K1"}]
+        for looked, late in ((4.9, False), (5.2, True)):
+            shown = f"filter pref 12 u32\n pedit\n Sent 1500 bytes 1 pkt\nlooked {looked}\n"
+            _, notes = self.inject("corrupt", "once", events=events, outputs={self.LOOK: shown},
+                                   end={"event": "done", "step": "E1"})
+            with self.subTest(looked=looked):
+                self.assertEqual(notes.get("mistimed", False), late)
+
+    def test_the_packet_changed_is_of_what_the_step_moves_and_the_result_says_so(self):
+        """Seen at an ESP8266's W2: the packet changed was an answer of Tasmota's uptime, before the upload."""
+        shown = ("filter protocol ip pref 13 u32 chain 0 fh 800::800\n action order 2: pedit action pipe\n"
+                 "  Sent 1476 bytes 1 pkt\n")
+        upload = [{"event": "began", "step": "E1"}, {"event": "moved", "what": "OpenBeken", "percent": 5}]
+        backup = [{"event": "began", "step": "B4"}, {"event": "moved", "what": "backup", "percent": 5}]
+        still = [{"event": "moved", "what": "backup", "percent": 100}, {"event": "began", "step": "W2"}]
+        for events, ways in ((upload, {"egress"}), (backup, {"ingress"}), (still, {"egress", "ingress"})):
+            with self.subTest(events=events):
+                asked, notes = self.inject("corrupt", "once", events=events, outputs={self.LOOK: shown})
+                added = [words for words in asked[0][-1].split("; ") if words.startswith("tc filter add")]
+                self.assertEqual({words.split()[5] for words in added}, ways)
+                self.assertEqual({words.split()[words.split().index("pipe") + 1] for words in added},
+                                 {"2" if events is still else "20"})
+                self.assertEqual(any("0x0080 0xff80" in words for words in added), events is still)
+        _, notes = self.inject("corrupt", "once", events=upload, outputs={self.LOOK: shown})
+        self.assertEqual(notes["corrupted"],
+                         "1 packet(s), 1476 bytes, to the device, of OpenBeken, 5% of it told as moved")
 
     def test_a_second_run_beside_it_must_be_refused(self):
         from unittest import mock
@@ -4475,6 +4506,7 @@ class OtherSuiteTests(unittest.TestCase):
             cannot_make=lambda start, maker: None, dump_absent=lambda: None,
             keep_for_saving=fault_suite.keep_for_saving, suite_roots=lambda: [Path(tmp, "suite")],
             migrate=lambda: ["moved nothing"], start_held=lambda instance, sc: None, NOT_YET={},
+            spoilt_firmware=lambda instance, target: None,
             bricked=mock.Mock(return_value=False),
             latest=lambda firmware: "2026.1.0", release_of=lambda instance, firmware: "2025.12.0",
             meter_demand=mock.Mock(return_value=None), prep=mock.Mock())
@@ -4567,6 +4599,9 @@ class OtherSuiteTests(unittest.TestCase):
             kept = (suite.OUT / "logs").is_dir()
             # Converted to a firmware built here, but not on this checkout's release (its suite's latest).
             built = self.run_judged(instance, dict(sc, route="sonoff>esphome"), ended("PASS"))
+            suite.spoilt_firmware = lambda instance, target: "not the pinned one"
+            spoilt = self.run_judged(instance, sc, ended("PASS"))
+            suite.spoilt_firmware = lambda instance, target: None
             suite.start_held = lambda instance, sc: "the route went another way"
             # Its start not held: what would count as done is NOT-FIRED - a brick in its window too,
             # which came on another route's write of the same span - and a failure stands.
@@ -4576,6 +4611,8 @@ class OtherSuiteTests(unittest.TestCase):
         self.assertTrue(kept)
         self.assertEqual(outcome["verdict"], "PASS")
         self.assertEqual((built["verdict"], built["notes"]["release"]), ("FAIL-NOT-LATEST", "esphome 2025.12.0"))
+        self.assertEqual((spoilt["verdict"], spoilt["notes"]["spoilt_firmware"]),
+                         ("FAIL-SPOILT-FIRMWARE", "not the pinned one"))
         suite.meter_demand.assert_any_call({}, "esphome")
         self.assertEqual({verdict: row["verdict"] for verdict, row in not_held.items()},
                          {"PASS": "NOT-FIRED", "EXPECTED-BRICK": "NOT-FIRED", "NO-TRAFFIC": "NOT-FIRED",

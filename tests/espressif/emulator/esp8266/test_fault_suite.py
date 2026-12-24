@@ -3,6 +3,7 @@ its tables, held to the routes it runs and the plans they write by, and what
 it judges differently from the Beken suite whose runner it runs through."""
 
 import contextlib
+import hashlib
 import io
 import json
 import re
@@ -133,6 +134,54 @@ class BadImageJudgedTests(unittest.TestCase):
         self.assertEqual(self.verdict("B2", b"", events=[{"event": "again", "step": "B2"}]), "PASS")
 
 
+class CorruptTests(unittest.TestCase):
+
+    def test_a_packet_is_changed_once_the_steps_data_moves_and_at_a_still_step_from_its_start(self):
+        """From a step's start, W2's changed packet was an answer of Tasmota's uptime, asked before the
+        upload: PASS, the upload never touched."""
+        with mock.patch.object(suite, "NOT_YET", {}):
+            found = [sc for sc in suite.scenarios() if sc["fault"] == "corrupt"]
+        self.assertLessEqual({("unprobed>tasmota", "W2"), ("tasmota>sonoff", "L2")},
+                             {(sc["route"], sc["step"]) for sc in found})
+        for sc in found:
+            points = []
+
+            class Device:
+                pass
+            Device.suite = suite
+            with mock.patch.object(runner, "run_to_step", return_value=(mock.Mock(), 0.0)), \
+                    mock.patch.object(runner, "at_point",
+                                      side_effect=lambda _i, marks, unless, *_: points.append((marks, unless))), \
+                    mock.patch.object(runner, "finish"), mock.patch.object(runner, "converted", return_value=True):
+                runner.step_scenario(Device(), sc, sc["route"].split(">")[1], Path("tool.log"), {})
+            still = sc["step"] in suite.STILL_STEPS | suite.STILL_ON.get(sc["route"], set())
+            began = {"event": "began", "step": sc["step"]}
+            with self.subTest(sc["id"]):
+                self.assertEqual(points, [([began] if still else [began, {"moved": 0}],
+                                           [{"event": "done", "step": sc["step"]}])])
+
+
+class SpoiltFirmwareTests(unittest.TestCase):
+
+    def test_a_converted_tasmota_must_be_the_pinned_one_to_the_byte(self):
+        """Seen at W2: one byte of the app wrong, from a packet changed in the upload lite took, and PASS."""
+        app = bytes(range(256)) * 64
+        pin = {"files": {"app": {"name": "tasmota.bin", "size": len(app),
+                                 "sha256": hashlib.sha256(app).hexdigest()}}}
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(suite.tasmota_release, "tasmota_pin", return_value=pin):
+            instance = mock.Mock(state=Path(tmp))
+            flash = Path(tmp, "flash.bin")
+            flash.write_bytes(app + b"settings after it")
+            self.assertIsNone(suite.spoilt_firmware(instance, "tasmota"))
+            flash.write_bytes(app[:0xb85] + b"\0" + app[0xb86:] + b"settings after it")
+            self.assertIn("not the pinned tasmota.bin", suite.spoilt_firmware(instance, "tasmota"))
+            self.assertIsNone(suite.spoilt_firmware(instance, "esphome"))
+            self.assertIsNone(suite.spoilt_firmware(instance, "sonoff"))
+            flash.unlink()
+            self.assertIn("could not be read", suite.spoilt_firmware(instance, "tasmota"))
+
+
 class DoubleStillTests(unittest.TestCase):
     """A double at a step that moves no data (STILL_STEPS, STILL_ON): its
     second at its own next work (AGAIN_AT), or not tried (DOUBLE_NOT_AT)."""
@@ -174,7 +223,8 @@ class NotYetTests(unittest.TestCase):
     def test_the_scenarios_that_cannot_pass_yet_are_left_out_each_naming_its_issue(self):
         rejoin = {"sonoff>tasmota:end:outage-30", "sonoff>tasmota:end:outage-120", "sonoff>esphome:end:outage-30",
                   "sonoff>esphome:end:outage-120", "sonoff>tasmota:F4:outage-5"}
-        self.assertEqual(set(suite.NOT_YET), rejoin | {"tasmota>sonoff:L2:corrupt-once"})
+        self.assertEqual(set(suite.NOT_YET),
+                         rejoin | {"tasmota>sonoff:L2:corrupt-once", "unprobed>tasmota:W2:corrupt-once"})
         for i, why in suite.NOT_YET.items():
             with self.subTest(i):
                 self.assertTrue(why.startswith("fw-liberator-0cj: " if "corrupt" in i else "fw-liberator-f41: "))
@@ -182,7 +232,7 @@ class NotYetTests(unittest.TestCase):
             listed = {sc["id"] for sc in suite.scenarios(quick)}
             with mock.patch.object(suite, "NOT_YET", {}):
                 every = {sc["id"] for sc in suite.scenarios(quick)}
-            self.assertEqual(every - listed, set(suite.NOT_YET) & every, "only these six left out")
+            self.assertEqual(every - listed, set(suite.NOT_YET) & every, "only these left out")
         self.assertLessEqual(set(suite.NOT_YET), every, "each one a scenario the full list would have")
         # Their neighbours stay: the other outages there, and L2's other faults.
         for i in ("sonoff>tasmota:F4:outage-15", "sonoff>tasmota:F4:outage-30", "tasmota>sonoff:L2:outage-30",
@@ -675,9 +725,9 @@ class ListsTests(unittest.TestCase):
         # write cuts and 4 after commits with the way back from where a stopped
         # conversion left it, and one run there naming no device.
         # Less 4 doubles at still steps with no second moment (DOUBLE_NOT_AT),
-        # and F4's readdress (READDRESS_NOT_AT), and the six not yet (NOT_YET:
-        # two of them in a routine run).
-        self.assertEqual((len(suite.scenarios()), len(suite.scenarios(quick=True))), (762, 611))
+        # and F4's readdress (READDRESS_NOT_AT), and those not yet (NOT_YET:
+        # three of them in a routine run).
+        self.assertEqual((len(suite.scenarios()), len(suite.scenarios(quick=True))), (761, 610))
         self.assertEqual(len([sc for sc in writes_of() if sc["arg"] == 5]), 186)
         self.assertEqual(len([sc for sc in writes_of() if sc["route"].split(">")[0] in
                               (*suite.STOPPED, *suite.LIVE)]), 47)

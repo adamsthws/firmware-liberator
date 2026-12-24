@@ -140,7 +140,9 @@ suite-<its key>/, AUTOFLASH_BEKEN_EMU_SUITE_DIR for another folder), and each sc
 logs and the device's serial output beside it, with what a failure leaves (its
 run records, in evidence/), as the Espressif suite's; a scenario run again keeps its
 earlier attempts' beside them, numbered (logs/<scenario>.1 the first). A fault that never happened is
-NOT-FIRED, not a pass. Each result's notes say how short of memory the computer
+NOT-FIRED, not a pass. A device converted by an image spoilt on
+its way that nothing refused is FAIL-SPOILT-FIRMWARE (a suite's
+spoilt_firmware). Each result's notes say how short of memory the computer
 was; a failure while it was starved prints "memory-starved", as the device's
 connections can then fail with nothing wrong.
 
@@ -234,6 +236,10 @@ def suite_of(instance) -> object:
         start_held(instance, sc)
                         why a scenario's start was not what its route means,
                         once its runs are done (NOT-FIRED), or None
+        spoilt_firmware(instance, target)
+                        why the firmware a converted device holds is not, byte
+                        for byte, the one the run was to put on it
+                        (FAIL-SPOILT-FIRMWARE), or None
         NOT_YET         its scenarios left out of every list, each with why
         backup_whole(instance)
                         whether the backup a run took is whole, by its
@@ -1270,31 +1276,35 @@ WEAK_ON = ("tc qdisc add dev eth0 root netem delay 150ms 100ms loss 10% && "
            "tc filter add dev eth0 parent ffff: protocol ip u32 match u32 0 0 "
            "action gact ok random netrand drop 10")
 WEAK_OFF = "tc qdisc del dev eth0 root; tc qdisc del dev eth0 ingress"
-# A TCP packet of 128 bytes or more in 20 (in 2 at a short step), a byte of
-# its data changed past any header and its checksum made good, each way on the
-# computer's Wi-Fi: the Espressif suite's corrupt_filter, by the same length
-# bands, as the computer sends and takes them.
-def corrupt_on(every: int) -> str:
+# One TCP packet in 20 of what the step moves (`chosen`, its "moved" event), or
+# in 2 of the few a step that moves nothing sends (None; one in 20 never came
+# at an ESP8266's W2 and L1: NO-TRAFFIC), a byte of its data changed past any
+# header and its checksum made good, on the computer's Wi-Fi: the Espressif
+# suite's filters (fault_verdicts.corrupt_filters).
+def corrupt_on(chosen: dict | None) -> str:
     return "; ".join(["tc qdisc add dev eth0 clsact"] + [
-        f"tc filter add dev eth0 {way} pref {base + i} " + " ".join(fault_verdicts.corrupt_filter(value, mask, every))
-        for way, base in (("egress", 10), ("ingress", 20)) for i, (value, mask) in enumerate(fault_verdicts.LENGTHS)])
+        f"tc filter add dev eth0 {way} pref {pref} {words}"
+        for way, pref, words in fault_verdicts.corrupt_filters(chosen, 20 if chosen else 2)])
 
 
-def corrupt(instance: Instance, notes: dict, ended: Callable[[], bool] = lambda: False) -> None:
-    """Packets changed until one has been, or the step is `ended`, as the
-    Espressif suite's."""
-    done = as_root(instance, corrupt_on(20))
+CORRUPT_OFF = "tc qdisc del dev eth0 clsact"
+
+
+def corrupt(instance: Instance, notes: dict, end: dict, ended: Callable[[], bool] = lambda: False) -> None:
+    """Packets of the transfer the step has under way (moved_in_step)
+    changed until one has been, or the step is `ended` (the event `end`, or
+    its run), as the Espressif suite's; what was changed is noted, and
+    whether in the step (fault_verdicts.note_corrupted)."""
+    chosen = fault_points.moved_in_step(instance.last_events())
+    done = as_root(instance, corrupt_on(chosen))
     if done.returncode:
         not_applied(notes, f"the packet changer: {done.stderr.strip()[-120:]}")
-        as_root(instance, "tc qdisc del dev eth0 clsact")
+        as_root(instance, CORRUPT_OFF)
         return
-    edited, deadline = 0, time.monotonic() + fault_verdicts.CORRUPT_AT_MOST
-    while not edited and time.monotonic() < deadline and not ended():
-        time.sleep(0.2)
-        shown = as_root(instance, "tc -s filter show dev eth0 egress; tc -s filter show dev eth0 ingress").stdout
-        edited = fault_verdicts.corrupted_packets(shown)
-    as_root(instance, "tc qdisc del dev eth0 clsact")
-    notes["corrupted_packets"] = edited
+    look = fault_verdicts.corrupt_look("eth0", CORRUPT_OFF)
+    shown = fault_verdicts.corrupt_until_changed(lambda: as_root(instance, look).stdout, ended)
+    as_root(instance, CORRUPT_OFF)
+    fault_verdicts.note_corrupted(notes, shown, chosen, instance.last_events(), end)
 
 
 def second_run(instance: Instance, target: str, notes: dict) -> None:
@@ -1346,11 +1356,11 @@ def sign_in_again(instance: Instance, notes: dict) -> None:
         not_applied(notes, "the sign-in beside the run")
 
 
-def inject(instance: Instance, fault: str, arg, notes: dict, target: str = "",
+def inject(instance: Instance, fault: str, arg, notes: dict, target: str = "", end: dict | None = None,
            ended: Callable[[], bool] = lambda: False) -> None:
     """The fault, now: `target`, what the run is to (for a second run beside
-    it); `ended`, whether its step is over (a changed packet waits for one
-    until then)."""
+    it); `end`, the event its step ends with, and `ended`, whether it is over
+    (a changed packet waits for one until then)."""
     if fault == "deviceoff":
         if not cut_power(instance, arg):
             not_applied(notes, "the device switched off")
@@ -1390,7 +1400,7 @@ def inject(instance: Instance, fault: str, arg, notes: dict, target: str = "",
         time.sleep(arg)
         as_root(instance, WEAK_OFF)
     elif fault == "corrupt":
-        corrupt(instance, notes, ended)
+        corrupt(instance, notes, end or {"event": "ended"}, ended)
     elif fault == "cancel":
         signal_tool(instance, "INT", notes)
         time.sleep(1)
@@ -1946,6 +1956,10 @@ def judged(instance: Instance, sc: dict, outcome: dict, target: str, log: Path, 
             # earlier one, or a conversion that release began, left behind.
             outcome = dict(outcome, verdict="FAIL-NOT-LATEST")
             notes["release"] = f"{target} {release}"
+        if outcome["verdict"] == "PASS" and (spoilt := suite.spoilt_firmware(instance, target)):
+            # Converted, but by an image spoilt on its way that nothing refused.
+            outcome = dict(outcome, verdict="FAIL-SPOILT-FIRMWARE")
+            notes["spoilt_firmware"] = spoilt
     if outcome["verdict"] == "PASS" and log.exists():
         screen = fault_verdicts.screen_problems(log.read_text(encoding="utf-8", errors="replace"))
         if screen:
@@ -2391,11 +2405,12 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
         return dict(verdict="NOT-REACHED")
     run, started = reached
     marks, unless = suite.scenario_point(sc)
+    end = {"event": "done", "step": sc["step"]}   # the end-of-run check has none of its own: the run's end is its end
     if sc["fault"] == "readdress":
         # Once the step is done: the device takes its new address as it next asks.
         marks, unless = [marks[0], *unless], []
     elif sc["fault"] == "corrupt":
-        marks = marks[:1]   # from the step's start, as it sends
+        marks, unless = suite.scenario_point({**sc, "at": 0})   # as its data begins to move: what is changed is of it
     if at_point(instance, marks, unless, run, started) != "reached":
         notes["not_reached"] = f"{sc['step']} at {sc['at']}: {fault_points.describe(marks)}"
     elif sc["fault"] == "readdress":
@@ -2404,14 +2419,13 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
         notes["point"] = fault_points.describe(marks)
         fault, arg = fault_verdicts.doubled(sc["arg"]) if sc["fault"] == "double" else (sc["fault"], sc["arg"])
         cut_at = time.time()
-        # The end-of-run check has no "done" of its own: the run's end is its end.
-        inject(instance, fault, arg, notes, target=target,
-               ended=lambda: happened(instance, "done", step=sc["step"]) or run.poll() is not None)
+        inject(instance, fault, arg, notes, target=target, end=end,
+               ended=lambda: happened(instance, **end) or run.poll() is not None)
         if fault == "crash":
             run.wait(timeout=60)
             time.sleep(arg)
         if sc["fault"] == "double":
-            second_cut(instance, run, sc, notes, cut_at, {"event": "done", "step": sc["step"]})
+            second_cut(instance, run, sc, notes, cut_at, end)
     finish(run, instance)
     elsewhere = sc.get("then") == ELSEWHERE
     if elsewhere:
@@ -2460,6 +2474,8 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
         return dict(verdict="NOT-REACHED", runs=runs)   # its point never came: what it waited for is noted
     if ok and not_fired(sc["fault"], notes):
         return dict(verdict="NOT-FIRED", runs=runs)
+    if ok and notes.get("mistimed"):
+        return dict(verdict="MISTIMED", runs=runs)
     wrong = handling_verdict(sc, notes, ok, runs, instance.run_texts)
     if sc["fault"] == "diskfull" and not backup_held(instance):
         wrong = "FAIL-BAD-BACKUP"   # never on without the whole backup
@@ -2823,6 +2839,14 @@ def bricked(instance: Instance, within: float | None = None) -> bool:
     return False
 
 
+def spoilt_firmware(instance: Instance, target: str) -> str | None:
+    """Why the firmware the converted device on `instance` holds is not the
+    one the run was to put on it: None, as what takes each on a Beken device
+    (the installer, the stock bootloader, ESPHome's update) checks the whole
+    of it first."""
+    return None
+
+
 def start_held(instance: Instance, sc: dict) -> str | None:
     """Why the scenario `sc`'s runs on `instance` did not go as its start
     means (a start whose premise its route needs), once they are done: None,
@@ -2882,13 +2906,13 @@ def readout_scenario(instance: Instance, sc: dict, log: Path, notes: dict) -> di
             # or the readout written as the disk fills.
             marks, unless = [marks[0], *unless], []
         elif sc["fault"] == "corrupt":
-            marks = marks[:1]
+            marks, unless = point(sc["step"], 0)
         if at_point(instance, marks, unless, run, started) != "reached":
             notes["not_reached"] = f"{sc['step']} at {sc['at']}: {fault_points.describe(marks)}"
             finish(run, instance)
             return dict(verdict="NOT-REACHED", runs=1)
         notes["point"] = fault_points.describe(marks)
-        ends = READOUT_PHASES[sc["step"]][1]
+        end = {"event": "phase", "phase": READOUT_PHASES[sc["step"]][1]}
         if sc["fault"] == "readdress":
             readdress(instance, notes)
         elif sc["fault"] == "diskfull":
@@ -2896,12 +2920,12 @@ def readout_scenario(instance: Instance, sc: dict, log: Path, notes: dict) -> di
         else:
             fault, arg = fault_verdicts.doubled(sc["arg"]) if second else (sc["fault"], sc["arg"])
             cut_at = time.time()
-            inject(instance, fault, arg, notes, target="readout",
-                   ended=lambda: happened(instance, "phase", phase=ends) or run.poll() is not None)
+            inject(instance, fault, arg, notes, target="readout", end=end,
+                   ended=lambda: happened(instance, **end) or run.poll() is not None)
             if fault == "crash":
                 run.wait(timeout=60)
                 time.sleep(arg)
-            if second and second_cut(instance, run, sc, notes, cut_at, {"event": "phase", "phase": ends}):
+            if second and second_cut(instance, run, sc, notes, cut_at, end):
                 second = False   # ridden out, the read going on: the second, twice running
     finish(run, instance)
     if spoil:   # the reading firmware sent spoilt, as asked (images.as_sent)
@@ -2932,6 +2956,8 @@ def readout_scenario(instance: Instance, sc: dict, log: Path, notes: dict) -> di
     notes["readout"] = problems if problems is not None else ["none kept"]
     if not_fired(sc["fault"], notes):
         return dict(verdict="NOT-FIRED", runs=runs)
+    if notes.get("mistimed"):
+        return dict(verdict="MISTIMED", runs=runs)
     wrong = handling_verdict(sc, notes, problems == [], runs, instance.run_texts)
     if wrong:
         return dict(verdict=wrong, runs=runs)

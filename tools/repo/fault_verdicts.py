@@ -28,7 +28,7 @@ from tools.autoflash import names as device_names
 from tools.autoflash.routes.esp8266 import images
 from tools.espressif.emulator import board as espressif_board
 from tools.ewelink.stub_cloud import handshake_log
-from tools.repo import emulator_cap, emulator_harness, emulator_stats, unattended_run
+from tools.repo import emulator_cap, emulator_harness, emulator_stats, fault_points, unattended_run
 
 
 def run_outcomes(captures: Path, since: float) -> list[dict]:
@@ -897,13 +897,13 @@ EMULATOR_RESTARTED = "EMULATOR-RESTARTED"
 EMULATOR_LOST_AGAIN = "EMULATOR-LOST-AGAIN"
 
 # The verdicts a batch takes as done, and does not run again: a pass, a
-# packet to change that the step never sent (NO-TRAFFIC), which a run again
-# would find the same, and a device left unable to start by a cut its flash
-# shows landed inside the bootloader's or the table's write (EXPECTED-BRICK);
-# and an Espressif emulator killed for its memory cap a second time
-# (OOM-CAP-TOO-LOW), which a batch would only run into its cap again: it waits
-# for someone to raise the cap; and an emulator lost a second time in a row
-# (EMULATOR-LOST-AGAIN, above), for the same reason.
+# packet to change in a step that moves no data and sent none that could be
+# (NO-TRAFFIC), which a run again would find the same, and a device left
+# unable to start by a cut its flash shows landed inside the bootloader's or
+# the table's write (EXPECTED-BRICK); and an Espressif emulator killed for its
+# memory cap a second time (OOM-CAP-TOO-LOW), which a batch would only run into
+# its cap again: it waits for someone to raise the cap; and an emulator lost a
+# second time in a row (EMULATOR-LOST-AGAIN, above), for the same reason.
 DONE = frozenset({"PASS", "NO-TRAFFIC", "EXPECTED-BRICK", "OOM-CAP-TOO-LOW", EMULATOR_LOST_AGAIN})
 # A row's mark that its fault was brought at a point of its run
 # (tools/repo/fault_points.py): a row without, from before, had it timed by a
@@ -1685,8 +1685,8 @@ def keep_recordings(output: str, work: Path, folder: Path) -> list[Path]:
 # tools/beken/emulator/fault_suite.py) shares of how a fault is carried out and
 # judged; what differs stays with each, as its table or its extra checks.
 
-# What corrupt does to packets (LENGTHS, CORRUPT_AT_MOST, corrupt_filter,
-# corrupted_packets) is a fault's injection, not a verdict: it moves to the
+# What corrupt does to packets (LENGTHS, CORRUPT_AT_MOST, corrupt_filters,
+# corrupted_packets, corrupted_note) is a fault's injection, not a verdict: it moves to the
 # fault core the two suites are to share (the harness's Phase C, plan section
 # 7), and is here only until then, so the two suites share one copy.
 # One TCP packet in 20 of 128 bytes or more (one in 2 in a short step, whose
@@ -1698,15 +1698,39 @@ def keep_recordings(output: str, work: Path, folder: Path) -> list[Path]:
 LENGTHS = [("0x0080", "0xff80"), ("0x0100", "0xff00"), ("0x0200", "0xfe00"), ("0x0400", "0xfc00"),
            ("0x0800", "0xf800"), ("0x1000", "0xf000"), ("0x2000", "0xe000"), ("0x4000", "0xc000"),
            ("0x8000", "0x8000")]
+# Those of a transfer's own packets, 512 bytes or more: a request for one, or a
+# small answer beside it, is shorter.
+TRANSFER_LENGTHS = LENGTHS[2:]
+# The transfers (output.MovedShare's "what") that come from the device; any
+# other goes to it.
+FROM_DEVICE = {"backup", "read"}
 # The longest a corrupt fault stays on, waiting for a packet to change, the
-# step under way: a limit only, the step ending first (NO-TRAFFIC then).
+# step under way: a limit only, the step ending first.
 CORRUPT_AT_MOST = 1800
 
 
-def corrupt_filter(value: str, mask: str, every: int = 20) -> list[str]:
+def corrupt_filters(chosen: dict | None, every: int = 20) -> list[tuple[str, str, str]]:
+    """The tc filters that change one packet in `every`, each as its way as
+    this computer sees it (egress, to the device; ingress, from it), its
+    pref, and its words: the packets of the transfer `chosen` (its "moved"
+    event), its own way alone, and from the port the device fetches it from
+    where that is told, so that what is changed is the transfer and not an
+    answer beside it (seen at W2: one packet changed while the tool still
+    asked Tasmota its uptime, the upload untouched, PASS); in a step that
+    moves nothing (None), any packet long enough, both ways."""
+    ways, port = [("egress", 10), ("ingress", 20)], None
+    if chosen is not None:
+        ways = [way for way in ways if (way[0] == "ingress") == (chosen["what"] in FROM_DEVICE)]
+        port = chosen.get("port")
+    return [(way, str(base + i), " ".join(corrupt_filter(value, mask, every, port))) for way, base in ways
+            for i, (value, mask) in enumerate(LENGTHS if chosen is None else TRANSFER_LENGTHS)]
+
+
+def corrupt_filter(value: str, mask: str, every: int = 20, port: int | None = None) -> list[str]:
     """The words of one tc filter that changes a packet of the length band
-    (`value` under `mask`) in `every`."""
+    (`value` under `mask`) in `every`, those sent from `port` alone where given."""
     return (f"protocol ip u32 match ip protocol 6 0xff match u16 {value} {mask} at 2 "
+            f"{f'match ip sport {port} 0xffff ' if port else ''}"
             f"action gact ok random determ pipe {every} "
             "action pedit ex munge offset 64 u8 set 0x5a pipe action csum ip4h tcp").split()
 
@@ -1719,6 +1743,81 @@ def corrupted_packets(shown: str) -> int:
     """How many packets the corrupt filters changed, by what `tc -s filter
     show` printed (`shown`, both ways, as the suites read it)."""
     return sum(int(n) for n in CORRUPTED.findall(shown))
+
+
+# The same, each with its bytes, and before them the filter's pref (corrupt_filters: 1x to the device, 2x from it).
+CORRUPTED_WAY = re.compile(r"\bpref ([12])\d\b|pedit.*?Sent (\d+) bytes (\d+) pkt", re.S)
+
+
+def corrupted_note(shown: str, chosen: dict | None, last: dict | None = None) -> str:
+    """What the corrupt filters changed, for a scenario's notes, by what `tc
+    -s filter show` printed (`shown`): how many packets and bytes, which way,
+    and what they were chosen from (corrupt_filters): the transfer `chosen`,
+    its port where told, and the share of it told by the end (`last`, the
+    step's last "moved" event, where it is of the same one); None, any packet
+    the step sent, whatever moved meanwhile (seen: packets from the device
+    said to be of a bootloader sent to it)."""
+    found, way = [], ""
+    for each in CORRUPTED_WAY.finditer(shown):
+        if each[1]:
+            way = {"1": "to the device", "2": "from the device"}[each[1]]
+        elif int(each[3]):
+            found.append(f"{each[3]} packet(s), {each[2]} bytes, {way}")
+    if not found:
+        return "nothing"
+    of = ", of any the step sent"
+    if chosen:
+        share = last if last and last["what"] == chosen["what"] else chosen
+        port = f" from port {chosen['port']}" if chosen.get("port") else ""
+        of = f", of {chosen['what']}{port}, {share['percent']}% of it told as moved"
+    return "; ".join(found) + of
+
+
+# A look at the corrupt filters inside the emulator (corrupt_look): when it
+# was, by its clock, which is this computer's.
+LOOKED = re.compile(r"^looked ([\d.]+)$", re.M)
+
+
+def corrupt_look(device: str, off: str) -> str:
+    """The shell script that looks at the corrupt filters on the interface
+    `device` every few hundredths of a second, half a second or so, until one
+    has changed a packet, and takes them off then at once (`off`): prints
+    what they last showed, and when (LOOKED). From outside, a look is a
+    quarter of a second, in which a short step ends and the next one's packet
+    is changed."""
+    return (f"for _ in $(seq 12); do shown=$(tc -s filter show dev {device} egress; "
+            f"tc -s filter show dev {device} ingress); at=$(date +%s.%N); "
+            "changed=$(printf '%s\\n' \"$shown\" | awk '/pedit/ {p = 1} p && /Sent/ {n += $4; p = 0} END {print n + 0}'); "
+            f"if [ \"$changed\" -gt 0 ]; then {off}; break; fi; sleep 0.02; done; "
+            "printf '%s\\nlooked %s\\n' \"$shown\" \"$at\"")
+
+
+def corrupt_until_changed(look: Callable[[], str], ended: Callable[[], bool]) -> str:
+    """What the corrupt filters showed last, looked at (`look`, corrupt_look's
+    output) until one has changed a packet, or the step is `ended`."""
+    deadline = time.monotonic() + CORRUPT_AT_MOST
+    while True:
+        shown = look()
+        if corrupted_packets(shown) or ended() or time.monotonic() >= deadline:
+            return shown
+
+
+def note_corrupted(notes: dict, shown: str, chosen: dict | None, events: list[dict], end: dict) -> None:
+    """What a corrupt fault did, in a scenario's `notes`, as every suite says
+    it: `shown`, what its filters showed last; `chosen`, the transfer they were
+    chosen for; `events`, its run's since; `end`, the mark its step ends with.
+    A packet found changed only once the step was over may be the next one's:
+    `mistimed`. None changed of a step that moved data: `too_late`."""
+    over = fault_points.told(events, end)
+    last = fault_points.moved_in_step(events[:over])
+    notes["corrupted_packets"] = corrupted_packets(shown)
+    notes["corrupted"] = corrupted_note(shown, chosen, last)
+    looked = LOOKED.search(shown)
+    if notes["corrupted_packets"]:
+        if fault_points.over_by(events, end, float(looked[1]) if looked else time.time()):
+            notes["mistimed"] = True
+    elif chosen or last:
+        notes["too_late"] = True
 
 
 def not_fired(fault: str, arg: object, notes: dict, fired_notes: dict) -> bool:
@@ -1745,9 +1844,12 @@ def handling_problem(fault: str, arg: object, notes: dict, done: bool, runs: int
     runs of the tool from the fault on; `readout`, whether the route is a
     readout; `texts`, each run's words, asked for where they are needed. The
     Espressif suite judges two faults besides (badimage and deviceoff at some
-    steps): its steps have a second run's resending or reviving to check."""
+    steps): its steps have a second run's resending or reviving to check. A
+    step whose data went by with no packet of it changed had its fault too
+    late, by timing alone (NOT-FIRED, run again); only one that moved none,
+    and sent no packet that could be changed, is done (NO-TRAFFIC)."""
     if fault == "corrupt" and not notes.get("corrupted_packets"):
-        return "NO-TRAFFIC"
+        return "NOT-FIRED" if notes.get("too_late") else "NO-TRAFFIC"
     if fault == "ctrlc" and arg in ("once", "apart") and done and runs > 1:
         return "FAIL-STOPPED"     # one Ctrl-C, or two apart, must not stop the run
     if fault == "ctrlc" and arg == "countdown" and not notes.get("countdown_pressed"):

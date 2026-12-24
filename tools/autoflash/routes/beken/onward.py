@@ -88,7 +88,7 @@ def serve_to_device(ctx: Context, image: bytes, what: str, fetch: Callable[[str]
             unstick = None
             fetch(url)
         asked = time.monotonic()
-        moved = output.MovedShare(what)
+        moved = output.MovedShare(what, port=port)
         while time.monotonic() - started < FETCH_WAIT:
             served = server.unique_bytes_served()
             if served == len(image):

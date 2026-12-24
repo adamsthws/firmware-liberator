@@ -187,8 +187,8 @@ FAULT_POINTS = {("N1", "ownnet"): [{"serial": INSTALLER_STARTS}]}
 # installer's checked blocks at W1, I1 and R1. Not X3: ESPHome on an ESP8266
 # takes a spoilt installer, checking only the upload's MD5 and first byte
 # (devices/sonoff-s20/research.md); bytes spoilt in transit are corrupt-once's.
-# Not L2 or W2: what Tasmota checks of an upload there is not known yet
-# (fw-liberator-tem).
+# Not L2 or W2: Tasmota on an ESP8266 checks nothing of an upload's bytes
+# (the same page), so takes one too (fw-liberator-0cj).
 BAD_IMAGE_STEPS = {"B2", *helper.SPOILT_WRITES}
 # The installer refusing a write whose bytes are not its SHA-256
 # (firmware/helper/core/helper_core.c's write handler): nothing of it
@@ -246,8 +246,8 @@ NOT_YET = {
     **{f"sonoff>{firmware}:end:outage-{seconds}": BEKENSIM_REJOIN
        for firmware in ("tasmota", "esphome") for seconds in (30, 120)},
     "sonoff>tasmota:F4:outage-5": BEKENSIM_REJOIN,
-    "tasmota>sonoff:L2:corrupt-once": "fw-liberator-0cj: Tasmota on an ESP8266 takes an upload spoilt on its way, "
-                                      "checking no digest of it, and eboot copies it",
+    **{i: "fw-liberator-0cj: Tasmota on an ESP8266 takes an upload spoilt on its way, checking no digest of it, "
+          "and eboot copies it" for i in ("tasmota>sonoff:L2:corrupt-once", "unprobed>tasmota:W2:corrupt-once")},
 }
 # Not tried here, each for its reason (fault_coverage holds the cells): the
 # Beken suite's badimage-restart and apply are its bootloader's; the update
@@ -1657,6 +1657,24 @@ def release_of(instance, firmware: str) -> str | None:
                 return str(info["project_version"]) if info["project_name"] == STATS_DEVICE.esphome_project else None
         time.sleep(5)
     return None
+
+
+def spoilt_firmware(instance, target: str) -> str | None:
+    """Why the Tasmota a converted device runs is not the pinned one byte for
+    byte, or cannot be told, by its flash: Tasmota's own update (W2) checks
+    none of an upload's bytes, and one spoilt may run all the same (seen: a
+    packet of tasmota.bin.gz changed, one byte of the app wrong for it, and
+    every other check passed). None where it is, or for any other firmware,
+    whose bytes the installer hashes as it writes them."""
+    if target != "tasmota":
+        return None
+    app = tasmota_release.tasmota_pin(tasmota.CHIP)["files"]["app"]
+    flash_bytes = flash_now(instance)
+    if not flash_bytes:
+        return f"its flash could not be read, to hold it to the pinned {app['name']}"
+    if hashlib.sha256(flash_bytes[:app["size"]]).hexdigest() == app["sha256"]:
+        return None
+    return f"the first {app['size']} bytes of its flash are not the pinned {app['name']}"
 
 
 meter_demand = check.meter_demand

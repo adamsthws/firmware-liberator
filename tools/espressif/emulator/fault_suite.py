@@ -2432,15 +2432,6 @@ class Scenario:
         found = output.events(logs[-1][1].parent)
         return fault_verdicts.last_run_events(found) if found else None
 
-    def reached(self, since, headers, at, words):
-        """Whether the current run is at `at` - (event, its step or phase) in its
-        events - or, for one that writes none, has said `words`."""
-        events = self.current_events(since, headers)
-        if events is not None:
-            name, value = at
-            return any(item["event"] == name and value in (item.get("step"), item.get("phase")) for item in events)
-        return bool(re.search(words, self.current_run(since, headers) or ""))
-
     def headers_now(self):
         logs = run_logs(self.state)
         return logs[-1][2].count(RUN_STARTED) if logs else 0
@@ -2510,8 +2501,12 @@ class Scenario:
             # new address when it next asks - as it starts again in a later step.
             marks, unless = [start_mark(step), end_mark(step)], []
         elif fault == "corrupt":
-            # From the step's start, its packets changed as it sends them.
-            marks, unless = [start_mark(step)], [end_mark(step)]
+            # As its data begins to move, so that what is changed is of it; from its
+            # start where it moves none, or so little that it may be over by then, or
+            # none at all (seen: D5's bootloader and record right already, only asked).
+            marks, unless = point(step, at)
+            moving = "moved" in marks[-1] and step not in FEW_PACKETS
+            marks, unless = [start_mark(step), *([{"moved": 0}] if moving else [])], [end_mark(step)]
         elif fault in ("blips", "lossy") and step in BLIP_PLAN:
             marks, unless = [start_mark(step), {"moved": at, "what": BLIP_PLAN[step]}], [end_mark(step)]
         else:
@@ -2751,35 +2746,26 @@ class Scenario:
             self.ex("tc", "filter", "del", "dev", "tap0", "ingress", "pref", "6")
             self.ex("tc", "qdisc", "del", "dev", "tap0", "root")
         elif fault == "corrupt":
-            filters = [(way, str(base + i), value, mask) for way, base in (("egress", 10), ("ingress", 20))
-                       for i, (value, mask) in enumerate(fault_verdicts.LENGTHS)]
-            every = 2 if STEP_OF.get(self.sc["step"], self.sc["step"]) in FEW_PACKETS else 20
+            few = STEP_OF.get(self.sc["step"], self.sc["step"]) in FEW_PACKETS
+            chosen = fault_points.moved_in_step(self.current_events(since, headers) or [])
+            filters = fault_verdicts.corrupt_filters(chosen, 2 if few else 20)
             # All in one go: one call each would take a second, most of a short step.
             self.ex("sh", "-c", "; ".join(
-                "tc filter add dev tap0 " + " ".join([way, "pref", pref, *fault_verdicts.corrupt_filter(value, mask, every)])
-                for way, pref, value, mask in filters))
+                f"tc filter add dev tap0 {way} pref {pref} {words}" for way, pref, words in filters))
             # On until a packet has been changed, or the step is done: a step
             # may send little (the bootloader, a plan), or begin by sending the
             # installer again. Looked at often, so a changed packet or two is
             # all there is.
-            edited, deadline, said = 0, time.time() + fault_verdicts.CORRUPT_AT_MOST, ""
-            ended = end_mark(self.sc["step"])
-            ended = (ended["event"], ended.get("step") or ended.get("phase"))
-            while not edited and time.time() < deadline:
-                time.sleep(0.2)
-                # Read before the counters, and judged by below: a packet counted
-                # with the step not yet said done was changed while it ran.
-                said = self.current_run(since, headers) or ""
-                if "=== run ended ===" in said or self.reached(since, headers, ended, "$^"):
-                    break
-                edited = fault_verdicts.corrupted_packets(self.ex(
-                    "sh", "-c", "tc -s filter show dev tap0 egress; tc -s filter show dev tap0 ingress").stdout)
-            self.ex("sh", "-c", "; ".join(f"tc filter del dev tap0 {way} pref {pref}"
-                                          for way, pref, _, _ in filters))
-            self.notes["corrupted_packets"] = edited
-            step = STEP_OF.get(self.sc["step"], self.sc["step"])
-            if edited and re.search(rf"\] {step} done", said):
-                self.notes["mistimed"] = True  # changed only once the step was over
+            off = "; ".join(f"tc filter del dev tap0 {way} pref {pref}" for way, pref, _ in filters)
+            end = end_mark(self.sc["step"])
+
+            def ended():
+                events = self.current_events(since, headers) or []
+                return fault_points.told(events, end) is not None or fault_points.told(events, {"event": "ended"}) is not None
+            look = fault_verdicts.corrupt_look("tap0", off)
+            shown = fault_verdicts.corrupt_until_changed(lambda: self.ex("sh", "-c", look).stdout, ended)
+            self.ex("sh", "-c", off)
+            fault_verdicts.note_corrupted(self.notes, shown, chosen, self.current_events(since, headers) or [], end)
         elif fault == "second":
             # A second window, same command, while this one works.
             out = sh("docker", "exec", "-u", f"{os.getuid()}:{os.getgid()}", "-w", "/work",

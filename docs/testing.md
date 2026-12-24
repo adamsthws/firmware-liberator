@@ -876,12 +876,24 @@ first, the next run brings the second fault at the scenario's point. A
 double whose second fault never came has tested only one fault, so it is
 NOT-FIRED in both suites, unless the run failed in some other way, which
 then stands (`fault_verdicts.one_fault_of_two`). A changed packet
-(`corrupt`) is sent from the step's start until one has been changed, or
-the step is done (NO-TRAFFIC). There too,
-and in a readout's read, the router gives the device another address once the
-step is done (`readdress`, as the Beken suite's: `wifi-root readdress`): the
-device takes it when it next starts, and the tool must find it there by its
-MAC. It is NOT-FIRED unless the device moved; the suite's own checks follow
+(`corrupt`) is one of what the step moves, its data under way and of its own
+packets alone (`fault_verdicts.corrupt_filters`: 512 bytes or more, to the
+device, or from it for the backup and a readout's read), so an answer beside
+the transfer is never taken for it; in a step that moves nothing, or a few
+sectors (`FEW_PACKETS`), one from the step's start. Where the device fetches
+the transfer, only packets from the port it is served from are changed
+(`output.MovedShare`'s `port`). The fault lasts until one has been changed or
+the step is done, and the result's notes say what was, and what it was chosen
+from (`corrupted`): where a step moves more than one thing, the first (at
+`esphome>tasmota:S1`, the installer's copy of itself, not Tasmota's safeboot).
+One found changed only once the step was done may be the next one's:
+MISTIMED. None changed is NOT-FIRED at a step that moved data, which went by
+before the filters were on, and NO-TRAFFIC only at one that moved none and
+sent no packet long enough to change. At the critical steps too, and in a readout's
+read, the router gives the device another address once the step is done
+(`readdress`, as the Beken suite's: `wifi-root readdress`): the device takes
+it when it next starts, and the tool must find it there by its MAC. It is
+NOT-FIRED unless the device moved; the suite's own checks follow
 it to its lease, and its turns at the real cloud shut it off at every address
 it may be at (both suites find it through `fault_verdicts.device_address`).
 Not after F4 or U5: nothing after them starts the device
@@ -1918,10 +1930,10 @@ above):
 | Verdict | Means |
 |---|---|
 | NOT-REACHED | the point the fault was to land at never came in its step (the step ended first), so the fault was not brought: a finding, the notes saying what it waited for |
-| MISTIMED | the fault landed elsewhere than its point, as the device's output shows: a cut in one of the helper's writes that came before or after it, or inside the bootloader's for one meant before it, say; or a packet changed only once its step was done |
-| NOT-FIRED | the fault never happened, so converting proves nothing |
+| MISTIMED | the fault landed elsewhere than its point, as the device's output shows: a cut in one of the helper's writes that came before or after it, or inside the bootloader's for one meant before it, say; or a packet found changed only once its step was done |
+| NOT-FIRED | the fault never happened, or came too late for what it was for (a packet to change, the step's data gone by), so converting proves nothing |
 | NO-INTERNET | it never happened because this computer could not reach eWeLink (its name not found, its network down): a batch runs it again, not blaming the cloud |
-| NO-TRAFFIC | a packet was to be changed, and the step sent none that could be: a batch does not run it again |
+| NO-TRAFFIC | a packet was to be changed, in a step that moves no data, and it sent none that could be: a batch does not run it again |
 | FAIL | the device was not converted after four runs |
 | BRICK | not converted, and its serial output ends as a device that cannot start does |
 | EXPECTED-BRICK | a BRICK from a power cut its flash shows landed inside the bootloader's or the partition table's write (`@inside`): the moment no order of writes can make safe, and a device then unable to start is right; a batch takes it as done, as a pass |
@@ -2261,11 +2273,11 @@ must stop it, the next run saying why (FAIL-NO-NOTE); a second run beside it,
 which must be refused (FAIL-NOT-REFUSED) and leave it be (FAIL-DISTURBED);
 the computer asleep for 10 minutes (`sleep`, its container paused and off the
 Wi-Fi), or off the Wi-Fi for 30 s or 2 minutes (`pcoff`); one packet in ten
-lost for a minute (`weak`), a packet changed with its checksum made good
-(`corrupt`, NO-TRAFFIC where none passed, which a batch does not run again, as
-on the Espressif suite: `fault_verdicts.DONE`), and a power cut or an outage
-and another as the step's data moves again (`double`, above). The signals go to the tool itself, not the
-recorder around it. And at B2, the eWeLink account signed in to again beside
+lost for a minute (`weak`), a packet of what the step moves changed with its
+checksum made good (`corrupt`, its notes saying which, judged as on the
+Espressif suite where none was), and a power cut or an outage and another as the
+step's data moves again (`double`, above). The signals go to the tool itself,
+not the recorder around it. And at B2, the eWeLink account signed in to again beside
 the run (`token-login`); at B4, the backup, the run's files held to 1 MB for a
 minute as a disk filling (`diskfull`): the run must never go on without the
 whole backup, every file as its manifest says (FAIL-BAD-BACKUP).
@@ -2531,9 +2543,10 @@ for the installer, above), and none of these applies:
 | FAIL-HANDSHAKE-SLOW | the device's quickest finished TLS handshake with the stub, in the device's own time, took over `HANDSHAKE_FAIL`, or the run failed and every handshake it ended took `HANDSHAKE_FAIL` or more (a device never online, a CPU too slow the cause) - unless the scenario's fault holds up the network (`NETWORK_STALLS`), which could have ended them: the run then stays a plain FAIL, and the notes say why. Over `HANDSHAKE_WARN`, or a try ended after `HANDSHAKE_FAIL` or more though another finished or ended sooner, the notes say so (`handshake_warning`). Both lines, and why each is where it is, are in `tools/repo/fault_verdicts.py`, against the 20 s connect timeout Sonoff's firmware gives its connection, handshake included. A handshake the stub could only time by the wall's clock is noted (`handshake_wall`), never judged. Each handshake's time is in the scenario's `stub.log`, and the notes keep the quickest and slowest (`handshakes`). Judged by the quickest: the emulated CPU's speed slows every handshake alike, where a fault slows only those it falls on. The Espressif suite has no such check: its devices' handshakes run on QEMU, timed by the wall |
 | FAIL-SCREEN | as on the Espressif suite, each run recorded through `tools/repo/unattended_run.py` |
 | FAIL-NOT-LATEST | a device converted to OpenBeken or ESPHome, updated from an earlier release's or not, does not run your checkout's release of it |
+| FAIL-SPOILT-FIRMWARE | a device converted to Tasmota on an ESP8266 does not hold the pinned Tasmota byte for byte (`spoilt_firmware`): its own update checks none of an upload's bytes |
 | FAIL-UNEXPECTED | as on the Espressif suite: a run stopped by an error the tool did not see coming, even if the next run converts the device - by its words, or by the run's own outcome classing its stop a crash (`tools/repo/fault_verdicts.py`, both suites') |
 | NOT-REACHED, NOT-FIRED | as on the Espressif suite |
-| MISTIMED | in safe mode, ESPHome started as itself again before the run came (it lasts five minutes) |
+| MISTIMED | a packet was found changed only once its step was done; or in safe mode, ESPHome started as itself again before the run came (it lasts five minutes) |
 | NOT-READY | the emulated device could not be started for the scenario |
 
 #### What it cannot show (Beken)
@@ -2681,7 +2694,8 @@ the API beside the emulator, is the one readout scenario; the check reads
 out a device and starts its kept copy too. Not here, each with its reason
 beside `BAD_IMAGE_STEPS` in the module, and its cell in
 `tools/repo/fault_coverage.py`: a bad image at X3, L2 and W2
-(fw-liberator-tem for L2 and W2); `badimage-restart`, the Beken bootloader's;
+(Tasmota on an ESP8266 checks nothing of an upload's bytes, so it takes one
+at L2 and W2: fw-liberator-0cj); `badimage-restart`, the Beken bootloader's;
 the update routes (fw-liberator-jve) and an earlier release's run taken up;
 the shared families fw-liberator-yvi is for; faults inside a readout
 (fw-liberator-5z2); the way back with no backup on the computer
@@ -2690,14 +2704,15 @@ emulated ESP8266 since by the attended suite (`s20-to-esphome-own-network`),
 its fault scenario not written yet; and a stale record of a run: an
 ESP8266's outlasts the way back, which keeps it (`sonoff.restore_ranges`),
 so a later run's installer finds it, as a Beken device's - its scenarios
-are not written yet. Six
+are not written yet. The
 scenarios that cannot pass yet are left out of the list until their issues
-are fixed, each naming its issue (`NOT_YET`, by id): the end-of-run check's
-outages, all four, and `sonoff>tasmota:F4:outage-5` (fw-liberator-f41: in
-the emulator, a Tasmota or ESPHome joined and running never joins the Wi-Fi
-again once the access point was off), and `tasmota>sonoff:L2:corrupt-once`
-(fw-liberator-0cj: Tasmota on an ESP8266 takes an upload spoilt on its way,
-and eboot copies it).
+are fixed, each naming its issue (`NOT_YET`, by id), and `list`, a batch and
+the gate say how many, by issue: the end-of-run check's outages, all four,
+and `sonoff>tasmota:F4:outage-5` (fw-liberator-f41: in the emulator, a
+Tasmota or ESPHome joined and running never joins the Wi-Fi again once the
+access point was off), and `corrupt-once` at the uploads to Tasmota,
+`tasmota>sonoff:L2` and `unprobed>tasmota:W2` (fw-liberator-0cj: Tasmota on
+an ESP8266 takes an upload spoilt on its way, and eboot copies it).
 
 **A power cut at each write** (the write table, `sequences` and
 `ROUTE_WRITES`). Every write a fault-free conversion makes is a part of a
@@ -2789,10 +2804,11 @@ Tasmota from Sonoff's firmware in user2), and the five `STOPPED` starts, in
 which the way back writes, and the run it stopped; it then runs each
 stopped start, and each live one, back to Sonoff's firmware with no fault,
 its journal walked. Every other start is built fresh for
-each scenario, or made live as it begins. `list` has 762 scenarios, `list
-quick` 611, `list gate` 672 and `list gate small` 86, 196 of them cuts at a
-write or after a commit (11 December 2026). Its instances are one chip (`AUTOFLASH_ESP8266_EMU_CHIP`, `CHIP`),
-so a saved device, its backup held to its chip, starts on any of them. `prep`
+each scenario, or made live as it begins. `list` has 761 scenarios, `list
+quick` 610, `list gate` 671 and `list gate small` 86, 196 of them cuts at a
+write or after a commit (24 December 2026). Its instances are one chip
+(`AUTOFLASH_ESP8266_EMU_CHIP`, `CHIP`), so a saved device, its backup held to
+its chip, starts on any of them. `prep`
 runs its 14 chains (`prep_chains`: each a start's run from a fresh device,
 and the runs from it, or from the start it saves, back) on an instance each,
 as many at once as `AUTOFLASH_ESP8266_EMU_WORKERS` says or the computer has
@@ -2923,16 +2939,27 @@ December 2026), before the whole list ran (11 December 2026).
     `HandleUploadLoop` never calls `Update.setMD5`), and eboot copies
     without a check. The tool's, still open, below (fw-liberator-0cj), the
     scenario left out of the list till then (`NOT_YET`).
+- **`unprobed>tasmota:W2:corrupt-once`** (24 December 2026) had passed with
+  its packet changed at the step's start, before the upload: an answer of
+  Tasmota's uptime. Changed in the upload (one packet of `tasmota.bin.gz`),
+  lite took it whole (`UPL: Successful`), eboot inflated and copied it, and
+  the full Tasmota it left had one byte of its app wrong, at 0xBB85, yet
+  ran and passed every check a run makes: the scenario passed again. In
+  another run the same fault left 35 bytes wrong, and a Tasmota that stopped
+  as it started, every time, which only a serial cable brings back. A
+  converted Tasmota is now held to the pinned one byte for byte
+  (FAIL-SPOILT-FIRMWARE), and this one is left out with L2's.
 
 #### Still open (ESP8266)
 
-- **L2 takes an installer spoilt on its way** (`tasmota>sonoff:L2:corrupt-once`,
+- **L2 takes an installer spoilt on its way, and W2 a full Tasmota**
+  (`tasmota>sonoff:L2:corrupt-once`, `unprobed>tasmota:W2:corrupt-once`,
   above): Tasmota 16's own update from a URL (`OtaUrl`, `Upgrade 1`) runs the
   Arduino core's ESP8266HTTPUpdate, which checks an `x-MD5` header the server
   sends (`Update.setMD5`) before eboot's copy is armed, and refuses the
   image otherwise, Tasmota running on and trying again; served so by the
   run, L2 (and W2's full build, sent the same way) would refuse it. Not
-  built yet: fw-liberator-0cj, the scenario left out of the list till then
+  built yet: fw-liberator-0cj, both scenarios left out of the list till then
   (`NOT_YET`).
 - **A joined Tasmota or ESPHome never joins again after the access point
   was off, in the emulator** (above): the end-of-run check's outages and
@@ -2944,7 +2971,7 @@ December 2026), before the whole list ran (11 December 2026).
 - **The whole list** ran on 11 December 2026 (above), the gate's lists in
   it. What was put right after it was run again on its own, not the whole
   list again: every scenario has passed since, or ended as its list
-  expects, but the six now in `NOT_YET`, those dropped as they cannot apply,
+  expects, but those now in `NOT_YET`, those dropped as they cannot apply,
   and flakes, which passed when run again.
 - **The way back from a stopped conversion with no backup on the
   computer**: every scenario's first run takes a backup before L1, so B4's

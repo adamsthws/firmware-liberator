@@ -7,6 +7,7 @@ import itertools
 import hashlib
 import json
 import os
+import re
 import struct
 import tempfile
 import textwrap
@@ -1293,23 +1294,11 @@ class EventFollowingTests(unittest.TestCase):
     def logs(self, text):
         return mock.patch.object(fs, "run_logs", return_value=[(1.0, self.log, text)])
 
-    def test_a_step_or_point_is_reached_by_the_runs_events(self):
-        self.write(("run", {}), ("began", {"step": "C3"}), ("phase", {"phase": "backup"}))
-        with self.logs("=== run started\n[1] words the tool no longer says\n"):
-            self.assertTrue(self.sc.reached(0, None, ("began", "C3"), r"\] C3  "))
-            self.assertTrue(self.sc.reached(0, None, fs.STARTS_AT["C3"], fs.STARTS["C3"]))
-            self.assertFalse(self.sc.reached(0, None, ("done", "C3"), r"words"))   # its words do not count
-
     def test_only_the_runs_own_events_count_once_another_has_begun(self):
         self.write(("run", {}), ("began", {"step": "C3"}), ("done", {"step": "C3"}), ("ended", {}),
                    ("run", {}), ("began", {"step": "C3"}))
         with self.logs("=== run started\n=== run started\n"):
-            self.assertFalse(self.sc.reached(0, None, ("done", "C3"), r"\] C3 done"))
-
-    def test_an_earlier_releases_run_is_reached_by_its_words(self):
-        with self.logs("=== run started\n[1] C3  Backing up\n"):
-            self.assertTrue(self.sc.reached(0, None, ("began", "C3"), r"\] C3  "))
-            self.assertFalse(self.sc.reached(0, None, ("done", "C3"), r"\] C3 done"))
+            self.assertEqual([item["event"] for item in self.sc.current_events(0, None)], ["run", "began"])
 
     def test_what_a_run_asks_of_the_person(self):
         self.write(("run", {}), ("join", {"network": "tasmota-ABCDEF-1234"}),
@@ -3231,22 +3220,61 @@ class ScenarioTests(unittest.TestCase):
             self.assertEqual(args[2:4], ("-u", f"{os.getuid()}:{os.getgid()}"))
         self.assertNotIn("not_applied", sc.notes)
 
-    def test_a_packet_changed_in_a_short_step_is_not_taken_for_one_changed_after_it(self):
-        # U6 lasts 2 s: its packet was counted at the next look, the step said done
-        # by then, and corrupt-once went MISTIMED with its fault inside U6.
-        sc = self.scenario("corrupt", "once")
-        sc.sc["step"] = "U6"
-        said = iter(["[12:10:18] U6  Tasmota updated and on the Wi-Fi\n",
-                     "[12:10:18] U6  Tasmota updated and on the Wi-Fi\n[12:10:19] U6 done\n"])
-        counted = "action order 1: pedit\n Sent 1514 bytes 1 pkt"
+    def test_a_packet_is_changed_once_the_steps_data_moves_and_from_the_start_of_one_that_moves_little(self):
+        for step, moving in (("L2", True), ("X3", True), ("F2", True), ("C3", True), ("D5", False), ("H1", False),
+                             ("F4", False)):
+            sc = self.scenario("corrupt", "once")
+            sc.sc["step"], watches = step, []
+            with mock.patch.object(sc, "watch", side_effect=lambda marks, unless, *a, **k: watches.append(
+                    (marks, unless)) or {"state": "stopped", "found": []}):
+                sc.inject(0.0, None, fs.threading.Event(), "corrupt", "once")
+            with self.subTest(step):
+                self.assertEqual(watches, [([fs.start_mark(step), *([{"moved": 0}] if moving else [])],
+                                            [fs.end_mark(step)])])
 
-        def ex(*args, **_):
-            return mock.Mock(returncode=0, stdout=counted if "-s" in " ".join(args) else "")
-        with mock.patch.object(sc, "ex", side_effect=ex), mock.patch.object(fs.time, "sleep"), \
-                mock.patch.object(sc, "current_run", side_effect=lambda *a: next(said, "")):
-            sc.fault("corrupt", "once", 0, None)
-        self.assertEqual(sc.notes["corrupted_packets"], 1)
-        self.assertNotIn("mistimed", sc.notes)
+    def test_the_packets_changed_are_of_what_the_step_moves_and_the_result_says_so(self):
+        shown = "filter protocol ip pref 13 u32\n action order 1: pedit\n Sent 1514 bytes 1 pkt"
+        for step, events, ways, said in (
+                ("L2", [{"event": "began", "step": "L2"}, {"event": "moved", "what": "helper.bin", "percent": 5}],
+                 {"egress"}, "1 packet(s), 1514 bytes, to the device, of helper.bin, 5% of it told as moved"),
+                ("C3", [{"event": "began", "step": "C3"}, {"event": "moved", "what": "backup", "percent": 5}],
+                 {"ingress"}, "1 packet(s), 1514 bytes, to the device, of backup, 5% of it told as moved"),
+                ("H1", [{"event": "began", "step": "H1"}], {"egress", "ingress"},
+                 "1 packet(s), 1514 bytes, to the device, of any the step sent")):
+            sc, asked = self.scenario("corrupt", "once"), []
+            sc.sc["step"] = step
+
+            def ex(*args, asked=asked, **_):
+                asked.append(" ".join(args))
+                return mock.Mock(returncode=0, stdout=shown if "-s" in " ".join(args) else "")
+            with mock.patch.object(sc, "ex", side_effect=ex), mock.patch.object(fs.time, "sleep"), \
+                    mock.patch.object(sc, "current_run", return_value=""), \
+                    mock.patch.object(sc, "current_events", return_value=events):
+                sc.fault("corrupt", "once", 0, None)
+            with self.subTest(step):
+                self.assertEqual(set(re.findall(r"dev tap0 (\w+) pref", asked[0])), ways)
+                self.assertEqual(set(re.findall(r"determ pipe (\d+)", asked[0])),
+                                 {"2" if step == "H1" else "20"})
+                self.assertEqual(sc.notes["corrupted"], said)
+
+    def test_a_packet_changed_in_a_short_step_is_told_from_one_changed_after_it(self):
+        # U6 lasts 2 s: its packet was counted at the next look, the step said done
+        # by then, and corrupt-once went MISTIMED with its fault inside U6. When it was
+        # found changed says which, not when it was looked for.
+        done = {"at": 20.0, "event": "done", "step": "U6"}
+        for found, mistimed in ((19.9, False), (20.1, True)):
+            sc = self.scenario("corrupt", "once")
+            sc.sc["step"] = "U6"
+            counted = f"action order 1: pedit\n Sent 1514 bytes 1 pkt\nlooked {found}\n"
+
+            def ex(*args, counted=counted, **_):
+                return mock.Mock(returncode=0, stdout=counted if "-s" in " ".join(args) else "")
+            with mock.patch.object(sc, "ex", side_effect=ex), \
+                    mock.patch.object(sc, "current_events", return_value=[{"at": 18.0, "event": "began", "step": "U6"}, done]):
+                sc.fault("corrupt", "once", 0, None)
+            with self.subTest(found=found):
+                self.assertEqual(sc.notes["corrupted_packets"], 1)
+                self.assertEqual(sc.notes.get("mistimed", False), mistimed)
 
     def test_a_signal_reaching_any_of_the_run_is_enough(self):
         sc = self.scenario("crash", "1")
@@ -4555,6 +4583,7 @@ class ReadoutScenarioTests(unittest.TestCase):
         self.assertEqual(self.handled("second", "run", 1, second_refused=True), "PASS")
         self.assertEqual(self.handled("second", "run", 2, second_refused=True), "FAIL-DISTURBED")
         self.assertEqual(self.handled("corrupt", "once", 1), "NO-TRAFFIC")
+        self.assertEqual(self.handled("corrupt", "once", 1, too_late=True), "NOT-FIRED")   # its data went by untouched
         self.assertEqual(self.handled("corrupt", "once", 1, corrupted_packets=3), "PASS")
 
     def test_a_second_run_beside_a_readout_is_a_readout(self):
