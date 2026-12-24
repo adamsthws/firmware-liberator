@@ -119,5 +119,34 @@ class CheckTests(unittest.TestCase):
             anonymise.check({"flash.bin": b"seal"}, taken)
 
 
+class StarFieldTests(unittest.TestCase):
+    def starred(self, field: bytes, length: int | None = None) -> tuple[bytes, bytes]:
+        """A field between two others, starred: what is left of it, and what was returned."""
+        out = bytearray(b"before" + field + b"after")
+        text = anonymise.star_field(out, 6, len(field), length)
+        self.assertEqual((out[:6], out[-5:]), (b"before", b"after"))
+        return bytes(out[6:-5]), text
+
+    def test_a_text_is_starred_whatever_its_length(self):
+        for text in (b"x", b"home", b"y" * 32):
+            self.assertEqual(self.starred(text.ljust(32, b"\0")), ((b"*" * len(text)).ljust(32, b"\0"), text))
+
+    def test_what_follows_it_in_the_field_goes_too(self):
+        # A shorter name written over a longer one leaves that one's end.
+        self.assertEqual(self.starred(b"cafe\0network\0\0"), (b"****" + bytes(10), b"cafe"))
+        self.assertEqual(self.starred(b"cafenetwork\0", 4), (b"****" + bytes(8), b"cafe"))
+        # Nothing, or erased flash, stays as it is.
+        self.assertEqual(self.starred(b"cafe\0\xff\xff"), (b"****\0\xff\xff", b"cafe"))
+
+    def test_a_field_cleared_by_its_first_byte_keeps_nothing(self):
+        for length in (None, 0, 4):
+            self.assertEqual(self.starred(b"\0\0\0\0omeNetwork\0a", length), (bytes(16), b"omeNetwork"))
+
+    def test_a_field_holding_nothing_is_left_as_it_is(self):
+        for field in (bytes(8), b"\xff" * 8, bytes(4) + b"\xff" * 4):
+            for length in (None, 0, 4):
+                self.assertEqual(self.starred(field, length), (field, b""))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -190,6 +190,9 @@ check.
   name, your device could join a far one, too weak to finish the
   conversion. On the BK7238 the choice is its SDK's, which already ranks
   them by signal.
+- A Wi-Fi field cleared by its first letter alone, or with a longer name's end
+  left after a shorter one, is taken out whole from a readout of any device;
+  before, what was left in it was sent.
 - A readout of an ESP32 or ESP32-C3 device has the chip's hardware address
   replaced by a made-up one, as an S20's has: in its fixed settings
   (`efuse.bin`), where it was sent as read, and everywhere in its memory,

@@ -95,13 +95,21 @@ def replace_all(out: bytearray, old: bytes, new: bytes, kept: Iterable[range]) -
 def star_field(out: bytearray, at: int, size: int, length: int | None = None) -> bytes:
     """The text in the field of `size` bytes at `at` - its first `length`
     bytes where that is given and fits, else up to its first 0 - starred in
-    `out` whatever its length, and returned: b"" where the field holds none
+    `out` whatever its length, and returned; and what the field still held past
+    it made 0s, a longer text an earlier one left the end of, say. A field
+    cleared by its first byte alone holds all but that of what it held: that is
+    returned, and the whole field made 0s. b"" where the field holds nothing
     (0s, or erased flash, 0xFF, as a field never given a value holds)."""
     found = bytes(out[at : at + size])
     text = found[:length] if length and length <= size else found.split(b"\0", 1)[0]
-    if not text.strip(b"\xff"):
-        return b""
+    if not text.strip(b"\0\xff"):
+        left = max(re.findall(rb"[^\0\xff]+", found), key=len, default=b"")
+        if left:
+            out[at : at + size] = bytes(size)
+        return left
     out[at : at + len(text)] = b"*" * len(text)
+    if found[len(text):].strip(b"\0\xff"):
+        out[at + len(text) : at + size] = bytes(size - len(text))
     return text
 
 
