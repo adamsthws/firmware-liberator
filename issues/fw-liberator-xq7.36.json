@@ -17,11 +17,15 @@
     {
       "text": "The readout matching fix (b6049a65a) and the Basic (2c2962284) are reviewed and wait for branch pow to land.",
       "timestamp": "2026-12-24T04:56:21Z"
+    },
+    {
+      "text": "Landed 2c2962284, with b6049a65a before it (every ESP8266 kind read in full whatever the public file list names it: the TX1C, RFBRIDGE433 and S26R1 were not; one on another firmware model gets the first stage). The check passed whole on 3.8.1, and on another build's 3.4.1; full suite 8520 tests, exit 0, on a VM. Left open: that eWeLink's BASIC is the first Basic is inferred; its own 3.4.0 and 3.5.0 not run.",
+      "timestamp": "2026-12-24T05:06:15Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "BASIC: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-24T04:56:21Z"
+  "updated_at": "2026-12-24T05:06:15Z"
 }
