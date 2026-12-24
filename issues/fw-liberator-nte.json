@@ -225,11 +225,15 @@
     {
       "text": "2026-12-24: website test 'held by AUTOFLASH_LOCAL_WANTED_AFTER_OFFER' failed once in the pre-commit hook ('held 4092 ms', at most 1500), the computer short of memory; passed before and after.",
       "timestamp": "2026-12-24T16:20:00Z"
+    },
+    {
+      "text": "FLAKE 2026-12-24 | tests: test_esp8266_emu_sh ComputerTests.test_its_readouts_go_to_the_api_beside_the_device | a test machine | grh-review12 c9d973646 (fw-liberator-grh) | temp dir ENOTEMPTY; passed alone; fixed later on the same branch (the API's watcher waited for)",
+      "timestamp": "2026-12-24T16:37:02Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-24T16:20:00Z"
+  "updated_at": "2026-12-24T16:37:02Z"
 }
