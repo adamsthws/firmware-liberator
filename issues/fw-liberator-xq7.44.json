@@ -4,6 +4,7 @@
     "fw-liberator-xq7.17"
   ],
   "blocks": [],
+  "closed_at": "2026-12-24T01:12:17Z",
   "created": "2026-12-23T19:34:05Z",
   "description": "Sonoff TH10 R2 (eWeLink product TH10R2), firmware model PSA-BHA-GL, the TH16R2's. A first stage shows 3.6.3, offered 3.6.3. After the TH16R2, whose kind it follows. eWeLink's offered file is held (both slots), so the check can run on it. Not listed yet, so it needs a page. Steps, as docs/adding-a-device.md says: its pins from a source, or inferred and said to be; a kind; its ESPHome; the emulator check on the offered version, and on an earlier public one if there is one; its page and research. Done when: its status is readout-wanted, its readout proven in the emulator, with tests.",
   "id": "fw-liberator-xq7.44",
@@ -18,7 +19,7 @@
     }
   ],
   "priority": 3,
-  "status": "in_progress",
+  "status": "closed",
   "title": "TH10R2: Readout wanted, its readout proven in the emulator",
   "type": "task",
   "updated_at": "2026-12-24T01:12:17Z"
