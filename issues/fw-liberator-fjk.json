@@ -12,11 +12,15 @@
     {
       "text": "The Dual R3 to Tasmota landed: be5ae8b90. Its inching is read from the Sonoff backup and set as PulseTime, a time Tasmota has no value for as the one just below it; seen on the pins in the emulator over the network, by button and wall switch, and after a power cut. Its firmware (1.6.1) has no interlock: lock is answered and not kept. Next, after fw-liberator-tbj (the other ESP32 kinds, which are converted today): ESPHome on the Dual R3, a switch-off-after setting for each relay, read back on moves between the two; then the ESP8266 devices with interlock (records at 0x7C000 and 0x7D000). A report field would be inching: carried, not-all-carried, not-read.",
       "timestamp": "2026-12-24T14:21:48Z"
+    },
+    {
+      "text": "The other ESP32 kinds landed with fw-liberator-tbj. Next, being planned: ESPHome, on every kind that keeps inching. The report field proposed gains the direction (off, on), as a relay that comes on by itself is the riskier and the likelier to be left out.",
+      "timestamp": "2026-12-24T17:11:35Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Interlock and inching set in the eWeLink app are carried across, first to Tasmota on the Dual R3",
   "type": "feature",
-  "updated_at": "2026-12-24T14:21:48Z"
+  "updated_at": "2026-12-24T17:11:35Z"
 }
