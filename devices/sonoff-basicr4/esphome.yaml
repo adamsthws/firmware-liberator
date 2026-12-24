@@ -20,7 +20,7 @@ esphome:
   name_add_mac_suffix: true
   project:
     name: liberator.sonoff-basicr4
-    version: "2026.10.0-1"
+    version: "2026.10.0-2"
   on_boot:
     # Tasmota holds its output pins through a software restart, and the install
     # ends with one: release them before anything drives them.
@@ -59,6 +59,7 @@ packages:
   base: !include ../shared-esphome/base.yaml
   wifi: !include ../shared-esphome/wifi-esp32.yaml
   relay: !include {file: ../shared-esphome/relay.yaml, vars: {relay: relay, name: "Relay", default: "false", countdown: "Countdown"}}
+  inching: !include {file: ../shared-esphome/inching.yaml, vars: {relay: relay, name: "Relay", held: "false"}}
 
 switch:
   - id: relay

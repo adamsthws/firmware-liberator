@@ -24,17 +24,17 @@ is rebuilt and named. Earlier files are in `git log --all -- artifacts/`.
 | `tasmota-settings-template-esp8266-15.6.0.0.bin` | The same for an ESP8266, which the installer writes raw where Tasmota reads its settings first | `422c94fc004b311a5536f930eed9b8b0889298c66648c4f7185ccfd4f6ca2b78` |
 | `esphome-sonoff-s60-bootloader-1.2.0.bin` | [ESPHome's bootloader](#esphome-for-espressif-devices) for an ESP32-C3: it replaces Sonoff's when ESPHome is installed, so ESPHome can roll back an update that fails to start | `3792bb665916d69c410c9fd10f69d1a6968e61f2a9e4969829a1c49f9ea6f433` |
 | `esphome-esp32-bootloader-1.2.0.bin` | ESPHome's bootloader for a classic ESP32 | `b52ccf9f4602c83db673d44e84d391c44fed6d24329d4fefb9fc0d72a95a0d4f` |
-| `esphome-sonoff-s60-imprintable-2026.10.0-4.bin` | [ESPHome for the S60](#esphome-for-espressif-devices), installed instead of the final Tasmota when ESPHome is chosen, with placeholders for the device's Wi-Fi | `5472c9da167bb962778b1e1e1dda7459f98ff96b7fe0349b06d8c566ca003259` |
-| `esphome-sonoff-pow-elite-imprintable-2026.10.0-4.bin` | ESPHome for the POW Elite, the same way | `c5f0069823b8f5fa686856afcd9b89c0fa5ceb6f28d31512d0c6e2f4403b9471` |
-| `esphome-sonoff-pow-elite-20a-imprintable-2026.10.0-1.bin` | ESPHome for the POW Elite 20A, the same way | `f3ce47ebb48d03077bcd96e3231ab053fbe736f5b34e2aafa00fcb257612c97a` |
-| `esphome-sonoff-powr316-imprintable-2026.10.0-1.bin` | ESPHome for the POWR316, the same way | `4ae3b78e5669422a5cc3931ac42b2dcef9b91cbd4a4dfd137935559116b82a2e` |
-| `esphome-sonoff-powct-imprintable-2026.10.0-5.bin` | ESPHome for the POW Ring (POWCT), the same way | `561bb066b6c9bd6eb3415b67076753722a0f3f7a1d64974be2c613e13fec6cad` |
-| `esphome-sonoff-th-elite-imprintable-2026.10.0-5.bin` | ESPHome for the TH Elite, the same way | `d8a8f05a8b38c9db356acfc0617b10ec6c06e506cf17ceca002ef40fa9e5677f` |
-| `esphome-sonoff-th-elite-16a-imprintable-2026.10.0-1.bin` | ESPHome for the TH Elite 16A, the same way | `74266339fcf61d425665c46159972b737923b7bbd29edb672497171cfb3368ac` |
-| `esphome-sonoff-thr316-imprintable-2026.10.0-1.bin` | ESPHome for the TH Origin 16A, the same way | `e8948b1680d3af32506b4362dc0f832d824f1b9053c993ff8415dd5de0e13023` |
-| `esphome-sonoff-dualr3-imprintable-2026.10.0-5.bin` | ESPHome for the Dual R3, the same way | `bc9ec12ea3a25274c83eea85b0b145444dcca58d80c39f7c9cedc504b718fe21` |
-| `esphome-sonoff-basicr4-imprintable-2026.10.0-1.bin` | ESPHome for the BASICR4, the same way | `b960159948d24dc4fb28dbe75ddb9a739af64ec2fc9c14ba53412f7f5e8249cd` |
-| `esphome-sonoff-minir4-imprintable-2026.10.0-1.bin` | ESPHome for the MINIR4, the same way | `c3ff9bbb1fed8492ccc02061a83c78617503fa89d201e739f2e029eb5b4b76c1` |
+| `esphome-sonoff-s60-imprintable-2026.10.0-5.bin` | [ESPHome for the S60](#esphome-for-espressif-devices), installed instead of the final Tasmota when ESPHome is chosen, with placeholders for the device's Wi-Fi | `01430ce5ea3882c7dc4f78e6838b5bd0530f11ad05c52248e4881eb0311bd4c6` |
+| `esphome-sonoff-pow-elite-imprintable-2026.10.0-5.bin` | ESPHome for the POW Elite, the same way | `98f3c976d68e4efc9a5dbdcd12485a982e94b5ae392edf5a767f6357f190fb32` |
+| `esphome-sonoff-pow-elite-20a-imprintable-2026.10.0-1.bin` | ESPHome for the POW Elite 20A, the same way | `13ed01103d88ef8de86327a5ce71971b118f2887e611b81439b577288539be60` |
+| `esphome-sonoff-powr316-imprintable-2026.10.0-1.bin` | ESPHome for the POWR316, the same way | `534ebf6ab9fadde9c60c2c844bf8507b5c76085c8b0145667ffdce6ef7b741ad` |
+| `esphome-sonoff-powct-imprintable-2026.10.0-6.bin` | ESPHome for the POW Ring (POWCT), the same way | `9c97fe1b30b534a2e598ca94832f3ffb25a67e7c67e841422880286e733c41e7` |
+| `esphome-sonoff-th-elite-imprintable-2026.10.0-5.bin` | ESPHome for the TH Elite, the same way | `5248a00bf7849348936acbe749b0853f37a66a49399794d973686cfe551ec9ca` |
+| `esphome-sonoff-th-elite-16a-imprintable-2026.10.0-1.bin` | ESPHome for the TH Elite 16A, the same way | `7237ef18e24c606cf22058b9847d3368fa9f0c72b9c55ba0feacbe60bb736495` |
+| `esphome-sonoff-thr316-imprintable-2026.10.0-1.bin` | ESPHome for the TH Origin 16A, the same way | `c1838405db7a1353e0efb10825eda74b5b02bbeb8656ab425ccc0e9815f13efc` |
+| `esphome-sonoff-dualr3-imprintable-2026.10.0-5.bin` | ESPHome for the Dual R3, the same way | `01ba3c35c04efb527f1359afc335d4db0a3a75a6b049a3cce506333eb9666122` |
+| `esphome-sonoff-basicr4-imprintable-2026.10.0-2.bin` | ESPHome for the BASICR4, the same way | `3f664757d0816ee54cbd59ed1e79c4cfbf3673c548076c63c5f2cf83cde9f91e` |
+| `esphome-sonoff-minir4-imprintable-2026.10.0-1.bin` | ESPHome for the MINIR4, the same way | `ba99a796db6e7d72fd665e32bc3d71865edabfd3912f8ec1465a411df3872744` |
 | `esphome-sonoff-dualr3-motor-imprintable-2026.10.0-5.bin` | ESPHome for a Dual R3 that drives a motor, from its `esphome-motor.yaml` | `927a1d7804bcddee87eba491fea149aca5d52ed1959e1b84303f3c1e0a843ff1` |
 | `esphome-sonoff-s20-imprintable-2026.10.0-1.bin` | ESPHome for the S20, on an ESP8266: eboot then the app, as one image the installer writes raw, from its high link or user2 | `68aae5b03708e8f245b099fb4412164531e0e824d5f044310ca9ede13fdb5fcf` |
 | `esphome-sonoff-s26-imprintable-2026.10.0-1.bin` | ESPHome for the S26, the same way | `bb7cae7afa335ce9b8528149a0228390104d07c49d90d07746c745128a3ef114` |

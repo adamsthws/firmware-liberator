@@ -19,22 +19,22 @@ ESP-IDF, under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-
 its bundled components keep their own notices and licences, listed in the
 ESP-IDF source for the version each build names.
 
-`artifacts/esphome-sonoff-s60-imprintable-2026.10.0-4.bin` is built with ESPHome
+`artifacts/esphome-sonoff-s60-imprintable-2026.10.0-5.bin` is built with ESPHome
 2026.10.0 and ESP-IDF 5.5.6 from this project's config
 [`devices/sonoff-s60/esphome.yaml`](devices/sonoff-s60/esphome.yaml), with `esphome compile`.
 Its corresponding source is the
 [ESPHome 2026.10.0 release](https://github.com/esphome/esphome/tree/2026.10.0)
 and that config.
 
-`artifacts/esphome-sonoff-pow-elite-imprintable-2026.10.0-4.bin`,
+`artifacts/esphome-sonoff-pow-elite-imprintable-2026.10.0-5.bin`,
 `artifacts/esphome-sonoff-pow-elite-20a-imprintable-2026.10.0-1.bin`,
 `artifacts/esphome-sonoff-powr316-imprintable-2026.10.0-1.bin`,
-`artifacts/esphome-sonoff-powct-imprintable-2026.10.0-5.bin`,
+`artifacts/esphome-sonoff-powct-imprintable-2026.10.0-6.bin`,
 `artifacts/esphome-sonoff-th-elite-imprintable-2026.10.0-5.bin`,
 `artifacts/esphome-sonoff-th-elite-16a-imprintable-2026.10.0-1.bin`,
 `artifacts/esphome-sonoff-thr316-imprintable-2026.10.0-1.bin`,
 `artifacts/esphome-sonoff-dualr3-imprintable-2026.10.0-5.bin`,
-`artifacts/esphome-sonoff-basicr4-imprintable-2026.10.0-1.bin` and
+`artifacts/esphome-sonoff-basicr4-imprintable-2026.10.0-2.bin` and
 `artifacts/esphome-sonoff-minir4-imprintable-2026.10.0-1.bin` are built the
 same way, from the same release, each from its device's `esphome.yaml`, and
 `artifacts/esphome-sonoff-dualr3-motor-imprintable-2026.10.0-5.bin` from the

@@ -18,7 +18,7 @@ esphome:
   name_add_mac_suffix: true
   project:
     name: liberator.sonoff-s60
-    version: "2026.10.0-4"
+    version: "2026.10.0-5"
   includes:
     - <nvs.h>
     - <soc/usb_serial_jtag_reg.h>
@@ -207,6 +207,7 @@ packages:
   base: !include ../shared-esphome/base.yaml
   wifi: !include ../shared-esphome/wifi-esp32.yaml
   relay: !include {file: ../shared-esphome/relay.yaml, vars: {relay: relay, name: "Relay", default: "true", countdown: "Countdown"}}
+  inching: !include {file: ../shared-esphome/inching.yaml, vars: {relay: relay, name: "Relay", held: "id(overload_held).state"}}
   meter_report: !include ../shared-esphome/meter-report.yaml
   energy: !include {file: ../shared-esphome/energy-totals.yaml, vars: {energy: energy, id_end: "", name_end: ""}}
   power_reading: !include {file: ../shared-esphome/power-reading.yaml, vars: {id_end: ""}}

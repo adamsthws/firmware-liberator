@@ -15,6 +15,11 @@ The main relay is off after a first start, and otherwise as it was before a
 power cut, unless you set its power-on state to `On` or `Off`. Its
 `Countdown` switches the main relay over after the seconds you set.
 
+`Relay inching` has the main relay switch itself back that many seconds after it
+is switched, and `Relay inching direction` says which way: off after it comes on
+(`Turn off`), or on after it goes off (`Turn on`). The dry contact goes with it
+while it follows the relay ([more](../../docs/what-happens.md#inching)).
+
 The dry contact follows the main relay however that is switched, and as the
 device starts; `Dry contact` switched by itself goes back at once. Switch
 `Dry contact follows relay` off and `Dry contact` is a switch of its own, off

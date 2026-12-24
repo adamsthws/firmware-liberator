@@ -22,6 +22,12 @@ Each relay is off after a first start, and otherwise as it was before a power
 cut, unless you set its power-on state to `On` or `Off`. Each relay's countdown
 (`Countdown`, `Countdown 2` ...) switches it over after the seconds you set.
 
+`Relay inching` and `Relay 2 inching` each have their relay switch itself back
+that many seconds after it is switched, and `Relay inching direction` and `Relay
+2 inching direction` say which way: off after it comes on (`Turn off`), or on
+after it goes off (`Turn on`)
+([more](../../docs/what-happens.md#inching)).
+
 ## Adopted into Home Assistant
 
 Home Assistant's ESPHome builder can adopt a converted device from this config:

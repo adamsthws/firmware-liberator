@@ -64,6 +64,8 @@ packages:
   wifi: !include ../shared-esphome/wifi-esp32.yaml
   relay: !include {file: ../shared-esphome/relay.yaml, vars: {relay: relay, name: "Relay", default: "false", countdown: "Countdown"}}
   relay_2: !include {file: ../shared-esphome/relay.yaml, vars: {relay: relay_2, name: "Relay 2", default: "false", countdown: "Countdown 2"}}
+  inching: !include {file: ../shared-esphome/inching.yaml, vars: {relay: relay, name: "Relay", held: "id(overload_held_1).state"}}
+  inching_2: !include {file: ../shared-esphome/inching.yaml, vars: {relay: relay_2, name: "Relay 2", held: "id(overload_held_2).state"}}
   meter_report: !include ../shared-esphome/meter-report.yaml
   energy_1: !include {file: ../shared-esphome/energy-totals.yaml, vars: {energy: energy_1, id_end: "_1", name_end: " 1"}}
   energy_2: !include {file: ../shared-esphome/energy-totals.yaml, vars: {energy: energy_2, id_end: "_2", name_end: " 2"}}

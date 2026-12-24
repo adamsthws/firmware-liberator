@@ -130,7 +130,7 @@ on (100 more than the seconds you want, from 12 up:
 did so in the emulator ([how](research.md#interlock-and-inching)): try them with nothing
 connected first. After a power cut a relay that was on comes back on, a motor's
 too, unless you type `PowerOnState 0`, which leaves every relay off. This
-project's ESPHome has neither interlock nor inching.
+project's ESPHome for this device has neither interlock nor inching.
 
 **A readout keeps both settings, but a relay on by inching may not go off.**
 Switch it off, and take off anything unsafe if it stays on, before you start: in

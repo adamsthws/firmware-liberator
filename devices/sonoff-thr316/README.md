@@ -167,9 +167,10 @@ would undo it: have a rule give it each time, in a rule set you do not use,
 
 Inching set in the eWeLink app - the relay switches itself off a set time after it
 comes on, or on after it goes off - is carried across **from Sonoff's firmware to
-Tasmota**, and the end of the run says so. It is not carried across to ESPHome.
-[What happens to your device](../../docs/what-happens.md#inching) says how to
-change it, and what the run says of a time it cannot carry.
+Tasmota**, and the end of the run says so. It is not carried across to ESPHome:
+set it there yourself, with `Relay inching`.
+[What happens to your device](../../docs/what-happens.md#inching) says how to set
+and change it, and what the run says of a time it cannot carry.
 
 **If auto mode was on**, a relay set to come on by itself is not carried across, and
 the end of the run says so: auto mode stops with Sonoff's firmware

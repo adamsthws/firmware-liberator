@@ -471,8 +471,8 @@ change either again if you run it once more on the device.
   18 hours and 10 minutes. The end of the run gives both.
 - **If the end of the run says it was not carried across**, the relay stays as it
   is switched. Set it as the run tells you.
-- **On ESPHome it is not carried across**, nor on a device that goes from ESPHome
-  to Tasmota.
+- **To ESPHome it is not carried across**, nor on a device that goes from ESPHome
+  to Tasmota: set it [there yourself](#inching-on-esphome).
 - **Converted by 3.3.0 or earlier**, it was not carried across, and the tool does
   not add it now: set it as above.
 - **With a very short time**, such as half a second, the relay can have switched
@@ -481,7 +481,33 @@ change either again if you run it once more on the device.
 - **If you set a limit of Tasmota's own that turns the relay off**, such as
   `MaxPower`, do not have the relay come on by itself: it would come on again
   after the limit turned it off. On Sonoff's S60 firmware a relay its overload
-  protection had turned off stayed off.
+  protection had turned off stayed off, as it does on ESPHome.
+
+#### Inching on ESPHome
+
+On ESPHome, the ESP32 devices the tool converts have two settings for each relay,
+in Home Assistant and on the device's own page:
+
+- **`Relay inching`**: the seconds after which the relay switches itself back, up
+  to 86,399.5, just under a day; `0` turns it off.
+- **`Relay inching direction`**: `Turn off`, the relay goes off that long after it
+  comes on, or `Turn on`, it comes on that long after it goes off.
+
+A Dual R3's second relay has its own, `Relay 2 inching` and `Relay 2 inching
+direction`; one that drives a motor has none. For a relay that is to come on by
+itself, set the direction first, or a relay that is on goes off once. Then:
+
+- **The time starts as the relay is switched**, however it was, and as you change
+  either setting with the relay the other way. Told to come on while it is on
+  already, a relay does not start its time again; on Tasmota it does.
+- **After a power cut the time starts again, whole**, once the relay is as its
+  power-on state says. One that comes on by itself does so that long after the
+  start, or at once where its power-on state is `On`.
+- **An update ends a time that is running**: the relay switches back as the update
+  begins, as the device can time nothing while it takes one in.
+- **A relay its overload has turned off stays off** until it is switched, even if
+  it is set to come on by itself; but after a power cut it comes on again.
+- **Without Wi-Fi or Home Assistant** it goes on working: the device does it alone.
 
 What each firmware keeps, and how this was seen, is in
 [the research](espressif-research.md#inching).

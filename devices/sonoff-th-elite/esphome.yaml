@@ -60,6 +60,7 @@ packages:
   base: !include ../shared-esphome/base.yaml
   wifi: !include ../shared-esphome/wifi-esp32.yaml
   relay: !include {file: ../shared-esphome/relay.yaml, vars: {relay: relay, name: "Relay", default: "false", countdown: "Countdown"}}
+  inching: !include {file: ../shared-esphome/inching.yaml, vars: {relay: relay, name: "Relay", held: "false"}}
   # The main relay latches: a pulse on GPIO22 turns it on, a pulse on GPIO19
   # off, as Sonoff's firmware pulses them (devices/sonoff-th-elite/README.md).
   latching_relay: !include {file: ../shared-esphome/latching-relay.yaml, vars: {relay: relay, on_pin: GPIO22, off_pin: GPIO19}}

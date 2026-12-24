@@ -1,0 +1,102 @@
+# Inching, as Sonoff's own firmware has it: a relay that switches itself back a
+# set time after it is switched, however it was. A device's config includes
+# this once for each relay of a device whose Sonoff firmware keeps it
+# (Kind.inching in tools/autoflash/kinds.py), naming in vars:
+#
+#   relay  the relay switch's id, one relay.yaml is included for
+#   name   its name, which its settings' names begin with
+#   held   whether its overload (overload.yaml) has just switched it off, in
+#          C++: that file's id(overload_held).state, or "false" with none
+#
+# Two settings, kept over a restart: how long, and which way, off a time after
+# it comes on, or on a time after it goes off. Keep their names: Home Assistant
+# names its entities from them. Each switch either way starts the time over; told
+# to be as it is already, the relay leaves it running. A power cut loses the time
+# running: it starts whole as the relay is put as its power-on state says
+# (relay.yaml).
+
+number:
+  # The longest time is the longest any of Sonoff's firmwares takes. The step,
+  # finer than theirs (0.5 s), is Tasmota's (PulseTime).
+  - platform: template
+    id: ${relay}_inching
+    name: "${name} inching"
+    icon: mdi:timer-refresh-outline
+    entity_category: config
+    unit_of_measurement: "s"
+    min_value: 0
+    max_value: 86399.5
+    step: 0.1
+    initial_value: 0
+    optimistic: true
+    restore_value: true
+    mode: box
+    on_value:
+      - script.execute: ${relay}_inching_run
+      # It saves its value once on_value has run, so the write waits for the
+      # next loop.
+      - delay: 0s
+      - lambda: global_preferences->sync();
+
+select:
+  - platform: template
+    id: ${relay}_inching_direction
+    name: "${name} inching direction"
+    icon: mdi:swap-horizontal
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    options:
+      - "Turn off"
+      - "Turn on"
+    initial_option: "Turn off"
+    on_value:
+      - script.execute: ${relay}_inching_run
+      # As the number's.
+      - delay: 0s
+      - lambda: global_preferences->sync();
+
+switch:
+  - id: !extend ${relay}
+    on_state:
+      - script.execute: ${relay}_inching_run
+
+script:
+  # Waits, then switches the relay back, where it is not where inching leaves
+  # it. Run again, it starts over, so an earlier time never ends.
+  - id: ${relay}_inching_run
+    mode: restart
+    then:
+      - if:
+          condition:
+            lambda: |-
+              const bool to = id(${relay}_inching_direction).current_option() == "Turn on";
+              // Off by its overload, it stays off until it is switched: this
+              // runs in the same call as the overload switches it.
+              if (to && ${held}) return false;
+              return id(${relay}_inching).state > 0 && id(${relay}).state != to;
+          then:
+            - delay: !lambda "return id(${relay}_inching).state * 1000;"
+            - logger.log: "${name} inching: switching it back"
+            - switch.toggle: ${relay}
+
+# An update from Home Assistant or the conversion tool holds up everything else
+# the device does until it ends, this time too, and one sent to the device's own
+# page restarts it at its end. So a time running ends as either begins: the relay
+# goes where it was to go, rather than stay on, say, for the whole update and
+# then its time over again.
+ota:
+  - platform: esphome
+    on_begin:
+      - if:
+          condition:
+            script.is_running: ${relay}_inching_run
+          then:
+            - switch.toggle: ${relay}
+  - platform: web_server
+    on_begin:
+      - if:
+          condition:
+            script.is_running: ${relay}_inching_run
+          then:
+            - switch.toggle: ${relay}

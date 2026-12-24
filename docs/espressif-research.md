@@ -372,6 +372,39 @@ followed each time, and an S60 with none set stayed on. The tool run again kept
 times changed in Tasmota since. The NSPanel's is inferred from the Dual R3's, whose form
 it has: no NSPanel can be converted yet.
 
+#### Inching on ESPHome
+
+ESPHome has none of its own. `devices/shared-esphome/inching.yaml` adds it to the
+devices above: a time and a way for each relay, and one script that waits and
+switches the relay back. Watched on the relays' pins in the emulator on 24
+December 2026, with ESPHome 2026.10.0 on the S60, the Dual R3 (both relays), the TH
+Elite and the MINIR4:
+
+- **It kept its time** within 0.2 s, both ways, at 0.5, 3 and 11.5 s, over the
+  network, by the button and by the Dual R3's and MINIR4's wall switches. 0.3,
+  3,599.5 and 86,399.5 s were taken and read back; 86,400 was refused. The Dual R3's
+  two relays ran at once, one each way, and the TH Elite's dry contact went with
+  its relay until it was separated.
+- **After a power cut** it started whole, with each power-on state both ways. A
+  setting was kept with the power cut 0.4 s after it was made; without the write to
+  flash that waits for ESPHome's next loop, it was lost.
+- **The overload comes first**, as on Sonoff's S60: with a load over the threshold
+  (the S60 and both of the Dual R3's channels), a relay set to come on by itself
+  went off after 5 s and stayed off until it was switched, as the script sees the
+  overload's sensor on. Without that look, it came back on after its time, and went
+  off and on again for as long as the load was there. After a power cut it does
+  come on: ESPHome does not keep that its overload tripped.
+- **An update**: ESPHome takes the whole of one in one call of its loop, 6 to 11 s
+  here and longer over a weak signal, in which no time ends. Left alone, a relay
+  with 25 s to run stayed as it was until the restart, then ran the 25 s over again.
+  So a time running ends as the update begins, sent by the tool or to the device's
+  own page. A connection to the update service that stalls before the update begins
+  holds the device up too, with nothing to end the time then
+  (`devices/sonoff-dualr3/esphome-motor.yaml` says for how long).
+- **Told to come on while on**, it does not start its time again, as on Sonoff's S60:
+  ESPHome drops a state that is not new. With the Wi-Fi away it ran on, and a
+  `Countdown` that switched the relay started its time as any switch does.
+
 ### Moving a device from ESPHome or Tasmota
 
 From release 4.0.0 a device the tool converted - or any device on ESPHome on

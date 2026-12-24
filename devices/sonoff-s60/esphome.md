@@ -8,8 +8,8 @@ memory only.
 Home Assistant adopts a converted device from this config (`dashboard_import`).
 What every device has - Wi-Fi, kept awake rather than sleeping between the
 router's beacons ([why](../../docs/technical-details.md#the-wi-fi-radio-kept-awake)),
-the API, the relay's power-on state and countdown, the energy totals, overload
-and the readings worked out from the meter's - it includes from
+the API, the relay's power-on state, countdown and inching, the energy totals,
+overload and the readings worked out from the meter's - it includes from
 [`devices/shared-esphome/`](../shared-esphome/README.md), which Home Assistant's
 builder fetches with it. It has no partition file: an app image does not hold
 the partition table, and the device keeps Sonoff's.
@@ -24,6 +24,11 @@ its power-on state to `On` or `Off`. Over the `Overload threshold` (3500 W
 unless you change it) for five seconds, it switches the relay off, and the
 `Overload` sensor shows it. `Countdown` toggles the relay after the seconds you
 set.
+
+`Relay inching` has the relay switch itself back that many seconds after it is
+switched, and `Relay inching direction` says which way: off after it comes on
+(`Turn off`), or on after it goes off (`Turn on`)
+([more](../../docs/what-happens.md#inching)).
 
 Apparent power, reactive power and the power factor are worked out every 2
 seconds from the same meter readings, as on every device with a meter

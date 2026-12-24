@@ -576,6 +576,15 @@ check.
   Tasmota's `PowerOnState 5`. That one is left out, and the end of the run says so,
   on a TH with auto mode on. A device converted before is not given it
   ([more](docs/what-happens.md#inching)).
+- **On ESPHome the same ESP32 devices can switch themselves back too.** Each relay
+  has two new settings, in Home Assistant and on the device's own page: `Relay
+  inching`, the seconds after which it goes off again, and `Relay inching
+  direction`, to have it come on again instead. It works with Wi-Fi and Home
+  Assistant away, starts its time again after a power cut, and leaves a relay its
+  overload turned off as it is. The tool does not set it yet from what you had in
+  the eWeLink app: set it yourself. A device already on this project's ESPHome gets
+  the settings with the update the tool offers it
+  ([how](docs/what-happens.md#inching-on-esphome)).
 - The pages of the 4CH Pro R3 and R2, the Dual R2, and the TX 2-gang and 3-gang
   now say that inching and interlock, which keeps two relays from being on
   together, are not carried across: a relay you had switch off by itself stays

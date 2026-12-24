@@ -7,7 +7,7 @@ import re
 import unittest
 from pathlib import Path
 
-from tools.autoflash import kinds, motor
+from tools.autoflash import inching, kinds, motor
 from tools.repo import emulator_check as check
 from tools.autoflash.esphome import COVER
 
@@ -42,6 +42,7 @@ SHARED_ONLY = {
     "fan.yaml": (r"restore_mode: NO_RESTORE", r"_saved\)\.state"),
     "latching-relay.yaml": (r"_on_coil",),
     "dry-contact.yaml": (r'name: "Dry contact', r"id: dry_contact"),
+    "inching.yaml": (r' inching"', r"_inching_"),
     "energy-totals.yaml": (r'name: "(Daily|Monthly|Yearly|Total) energy', r"energy_\w+_wh\) \+=", r'name: "Energy'),
     "power-reading.yaml": (r"id: power_reading",),
     "overload.yaml": (r'name: "Overload', r"overload_threshold"),
@@ -202,6 +203,92 @@ class DryContactTests(unittest.TestCase):
         def priority(name):
             return int(re.search(r"- priority: (\d+)", (SHARED / name).read_text(encoding="utf-8")).group(1))
         self.assertGreater(priority("dry-contact.yaml"), priority("relay.yaml"))
+
+
+class InchingTests(unittest.TestCase):
+    INCLUDE = re.compile(r'^  inching\w*: !include \{file: \.\./shared-esphome/inching\.yaml, vars: \{relay: (\w+), '
+                         r'name: "([^"]+)", held: "([^"]+)"\}\}$', re.M)
+
+    def setUp(self):
+        self.shared = (SHARED / "inching.yaml").read_text(encoding="utf-8")
+
+    def test_each_relay_of_a_kind_whose_sonoff_firmware_keeps_inching_includes_it_and_no_other_does(self):
+        # The others have none of it: the tool cannot read theirs, and four
+        # words a relay do not fit beside an ESP8266's identity with three.
+        with_it = set()
+        for device, config in configs().items():
+            keeps = bool(kinds.find(device).inching)
+            with self.subTest(device=device):
+                self.assertEqual({relay: name for relay, name, _ in self.INCLUDE.findall(config)},
+                                 relays(config) if keeps else {})
+                self.assertEqual(config.count("inching.yaml"), len(relays(config)) if keeps else 0)
+            with_it |= {device} if keeps else set()
+        self.assertEqual(with_it, {kind.key for kind in kinds.EVERY if kind.inching})
+
+    def test_a_motors_outputs_have_none(self):
+        # Neither may be switched on its own.
+        for path in sorted(ROOT.glob("devices/*/esphome-motor.yaml")):
+            with self.subTest(path.parent.name):
+                self.assertNotIn("inching", path.read_text(encoding="utf-8"))
+
+    def test_a_relay_with_an_overload_names_it_and_any_other_none(self):
+        for device, config in configs().items():
+            overloads = {relay: f"id(overload_held{end}).state" for relay, end, *_ in OVERLOAD.findall(config)}
+            for relay, _, held in self.INCLUDE.findall(config):
+                with self.subTest(device=device, relay=relay):
+                    self.assertEqual(held, overloads.get(relay, "false"))
+        self.assertIn("    id: overload_held${id_end}\n", (SHARED / "overload.yaml").read_text(encoding="utf-8"))
+
+    def test_every_time_a_sonoff_firmware_takes_can_be_set(self):
+        number = section(self.shared, "number")
+        value = {name: float(re.search(rf"(?m)^    {name}: (\S+)$", number).group(1))
+                 for name in ("min_value", "max_value", "step", "initial_value")}
+        self.assertEqual(value["max_value"] * 1000, max(form.longest for form in inching.FORMS.values()))
+        self.assertEqual((value["min_value"], value["initial_value"]), (0, 0))
+        self.assertEqual(inching.STEP % (value["step"] * 1000), 0)
+        self.assertIn('    unit_of_measurement: "s"\n', number)
+
+    def test_its_names_and_ways_stay_as_released(self):
+        # Home Assistant makes its entities' ids of them, and an owner's
+        # automations name those.
+        self.assertIn('    name: "${name} inching"\n', section(self.shared, "number"))
+        select = section(self.shared, "select")
+        self.assertIn('    name: "${name} inching direction"\n', select)
+        self.assertIn('    options:\n      - "Turn off"\n      - "Turn on"\n    initial_option: "Turn off"\n', select)
+
+    def test_each_setting_is_kept_and_written_once_it_is_saved_and_starts_the_time(self):
+        for part in ("number", "select"):
+            text = section(self.shared, part)
+            with self.subTest(part):
+                self.assertIn("    restore_value: true\n", text)
+                self.assertIn("    entity_category: config\n", text)
+                steps = [line.strip() for line in actions(text, "on_value").splitlines()
+                         if not line.strip().startswith("#")]
+                self.assertEqual(steps, ["- script.execute: ${relay}_inching_run", "- delay: 0s",
+                                         "- lambda: global_preferences->sync();"])
+
+    def test_every_switch_of_the_relay_starts_the_time_over(self):
+        relay = section(self.shared, "switch")
+        self.assertIn("  - id: !extend ${relay}\n", relay)
+        self.assertEqual(actions(relay, "on_state"), "      - script.execute: ${relay}_inching_run\n")
+        self.assertIn("  - id: ${relay}_inching_run\n    mode: restart\n", section(self.shared, "script"))
+
+    def test_only_a_relay_that_would_come_on_by_itself_is_kept_off_by_its_overload(self):
+        # One that goes off by itself, switched on again as the overload has
+        # just tripped, must still go off.
+        script = section(self.shared, "script")
+        held = "if (to && ${held}) return false;\n"
+        self.assertIn(held, script)
+        self.assertEqual(script.count("${held}"), 1)
+        self.assertLess(script.index(held), script.index("return id(${relay}_inching).state > 0"))
+
+    def test_a_time_running_ends_as_an_update_begins(self):
+        # From the tool or Home Assistant, and through the device's own page.
+        updates = section(self.shared, "ota")
+        for platform in ("esphome", "web_server"):
+            self.assertIn(f"  - platform: {platform}\n    on_begin:\n      - if:\n          condition:\n"
+                          "            script.is_running: ${relay}_inching_run\n          then:\n"
+                          "            - switch.toggle: ${relay}\n", updates)
 
 
 class LatchingRelayTests(unittest.TestCase):

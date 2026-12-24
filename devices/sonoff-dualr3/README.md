@@ -62,8 +62,10 @@ run says so: `Inching carried across: relay 1 goes off after 3 s.` It works as i
 did, however the relay is switched on, and after a power cut too.
 
 - **On ESPHome it is not carried across**: a relay you had switch off by itself
-  stays on, once converted, until it is switched off. So it does on a device that
-  goes from ESPHome to Tasmota.
+  stays on, once converted, until it is switched off. Set `Relay inching` and
+  `Relay 2 inching` there yourself, in Home Assistant or on the device's own page
+  ([how](../../docs/what-happens.md#inching-on-esphome)). Nor does a time set there
+  go with a device from ESPHome to Tasmota.
 - **To change it** on Tasmota, type `PulseTime1` for relay 1 or `PulseTime2` for
   relay 2 in its console, with tenths of a second up to `111` (`PulseTime1 30` is
   3 seconds), or 100 more than the seconds from `112` (`PulseTime1 130` is 30

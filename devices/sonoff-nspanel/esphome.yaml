@@ -54,6 +54,8 @@ packages:
   wifi: !include ../shared-esphome/wifi-esp32.yaml
   relay: !include {file: ../shared-esphome/relay.yaml, vars: {relay: relay, name: "Relay", default: "false", countdown: "Countdown"}}
   relay_2: !include {file: ../shared-esphome/relay.yaml, vars: {relay: relay_2, name: "Relay 2", default: "false", countdown: "Countdown 2"}}
+  inching: !include {file: ../shared-esphome/inching.yaml, vars: {relay: relay, name: "Relay", held: "false"}}
+  inching_2: !include {file: ../shared-esphome/inching.yaml, vars: {relay: relay_2, name: "Relay 2", held: "false"}}
 
 switch:
   - id: relay
