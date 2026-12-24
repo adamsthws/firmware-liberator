@@ -23,6 +23,7 @@ DONOR_MAC = bytes.fromhex("58cf79010203")
 # Its made-up stores: a device id, key and LAN key in their real shapes.
 DONOR_ID, DONOR_KEY, DONOR_LAN = "1000abcdef", "00000000-1111-2222-3333-444444444444", \
     "12345678-1234-4abc-8def-123456789abc"
+ONE_MB, FOUR_MB = esp8266_boot.layout_of(2), esp8266_boot.layout_of(4)
 FACTORY = {"device_model": "PSF-B01-GL", "deviceid": DONOR_ID, "factory_apikey": DONOR_KEY,
            "sta_mac": "58:cf:79:01:02:03", "sap_mac": "5a:cf:79:01:02:03", "uiid": 1}
 # The flash chip the donor's chip seal was made with: a made-up 1 MB one's
@@ -36,7 +37,7 @@ def donor(mac: bytes = DONOR_MAC, live: int = 0, factory: dict = FACTORY) -> byt
     """A 1 MB flash with the SDK parameters where NONOS SDK 2.2 keeps them,
     the live copy chosen by `live` (0 the first), its factory record
     `factory`."""
-    out = bytearray(b"\xff" * flash.FLASH_SIZE)
+    out = bytearray(b"\xff" * ONE_MB.size)
     out[0:4] = b"\xe9\x03\x03\x20"                       # boot.bin's header
     out[flash.USER1:flash.USER1 + 8] = b"\xea\x04\x00\x01" + b"old!"   # the donor's own app
     out[0x6F000:0x6F004] = b"tail"                     # the end of the donor's app
@@ -55,6 +56,16 @@ def donor(mac: bytes = DONOR_MAC, live: int = 0, factory: dict = FACTORY) -> byt
     out[esp8266_seal.AT:esp8266_seal.AT + stores.SECTOR] = bytes(range(256)) * 16
     for at, byte in zip(esp8266_seal.OFFSETS, (int.from_bytes(mac[3:], "big") ^ DONOR_FLASH_ID).to_bytes(4, "big")):
         out[esp8266_seal.AT + at] = byte
+    return bytes(out)
+
+
+def half_read(size: int = 0x200000) -> bytes:
+    """A dump of a 4 MB flash (size map 4) read short, to `size`, as the POW
+    R2's public one is: laid out as `donor`'s below its parameters, which were
+    past its end, its seal made for a MAC not in it, a record above 1 MB."""
+    out = bytearray(donor(mac=bytes.fromhex("58cf79040506"))[:ONE_MB.init_data].ljust(size, b"\xff"))
+    out[3] = 0x40
+    out[0x103000:0x103004] = b"kept"
     return bytes(out)
 
 
@@ -77,7 +88,7 @@ def pem(der: bytes) -> bytes:
 class BuiltTests(unittest.TestCase):
     def test_the_app_is_in_user1_and_the_rest_of_the_slot_erased(self):
         out = flash.built(donor(), APP)
-        self.assertEqual(len(out), flash.FLASH_SIZE)
+        self.assertEqual(len(out), ONE_MB.size)
         self.assertEqual(out[flash.USER1:flash.USER1 + len(APP)], APP)
         self.assertEqual(out[flash.USER1 + len(APP):flash.USER1 + flash.SLOT_LIMIT],
                          b"\xff" * (flash.SLOT_LIMIT - len(APP)))
@@ -162,7 +173,7 @@ class BuiltTests(unittest.TestCase):
                 flash.stub_device(bytes(out))
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder, "flash.bin")
-            path.write_bytes(b"\xff" * flash.FLASH_SIZE)
+            path.write_bytes(b"\xff" * ONE_MB.size)
             with mock.patch("sys.stderr"):
                 self.assertEqual(flash.main(["--stub-device", str(path)]), flash.NO_SONOFF_APP)
             self.assertEqual(flash.NO_SONOFF_APP, 3)                    # as esp8266-emu.sh reads it
@@ -185,8 +196,8 @@ class BuiltTests(unittest.TestCase):
         # Sonoff's S20 3.8.2 spins at start until its watchdog restarts it
         # unless the seal is its chip's and its flash's.
         out = flash.built(donor(), APP, flash.made_up(7))
-        self.assertEqual(seal_word(out), 0xe38e07 ^ flash.EMULATED_FLASH_ID)
-        self.assertEqual(flash.EMULATED_FLASH_ID, 0x1440EF)       # bekensim's 1 MB flash, a Winbond's
+        self.assertEqual(seal_word(out), 0xe38e07 ^ 0x1440EF)   # bekensim's 1 MB flash, a Winbond's
+        self.assertEqual(flash.emulated_flash_id(ONE_MB.size), 0x1440EF)
         filler = bytearray(bytes(range(256)) * 16)
         for at in esp8266_seal.OFFSETS:
             filler[at] = out[esp8266_seal.AT + at]
@@ -194,7 +205,7 @@ class BuiltTests(unittest.TestCase):
 
     def test_a_chip_seal_not_where_expected_stops_it(self):
         other = bytearray(donor())
-        other[esp8266_seal.AT + esp8266_seal.OFFSETS[1]] ^= 0x40      # not a 1 MB flash's id with the donor's chip's
+        other[esp8266_seal.AT + esp8266_seal.OFFSETS[1]] ^= 0x40      # no flash chip's id with the donor's chip's
         with self.assertRaisesRegex(SystemExit, "chip seal .* not anonymised"):
             flash.built(bytes(other), APP)
 
@@ -242,13 +253,60 @@ class BuiltTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "not anonymised"):
             flash.built(bytes(other), APP)
 
-    def test_not_a_user1_app_or_a_1mb_donor(self):
+    def test_not_a_user1_app_or_a_whole_donor(self):
         with self.assertRaisesRegex(SystemExit, "not an app"):
             flash.built(donor(), b"\xe9" + APP)
         with self.assertRaisesRegex(SystemExit, "not an app"):
             flash.built(donor(), b"\xea" + b"\0" * flash.SLOT_LIMIT)
-        with self.assertRaisesRegex(SystemExit, "not a 1 MB flash"):
+        with self.assertRaisesRegex(SystemExit, "is 524,288 bytes, not the 1,048,576 its header says"):
             flash.built(donor()[:0x80000], APP)
+
+
+class LargerFlashTests(unittest.TestCase):
+    """A flash laid out for 4 MB (size map 4), from a dump read short of its end."""
+
+    def setUp(self):
+        patch = mock.patch.object(flash.public_dump, "fetched", side_effect={flash.DONOR: donor()}.__getitem__)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_a_dump_read_short_is_made_whole_with_the_s26r2s_parameters(self):
+        dump = half_read()
+        whole = flash.one_flash(dump)
+        self.assertEqual((len(whole), esp8266_boot.layout(whole)), (FOUR_MB.size, FOUR_MB))
+        seal = slice(esp8266_seal.AT, esp8266_seal.AT + stores.SECTOR)
+        self.assertEqual(whole[:seal.start] + whole[seal.stop:len(dump)], dump[:seal.start] + dump[seal.stop:])
+        self.assertEqual(whole[FOUR_MB.init_data:], donor()[ONE_MB.init_data:])
+        self.assertEqual(whole[len(dump):FOUR_MB.init_data], b"\xff" * (FOUR_MB.init_data - len(dump)))
+        self.assertEqual(flash.sealed_for(whole), (DONOR_MAC, 0x1640EF))
+        self.assertEqual(flash.one_flash(whole), whole, "one whole already as it is")
+
+    def test_it_is_built_sealed_for_the_4_mb_chip_and_read_back(self):
+        out = flash.built(flash.one_flash(half_read()), CA_APP, flash.made_up(7), ca_pem=pem(STUB_DER))
+        self.assertEqual(len(out), FOUR_MB.size)
+        self.assertEqual(flash.sealed_for(out), (flash.made_up_mac(7), 0x1640EF))
+        self.assertEqual(flash.stub_device(out)["deviceid"], flash.made_up(7).deviceid)
+        for at in FOUR_MB.params:
+            at += esp8266_boot.PARAMS_STATION_MAC
+            self.assertEqual(out[at:at + 6], flash.made_up_mac(7))
+        self.assertEqual(out[ONE_MB.init_data:ONE_MB.size], b"\xff" * 0x4000, "nothing where 1 MB keeps them")
+        again = flash.from_readout(out, flash.made_up(3))
+        self.assertEqual((esp8266_boot.layout(again), flash.sealed_for(again)),
+                         (FOUR_MB, (flash.made_up_mac(3), 0x1640EF)))
+
+    def test_updated_it_starts_user2_by_the_parameters_at_its_end(self):
+        whole = flash.built(flash.one_flash(on_user1(donor())), APP)
+        larger = bytearray(whole[:ONE_MB.init_data].ljust(FOUR_MB.init_data, b"\xff") + whole[ONE_MB.init_data:])
+        larger[3] = 0x40
+        out = flash.on_user2(bytes(larger), USER2_APP)
+        live = esp8266_boot.live_params(out)
+        self.assertIn(live, FOUR_MB.params)
+        self.assertEqual(esp8266_boot.chosen(out[live:live + 8], FOUR_MB).start, FOUR_MB.user2)
+
+    def test_a_copy_cut_short_is_sealed_for_no_chip(self):
+        out = flash.built(flash.one_flash(half_read()), APP)
+        with self.assertRaisesRegex(ValueError, "1,048,576 bytes, not the 4,194,304 its header says"):
+            flash.sealed_for(out[:ONE_MB.size])
 
 
 # Sonoff's boot parameter as its 3.8.2 leaves it on user1: boot_v1.7's
@@ -381,7 +439,7 @@ class OtpMacTests(unittest.TestCase):
             with self.subTest(instance=n):
                 self.assertEqual(flash.stub_device(out)["staMac"], otp)
                 self.assertEqual(flash.donor_mac(out).hex(":"), otp)
-                self.assertEqual(seal_word(out), int(otp.replace(":", "")[6:], 16) ^ flash.EMULATED_FLASH_ID)
+                self.assertEqual(seal_word(out), int(otp.replace(":", "")[6:], 16) ^ flash.emulated_flash_id(ONE_MB.size))
 
     def test_it_says_an_instances(self):
         with mock.patch("builtins.print") as printed:
@@ -704,14 +762,14 @@ class MainTests(unittest.TestCase):
             path.write_bytes(copy)
             self.assertEqual(flash.main(["--instance", "3", "--readout", str(path), str(out)]), 0)
             self.assertEqual(out.read_bytes(), flash.from_readout(copy, flash.made_up(3)))
-            self.assertEqual(flash.sealed_for(out.read_bytes()), (flash.made_up_mac(3), flash.EMULATED_FLASH_ID))
+            self.assertEqual(flash.sealed_for(out.read_bytes()), (flash.made_up_mac(3), flash.emulated_flash_id(ONE_MB.size)))
 
     def test_it_says_which_chip_a_flash_is_sealed_for(self):
         with tempfile.TemporaryDirectory() as directory, mock.patch("builtins.print") as printed:
             path = Path(directory) / "flash.bin"
             path.write_bytes(flash.built(donor(), APP, flash.made_up(5)))
             self.assertEqual(flash.main(["--sealed-for", str(path)]), 0)
-            printed.assert_called_once_with(f"{flash.made_up(5).mac}\n0x{flash.EMULATED_FLASH_ID:06x}")
+            printed.assert_called_once_with(f"{flash.made_up(5).mac}\n0x{flash.emulated_flash_id(ONE_MB.size):06x}")
             zeroed = bytearray(path.read_bytes())
             zeroed[esp8266_seal.AT:esp8266_seal.AT + stores.SECTOR] = b"\xff" * stores.SECTOR
             path.write_bytes(bytes(zeroed))

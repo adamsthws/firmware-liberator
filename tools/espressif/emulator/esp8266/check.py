@@ -500,12 +500,13 @@ def copy_problem(instance: Instance) -> str | None:
         copy.write_bytes(fault_verdicts.readout_flash(fault_verdicts.readout_files(kept.read_bytes())))
         try:
             mac, flash_id = flash.sealed_for(copy.read_bytes())
+            emulated = flash.emulated_flash_id(copy.stat().st_size)
         except ValueError as e:
             return f"the kept copy starts on no chip: {e}"
         made = anonymise.mac_bytes(anonymise.MADE_UP_MAC)
-        if (mac, flash_id) != (made, flash.EMULATED_FLASH_ID):
+        if (mac, flash_id) != (made, emulated):
             return (f"the kept copy is sealed for {flash.mac_text(mac)} with flash chip 0x{flash_id:06x}, not "
-                    f"{anonymise.MADE_UP_MAC} with the emulated one (0x{flash.EMULATED_FLASH_ID:06x})")
+                    f"{anonymise.MADE_UP_MAC} with the emulated one (0x{emulated:06x})")
         try:
             run = subprocess.run(instance.command("run", str(copy), "--otp-mac", anonymise.MADE_UP_MAC),
                                  env={**instance.env, "EMU_MAX_INSNS": str(COPY_INSNS)}, capture_output=True,

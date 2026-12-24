@@ -31,7 +31,7 @@ ACCOUNT = emulator_flash.account_key(IDENTITY)
 INSTALLER = (sonoff.APP_DESC_MAGIC.ljust(sonoff.APP_DESC_PROJECT_AT, b"\0") + sonoff.HELPER_PROJECT).ljust(0x40, b"\0")
 # A stale copy of the settings, marked gone, from a network before.
 OLD_SSID, OLD_PASSWORD = "older-network", "older-made-up-password"
-FLASH_ID = emulator_flash.EMULATED_FLASH_ID
+FLASH_ID = emulator_flash.emulated_flash_id(scrub.LAYOUT.size)
 # Another 1 MB flash chip's JEDEC id, as a real device's seal may hold: not
 # the emulated flash's.
 OTHER_FLASH_ID = 0x144051

@@ -17,14 +17,17 @@ Mini R2's), or on the S26R2's where it names none; with no --device it is
 the S26R2's own. --app USER1 writes that file instead, a Sonoff app linked for
 user1. Either way the factory record then names the model the device KEY's
 firmware calls itself, where the app names it or names none, else one the
-app names.
+app names. The flash is as large as the donor's header says it is laid out
+for (its size map, esp8266_boot.SIZE_MAPS): 1 MB on every flash here today.
+Of a dump that holds less, a 2 MB read of a 4 MB flash, one_flash makes the
+whole.
 
 The donor is a stranger's device, so what identifies it is made up before
 the flash is written, as public_dump.py's donors are, and made for emulator
 instance N (0 the first, made_up), whose chip's OTP holds the same MAC
 (otp_mac), as a real device's flash and chip agree:
 
-- the MAC its SDK parameters hold (0xFD000 and 0xFE000) and the
+- the MAC its SDK parameters hold (0xFD000 and 0xFE000 on 1 MB) and the
   access-point name made from it (ESP_XXXXXX), wherever they are in the flash;
 - in its factory record (esp8266_stores.py): its device id, its key, its MACs;
 - in its settings: its LAN key, the account it is paired to (account_key),
@@ -75,7 +78,7 @@ boot.bin runs changes.
 prints the chip a Sonoff flash starts on (sealed_for): first the MAC the
 chip's OTP must hold (esp8266-emu.sh run FLASH --otp-mac MAC), then the
 JEDEC id of the flash chip its seal was made with, which must be the
-emulated flash's (EMULATED_FLASH_ID) for it to start in the emulator as it
+emulated flash's (emulated_flash_id) for it to start in the emulator as it
 is: a copy read in the emulator does, one read from a real device starts
 only made a device (--readout). It exits 1 for a flash sealed for no chip.
 
@@ -119,18 +122,16 @@ from tools.espressif import esp8266_boot, esp8266_image, esp8266_seal, esp8266_s
 
 FLASH_DUMPS = f"https://raw.githubusercontent.com/openshwprojects/FlashDumps/{public_dump.COMMIT}/IoT/ESP8266"
 OUT = records.CAPTURES / "emulation" / "esp8266" / "flash.bin"
-FLASH_SIZE = esp8266_boot.layout_of(esp8266_boot.PROBE_SIZE_MAP).size   # 1 MB (fault_verdicts.WHOLE_FLASH)
-# A 1 MB flash, map 2 ("512+512"): boot.bin, then user1, at most 0x73000
+# On a flash of two 512 KB halves (size maps 2, 1 MB, and 4, 4 MB): boot.bin, then user1, at most 0x73000
 # (the stock updater's limit, docs/espressif-research.md "The update path").
 USER1, SLOT_LIMIT = esp8266_boot.USER1, 0x73000
+# How much of either holds what is Sonoff's: its slots, stores and seal.
+SONOFFS = 0x100000
 # Its access point's name, the radio's default (names.default_network).
 AP_SSID = re.compile(re.escape(names.DEFAULT_NETWORK_PREFIX.encode()) + rb"([0-9A-F]{6})\0")
 # The models a Sonoff app names, in its data: the S26R2's PSF-B01-GL, the S20's
 # PSA-B01-GL and ITA-GZ1-GL (docs/espressif-research.md "The update path").
 MODEL = re.compile(rb"([A-Z]{3}-[A-Z0-9]{3}-GL)\0")
-# The JEDEC id bekensim's flash answers for 1 MB: a Winbond's (EF 40 14,
-# its src/esp/esp_spi.cpp).
-EMULATED_FLASH_ID = 0x1440EF
 # The CA 3.8.2 trusts: its name in 32 bytes, its length (u16), then its DER in
 # a slot that size, in the app; and the firmware's copy of the three, in a
 # sector of its own (docs/espressif-research.md "The stock firmware").
@@ -307,12 +308,36 @@ def donor(kind: kinds.Kind | None) -> Published:
     return DONORS.get(kind.key, DONOR) if kind else DONOR
 
 
+def emulated_flash_id(size: int) -> int:
+    """The JEDEC id bekensim's flash answers for a flash of `size` bytes: a
+    Winbond's (EF 40, then log2 of the size, its src/esp/esp_spi.cpp)."""
+    return size.bit_length() - 1 << 16 | 0x40EF
+
+
 def one_flash(dump: bytes) -> bytes:
-    """The 1 MB flash `dump` holds: a chip read past its end answers from its
-    start again, so a 1 MB one read as 2 MB is the same megabyte twice. Any
-    other dump as it is (built refuses one that is not 1 MB)."""
-    half = dump[:FLASH_SIZE]
-    return half if dump == half * 2 else dump
+    """The flash `dump` holds, as large as its header says. A chip read past
+    its end answers from its start again, so a 1 MB one read as 2 MB is the
+    same megabyte twice: one of them. One read short of its end, as a 4 MB
+    one read as 2 MB, lacks the sectors its layout keeps there, the radio's
+    init data and the SDK's parameters: the rest erased, those are the
+    S26R2's (DONOR), and the chip seal is made for the MAC they hold, as the
+    dump's own, which its parameters held, is not known. Any other dump as
+    it is (built refuses one that is not whole), one of less than SONOFFS too."""
+    if len(dump) < SONOFFS:
+        return dump
+    at = esp8266_boot.layout(dump)
+    if dump == dump[:at.size] * 2:
+        return dump[:at.size]
+    if len(dump) >= at.size:
+        return dump
+    tail = public_dump.fetched(DONOR)
+    kept = esp8266_boot.layout(tail)
+    out = bytearray(dump.ljust(at.size, b"\xff"))
+    out[at.init_data:at.size] = tail[kept.init_data:kept.size]
+    seal = slice(esp8266_seal.AT, esp8266_seal.AT + stores.SECTOR)
+    out[seal] = esp8266_seal.with_word(out[seal], esp8266_seal.chip_id(donor_mac(tail).hex())
+                                       ^ emulated_flash_id(at.size))
+    return bytes(out)
 
 
 @dataclass(frozen=True)
@@ -359,13 +384,12 @@ def otp_mac(instance: int = 0) -> str:
 def chip_sealed(flash: bytes, old: bytes, mac: bytes) -> bytes:
     """The chip seal (esp8266_seal.py: the chip id, the MAC's last three
     bytes, XOR the flash chip's JEDEC id) made again for the chip whose MAC
-    is `mac` and bekensim's flash, from the donor's, sealed for its chip
-    (MAC `old`) and its flash, a 1 MB one's (0x14xxxx): the rest of the
-    sector, filler, kept."""
+    is `mac` and bekensim's flash of this size, from the donor's, sealed for
+    its chip (MAC `old`) and its flash: the rest of the sector, filler, kept."""
     seal = flash[esp8266_seal.AT:esp8266_seal.AT + stores.SECTOR]
     if esp8266_seal.flash_id(seal, esp8266_seal.chip_id(old.hex()), len(flash)) is None:
         raise SystemExit("the donor's chip seal is not where flash.py expects it: not anonymised")
-    sealed = esp8266_seal.with_word(seal, esp8266_seal.chip_id(mac.hex()) ^ EMULATED_FLASH_ID)
+    sealed = esp8266_seal.with_word(seal, esp8266_seal.chip_id(mac.hex()) ^ emulated_flash_id(len(flash)))
     return flash[:esp8266_seal.AT] + sealed + flash[esp8266_seal.AT + stores.SECTOR:]
 
 
@@ -400,12 +424,13 @@ def sealed_for(flash: bytes) -> tuple[bytes, int]:
     JEDEC id of the flash chip its seal was made with for that MAC
     (esp8266_seal.flash_id). ValueError where it is sealed for no such chip:
     Sonoff's firmware on it starts on none."""
-    if len(flash) != FLASH_SIZE:
-        raise ValueError(f"{len(flash)} bytes, not a 1 MB flash")
     try:
-        mac = params_mac(flash)
+        size = esp8266_boot.layout(flash).size
     except ValueError as e:
         raise ValueError(f"no SDK parameters: {e}") from e
+    if len(flash) != size:
+        raise ValueError(f"{len(flash):,} bytes, not the {size:,} its header says")
+    mac = params_mac(flash)
     if mac is None:
         raise ValueError("its SDK parameters hold no MAC with the access point's name made from it")
     found = esp8266_seal.flash_id(flash[esp8266_seal.AT:esp8266_seal.AT + stores.SECTOR],
@@ -576,8 +601,9 @@ def built(donor: bytes, user1: bytes, identity: Identity | None = None, ca_pem: 
     dispatch = rewrite_nvs.DISPATCH
     if ca_pem is not None:
         user1, dispatch = trusting(user1, ca_pem), STUB_DISPATCH
-    if len(donor) != FLASH_SIZE:
-        raise SystemExit(f"the donor is {len(donor)} bytes, not a 1 MB flash")
+    if len(donor) != esp8266_boot.layout(donor).size:
+        raise SystemExit(f"the donor is {len(donor):,} bytes, not the {esp8266_boot.layout(donor).size:,} its header "
+                         "says")
     if not user1.startswith(b"\xea") or len(user1) > SLOT_LIMIT:
         raise SystemExit("not an app for user1: an ea image of at most 0x73000 bytes")
     flash = bytearray(donor)

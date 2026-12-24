@@ -263,8 +263,8 @@ Beken fault suite's check (`check_way` in
 board and button are the device's kind's. The first way reads the device
 out, from a fresh copy, with no fault (`readout_way_problems`): the run
 must end with no failure, the readout it kept be whole, as
-`fault_verdicts.readout_problems` judges an ESP8266's (1 MB, its hash the
-device's own), and recorded as the kind the device is, and the device come
+`fault_verdicts.readout_problems` judges an ESP8266's (its layout's size, its
+hash the device's own), and recorded as the kind the device is, and the device come
 back online on Sonoff's firmware by itself: its own WebSocket at the stub
 (the stub's `role: device` line), never the app's one the run opens there to
 send the installer. With the device then off, the copy that readout kept
@@ -450,8 +450,8 @@ does (`AUTOFLASH_EMU_STUB_OTHERS`, `stub_others` in
   `--gpio-input`) and lets a button go to high, as the board's resistor
   does; `esp8266-emu.sh run` has no such board, so a press there is `gpio 0
   0` then `gpio 0 1`.
-- **Its flash answers one JEDEC id**, a 1 MB Winbond's
-  (`flash.EMULATED_FLASH_ID`), so a copy read from a real device, whose chip
+- **Its flash answers one JEDEC id for each size**, a Winbond's
+  (`flash.emulated_flash_id`), so a copy read from a real device, whose chip
   seal holds its own flash chip's, has its seal made again
   (`flash --readout`) before Sonoff's firmware starts on it here.
 - **The donor's own network** (its `sapSsid`) is raised only in pairing
