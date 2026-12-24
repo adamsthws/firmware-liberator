@@ -8,9 +8,15 @@
   "labels": [
     "repo"
   ],
+  "comments": [
+    {
+      "text": "Landed: a9cda15b1 and 3fdea1d34. A readout's report says from what a Beken device left on the reader was put back and how that ended (put_back); a run's and a readout's say whether eWeLink offers a device turned down for its old Sonoff version one the tool reads (too_old). Migrations 0011 and 0012, two kinds of line in the nightly email. Not counted: a device a conversion puts back, as that ends before its first stage and sends no report. Not run in the emulator: unit tests with the device's side stood in for. Python suite 8627 tests, website suite 475, both passing.",
+      "timestamp": "2026-12-24T12:56:52Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Reports say how a Beken device was put back on Sonoff's firmware, and count devices turned down for an old Sonoff version",
   "type": "feature",
-  "updated_at": "2026-12-24T12:33:39Z"
+  "updated_at": "2026-12-24T12:56:52Z"
 }
