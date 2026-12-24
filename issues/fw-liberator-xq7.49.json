@@ -9,9 +9,15 @@
     "docs"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "Landed a82459303: listed with a page of its own, apart from the DW2-WI-FI-L, as eWeLink tells the two apart.",
+      "timestamp": "2026-12-24T08:57:33Z"
+    }
+  ],
   "priority": 4,
   "status": "in_progress",
   "title": "DW2-WI-FI is listed: an OPL1000 device, which no route takes",
   "type": "task",
-  "updated_at": "2026-12-24T08:29:30Z"
+  "updated_at": "2026-12-24T08:57:33Z"
 }
