@@ -185,6 +185,21 @@ class GroupsKilledTests(unittest.TestCase):
             leader.wait(timeout=5)
             self.assertTrue(subprocesses.ended_within(child))
 
+    def test_a_worker_kills_its_own_group_last(self):
+        # Whatever was noted before it, or is noted while it kills.
+        itself = os.getpid()
+        with tempfile.TemporaryDirectory() as groups:
+            for group in (itself, 1, 2):
+                (Path(groups) / str(group)).write_text("its start", encoding="utf-8")
+
+            def kill(group, start):
+                if group == 1:
+                    (Path(groups) / "3").write_text("its start", encoding="utf-8")
+                return True
+            with mock.patch.object(subprocesses, "kill_group", side_effect=kill):
+                killed = subprocesses.kill_groups(Path(groups))
+            self.assertEqual((sorted(killed[:-1]), killed[-1]), ([1, 2, 3], itself))
+
     def test_a_group_whose_id_another_has_since_is_left_alone(self):
         # Its leader's ID given to a process started at another time: not ours.
         with tempfile.TemporaryDirectory() as groups:
@@ -270,6 +285,44 @@ class GroupsKilledTests(unittest.TestCase):
                 self.assertEqual(run_fixture.returncode, 128 + number)
                 self.assertTrue(subprocesses.ended_within(said["child"]))
                 self.assertTrue(subprocesses.ended_within(said["worker"]))
+
+    def test_the_run_killed_outright_leaves_nothing_running(self):
+        # It can stop nothing itself: its workers see it gone.
+        with tempfile.TemporaryDirectory() as folder:
+            run_fixture, said = self.run_fixture(folder, "HangsWithAChild", jobs=2)
+            try:
+                end = time.monotonic() + 50
+                while not said.exists() and run_fixture.poll() is None and time.monotonic() < end:
+                    time.sleep(0.05)
+                said = json.loads(said.read_text(encoding="utf-8"))
+                listed = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True).stdout
+                pairs = [line.split() for line in listed.splitlines()]
+                started = [int(pid) for pid, parent in pairs if int(parent) == run_fixture.pid]
+            finally:
+                run_fixture.kill()
+                run_fixture.communicate(timeout=20)
+            self.assertIn(said["worker"], started)
+            self.assertGreaterEqual(len(started), 3)   # both workers, multiprocessing's resource tracker
+            for pid in (*started, said["child"]):
+                self.assertTrue(subprocesses.ended_within(pid), pid)
+
+    def test_the_run_killed_outright_leaves_nothing_a_stopped_test_started(self):
+        # Noted before the only worker now running, which took the place of the one stopped.
+        with tempfile.TemporaryDirectory() as folder:
+            run_fixture, said = self.run_fixture(folder, "IsStoppedWithAChild", "HangsWithAChild")
+            try:
+                end = time.monotonic() + 50
+                while not said.exists() and run_fixture.poll() is None and time.monotonic() < end:
+                    time.sleep(0.05)
+                running = json.loads(said.read_text(encoding="utf-8"))
+                stopped = json.loads(Path(f"{said}.stopped").read_text(encoding="utf-8"))
+                self.assertNotEqual(stopped["worker"], running["worker"])
+                self.assertIsNotNone(subprocesses.started(stopped["child"]))
+            finally:
+                run_fixture.kill()
+                run_fixture.communicate(timeout=20)
+            for pid in (running["worker"], running["child"], stopped["child"]):
+                self.assertTrue(subprocesses.ended_within(pid), pid)
 
     def test_a_run_under_nohup_lives_through_a_hang_up(self):
         # SIGHUP ignored when it started: left ignored, not made an end.
@@ -363,9 +416,10 @@ class GroupsKilledTests(unittest.TestCase):
     def run_fixture(folder: str, *tests: str, jobs: int = 1, options: Sequence[str] = (),
                     ignore_hang_up: bool = False) -> tuple[subprocess.Popen, Path]:
         """runner_fixture's `tests` run through tests/run.py, its times kept
-        in `folder` rather than your captures/ - with SIGHUP ignored, as
-        nohup starts it, if `ignore_hang_up`: the run, and where a test
-        says what it was given."""
+        in `folder` rather than your captures/, as are its temporary folders,
+        which a run killed outright leaves - with SIGHUP ignored, as nohup
+        starts it, if `ignore_hang_up`: the run, and where a test says what
+        it was given."""
         said = Path(folder) / "said.json"
         code = ("import run, sys; from pathlib import Path; run.TIMES = Path(sys.argv[1]) / 'times.json'; "
                 "sys.exit(run.main(sys.argv[2:]))")
@@ -373,8 +427,9 @@ class GroupsKilledTests(unittest.TestCase):
         env = {name: value for name, value in os.environ.items() if name != subprocesses.GROUPS}
         # Set either way: these tests may run under nohup themselves.
         hang_up = signal.SIG_IGN if ignore_hang_up else signal.SIG_DFL
+        env = {**env, "RUNNER_FIXTURE": str(said), "TMPDIR": folder}
         return subprocess.Popen([sys.executable, "-c", code, folder, "-j", str(jobs), *options, *names], cwd=run.TESTS,
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env={**env, "RUNNER_FIXTURE": str(said)},
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
                                 preexec_fn=lambda: signal.signal(signal.SIGHUP, hang_up)), said
 
 

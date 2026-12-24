@@ -34,8 +34,9 @@ Nothing a run starts outlives it: each worker process is a process group of
 its own, as is each C build a test starts (tests/subprocesses.py), and every
 group left at the end is killed, a stopped test's included - one whose ID
 another process has since is left alone. The run ended by Ctrl-C, SIGTERM or
-SIGHUP (an ssh session dropped) does this too; only SIGKILL leaves them
-running, as does Windows, which has no process groups to kill them by.
+SIGHUP (an ssh session dropped) does this too; ended by SIGKILL, a worker
+still running does it. On Windows, which has no process groups to kill them
+by, only the workers end.
 
 No test writes in your captures/: each process's tests have a folder of their
 own in its place (AUTOFLASH_CAPTURES, records.CAPTURES), and a test that
@@ -212,15 +213,36 @@ def load_times() -> dict[str, float]:
         return {}
 
 
+def end_with_the_run(groups: Path) -> None:
+    """Once the run's own process has gone, however it ended - by SIGKILL it
+    stops nothing - this worker ended, with all the run started."""
+    multiprocessing.parent_process().join()
+    try:
+        if not subprocesses.WINDOWS:
+            import fcntl
+            # One worker at a time, let go as it ends: two could end each other with builds still left.
+            fcntl.flock(os.open(groups, os.O_RDONLY), fcntl.LOCK_EX)
+        subprocesses.kill_groups(groups)   # this process's own the last
+    finally:
+        os._exit(1)
+
+
 def work(tasks: connection.Connection, dumps: str, timeout: float, captures: str, groups: str) -> None:
     """A worker process: each test named on `tasks` run, its result sent back."""
     setup_path(dumps, timeout, captures, groups=groups)
+    ending = threading.Thread(target=end_with_the_run, args=(Path(groups),), daemon=True)
+    ending.start()
     while True:
         try:
             task = tasks.recv()
-        except EOFError:
-            return   # the run has gone
-        tasks.send(run_one(task))
+        except (EOFError, OSError):
+            break
+        result = run_one(task)
+        try:
+            tasks.send(result)
+        except OSError:
+            break
+    ending.join()   # the run has gone: this process is ended there, once all is killed
 
 
 class Worker:

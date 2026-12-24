@@ -22,7 +22,8 @@ group, holds the test up. tests/run.py notes each group its run makes - each
 worker's, each build's, with when its leader started - in the folder named
 by GROUPS, and kills every one left at its end (kill_groups): nothing a run
 started outlives it, however its tests were stopped, short of a process that
-left its group (setsid) or the run itself being killed.
+left its group (setsid). Where the run itself is killed, a worker still
+running does this.
 
 On Windows, which has no process groups as POSIX has them, a build is
 stopped with its tree of processes (taskkill /T), but no group is noted: a
@@ -113,7 +114,8 @@ def kill_group(group: int, start: str) -> bool:
     that ID started at another time, it is another's since, and left alone.
     That an ID is not given while a group has it is what the Linux kernel
     does (and POSIX asks of fork); on macOS it is reasoned from that, not
-    tried."""
+    tried. What this cannot tell: a group that ended whole, its ID since
+    another's, whose leader has ended too and left children."""
     now = started(group)
     if now is not None and now != start:
         return False
@@ -126,9 +128,20 @@ def kill_group(group: int, start: str) -> bool:
 
 def kill_groups(folder: Path) -> list[int]:
     """Every process group noted in `folder` killed, whatever is left of it,
-    those since another's left alone: the IDs of those killed."""
-    marks = sorted((mark for mark in folder.iterdir() if mark.name.isdigit()), key=lambda mark: int(mark.name))
-    return [int(mark.name) for mark in marks if kill_group(int(mark.name), mark.read_text(encoding="utf-8"))]
+    those since another's left alone: the IDs of those killed. This process's
+    own, where it is a worker, is killed once no other is left, with those
+    noted meanwhile by one not yet killed."""
+    itself, killed = folder / str(os.getpid()), {}
+
+    def kill(mark: Path) -> None:
+        killed[int(mark.name)] = kill_group(int(mark.name), mark.read_text(encoding="utf-8"))
+    while left := [mark for mark in folder.iterdir()
+                   if mark.name.isdigit() and mark != itself and int(mark.name) not in killed]:
+        for mark in left:
+            kill(mark)
+    if itself.exists():
+        kill(itself)
+    return [group for group, was in killed.items() if was]
 
 
 def kill_tree(process: subprocess.Popen) -> None:

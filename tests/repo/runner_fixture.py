@@ -3,6 +3,7 @@ discovery (not test_*.py): most start a program they leave running, and say
 where, in the file RUNNER_FIXTURE names, what their process was given; some
 then never end, for the run or their process to be stopped."""
 
+import faulthandler
 import json
 import os
 import signal
@@ -15,9 +16,9 @@ from pathlib import Path
 from tests import subprocesses
 
 
-def leave_a_child() -> None:
+def leave_a_child(said_in: str = "") -> None:
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"])
-    said = os.environ["RUNNER_FIXTURE"]
+    said = os.environ["RUNNER_FIXTURE"] + said_in
     with open(said + ".part", "w", encoding="utf-8") as out:
         json.dump({"child": child.pid, "worker": os.getpid(), "group": os.getpgid(0)}, out)
     os.replace(said + ".part", said)
@@ -32,6 +33,16 @@ class HangsWithAChild(unittest.TestCase):
     def test_hangs_with_a_child_running(self):
         leave_a_child()
         time.sleep(300)
+
+
+class IsStoppedWithAChild(unittest.TestCase):
+    def test_is_stopped_with_a_child_running(self):
+        import run
+        leave_a_child(".stopped")
+        # As the run has it stopped at --timeout, but now: the test after it has the whole of that.
+        with open(run.DUMPS / f"{os.getpid()}.txt", "a", encoding="utf-8") as dump:
+            faulthandler.dump_traceback_later(0.1, exit=True, file=dump)
+            time.sleep(300)
 
 
 class HangsWithTheOtherWorkerKilled(unittest.TestCase):
