@@ -1159,19 +1159,17 @@ class Esp8266TasmotaTests(unittest.TestCase):
         with self.assertRaisesRegex(uf.UpdateError, "no room to stage tasmota.bin.gz"):
             uf.check_esp8266_tasmota(files)
 
-    def test_lites_web_page_stages_the_update_a_sector_past_lites_end(self):
+    def test_lite_stages_the_update_from_its_end_to_its_settings_and_no_longer_one(self):
         import gzip
         from tools.espressif import esp8266_tasmota
         files = self.files(lite=0x81000)
-        room = esp8266_tasmota.upload_room(0x81000)
-        # A full build that does not compress (stored), its update a byte past
-        # the room: it would fit only without Tasmota's sector short of free space.
+        room = esp8266_tasmota.upgrade_room(0x81000)
+        # A full build that does not compress (stored), its update a byte past the room.
         app = room - 0x1000
         while len(gzip.compress(eboot_image(app, 0), compresslevel=0)) <= room:
             app += 16
         files["app"] = eboot_image(app, 0)
         files["update"] = gzip.compress(files["app"], compresslevel=0)
-        self.assertLessEqual(len(files["update"]), room + 0x1000)
         with self.assertRaisesRegex(uf.UpdateError, "no room to stage tasmota.bin.gz"):
             uf.check_esp8266_tasmota(files)
         files["app"] = eboot_image(app - 16, 0)
@@ -1182,10 +1180,10 @@ class Esp8266TasmotaTests(unittest.TestCase):
         from tools.autoflash.routes.esp8266 import sonoff
         from tools.espressif import esp8266_tasmota
         # The longest build that leaves the pinned installer's upload, and a sector more.
-        app = esp8266_tasmota.UPLOAD_END - esp8266_tasmota.UPLOAD_GAP - sonoff.pinned_installer_upload_size()
+        app = esp8266_tasmota.UPGRADE_END - sonoff.pinned_installer_upload_size()
         uf.check_esp8266_tasmota(self.files(app=app))
         with self.assertRaisesRegex(uf.UpdateError, r"^tasmota.bin: .* short of the installer's .*: see "
-                                    r"docs/espressif-research.md, 'Room for an upload to Tasmota \(ESP8266\)'"):
+                                    r"docs/espressif-research.md, 'Room for an update of Tasmota \(ESP8266\)'"):
             uf.check_esp8266_tasmota(self.files(app=app + 16))
 
     def test_it_follows_the_esp32c3s_release_and_pins_each_file(self):
@@ -1413,13 +1411,13 @@ class Esp8266BridgeTests(unittest.TestCase):
             self.publish()
 
     def test_a_build_whose_upload_at_l2_the_pinned_tasmota_leaves_no_room_for_is_refused(self):
-        # tasmota-sensors 16.0.0 leaves 282,624 bytes; the upload is eboot's
+        # tasmota-sensors 16.0.0 leaves 286,720 bytes; the upload is eboot's
         # sector, the e9 image padded to a sector, then the Wi-Fi sector.
-        self.publish(e9=282_624 - 2 * 4096, app=739_088)
+        self.publish(e9=286_720 - 2 * 4096, app=739_088)
         with self.assertRaisesRegex(uf.UpdateError, r"^the ESP8266 bridge 5.0.0: Tasmota's 739,088-byte build "
-                                    r"leaves 282,624 bytes .* 4,096 short of the installer's 286,720 .*: see "
-                                    r"docs/espressif-research.md, 'Room for an upload to Tasmota \(ESP8266\)'"):
-            self.publish(e9=282_624 - 2 * 4096 + 1, app=739_088)
+                                    r"leaves 286,720 bytes .* 4,096 short of the installer's 290,816 .*: see "
+                                    r"docs/espressif-research.md, 'Room for an update of Tasmota \(ESP8266\)'"):
+            self.publish(e9=286_720 - 2 * 4096 + 1, app=739_088)
 
     def test_a_build_without_user1s_e9_image_is_refused(self):
         with self.assertRaisesRegex(uf.UpdateError, "has no user1-e9.bin"):

@@ -252,7 +252,7 @@ class Esp8266InstallerRoomTests(unittest.TestCase):
         from tools.autoflash.routes.esp8266 import sonoff
         from tools.espressif import esp8266_tasmota
         upload = self.upload()
-        spare = esp8266_tasmota.upload_room(self.APP) - upload
+        spare = esp8266_tasmota.upgrade_room(self.APP) - upload
         self.assertGreaterEqual(
             spare, sonoff.INSTALLER_ROOM_MARGIN,
             f"the pinned Tasmota ({self.APP:,} bytes) leaves the pinned installer's {upload:,}-byte upload only "
@@ -274,8 +274,8 @@ class Esp8266StagedUploadTests(unittest.TestCase):
         from tools.autoflash.routes.esp8266 import esphome, sonoff
         from tools.espressif import esp8266_tasmota
         installer = sonoff.pinned_installer_upload_size()
-        return {"L2": esp8266_tasmota.upload_span(self.FILES["app"]["size"], installer),
-                "W2": esp8266_tasmota.upload_span(self.FILES["lite"]["size"], self.FILES["update"]["size"]),
+        return {"L2": esp8266_tasmota.upgrade_span(installer),
+                "W2": esp8266_tasmota.upgrade_span(self.FILES["update"]["size"]),
                 "X3": esphome.update_span(installer)}
 
     def test_each_proven_cut_lies_inside_its_staged_upload(self):

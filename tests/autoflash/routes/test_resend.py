@@ -22,7 +22,7 @@ class UntilTakenTests(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def run_loop(self, outcomes, found, restart=True, last_refused=lambda reason: "", back=True, restarted=True,
+    def run_loop(self, outcomes, found, restart=True, back=True, restarted=True,
                  otherwise=None):
         """until_taken with each send raising `outcomes` in turn (None: its
         answer came), every one after them answered, and the look after each
@@ -54,7 +54,7 @@ class UntilTakenTests(unittest.TestCase):
         restarts.side_effect = restarting
         taker = resend.Taker("ESPHome", "the installer", resend.RUNS_AS_BEFORE, restarts if restart else None,
                              answering if restart else None)
-        return resend.until_taken(taker, send, look, last_refused, otherwise), restarts
+        return resend.until_taken(taker, send, look, otherwise), restarts
 
     def told(self):
         return [str(c.args[0]) for c in output.tell.call_args_list]
@@ -220,13 +220,24 @@ class UntilTakenTests(unittest.TestCase):
         said.assert_called_once_with("    The upload was answered with an error (500 Internal Server Error): ESPHome "
                                      "may have taken it.")
 
-    def test_refused_on_the_last_send_it_stops_with_what_is_added(self):
+    def test_refused_on_the_last_send_it_stops_saying_why(self):
         with self.assertRaises(errors.Abort) as stopped:
-            self.run_loop([UploadRefused("Not enough space")] * resend.SENDS, [],
-                          last_refused=lambda reason: f". Said: {reason}")
+            self.run_loop([UploadRefused("Not enough space")] * resend.SENDS, [])
         self.assertEqual(str(stopped.exception), "ESPHome did not take the installer, sent 3 times, refusing it the "
-                                                 "last (Not enough space). It runs as it did before. Said: Not enough "
-                                                 "space")
+                                                 "last (Not enough space). It runs as it did before")
+
+    def test_one_known_not_to_have_come_whole_is_sent_again_with_no_look_for_it(self):
+        # An ESP8266's Tasmota, which fetches it from this computer: what it
+        # has part of it drops, so the minute's look would find nothing.
+        cut = handover.UpdateNotWhole("cut", "100 of 200 bytes sent")
+        (_, sends), _ = self.run_loop([cut], ["the installer"])
+        self.assertEqual((sends, self.order), (2, ["send", "restart", "back", "send", "look"]))
+        self.assertEqual(self.told(), ["    ESPHome did not get all of the installer (100 of 200 bytes sent): "
+                                       "restarting it and sending again (2 of 3)."])
+        with self.assertRaisesRegex(resend.GaveUp, "^ESPHome did not take the installer, sent 3 times, the last cut "
+                                                   "part way \\(100 of 200 bytes sent\\)\\. It runs as it did before$"):
+            self.run_loop([cut] * resend.SENDS, [])
+        self.assertNotIn("look", self.order)
 
     def test_never_taken_it_stops_after_sends(self):
         with self.assertRaisesRegex(errors.Abort, "^ESPHome did not take the installer, sent 3 times\\. It runs as it "

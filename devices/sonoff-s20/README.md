@@ -112,6 +112,10 @@ carry.
   the installer goes in as Tasmota's or ESPHome's own update, and writes
   back the backup the tool took first, the device's whole flash, boot.bin
   last ([`routes/esp8266/sonoff.py`](../../tools/autoflash/routes/esp8266/sonoff.py)).
+  Tasmota fetches the installer from your computer, so the device has to
+  reach it; if your computer's firewall is on, the tool first adds a
+  temporary rule for the device. Where it cannot, the run stops, Tasmota as
+  it was.
   The tool refuses a backup sealed for another chip: a seal in the flash
   binds Sonoff's firmware to its chip. One with no seal, as some devices have
   none, goes back on the chip the device's MAC names. With no backup on the computer -

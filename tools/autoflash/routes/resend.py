@@ -5,12 +5,15 @@ safeboot or to ESPHome (L2, X3, on both chip families), and Tasmota lite's
 own update to the full build (W2). One loop for all of them (until_taken),
 so each sends, recovers and stops alike.
 
-Each send ends one of four ways. Refused (REFUSALS), the firmware clears
+Each send ends one of five ways. Refused (REFUSALS), the firmware clears
 what it can before the next - Tasmota, which latches an upload's error after
 one cut part way (docs/espressif-research.md), is restarted (Taker.restart);
 ESPHome, which drops an update it refused at once and has no restart this
 tool can ask for (restart.py), is sent again as it is. Not sent (NOT_SENT),
-its connection failing before any of the image went, it is sent again. Cut
+its connection failing before any of the image went, it is sent again. Not
+whole (NOT_WHOLE), cut part way where the firmware is known to have dropped
+it - an ESP8266's Tasmota, which fetches the image from this computer
+(own_update.py) - it is taken as refused: nothing is looked for. Cut
 (CUTS), its answer lost, the device may have taken it, and is looked for on
 what it was sent (after_send). Taken, it is looked for all the same. Not
 found on it, the device back on the firmware it was sent to, it is sent
@@ -62,8 +65,7 @@ SENDS = 3
 # How long a send to Tasmota's own update page, or its safeboot's, waits for
 # its answer, in all, before the answer is taken for lost (CUTS) and the
 # device looked for (after_send): Tasmota writes the image as it comes, and
-# answers once it is whole - official Tasmota on an ESP32 or the installer,
-# and on an ESP8266 the installer or the full build (459 KB), each within a
+# answers once it is whole - official Tasmota or the installer, each within a
 # minute, in the emulator as on a device. One slower than this is not lost:
 # its connection is held open, and the device, taking it, is found by the look.
 ANSWER_WITHIN = 120.0
@@ -91,6 +93,8 @@ RUNS_AS_BEFORE = "It runs as it did before"
 REFUSALS = (UploadRefused, handover.UpdateRefused)
 # A send none of which went: its connection failed first.
 NOT_SENT = (handover.UpdateNotSent,)
+# A send the device is known not to have whole, so not to have taken.
+NOT_WHOLE = (handover.UpdateNotWhole,)
 # A send whose answer never came, or came as an error status in its place
 # (urllib's HTTPError, a URLError): the device may have taken it all the same.
 CUTS = (*errors.NETWORK_ERRORS, handover.UpdateCut)
@@ -150,7 +154,6 @@ def answer_lost(exc: BaseException) -> str:
 
 
 def until_taken(taker: Taker, send: Callable[[], object], started: Callable[[], T | None],
-                last_refused: Callable[[str], str] = lambda reason: "",
                 otherwise: Callable[[], T] | None = None) -> tuple[T, int]:
     """What `started` finds once `send` - the image sent, ready for it first
     as the step needs - is taken, and how many sends that took: sent again
@@ -159,20 +162,22 @@ def until_taken(taker: Taker, send: Callable[[], object], started: Callable[[], 
     `started` raises Unseen where the device answers as neither;
     `otherwise`, what the step finds then its own way - the installer
     reached on its own network, which helper.reach asks the person to join
-    - where it has one. `last_refused`: what is added to the stop for a
-    refusal on the last send, given its reason."""
+    - where it has one."""
     attempt = 1
     while True:
         cut: BaseException | None = None
         try:
             send()
-        except REFUSALS as exc:
+        except (*REFUSALS, *NOT_WHOLE) as exc:
+            not_whole = isinstance(exc, NOT_WHOLE)
             if taker.restart is not None or attempt < SENDS:
-                output.tell(f"    {taker.name} refused {taker.what} ({exc.reason}): {taker.again(attempt + 1)}.")
+                said = f"{taker.name} did not get all of" if not_whole else f"{taker.name} refused"
+                output.tell(f"    {said} {taker.what} ({exc.reason}): {taker.again(attempt + 1)}.")
             restarted(taker, exc)
             if attempt == SENDS:
-                raise GaveUp(f"{taker.name} did not take {taker.what}, sent {SENDS} times, refusing it the last "
-                             f"({exc.reason}). {taker.left}{last_refused(exc.reason)}") from exc
+                last = "the last cut part way" if not_whole else "refusing it the last"
+                raise GaveUp(f"{taker.name} did not take {taker.what}, sent {SENDS} times, {last} ({exc.reason}). "
+                             f"{taker.left}") from exc
             attempt += 1
             continue
         except NOT_SENT as exc:

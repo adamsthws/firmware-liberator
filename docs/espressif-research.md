@@ -554,22 +554,12 @@ and sends again on any refusal, within its three sends - official Tasmota
 at F2, the helper at L2 (`resend.until_taken`) - so a refusal of
 this kind costs a restart, and only a refusal on the last send stops the
 run, the safeboot restarted then too, so neither F2's upload by hand nor
-the next run's first send meets what it latched. The ESP8266's L2, which uploads the installer to the Tasmota itself
-the device runs (`sonoff.step_helper_from_tasmota` in
-`routes/esp8266/sonoff.py`), and its W2, Tasmota lite's update of itself to
-the full build (`tasmota.update_to_full` in `routes/esp8266/tasmota.py`), do
-the same: refused, Tasmota is restarted (`tasmota.taker`) and,
-once its quick-power-cycle erase has passed (`tasmota.until_update_safe`),
-sent the upload again; W2's last refusal leaves lite running. Lite's
-webserver and updater are the full build's, and the restart keeps its
-`SetOption65 1` (the S20's device page). The webserver is the safeboot's
-code, and maps both a failed `Update.begin` and a failed `Update.write` to
-"Not enough space", so at L2 only a refusal that says so on the last send,
-after a restart, which clears an error latched in RAM, is taken for a build
-too big to stage the installer
-([room for an upload](#room-for-an-upload-to-tasmota-esp8266));
-W2 gives no such advice, the room lite leaves the full build being the
-official build's, seen to fit. Read
+the next run's first send meets what it latched. An ESP8266's Tasmota is
+sent nothing through its upload page: at L2 and W2 it fetches the image
+from this computer
+([what Tasmota checks of an update](#what-tasmota-checks-of-an-update-esp8266)),
+and is restarted after one it refused or that was cut all the same, which
+ends its own tries at it. Read
 from the Tasmota fork of the Arduino core it is built with (2.7.8, its
 `Updater.cpp` and `eboot.c` the same as core 2.7.4's), the restart is safe:
 `UpdaterClass::begin` stages an upload in the free space above the running
@@ -602,7 +592,9 @@ it sent (the installer, or the full build at W2, `resend.after_send`), and
 finding the firmware it sent to answering still a minute into that look
 (`resend.STILL_THERE_AFTER`), sends again; a send none of which reached the
 device (its connection refused, or closed before the image's first block,
-`esphome_ota.Unsent`) is sent again without a look. A send taken, its
+`esphome_ota.Unsent`) is sent again without a look, and so is one the device
+is known not to have whole (`resend.NOT_WHOLE`), as an ESP8266's Tasmota that
+fetched part of it. A send taken, its
 answer come, and the device back on what it was sent to, is sent again too.
 Where the look after a send whose answer was lost finds neither what it
 sent nor what it was sent to, a Tasmota taker is restarted
@@ -641,11 +633,7 @@ by hand. On the shared loop, an upload whose answer has not come within two
 minutes in all (`resend.ANSWER_WITHIN`, the wait for the POST's reply), as
 one did once in the fault matrix, is a send whose answer was lost like any
 other: looked for, and sent again from a restart where the safeboot answers
-still. Three sends at most, as at L2. The ESP8266's L2 and W2 wait the
-same two minutes: an upload there is answered within a minute in the
-emulator (the installer's in 47-57 s, its restart and join included), and
-one slower than that is looked for, not given up. Seen in the emulator
-before the
+still. Three sends at most, as at L2. Seen in the emulator before the
 restart after a cut (`sonoff>tasmota:F2:outage-180`, on an S60): the first
 upload stalled and was given up after 120 s, the safeboot answered still,
 the second was refused "Not enough space", and the third, after a restart,
@@ -1157,7 +1145,7 @@ tool installs, read in Tasmota 16.0.0's source and ESPHome 2026.10.0's:
 | Where | What writes or erases it |
 |---|---|
 | From the app's end to 0xFAFFF | every update: Arduino's updater and ESPHome's stage one there, from 0xFB000 down (Tasmota's `Upgrade`, ESPHome's OTA) or from the app's end up (Tasmota's upload page), then eboot copies it over the app |
-| 0xF3000 | Tasmota's quick-power-cycle counter, erased 8 s after each start ([above](#room-for-an-upload-to-tasmota-esp8266)) |
+| 0xF3000 | Tasmota's quick-power-cycle counter, erased 8 s after each start ([above](#room-for-an-update-of-tasmota-esp8266)) |
 | 0xF4000 to 0xFB000 | Tasmota's settings: each save to the next of eight (`SettingsSave`, `settings.ino` line 729), all but 0xFB000 erased as they are made anew, by `Reset 1` say (line 781) |
 | 0xFB000 | under Sonoff's firmware, the radio's calibration; under Tasmota and ESPHome, never the radio's: Tasmota's EEPROM sector, where its settings go as an update begins (`SettingsSave(1)`, `xdrv_01_9_webserver.ino` line 3605, `support_tasmota.ino` lines 1405 and 1742); ESPHome's preferences, the sector erased and written at every save (`preferences.cpp` lines 215-217) |
 | 0xFC000 | the radio's calibration under Tasmota and ESPHome, which the SDK writes as it calibrates; under Sonoff's firmware, Espressif's init data ([below](#radio-calibration-on-an-esp8266)) |
@@ -1319,7 +1307,7 @@ gone):
   after each change, `SaveCount` 19 to 36), and two updates through its
   upload page - the full build to `tasmota-minimal.bin.gz`, then minimal to
   `tasmota.bin.gz` (the full build's own leaves too little room for itself,
-  [above](#room-for-an-upload-to-tasmota-esp8266)) - and all eight copies of
+  [above](#room-for-an-update-of-tasmota-esp8266)) - and all eight copies of
   its settings, 0xF4000 to 0xFB000, held it whole in Rule3.
 - **ESPHome.** I1 wrote the record at the end of its preferences; its
   relay switched three times (each kept at its next save) and an update of
@@ -2833,48 +2821,121 @@ start at `0x18`. An NSPanel file has 3 names, an SPM 2. A Beken file has the
 same wrapper inside its
 [FOTA container](beken-research.md#the-fota-download-container).
 
-### Room for an upload to Tasmota (ESP8266)
+### What Tasmota checks of an update (ESP8266)
 
-On the way back from Tasmota to Sonoff's firmware, L2 uploads the installer
-to the web page of the Tasmota your device runs
+Read in Tasmota 16.0.0 and its Arduino core (2.7.8), then tried in the
+ESP8266 emulator on the full build and on lite (24 December 2026):
+
+- **Of an upload to its web page, nothing past the first byte and the flash
+  size in the header.** The page (`HandleUploadLoop`) never calls
+  `Update.setMD5`, and with no MD5 expected `UpdaterClass::end` goes on to set
+  eboot's copy command. eboot checks nothing either: not the staged image,
+  and of a compressed one not its CRC-32, while a stream that fails to
+  decode fails only once sector 0 is erased and written. The fault suite's
+  changed packet, its checksum made good, was taken whole
+  (`UPL: Successful`), and the installer eboot started restarted by its
+  watchdog over and over, answering nothing: only a serial cable recovers a
+  device so. A spoilt image does not always stop there: one installer with a
+  wrong byte in it started and ran. Lite took a changed `tasmota.bin.gz` too:
+  the full build inflated from it had one byte of its app wrong, and ran; in
+  another run 35 bytes, and it stopped as it started, every time.
+- **Of an update from a URL, its MD5, where the server gives one.**
+  `ESP8266HTTPUpdate` takes it from the answer's `x-MD5` header, and
+  `UpdaterClass::end` compares it with the bytes that came before the copy
+  command is set. An image with one byte changed, and a whole one with
+  another's digest, were refused, Tasmota running on and nothing written at
+  0x0; the same changed image with no header was taken. The header and the
+  check are in the cores back to 2.3.0 (2016), read at their tags; those
+  before 2.7 compare the digest as text, so it is sent in lower case.
+
+So L2 and W2 have Tasmota fetch the image from this computer
+(`routes/esp8266/own_update.py`), served to the device's address alone, once,
+with that header. The device then has to reach the computer, as it does to
+fetch the installer from Sonoff's firmware (B2); where it cannot, the run
+stops with Tasmota as it was. What Tasmota does of itself, seen in the
+emulator, shapes the rest:
+
+- **It tries again.** Refused, it asked again within 5 s, 9 requests in all
+  for a `.bin`, the last 4 for `<url>.gz`, and 6 for a `.bin.gz`. What it says
+  of an update is its last failure alone, so a refusal is told by its asking
+  again, never by what it says.
+- **It reads `OtaUrl` afresh for each try.** Another address given while it
+  was still trying was fetched from and installed, with no digest to check
+  it by. So the address your Tasmota had is put back only once Tasmota has
+  restarted since it was told to update, told by its boot count: its clock
+  falls behind while an update blocks it, so its uptime does not tell.
+- **It cannot be given an empty `OtaUrl`.** One it was built with is
+  (`OTA_URL` is `""` in `my_user_config.h`, for a build you make yourself
+  that names none), but `OtaUrl` with nothing after it only says what it is
+  (`CmndOtaUrl` in 16.0.0). `OtaUrl 1` gives the build's own, so an empty one
+  comes back so; on an official Tasmota that kept an empty one from an
+  earlier build, it gives the official address, and the run says so. Both
+  seen in the emulator (25 December 2026), the first on 16.0.0 with the
+  address it was built with taken out.
+- **It asks for a `-minimal` build for want of room, or for another flash
+  size**: refused as too big, and refused for the flash size the image's
+  first bytes name (`HTTP_UE_BIN_FOR_WRONG_FLASH`), which a packet changed on
+  its way can alter. Where it has the room, the run takes it for a refusal
+  and sends the image again. Read from the source, not seen.
+- **Cut part way, it waits.** It answers nothing for 24 s by its own clock,
+  8 s three times over, as if it were off; 6 to 8 minutes in the emulator,
+  whose clock runs slow meanwhile. A restart asked for at once went
+  unanswered, so the run waits until it answers.
+- **It gives up on an address nobody is at** after 94 s, and on a port
+  nothing listens on after 22 s.
+- **An earlier Tasmota is no different, but for one that takes no installer
+  at all.** From 9.5.0 (core 2.7.4) the installer was taken, and a spoilt one
+  refused and sent again. 8.1.0 refused a spoilt one too, then turned the
+  good one down after it had it whole, saying "Not compatible" and not
+  asking again; its upload page turned the same installer down in the same
+  words. The run stops with Tasmota as it was; update such a Tasmota first.
+- **A web password changes nothing**: the run's commands go with it, and
+  Tasmota's request for the image needs none.
+- **The expected MD5 stays set until it restarts**, so an upload by hand of
+  another image is refused until then. The run restarts Tasmota wherever it
+  leaves it running after an update it was told to make.
+
+### Room for an update of Tasmota (ESP8266)
+
+On the way back from Tasmota to Sonoff's firmware, L2 has the Tasmota your
+device runs take the installer as its own update
 (`sonoff.step_helper_from_tasmota`). Whether it fits depends on how big
 that Tasmota is. Read from the source, and seen in the ESP8266 emulator
 ([below](#tasmotas-own-update-from-a-build-too-big-esp8266)):
 
-- **Where an upload is staged.** Tasmota 16.0.0 begins a web upload with
+- **Where an update is staged.** From a URL, the Arduino core stages it to end
+  at `_FS_start`, 0xFB000 on 1 MB (no file system: its settings' sector),
+  and refuses one that would start before the running app's end, each
+  rounded up to a sector (2.7.4's `Updater.cpp` lines 120-143, `Esp.cpp`
+  line 616). An upload to the web page is staged from a sector past the
+  app's end up instead, as Tasmota begins it with
   `Update.begin((ESP.getFreeSketchSpace() - 0x1000) & ~0xFFF)`
-  (`xdrv_01_9_webserver.ino` line 3681). In the Arduino core it is built
-  with (2.7.4's `Updater.cpp` lines 120-143, `Esp.cpp` line 616) that
-  stages the upload from a sector past the running app's end, rounded up to
-  a sector, up to `_FS_start`, 0xFB000 on 1 MB (no file system: its
-  settings' sector). `Update.write` refuses more than that, and Tasmota
-  says "Not enough space". `Upgrade`, Tasmota's update over HTTP, stages
-  top-down instead, ending at 0xFB000, as lite's `Upgrade 1` to the full
-  build was seen to ([eboot's copy](#starting-an-app-at-any-link-esp8266)).
-- **The rule.** An upload fits if its length is at most
-  0xFB000 − round_up(app end, 0x1000) − 0x1000
-  (`esp8266_tasmota.upload_room`). The compressed bytes are staged, as
-  sent: eboot inflates a `.bin.gz` as it copies.
-- **The numbers.** The installer's upload (eboot's sector, user1's `e9`
-  image padded to a sector, the Wi-Fi sector; `sonoff.installer_upload_size`)
-  is 307,200 bytes for the pinned installer 5.0.0, whose `e9` image is
-  298,496 bytes. An `e9` image may be at most 323,584 bytes
-  (`images.E9_MOST`: past that the installer would not find its Wi-Fi
-  sector, and its build is refused), an upload of 331,776. The pinned
-  `tasmota.bin` 16.0.0 (667,056 bytes) leaves 356,352: 49,152 to spare
-  for the pinned installer. The raw installer is refused by a build over
-  716,800 bytes.
+  (`xdrv_01_9_webserver.ino` line 3681), so has a sector less.
+- **The rule.** An update fits if its length is at most
+  0xFB000 − round_up(app end, 0x1000) (`esp8266_tasmota.upgrade_room`). The
+  compressed bytes are staged, as sent: eboot inflates a `.bin.gz` as it
+  copies.
+- **The numbers.** The installer as L2 sends it (eboot's sector, user1's
+  `e9` image padded to a sector, the Wi-Fi sector;
+  `sonoff.installer_upload_size`) is 307,200 bytes for the pinned installer
+  5.0.0, whose `e9` image is 298,496 bytes, staged from 0xB0000 to 0xFB000.
+  An `e9` image may be at most 323,584 bytes (`images.E9_MOST`: past that
+  the installer would not find its Wi-Fi sector, and its build is refused),
+  331,776 sent. The pinned `tasmota.bin` 16.0.0 (667,056 bytes) leaves
+  360,448: 53,248 to spare for the pinned installer. The raw installer is
+  refused by a build over 720,896 bytes. At W2, `tasmota.bin.gz` (469,152
+  bytes) is staged from 0x88000 to 0xFB000, above lite.
   Of the official 16.0.0 builds, by their release assets' sizes:
 
-  | Build | Bytes | Room for an upload | The installer (307,200) |
+  | Build | Bytes | Room for an update | The installer (307,200) |
   |---|---|---|---|
-  | `tasmota-minimal.bin` | 373,376 | 647,168 | fits |
-  | `tasmota-display.bin` | 628,160 | 393,216 | fits |
-  | `tasmota-knx.bin` | 663,472 | 360,448 | fits |
-  | `tasmota.bin` (pinned) | 667,056 | 356,352 | fits |
-  | `tasmota-ir.bin` | 682,768 | 339,968 | fits |
-  | `tasmota-sensors.bin` | 739,088 | 282,624 | refused |
-  | `tasmota-zbbridge.bin` | 791,408 | 229,376 | refused |
+  | `tasmota-minimal.bin` | 373,376 | 651,264 | fits |
+  | `tasmota-display.bin` | 628,160 | 397,312 | fits |
+  | `tasmota-knx.bin` | 663,472 | 364,544 | fits |
+  | `tasmota.bin` (pinned) | 667,056 | 360,448 | fits |
+  | `tasmota-ir.bin` | 682,768 | 344,064 | fits |
+  | `tasmota-sensors.bin` | 739,088 | 286,720 | refused |
+  | `tasmota-zbbridge.bin` | 791,408 | 233,472 | refused |
 
   `tasmota-zbbridge.bin` is a 2 MB build (its header's size nibble 3), for
   the Sonoff ZBBridge, not built for a 1 MB device: in the emulator, on 1 MB,
@@ -2882,15 +2943,15 @@ that Tasmota is. Read from the source, and seen in the ESP8266 emulator
   sector at 0x1FD000, past the flash's end). sensors is the largest official
   1 MB build.
 
-- **What L2 says when refused.** On "Not enough space" after a restart it
+- **What L2 says where there is too little.** Before it sends anything it
   reads the room from Tasmota's Status 4 (`StatusMEM.Free`, in KB, is
-  `ESP.getFreeSketchSpace() / 1024`, `support_command.ino` line 1035; the
-  room is that less 0x1000), says it beside the installer's size, and
-  points to Tasmota's own update from the official build's URL
-  (`sonoff.no_room`); where the room is enough, the words were not the
-  room's, and it says nothing more. Uploading `tasmota-minimal.bin.gz`
-  through the page, the earlier advice, fits above a build of up to 757,760
-  bytes only, and needs the file fetched by hand.
+  `ESP.getFreeSketchSpace() / 1024`, `support_command.ino` line 1035), says
+  it beside the installer's size, and points to Tasmota's own update from
+  the official build's URL (`sonoff.no_room`). A Tasmota that does not say
+  its room asks for its `-minimal` build in the installer's place where it
+  has too little, which stops the run with the same advice. Uploading
+  `tasmota-minimal.bin.gz` through the page, the earlier advice, fits above
+  a build of up to 757,760 bytes only, and needs the file fetched by hand.
 - **A gzip installer would be the better fallback.** Compressed, the
   installer is about 212 KB (estimated: user1's `e9` image alone gzips to
   209,732 bytes), so it fits above a build of up to about 811,000 bytes,
@@ -3052,8 +3113,8 @@ the `ea` format (`tools/espressif/esp8266_image.py`):
   map (`tasmota/tasmota_support/settings.ino`, "Next 32k is overwritten by
   OTA") puts the counter at `SETTINGS_LOCATION - CFG_ROTATES`, 0xF3000 on
   1 MB, below its settings, and an update can be staged across it:
-  `Upgrade` stages down from the last of them (0xFB000), a web upload up
-  from the running app's end ([room for an upload](#room-for-an-upload-to-tasmota-esp8266)). A boot it counts writes 4 bytes there as it starts, and at
+  `Upgrade` stages down from the last of them (0xFB000), so always across
+  it, a web upload up from the running app's end ([room for an update](#room-for-an-update-of-tasmota-esp8266)). A boot it counts writes 4 bytes there as it starts, and at
   `POWER_CYCLE_TIME` (8 s, `tasmota/include/tasmota.h` line 216) of uptime
   `UpdateQuickPowerCycle(false)` (settings.ino line 240, called from
   `support_tasmota.ino` line 1136) erases the sector. Once an update has
@@ -3066,8 +3127,8 @@ the `ea` format (`tools/espressif/esp8266_image.py`):
   build stopped at its first instructions. That run's logs were not kept.
   Started 30 s after boot, the update was whole. The rule is in
   `tools/espressif/esp8266_tasmota.py`: `update_wait` says how long to wait
-  by the uptime Tasmota reports, and the ESP8266 plans will use it when
-  they are written. Tasmota itself does not wait, in 16.0.0 or in its
+  by the uptime Tasmota reports, and L2 and W2 wait so
+  (`own_update.until_update_safe`). Tasmota itself does not wait, in 16.0.0 or in its
   development branch (66adc85b, 27 November 2026), where `Upgrade` goes
   ahead whatever the uptime; `SetOption65 1`, which turns the counter off,
   avoids it too. Not reported upstream yet. To reproduce on a 1 MB device

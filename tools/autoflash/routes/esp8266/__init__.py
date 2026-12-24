@@ -234,7 +234,8 @@ PLAIN_DESCRIPTION = {
     "F4": "sets up Wi-Fi, saves settings and applies the device's template",
     "I1": "has the installer write ESPHome, your Wi-Fi in it, every block checked, then restart into it",
     "I2": "checks the device has started ESPHome and joined your Wi-Fi",
-    "L2": "uploads this tool's small installer to Tasmota as its own update, which then takes Tasmota's place",
+    "L2": "has Tasmota fetch this tool's small installer from this computer as its own update, which then takes "
+          "Tasmota's place",
     "X3": "sends ESPHome this tool's small installer as an ordinary update, which then takes its place",
     "R1": "writes the device's own Sonoff firmware and settings back - from its backup, or else as eWeLink offers "
           "it with the identity the device kept - every block checked",

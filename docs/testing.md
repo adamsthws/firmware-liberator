@@ -2853,7 +2853,9 @@ run's record, the staged uploads of L2, W2 and X3 and eboot's copies of
 them. No address is typed. Each part is cut where its outcome can differ:
 erased (`@erased`: bekensim's `erase:ADDRESS:N`, the sector all 0xFF),
 half written (`@during`: `program:ADDRESS:N`, a sector's middle, or the
-start of a write that is one short program), and a sector written whole
+start of a write that is one short program; of a longer write, the middle one
+of the sectors the route's fault-free run writes, by its kept journal, as the
+installer leaves a sector already right: `cut_address`), and a sector written whole
 with its first bytes last - sector 0, the flag - at those bytes (`@last`).
 A part that decides nothing by itself (a body, a Wi-Fi sector, settings, a
 parameter copy, a clear) has one cut. Each sequence is cut once, on the
@@ -2905,8 +2907,9 @@ or of the next in order (past one that may not come: the helper writes only
 what is not right yet), or what the firmware then running writes of its own
 (`OWN_WRITES`: Sonoff's stores and SDK parameters, Tasmota's settings,
 ESPHome's preferences, the installer's record and Wi-Fi sector), and every
-part must come, and every part cut on that route too, so no cut waits for
-a write its route never makes. Where one does not, that run's chain fails naming the
+part must come, and every part cut on that route too, with the erase or the
+program each of its cuts waits for, so no cut waits for a write its route
+never makes. Where one does not, that run's chain fails naming the
 change or the part: the table is stale there. A saved start whose routes' kept journals
 the table no longer holds is not ready (`start_problem`), so `starts
 --check` and a batch say so too. A write cut from a fresh device begins from

@@ -5,8 +5,9 @@ Sonoff's firmware as eWeLink offers it, the identity the device keeps in its
 firmware's settings or its account's record of it), checked first at A5
 (step_files): the installer
 sent to the firmware the device runs as that firmware takes any update of
-its own, the Wi-Fi this run holds in a sector trailing it (L2, X3, as the
-Espressif route's moves send it); then the whole backup written back by the
+its own, the Wi-Fi this run holds in a sector trailing it - Tasmota fetching
+it from this computer (L2, own_update.py), ESPHome sent it as the Espressif
+route's is (X3); then the whole backup written back by the
 installer, boot.bin last of the writes that decide what starts (R1); then
 Sonoff's firmware found back in eWeLink (R2, routes/espressif/arrived.py).
 
@@ -64,7 +65,7 @@ from tools.autoflash.device import DeviceError
 from tools.autoflash.errors import Abort, NothingWritten
 from tools.autoflash.helper_protocol import Helper
 from tools.autoflash.routes import arrival, helper_steps, public_copies, resend
-from tools.autoflash.routes.esp8266 import helper, identity, images, tasmota
+from tools.autoflash.routes.esp8266 import helper, identity, images, own_update, tasmota
 from tools.autoflash.routes.espressif import identity as espressif_identity, images as espressif_images, onward
 from tools.autoflash.routes.espressif import sonoff_firmware
 from tools.autoflash.routes.espressif import tasmota as espressif_tasmota
@@ -80,7 +81,7 @@ if TYPE_CHECKING:
 SECTOR = plans.SECTOR
 # The boot parameter's bytes boot.bin reads, at the head of the live copy.
 BOOT_HEADER = 8
-# What the installer's file is called as Tasmota's update page is given it.
+# What the installer's file is called as Tasmota fetches it.
 HELPER_FILE = "autoflash-installer.bin"
 # The eboot sector L2 and X3 send ahead of the installer: the pinned
 # official Tasmota's, or this project's ESPHome's - not read off the device,
@@ -96,11 +97,6 @@ PINNED_EBOOT = "the pinned firmware's eboot"
 # Where Tasmota says its flash chip's id (Status 4, StatusMEM), the JEDEC id
 # as esp8266_seal reads it: "1440EF".
 TASMOTA_FLASH_ID = ("StatusMEM", "FlashChipId")
-# Where Tasmota says its free sketch space in KB (Status 4, StatusMEM):
-# ESP.getFreeSketchSpace() / 1024, from the app's end rounded up to a sector
-# to esp8266_tasmota.UPLOAD_END, so a whole number of KB (seen: 352 on the
-# pinned 16.0.0, 280 on tasmota-sensors).
-TASMOTA_FREE = ("StatusMEM", "Free")
 # The helper's app description, as layout_whole_ea finds it (the ESP8266 RTOS
 # SDK's esp_app_desc_t has the same layout as ESP-IDF's, so app_desc's magic and
 # project name place), which Sonoff's own firmware has none of.
@@ -227,19 +223,6 @@ def tasmota_flash_id(ctx: Context) -> int | None:
         return int(str(said[section][key]), 16)
     except (DeviceError, OSError, KeyError, TypeError, ValueError):
         return None
-
-
-def tasmota_upload_room(ctx: Context) -> int | None:
-    """The most bytes Tasmota's web page takes as an update, from the free
-    sketch space it says (Status 4, TASMOTA_FREE) less its spare sector
-    (esp8266_tasmota.upload_room's, from the app's size); None where it
-    says none."""
-    section, key = TASMOTA_FREE
-    try:
-        free = int(ctx.device.command("Status 4")[section][key])
-    except (DeviceError, OSError, KeyError, TypeError, ValueError):
-        return None
-    return free * 1024 - esp8266_tasmota.UPLOAD_GAP
 
 
 def chip_of(info: dict[str, str]) -> tuple[int, int]:
@@ -392,53 +375,45 @@ def reached(ctx: Context) -> dict[str, Any]:
 # is noticed before one that does not fit (tests/repo/test_firmware_pins.py).
 INSTALLER_ROOM_MARGIN = 0x4000
 # Where to read on when the pinned Tasmota leaves the installer too little room.
-ROOM_DOCS = "docs/espressif-research.md, 'Room for an upload to Tasmota (ESP8266)'"
+ROOM_DOCS = "docs/espressif-research.md, 'Room for an update of Tasmota (ESP8266)'"
 
 
 def installer_room_refusal(app_size: int, upload: int) -> str | None:
     """Why a Tasmota whose image is `app_size` bytes leaves too little room
-    for the installer's `upload` (installer_upload_size) to its web page
-    (esp8266_tasmota.upload_room), or None where it fits: the guard on the
+    for the installer's `upload` (installer_upload_size) as its own update
+    (esp8266_tasmota.upgrade_room), or None where it fits: the guard on the
     Tasmota and the installer this project pins, each held to the other."""
-    room = esp8266_tasmota.upload_room(app_size)
+    room = esp8266_tasmota.upgrade_room(app_size)
     if upload <= room:
         return None
-    return (f"Tasmota's {app_size:,}-byte build leaves {room:,} bytes for an upload to its web page, "
+    return (f"Tasmota's {app_size:,}-byte build leaves {room:,} bytes for an update of its own, "
             f"{upload - room:,} short of the installer's {upload:,} that L2 sends it: see {ROOM_DOCS}: gzip the "
             "installer at L2, or keep the previous Tasmota or installer")
 
 
-# Said where Tasmota refused the last send, after a restart, "Not enough
-# space": too little room to stage the installer, 307,200 bytes - a build
-# over 716,800 bytes, larger than the official 16.0.0 this tool installs,
-# which leaves 356,352 (esp8266_tasmota.upload_room). The room is read from
-# Tasmota (tasmota_upload_room); where it is enough, the words are not the
-# room's, and nothing more is said. The way out is Tasmota's own update from
-# the official build's URL: unlike an upload, it falls back to Tasmota
-# minimal by itself where the build is too big, then takes the official
-# build, which leaves the installer room. Seen in the emulator from
+# Said where Tasmota has too little room to stage the installer, 307,200
+# bytes: a build over 720,896 bytes, larger than the official 16.0.0 this
+# tool installs, which leaves 360,448 (esp8266_tasmota.upgrade_room). The way
+# out is Tasmota's own update from the official build's URL: it falls back to
+# Tasmota minimal by itself where the build is too big, then takes the
+# official build, which leaves the installer room. Seen in the emulator from
 # tasmota-sensors; plain HTTP, as ESP8266 Tasmota fetches no https URL
 # (ROOM_DOCS). It cannot help a build leaving less room than minimal's
-# 263,670 bytes, over about 761,000 bytes: no official 1 MB build is. The
-# last send's words alone: the words are also those of an upload error
-# latched by one cut part way, which lives in RAM, so the restart before the
-# last send clears it, and an earlier send's, before that restart, says
-# nothing of the room.
+# 263,670 bytes, over about 761,000 bytes: no official 1 MB build is.
 OFFICIAL_OTA_URL = "http://ota.tasmota.com/tasmota/release/tasmota.bin.gz"
 
 
 def no_room(room: int | None, needed: int) -> str:
-    """What is added to L2's stop where Tasmota said "Not enough space" on
-    the last send: the room it has for an update (tasmota_upload_room, None
-    where it said none) and the `needed` bytes of the installer, then what
-    to do; nothing where the room is enough."""
+    """What is added to L2's stop where Tasmota has no room for the installer:
+    the room it says it has for an update (own_update.room, None where it
+    says none) and the `needed` bytes of the installer, then what to do;
+    nothing where the room is enough."""
     if room is not None and room >= needed:
         return ""
     if room is None:
         why = "Its build likely leaves too little room for the installer"
     else:
-        why = (f"Its build leaves {room:,} bytes for an update through its upload page; the installer "
-               f"needs {needed:,}")
+        why = f"Its build leaves {room:,} bytes for an update; the installer needs {needed:,}"
     return (f". {why}. On Tasmota's Firmware Upgrade page, under Use web server, set OTA Url to "
             f"{OFFICIAL_OTA_URL} and press Start upgrade: Tasmota takes its minimal build first if it must, then "
             "the official one. Then run this again")
@@ -446,22 +421,25 @@ def no_room(room: int | None, needed: int) -> str:
 
 @said_cut_off(failed=helper_steps.DID_NOT_ANSWER)   # once it is there: only its record is written
 def step_helper_from_tasmota(ctx: Context) -> dict[str, Any]:
-    """L2 - the installer uploaded to Tasmota's own update page, behind
-    Tasmota's eboot (installer_image), once the backup is held to the device
-    (checked_before_sending): eboot copies it over Tasmota and starts it.
-    Refused, or cut with Tasmota answering still, Tasmota is restarted
-    (tasmota.taker) and sent it again; not taken, sent it again; cut and
-    answering as neither, restarted - switched off and on by the person
-    where it does not answer - and looked for again (resend.until_taken),
-    then, as after a send taken, reached as it answers (reached), as the
-    Espressif route's L2 sends it; it runs as before till it takes one.
-    Every send, the first too, waits until Tasmota's quick-power-cycle erase
-    has passed (tasmota.until_update_safe): a Tasmota just switched on, or
-    back from a power cut, answers some 4 s after it starts, before the
-    erase - and after the restart a weak signal can bring first, as the
-    Espressif route's L2 reads it (espressif_tasmota.signal_leaving). The
-    device found on the installer already (done again) is carried on."""
+    """L2 - the installer, behind Tasmota's eboot (installer_image), given to
+    Tasmota as its own update, fetched from this computer and checked by
+    Tasmota against the MD5 it is given (own_update.sent), once the backup
+    is held to the device (checked_before_sending): eboot copies it over
+    Tasmota and starts it. Refused, cut or not taken, Tasmota runs as before
+    and is sent it again (resend.until_taken); taken, it is reached as it
+    answers (reached), as the Espressif route's L2 does. Every send, the
+    first too, waits until Tasmota's quick-power-cycle erase has passed: a
+    Tasmota just switched on, or back from a power cut, answers some 4 s
+    after it starts, before the erase - and after the restart a weak signal
+    can bring first, as the Espressif route's L2 reads it
+    (espressif_tasmota.signal_leaving). The device found on the installer
+    already (done again) is carried on.
+
+    Unlike the Espressif route's L2, which uploads it to Tasmota's safeboot:
+    that checks the image's own SHA-256 before it starts it, and Tasmota on
+    an ESP8266 checks nothing of an upload."""
     if installer_running(ctx) is not None:
+        own_update.forget_url(ctx)
         output.say("The device runs the installer already.")
         return {"already": True}
     signal = espressif_tasmota.signal_leaving(ctx, lambda: installer_size(ctx))
@@ -469,19 +447,10 @@ def step_helper_from_tasmota(ctx: Context) -> dict[str, Any]:
     handover.consent_to_leave(ctx, "Tasmota")
     image = installer_image(ctx, tasmota.official("app")[:SECTOR])   # PINNED_EBOOT
     output.event("phase", phase="installer-upload")
-
-    def send() -> None:
-        # Until arendst/Tasmota#25369 is in the pinned tasmota: tools/repo/upstream_integration/tasmota_25369_power_cycle_erase.py
-        tasmota.until_update_safe(ctx)
-        output.say("    Uploading the installer to Tasmota, as its own update...")
-        ctx.device.upload_image(HELPER_FILE, image, timeout=resend.ANSWER_WITHIN)
-
-    def advice(reason: str) -> str:
-        return no_room(tasmota_upload_room(ctx), len(image)) if "space" in reason.lower() else ""
-
-    found, sends = resend.until_taken(tasmota.taker(ctx, "Tasmota", "the installer", resend.RUNS_AS_BEFORE), send,
-                                      lambda: answered(ctx, tasmota.tasmota_at), last_refused=advice,
-                                      otherwise=lambda: reached(ctx))
+    found, sends = own_update.sent(ctx, "L2", own_update.taker(ctx, "Tasmota", "the installer", resend.RUNS_AS_BEFORE),
+                                   HELPER_FILE, image, lambda: answered(ctx, tasmota.tasmota_at),
+                                   otherwise=lambda: reached(ctx), no_room=lambda room: no_room(room, len(image)))
+    own_update.forget_url(ctx)
     return {**found, "sends": sends, "signal_dbm": signal}
 
 
@@ -496,7 +465,7 @@ def step_helper_from_esphome(ctx: Context) -> dict[str, Any]:
     not taken, it is sent again within the run, as the Espressif route's X3
     sends it (resend.to_esphome): ESPHome stages an update above the app it
     runs and sets eboot's copy only for a whole one, so it runs on as it was.
-    No wait for an erase as Tasmota's (tasmota.until_update_safe): this
+    No wait for an erase as Tasmota's (own_update.until_update_safe): this
     project's ESPHome keeps its settings at 0xFB000, past where an update is
     staged (devices/sonoff-s20/research.md). The device found on the
     installer already is carried on."""

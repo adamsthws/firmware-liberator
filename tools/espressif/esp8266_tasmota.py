@@ -2,10 +2,10 @@
 must respect: option A's lite to full, and the way back through Tasmota's own
 update.
 
-Tasmota's update stages the new image in the flash between the app it runs
-and its settings - `Upgrade` from the settings down, an upload to its web
-page from the app's end up (upload_room) - and the sector its
-quick-power-cycle counter uses is inside that area: Tasmota's own flash map (tasmota_support/settings.ino,
+Tasmota's update from a URL (`Upgrade`) stages the new image in the flash
+between the app it runs and its settings, from the settings down
+(upgrade_span), and the sector its quick-power-cycle counter uses is always
+inside that: Tasmota's own flash map (tasmota_support/settings.ino,
 "Next 32k is overwritten by OTA") puts it at SETTINGS_LOCATION - CFG_ROTATES,
 0xF3000 on 1 MB. A boot it counts writes there as it starts, and at
 POWER_CYCLE_TIME seconds of uptime UpdateQuickPowerCycle(false) erases the
@@ -54,33 +54,32 @@ def update_wait(uptimesec: float) -> float:
     return max(0.0, UPDATE_EARLIEST_UPTIMESEC - uptimesec)
 
 
-# Tasmota's web upload on a 1 MB ESP8266, which L2 sends the installer and W2
-# the full build through: Update.begin((getFreeSketchSpace() - 0x1000) &
-# ~0xFFF) (tasmota/tasmota_xdrv_driver/xdrv_01_9_webserver.ino line 3681 in
-# 16.0.0), so Arduino's Updater (core 2.7.4's Updater.cpp lines 120-143,
-# Esp.cpp line 616) stages it from a sector past the running app's end,
-# rounded up to a sector (UPLOAD_ROUND), up to _FS_start (UPLOAD_END), and
-# refuses an upload longer than that ("Not enough space"). The 1 MB link
-# has no file system: _FS_start is its settings' sector. `Upgrade` stages
-# top-down instead, ending at UPLOAD_END. docs/espressif-research.md, "Room
-# for an upload to Tasmota (ESP8266)".
-UPLOAD_END = 0xFB000
-UPLOAD_GAP = 0x1000
-UPLOAD_ROUND = 0x1000
+# Tasmota's update from a URL on a 1 MB ESP8266, which L2 sends the installer
+# and W2 the full build through: Arduino's Updater (core 2.7.4's Updater.cpp
+# lines 120-143) stages an image of the size the server gives so that it
+# ends at _FS_start, and refuses one that would start before the running
+# app's end, each rounded up to a sector; ESP8266HTTPUpdate refuses one longer
+# than the free sketch space first (Esp.cpp line 616), the same room. The 1 MB
+# link has no file system: _FS_start is its settings' sector. An upload to its
+# web page is staged from the app's end up instead, and refused a sector
+# sooner. docs/espressif-research.md, "Room for an update of Tasmota (ESP8266)".
+UPGRADE_END = 0xFB000
+UPGRADE_ROUND = 0x1000
 
 
-def upload_span(app_size: int, upload_size: int) -> tuple[int, int]:
-    """Where an upload of `upload_size` bytes to the web page of a Tasmota
-    whose image (eboot's sector, then the app) is `app_size` bytes is
-    staged, (start, end): from UPLOAD_GAP past the app's end, rounded up to
-    UPLOAD_ROUND, over the sectors it takes. Tasmota refuses it where `end`
-    is past UPLOAD_END (upload_room)."""
-    start = -(-app_size // UPLOAD_ROUND) * UPLOAD_ROUND + UPLOAD_GAP
-    return start, start + -(-upload_size // UPLOAD_ROUND) * UPLOAD_ROUND
+def rounded(size: int) -> int:
+    return -(-size // UPGRADE_ROUND) * UPGRADE_ROUND
 
 
-def upload_room(app_size: int) -> int:
-    """The most bytes an upload to the web page of a Tasmota whose image
-    (eboot's sector, then the app) is `app_size` bytes may be, staged where
-    upload_span says: negative where the app leaves none."""
-    return UPLOAD_END - upload_span(app_size, 0)[0]
+def upgrade_span(size: int) -> tuple[int, int]:
+    """Where an update of `size` bytes that Tasmota fetches from a URL is
+    staged, (start, end): the sectors it takes, up to UPGRADE_END, whatever
+    the size of the app that runs."""
+    return UPGRADE_END - rounded(size), UPGRADE_END
+
+
+def upgrade_room(app_size: int) -> int:
+    """The most bytes such an update may be on a Tasmota whose image (eboot's
+    sector, then the app) is `app_size` bytes, none of it staged over the app
+    that runs: negative where the app leaves none."""
+    return UPGRADE_END - rounded(app_size)

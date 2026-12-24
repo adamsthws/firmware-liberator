@@ -68,7 +68,7 @@ room for lite's own update to stage it in front of its settings, and room
 above the full build for the pinned installer's upload on the way back to
 Sonoff's firmware; `esp8266 bridge` refuses, the other way round, an
 installer whose upload no longer fits above the pinned Tasmota
-([why](espressif-research.md#room-for-an-upload-to-tasmota-esp8266)). Where
+([why](espressif-research.md#room-for-an-update-of-tasmota-esp8266)). Where
 the full build ends against the installer's high link is each run's check,
 as the link is the installer build's.
 

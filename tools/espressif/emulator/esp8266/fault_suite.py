@@ -292,9 +292,7 @@ class Part:
     own, then armed and landed by its step), the brick window it is in, and
     which of its cuts a routine run has (`quick`). `optional`: a write that
     may not come (the helper writes only what is not right yet, and pins
-    its link only where the parameters do not say so already). `at`: where
-    in its span its cut is, where not its middle - the part of a restore
-    the run is sure to write, as the rest may be right already."""
+    its link only where the parameters do not say so already)."""
     name: str
     cls: str
     span: tuple[int, int]
@@ -303,16 +301,10 @@ class Part:
     window: str | None = None
     quick: tuple[str, ...] = ()
     optional: bool = False
-    at: tuple[int, int] | None = None
 
 
 def padded(size: int) -> int:
     return -(-size // SECTOR) * SECTOR
-
-
-def middle(start: int, end: int) -> int:
-    """One sector of a span, its middle one: where a cut of a multi-sector part is."""
-    return start + (end - start) // SECTOR // 2 * SECTOR
 
 
 def stand_in(size: int) -> bytes:
@@ -485,7 +477,7 @@ def sequences() -> dict[str, tuple[str, list[Part]]]:
     images and their sizes (images.published, firmware.json's official
     Tasmota, espressif_images.published_image), the test flash's layout
     (images.LAYOUTS) and the staged uploads' spans
-    (esp8266_tasmota.upload_span, esphome.update_span): no address typed
+    (esp8266_tasmota.upgrade_span, esphome.update_span): no address typed
     here. What the routes write besides their plans - Sonoff's updater,
     the helper's pins, the run's record, the staged uploads and eboot's
     copies - was seen in the flash journals of fault-free runs, which the
@@ -527,9 +519,8 @@ def sequences() -> dict[str, tuple[str, list[Part]]]:
     def restore(stock: int, keep: tuple[int, int], written: tuple[int, int] | None = None) -> list[Part]:
         """The backup back over everything but `keep` (sonoff.restore_plan): its
         ranges each a write, one cut half way: the first, or where `written`
-        is given, the one holding it - what the run surely writes again, the
-        rest maybe right already (the helper writes only what is not) - cut
-        half way through `written`."""
+        is given, the one holding it: what the run surely writes again, the
+        rest maybe right already (the helper writes only what is not)."""
         parts = plan_parts(sonoff.restore_plan(bytes(backup), keep, stock, "", LAYOUT),
                            {"erase": ("erased",), "sonoff_head": ("erased", "during")},
                            {"sonoff_head": ("erased", "during")},
@@ -539,7 +530,7 @@ def sequences() -> dict[str, tuple[str, list[Part]]]:
                            optional=("backup", "erase"))
         cut = next(index for index, part in enumerate(parts) if part.name == "sonoff-backup"
                    and (written is None or part.span[0] <= written[0] and written[1] <= part.span[1]))
-        parts[cut] = dataclasses.replace(parts[cut], kinds=("during",), optional=False, at=written)
+        parts[cut] = dataclasses.replace(parts[cut], kinds=("during",), optional=False)
         return parts
 
     return {
@@ -569,14 +560,14 @@ def sequences() -> dict[str, tuple[str, list[Part]]]:
         "user2-from-user1": ("W1", [*link_parts("user2", user2, user2_end, pin=True),
                                     *start_parts("user2", parameters=False)]),
         # W2: lite stages the full build, compressed, which eboot copies in from 0x0.
-        "lite-stage": ("W2", [staged(esp8266_tasmota.upload_span(pins["lite"]["size"], pins["update"]["size"])),
+        "lite-stage": ("W2", [staged(esp8266_tasmota.upgrade_span(pins["update"]["size"])),
                               *eboot_copy(0, padded(pins["app"]["size"]))]),
         # I1: ESPHome from the high link, or from user2.
         "esphome-from-high": ("I1", i1(high.at)),
         "esphome-from-user2": ("I1", i1(LAYOUT.user2)),
         # L2: Tasmota stages the installer, which eboot copies in from 0x0;
         # X3: ESPHome stages it compressed, eboot copying it in from its app's sector.
-        "tasmota-stage": ("L2", [staged(esp8266_tasmota.upload_span(pins["app"]["size"], len(upload))),
+        "tasmota-stage": ("L2", [staged(esp8266_tasmota.upgrade_span(len(upload))),
                                  *eboot_copy(0, padded(len(upload)))]),
         "esphome-stage": ("X3", [staged(esphome.update_span(len(gzip.compress(upload, 9)))),
                                  *eboot_copy(SECTOR, padded(len(upload)))]),
@@ -843,23 +834,32 @@ def flash_now(instance) -> bytes:
         return b""
 
 
-def cut_address(part: Part, kind: str, flash_bytes: bytes) -> int | None:
+def change_of(kind: str) -> str:
+    """The flash change a cut of `kind` (KINDS) comes at, as bekensim's cut-at and its journal name it."""
+    return "erase" if kind == "erased" else "program"
+
+
+def cut_address(part: Part, kind: str, flash_bytes: bytes, written: list[tuple[str, int, int]]) -> int | None:
     """Where a cut of `kind` at `part` is: a part's first byte for an erase,
-    and for `last` (its first bytes, written last); else half way into its
-    middle sector, or its first byte where the part is one short program
-    (the SDK's flag word). The run's record is in the place not holding the
-    latest as its step begins, read off `flash_bytes`; a parameter copy is
-    None here, chosen as the cut is armed, at its first byte (cut_of)."""
-    start, end = part.at or part.span
+    and for `last` (its first bytes, written last); else half way into the
+    middle one of the sectors its route's fault-free run programs in it, by
+    its changes then (`written`, of followed): never its span's, as the
+    installer leaves a sector already right, which what ran before decides.
+    Or its first byte where the part is one short program (the SDK's flag
+    word). The run's record is in the place not holding the latest as its
+    step begins, read off `flash_bytes`; a parameter copy is None here,
+    chosen as the cut is armed, at its first byte (cut_of)."""
+    start = part.span[0]
     if part.cls == "parameters":
         return None
     if part.cls == "record" and len(flash_bytes) == LAYOUT.size:
         latest = run_record.latest(flash_bytes[images.RECORD_AT:images.RECORD_AT + run_record.SIZE])
         start = images.RECORD_AT + (0 if latest is None else (latest[0] + 1) % run_record.PLACES * SECTOR)
-        end = start + SECTOR
+        written = []
     if kind in ("erased", "last") or part.cls == "flag" and part.event is None:
         return start
-    return middle(start, end) + SECTOR // 2
+    sectors = sorted({address - address % SECTOR for change, address, _ in written if change == "program"}) or [start]
+    return sectors[len(sectors) // 2] + SECTOR // 2
 
 
 def n_of(sequence: str, part: Part, address: int | None) -> int:
@@ -885,11 +885,14 @@ def cut_of(instance, sc: dict) -> dict | None:
     address (cut_address), the one n_of counts from its mark
     (scenario_point), landed by its part's event, or its step's. A
     parameter copy is chosen as the cut is armed, as the device has its
-    flag then (fault_points.chosen_cut): the one it does not name."""
+    flag then (fault_points.chosen_cut): the one it does not name. None
+    where its route's kept journal has no write of its part."""
     sequence, part = part_of(sc)
-    kind = sc["at"]
-    change = "erase" if kind == "erased" else "program"
-    address = cut_address(part, kind, flash_now(instance))
+    kind, change = sc["at"], change_of(sc["at"])
+    written = followed(sc["route"], kept_journal(sc["route"]))[1].get((sequence, part))
+    if not written:
+        return None
+    address = cut_address(part, kind, flash_now(instance), written)
     found = {"event": part.event, "keep_off": KEEP_OFF}
     if address is None:
         # At the copy's first byte, either kind: every write of it covers that.
@@ -1166,6 +1169,11 @@ def changes(journal: str) -> list[tuple[int, str, int, int]]:
 
 
 def walk(route: str, journal: str) -> list[str]:
+    """What is wrong of the write table by the journal of a fault-free run of `route` (followed)."""
+    return followed(route, journal)[0]
+
+
+def followed(route: str, journal: str) -> tuple[list[str], dict[tuple[str, Part], list[tuple[str, int, int]]]]:
     """What is wrong of the write table (route_parts) by the journal of a
     fault-free run of `route`: each change must be of the part being
     written, or of the next in the table's order (past those that may not
@@ -1173,13 +1181,16 @@ def walk(route: str, journal: str) -> list[str]:
     written has erased already, as a part written again is another write -
     or of what the firmware the device runs then writes of its own
     (OWN_WRITES); and every part that is not optional must have been
-    written, and every part cut on this route (writes(), CUT_ON) too. The first change that is none of these is named, with where
-    the walk was: the table is stale there. Empty where it holds."""
+    written, and every part cut on this route (writes(), CUT_ON) too, by a
+    change of each cut's kind where that cut is (cut_address). The first
+    change that is none of these is named, with where the walk was: the
+    table is stale there. Empty where it holds. And each part's changes
+    (erase or program, where, how long), by its sequence and itself."""
     expected = route_parts(route)
     source, target = route.split(">")
     own = [span for firmware in ("installer", FIRMWARE_OF.get(source, source), target)
            for span in OWN_WRITES.get(firmware, ())]
-    at, seen, erased, problems = -1, set(), set(), []
+    at, written, erased, problems = -1, {}, set(), []
 
     def covers(index: int, address: int, length: int) -> bool:
         start, end = expected[index][2].span
@@ -1198,7 +1209,6 @@ def walk(route: str, journal: str) -> list[str]:
         ahead = next_covering(address, length) if at < 0 or again or not covers(at, address, length) else None
         if ahead is not None:
             at, erased = ahead, set()
-            seen.add(at)
         elif at < 0 or not covers(at, address, length):
             if any(start <= address < end for start, end in own):
                 continue
@@ -1214,17 +1224,30 @@ def walk(route: str, journal: str) -> list[str]:
             problems.append(f"change #{number}, {change} at 0x{address:06x} ({length} bytes), {where}: "
                             "a write the table does not list")
             break
+        written.setdefault(expected[at][1:], []).append((change, address, length))
         if change == "erase":
             erased.add(address)
-    cut_here = {(write["sequence"], write["part"]) for write in writes() if write["route"] == route}
-    for index, (step, key, part) in enumerate(expected):
-        if index not in seen and not part.optional and not problems:
-            problems.append(f"{step} {part.name} (0x{part.span[0]:06x}-0x{part.span[1]:06x}) never written: "
-                            "the table lists a write the run does not make")
-        elif index not in seen and part.kinds and (key, part.name) in cut_here and not problems:
-            problems.append(f"{step} {part.name} (0x{part.span[0]:06x}-0x{part.span[1]:06x}) never written, "
-                            "though its cut is on this route: its cut would never come (CUT_ON)")
-    return problems
+    cuts: dict[tuple[str, str], list[str]] = {}
+    for write in writes():
+        if write["route"] == route:
+            cuts.setdefault((write["sequence"], write["part"]), []).append(write["at"])
+    for step, key, part in expected if not problems else ():
+        found, kinds = written.get((key, part), []), cuts.get((key, part.name), []) if part.kinds else []
+        what = f"{step} {part.name} (0x{part.span[0]:06x}-0x{part.span[1]:06x})"
+        if not found and not part.optional:
+            problems.append(f"{what} never written: the table lists a write the run does not make")
+        elif not found and kinds:
+            problems.append(f"{what} never written, though its cut is on this route: its cut would never come (CUT_ON)")
+        elif part.cls != "record":   # in the place its step finds free, known only then
+            for kind in kinds:
+                cut = cut_address(part, kind, b"", found)
+                if cut is not None and not any(change == change_of(kind) and address <= cut < address + length
+                                               for change, address, length in found):
+                    problems.append(f"{what} written without the {change_of(kind)} at 0x{cut:06x} its cut @{kind} "
+                                    "waits for: its cut would never come")
+        if problems:
+            break
+    return problems, written
 
 
 def journal_of(route: str) -> Path:
@@ -1232,12 +1255,19 @@ def journal_of(route: str) -> Path:
     return OUT / "journals" / f"{route.replace('>', '-')}.journal"
 
 
-def walk_problem(route: str) -> str | None:
-    """Why `route`'s kept journal (journal_of, where saved_starts.at says:
-    a copy being checked where it is) does not hold the write table now, else None."""
+def kept_journal(route: str) -> str:
+    """`route`'s kept journal (journal_of, where saved_starts.at says: a copy
+    being checked where it is), empty where there is none."""
     try:
-        text = saved_starts.at(journal_of(route)).read_text(encoding="utf-8")
+        return saved_starts.at(journal_of(route)).read_text(encoding="utf-8")
     except OSError:
+        return ""
+
+
+def walk_problem(route: str) -> str | None:
+    """Why `route`'s kept journal (kept_journal) does not hold the write table now, else None."""
+    text = kept_journal(route)
+    if not text:
         return f"no fault-free journal of {route} kept: prep runs one"
     problems = walk(route, text)
     return f"{route}'s write table is stale: {problems[0]}" if problems else None

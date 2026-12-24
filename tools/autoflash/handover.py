@@ -25,8 +25,9 @@ class UpdateFailed(Abort):
 
 
 class UpdateRefused(UpdateFailed):
-    """ESPHome refused an update sent to it (esphome_ota.Refused), `reason`
-    its words. It drops the update, and runs on as it was."""
+    """An update the device's firmware refused, `reason` why: ESPHome in its
+    words (esphome_ota.Refused), an ESP8266's Tasmota by asking for it again
+    (own_update.py). It drops the update, and runs on as it was."""
     failure = "not-taken"
 
 
@@ -35,9 +36,14 @@ class UpdateNotSent(UpdateFailed):
     update service busy still after the wait for it): nothing taken."""
 
 
+class UpdateNotWhole(UpdateFailed):
+    """An update the device is known not to have whole: cut part way, where
+    its firmware switches only to one it has all of and has checked."""
+
+
 class UpdateCut(UpdateFailed):
-    """An update to ESPHome whose answer never came: cut part way, or taken
-    as its end was lost."""
+    """An update whose answer never came: cut part way, or taken as its end
+    was lost."""
 
 
 def consent_to_leave(ctx: Context, what: str) -> None:

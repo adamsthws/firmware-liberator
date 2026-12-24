@@ -38,18 +38,17 @@ local eWeLink stub, the tool run unattended:
 - **W1 to F4, on the boot.bin the probe was not run on (option A)**: from
   user2 the installer writes `tasmota-lite.bin` the same way. Lite starts on
   the settings, joins the Wi-Fi, and once its uptime passes
-  `UPDATE_EARLIEST_UPTIMESEC` (the run waited 21 s) takes `tasmota.bin.gz`
-  through its upload page: `UPL: Successful 469152 bytes`, eboot's copy
-  (`@cp:0`), and the full build starts, its settings kept. Then as above; the
-  report says `via-lite`, `option-a`, and the room as above. Lite refusing its update -
-  as Tasmota refuses an upload after one cut part way, "Not enough space" or
-  "Upload aborted" (docs/espressif-research.md, inferred from the source, not
-  seen here) - is restarted and, once its quick-power-cycle erase has passed,
-  sent it again, up to three times in all, as the way back's L2 is (below):
-  the update is staged above lite, in the free space past its end (`0x88000`
-  to `0xFA8A0`, docs/espressif-research.md), the restart changes neither
-  that nor lite's `SetOption65 1`, and eboot's copy is set only for a whole
-  image, so lite starts again as it was.
+  `UPDATE_EARLIEST_UPTIMESEC` (the run waited 21 s) fetches `tasmota.bin.gz`
+  from this computer as its own update, checked against the MD5 it is given
+  ([what Tasmota checks](../../docs/espressif-research.md#what-tasmota-checks-of-an-update-esp8266)),
+  eboot copies it (`@cp:0`), and the full build starts, its settings kept.
+  Then as above; the report says `via-lite`, `option-a`, and the room as above. Lite
+  refusing it, or cut off part way, is restarted and, once its
+  quick-power-cycle erase has passed, sent it again, up to three times in
+  all, as the way back's L2 is (below): the update is staged above lite, in
+  the free space past its end (`0x88000` to `0xFB000`), the restart changes
+  neither that nor lite's `SetOption65 1`, and eboot's copy is set only for a
+  whole image, so lite starts again as it was.
 - **A power cut in W1's body** (`cut-at program:0x40000` as W1 began): boot.bin
   starts the installer at its high link again (`enhance boot mode, jump to
   run bin @`, then its address), the tool run again does W1 again, sending only what was
@@ -268,8 +267,9 @@ conversion leaves the installer, test machines showed, each once:
   as they went back over eboot left nothing that starts: the one window,
   EXPECTED-BRICK.
 
-**An upload left open holds Tasmota's web server.** Stopped by Ctrl-C as
-Tasmota took the installer at L2, a run begun anew at once found nothing
+**An upload left open holds Tasmota's web server.** Seen while L2 still
+uploaded the installer to its page. Stopped by Ctrl-C as Tasmota took it, a
+run begun anew at once found nothing
 for its 45 s of looking (twice, 10 December 2026: `tasmota>sonoff:L2:cancel-new`
 BAD-NAME, the device left on Tasmota). Tasmota's serial output stopped at
 `UPL: File autoflash-installer.bin`, nothing served after. Tasmota 16.0.0's
@@ -432,7 +432,8 @@ online at the local stub, the tool run unattended:
   passing.
 - **Back from Tasmota (L2, R1, R2)**: Tasmota takes the installer - its own
   eboot sector, then the installer's `user1-e9.bin`, the Wi-Fi in the sector
-  after it - through its upload page, and eboot copies it over Tasmota; the
+  after it - as its own update from this computer, checked against the MD5
+  it is given, and eboot copies it over Tasmota; the
   installer, started by eboot at 0x1000, joins the home Wi-Fi with that
   sector. The backup's seal matches the chip id and flash id it says. As
   Sonoff's firmware was in user1, it moves to user2 (its link, the
@@ -445,32 +446,19 @@ online at the local stub, the tool run unattended:
   leftovers, in the installer's own region, which it never writes), its
   tail (0xF5000, the run's record), the parameters' other copy (the live
   one is the backup's), and Sonoff's own stores at 0x78000 and 0x7C000,
-  which it wrote again as it ran. Tasmota refusing the installer - as it
-  refuses the upload after one cut part way, saying "Not enough space"
-  (docs/espressif-research.md, inferred from the source, not seen here) - is
-  restarted and, once its quick-power-cycle erase has passed, sent it again,
-  up to three times in all: Arduino's updater stages the upload above the
-  running app and sets eboot's copy only for a whole one, so Tasmota starts
-  again as it was. Only "Not enough space" on the last send, after a
-  restart, is taken for a build with too little room for the installer.
-  Every upload to a running Tasmota waits `until_update_safe`, L2's first
-  send too: a Tasmota switched on just before the run, or back from a power
-  cut, answers some 4 s after it starts, before its quick-power-cycle erase
-  at 8 s, inside where the installer is staged.
-- **What Tasmota checks of the installer it is uploaded** (Tasmota 16.0.0,
-  core 2.7.8; the fault suite, 11 December 2026): nothing of its bytes. Its
-  upload page (`HandleUploadLoop`) checks the first byte and the flash size
-  in the header, and calls no `Update.setMD5`; eboot copies the staged
-  image without a check. A packet changed on its way, its checksum made
-  good, was taken whole (`UPL: Successful`), and the installer eboot
-  started restarted by its watchdog over and over, answering nothing. Its
-  update from a URL (`OtaUrl`, `Upgrade 1`, the core's ESP8266HTTPUpdate)
-  checks an `x-MD5` header the server sends, before eboot's copy is armed:
-  on a mismatch `Update.end` fails, nothing is copied, and Tasmota runs on
-  (read from the sources, not tried yet). Lite takes the full build so too
-  (24 December 2026, in the emulator): one packet of `tasmota.bin.gz` changed,
-  and the Tasmota eboot inflated from it had one byte of its app wrong, and
-  ran; in another run 35 bytes, and it stopped as it started, every time.
+  which it wrote again as it ran. Tasmota refusing the installer, or cut
+  off part way, is restarted and, once its quick-power-cycle erase has
+  passed, sent it again, up to three times in all: Arduino's updater stages
+  it above the running app and sets eboot's copy only for a whole one, so
+  Tasmota starts again as it was. Every update waits
+  `own_update.until_update_safe`, L2's first send too: a Tasmota switched on
+  just before the run, or back from a power cut, answers some 4 s after it
+  starts, before its quick-power-cycle erase at 8 s, inside where the
+  installer is staged.
+- **What Tasmota checks of the installer**: of an upload to its page, nothing
+  of its bytes; of an update from a URL, the MD5 its server gives, before
+  anything is copied, which is why L2 and W2 go that way
+  ([the research](../../docs/espressif-research.md#what-tasmota-checks-of-an-update-esp8266)).
 - **Sonoff's SDK parameters** (B2's flash journal in the emulator): the
   updater's SDK writes its copy as one program of 1180 bytes from the
   copy's first byte, not the whole sector, then the flag's.

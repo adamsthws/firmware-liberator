@@ -713,6 +713,12 @@ publishes it, pinned by its hash, and checked as the file eWeLink offers is.
 On either, the tool signs in to your eWeLink account for this if the run has
 not yet.
 
+On an ESP8266 device, such as the Sonoff S20, Tasmota fetches the installer
+from your computer on the way back, so the device has to reach your computer. If
+your computer's firewall is on, the tool first adds a temporary rule for the
+device. Where the device cannot reach your computer, the run stops, with Tasmota
+as it was.
+
 On an Espressif device, Sonoff's firmware is offered either way. Once you
 choose it, and before anything is written, the tool finds where the identity
 will come from. On Tasmota it reads the one the device keeps, or else signs in to your eWeLink

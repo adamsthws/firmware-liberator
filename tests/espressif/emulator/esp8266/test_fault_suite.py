@@ -359,11 +359,12 @@ class WriteTableTests(unittest.TestCase):
 
     def test_the_staged_uploads_lie_where_the_emulator_saw_them(self):
         # Seen in the flash journals of fault-free runs (December 2026): Tasmota staged the installer at
-        # 0xA4000-0xEF000, ESPHome it compressed at 0xC6000-0xFB000; cuts proved by hand at 0xE0000 (L2)
-        # and 0xF0000 (X3, and W2 from lite) land in them.
+        # 0xB0000-0xFB000, lite the full build at 0x88000-0xFB000, ESPHome the installer compressed at
+        # 0xC6000-0xFB000; cuts proved by hand at 0xE0000 (L2) and 0xF0000 (X3, and W2 from lite) land in them.
         spans = {key: next(part for part in parts if part.cls == "stage").span
                  for key, (_, parts) in suite.sequences().items() if any(part.cls == "stage" for part in parts)}
-        self.assertEqual(spans["tasmota-stage"], (0xA4000, 0xEF000))
+        self.assertEqual(spans["tasmota-stage"], (0xB0000, 0xFB000))
+        self.assertEqual(spans["lite-stage"], (0x88000, 0xFB000))
         self.assertEqual(spans["esphome-stage"], (0xC6000, 0xFB000))
         for key, proven in (("tasmota-stage", 0xE0000), ("esphome-stage", 0xF0000), ("lite-stage", 0xF0000)):
             self.assertTrue(spans[key][0] <= proven < spans[key][1], key)
@@ -421,22 +422,24 @@ class WriteTableTests(unittest.TestCase):
         self.assertEqual(named - cut, set(), "every scenario named is one of the suite's")
 
 
-def made_up_journal(route, leave_out=None, add=None):
+def made_up_journal(route, leave_out=None, add=None, right=(), length=SECTOR):
     """A journal as a fault-free run of `route` would leave it, by the table:
     each sector of each part erased and written, its first part's sector last
     where it is a commit; a part left out, or a change added after it. A
-    part that may not come is left out but where it is cut on the route."""
+    part that may not come is left out but where it is cut on the route. Of
+    a long part the first two sectors, the middle one and the last two, as
+    the walk reads any of it, less those `right` already; `length` bytes
+    programmed of each."""
     lines, number = [], 0
     cut_here = {(sc["sequence"], sc["part"]) for sc in suite.writes() if sc["route"] == route}
     for _, key, part in suite.route_parts(route):
         if part.name == leave_out or part.optional and not (part.kinds and (key, part.name) in cut_here):
             continue
-        for at in range(part.span[0], part.span[1], SECTOR):
-            for change, length in (("erase", SECTOR), ("program", 64)):
+        sectors = range(part.span[0], part.span[1], SECTOR)
+        for at in sorted({*sectors[:2], *sectors[len(sectors) // 2:][:1], *sectors[-2:]} - set(right)):
+            for change, size in (("erase", SECTOR), ("program", length)):
                 number += 1
-                lines.append(f"#{number} {change} 0x{at:06x} {length}")
-            if at - part.span[0] >= 2 * SECTOR:
-                break   # a sector or two of a long part, as the walk reads any of it
+                lines.append(f"#{number} {change} 0x{at:06x} {size}")
         if part.name == add:
             number += 1
             lines.append(f"#{number} program 0x{suite.LAYOUT.init_data:06x} 64")
@@ -488,6 +491,12 @@ class WalkTests(unittest.TestCase):
             finally:
                 suite.writes.cache_clear()
         self.assertTrue(found and "its cut is on this route" in found[0], found)
+
+    def test_a_cut_whose_moment_its_part_never_comes_to_is_named(self):
+        # Each part written, but no more of a sector than its first bytes: no cut half way into one comes.
+        found = suite.walk("tasmota>sonoff", made_up_journal("tasmota>sonoff", length=64))
+        self.assertEqual(len(found), 1, found)
+        self.assertRegex(found[0], r"^L2 stage .* without the program at 0x[0-9a-f]{6} its cut @during waits for")
 
     def test_a_sector_written_twice_by_two_parts_is_two_writes(self):
         # The SDK's flag at B2, then the installer's pin of it: one sector, two parts.
@@ -543,9 +552,12 @@ class Device:
 
 class CutTests(unittest.TestCase):
 
-    def cut(self, i, flash=b""):
+    def cut(self, i, flash=b"", right=(), journal=True):
         sc = next(sc for sc in suite.scenarios() if sc["id"] == i)
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(suite, "OUT", Path(tmp)):
+            suite.journal_of("x>y").parent.mkdir(parents=True)
+            if journal:
+                suite.journal_of(sc["route"]).write_text(made_up_journal(sc["route"], right=right), encoding="utf-8")
             if flash:
                 Path(tmp, "flash.bin").write_bytes(flash)
             return sc, suite.cut_of(Device(tmp), sc)
@@ -554,12 +566,36 @@ class CutTests(unittest.TestCase):
         # From user1 into user2, the range below Sonoff's app is the backup's
         # already (seen: a cut there never came): the high link the stopped
         # run wrote is cut instead, though every range is a `sonoff-backup`.
-        sc, cut = self.cut("stopped2-user1>sonoff:R1sonoff-backup@during:deviceoff-5")
         high = suite.build().links[images.HIGH]
+        sc, cut = self.cut("stopped2-user1>sonoff:R1sonoff-backup@during:deviceoff-5",
+                           right=range(suite.LAYOUT.user2 + SECTOR, high.at, SECTOR))
         address = int(cut["cut"].split(":")[1], 16)
         self.assertTrue(high.at <= address < suite.build().links_end, hex(address))
         _, part = suite.part_of(sc)
         self.assertEqual((part.kinds, part.optional), (("during",), False))
+
+    def test_every_write_cut_names_a_change_in_its_part(self):
+        for listed in writes_of():
+            with self.subTest(listed["id"]):
+                sc, cut = self.cut(listed["id"])
+                change, address, _ = cut["cut"].split(":")
+                self.assertEqual(change, "erase" if sc["at"] == "erased" else "program")
+                if "choose" not in cut:
+                    start, end = suite.part_of(sc)[1].span
+                    self.assertTrue(start <= int(address, 16) < end, cut)
+
+    def test_a_long_write_is_cut_in_a_sector_its_run_writes(self):
+        # tasmota>sonoff's R1 leaves the middle of the user2 link as it is: B2 put the installer there, and
+        # Tasmota's own update is staged above it (seen: the cut at the span's middle never came).
+        i = "tasmota>sonoff:R1user2-user2@during:deviceoff-5"
+        sc, cut = self.cut(i)
+        start, end = suite.part_of(sc)[1].span
+        middle = start + (end - start) // SECTOR // 2 * SECTOR
+        self.assertEqual(cut["cut"], f"program:0x{middle + SECTOR // 2:06x}:1")
+        _, cut = self.cut(i, right=(middle,))
+        self.assertIn(int(cut["cut"].split(":")[1], 16) - SECTOR // 2,
+                      (start, start + SECTOR, end - 2 * SECTOR, end - SECTOR))
+        self.assertIsNone(self.cut(i, journal=False)[1], "with no journal kept, no write to cut is known")
 
     def test_a_write_with_an_event_is_cut_at_its_first_change_after_it(self):
         sc, cut = self.cut("sonoff>tasmota:L1high-high_head@erased:deviceoff-5")

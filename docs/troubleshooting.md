@@ -54,8 +54,8 @@ administrator is not needed: the tool asks for administrator rights itself,
 only for its firewall rule.
 
 **"the installer was not delivered" ("Device did not connect")**, or on a
-Beken device **"the device fetched 0 of ... bytes: it never reached this
-computer"**
+Beken or ESP8266 device **"the device fetched 0 of ... bytes: ... never
+reached this computer"**
 
 Sonoff's firmware took the update and tried to fetch the installer (on a Beken
 device, the firmware itself) from your computer, but none of its connections

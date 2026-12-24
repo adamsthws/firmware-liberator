@@ -16,8 +16,9 @@ is and how big the full build is (route_for):
 - **via-lite** (option A): anywhere else - a boot.bin the probe was not run
   on, which left the installer in its user slot, or a full build grown past
   the high link - tasmota-lite.bin, which ends below user2, is written
-  instead; lite then takes the full build, compressed, as its own update,
-  once its quick-power-cycle erase has passed (esp8266_tasmota.update_wait).
+  instead; lite then takes the full build, compressed, as its own update
+  from this computer, checked against its MD5 (own_update.py), once its
+  quick-power-cycle erase has passed (esp8266_tasmota.update_wait).
   The installer in user1 (a device Sonoff's own update left running from
   user2, or a probe boot.bin fell back from) is in lite's way: it moves to
   user2 first, in the normal mode every boot.bin reads, over Sonoff's
@@ -42,17 +43,17 @@ from __future__ import annotations
 import time
 from typing import Any, Callable, TYPE_CHECKING
 
-from tools.autoflash import (device as tasmota_device, errors, helper_protocol, join, names, output, plans, prompts,
+from tools.autoflash import (device as tasmota_device, helper_protocol, join, names, output, plans, prompts,
                              setup_network, tasmota_settings)
 from tools.autoflash.errors import Abort, StoppedPartWay
 from tools.autoflash.helper_protocol import Helper
 from tools.autoflash.routes import helper_steps, resend
-from tools.autoflash.routes.esp8266 import helper, identity, images
+from tools.autoflash.routes.esp8266 import helper, identity, images, own_update
 from tools.autoflash.routes.espressif import helper as espressif_helper, tasmota as espressif_tasmota
 from tools.autoflash.routes.esp8266.helper import reach
 from tools.autoflash.routes.helper_steps import facts, found_running, said_cut_off
 from tools.autoflash.runs import ROOT
-from tools.espressif import chips, esp8266_boot, esp8266_identity, esp8266_seal, esp8266_tasmota, tasmota_release
+from tools.espressif import chips, esp8266_boot, esp8266_identity, esp8266_seal, tasmota_release
 from tools.espressif.sonoff_identity import Identity, IdentityError
 
 if TYPE_CHECKING:
@@ -321,119 +322,24 @@ def running(ctx: Context, builds: tuple[str, ...], what: str) -> Callable[[str |
     return runs
 
 
-# Until arendst/Tasmota#25369 is in the pinned tasmota: tools/repo/upstream_integration/tasmota_25369_power_cycle_erase.py
-# How long until_update_safe waits at most: Tasmota, answering, says an
-# uptime past the erase within UPDATE_EARLIEST_UPTIMESEC of the first ask;
-# one that says none, or starts again and again, would be waited for forever.
-SAFE_WITHIN = 4 * esp8266_tasmota.UPDATE_EARLIEST_UPTIMESEC
-
-
-def uptime_of(ctx: Context) -> int | None:
-    """The uptime Tasmota says, None where it says none or does not answer;
-    NeedsPassword where it wants its web password."""
-    try:
-        return ctx.device.uptime_seconds()
-    except tasmota_device.NeedsPassword:
-        raise
-    except (tasmota_device.DeviceError, OSError):
-        return None
-
-
-def until_update_safe(ctx: Context) -> float:
-    """Until Tasmota's quick-power-cycle erase, inside where its update is
-    staged, has passed, by the uptime it says (esp8266_tasmota.update_wait;
-    none said, the whole wait): how long it waited. Every upload of an
-    update to a Tasmota that may have just started waits for it: one staged
-    past that sector before the erase comes is copied over the app with the
-    sector erased. Not said within SAFE_WITHIN, the run stops, nothing sent."""
-    waited = 0.0
-    while (left := esp8266_tasmota.update_wait(uptime_of(ctx) or 0)) > 0:
-        if waited >= SAFE_WITHIN:
-            raise Abort(f"Tasmota did not answer with an uptime past {esp8266_tasmota.UPDATE_EARLIEST_UPTIMESEC}s "
-                        f"within {SAFE_WITHIN / 60:.0f} minutes, which an upload to it waits for: nothing was sent "
-                        "to it, and running this tool again sends it again")
-        output.say(f"    Waiting {left:.0f}s first: Tasmota clears a sector its update is staged over "
-                   f"{esp8266_tasmota.TASMOTA_POWER_CYCLE_TIME}s after it starts.")
-        time.sleep(left)
-        waited += left
-    return waited
-
-
-# Until arendst/Tasmota#25367 is in the pinned tasmota: tools/repo/upstream_integration/tasmota_25367_upload_abort.py
-def taker(ctx: Context, name: str, what: str, left: str) -> resend.Taker:
-    """Tasmota, `name` ("Tasmota", "Tasmota lite"), as resend.until_taken
-    sends `what` to it as its own update (L2's installer, W2's full build),
-    saying `left` as the run stops: restarted
-    (espressif_tasmota.restart_after_upload) after an upload it refused or
-    that was cut - an upload of Tasmota's cut part way leaves the next
-    refused, "Not enough space" or "Upload aborted"
-    (docs/espressif-research.md); that refusal clears it, and the restart
-    makes sure - and answering again (answering_again), the next send
-    waiting for its quick-power-cycle erase, as every send does
-    (until_update_safe). Safe: Arduino's updater stages an upload above the
-    running app and sets eboot's copy only once a whole one is taken, so the
-    device, restarted or switched off and on, starts the same Tasmota -
-    lite, or the full build.
-
-    The restart itself waits for no erase, nor needs to: it stages nothing,
-    and the erase spoils only an update staged past it. Nor does it come
-    soon enough after a start to count as a quick one: it follows a send,
-    which waited for an uptime past the erase (until_update_safe), and the
-    look after it, by when Tasmota has cleared its count of quick restarts
-    (BOOT_LOOP_TIME, 10 s)."""
-    return resend.Taker(name, what, left, restart=lambda: espressif_tasmota.restart_after_upload(ctx),
-                        back=lambda: answering_again(ctx))
-
-
-def answering_again(ctx: Context) -> bool:
-    """Whether Tasmota, restarted, answers again within STARTS_WITHIN."""
-    def back(_host: str) -> bool:
-        try:
-            return ctx.device.uptime_seconds() is not None
-        except tasmota_device.NeedsPassword:
-            raise   # back, asking for a password: said, not waited out
-        except (tasmota_device.DeviceError, OSError):
-            return False
-    try:
-        join.wait_for(ctx, back, "Tasmota", timeout=STARTS_WITHIN)
-    except errors.Locked:
-        raise   # back, asking for a password: said, not taken for silence
-    except Abort:
-        return False
-    return True
-
-
 # Said where lite did not take the full build: it stages an update above
 # itself, so runs on.
 LITE_LEFT = "It keeps running lite, and running this tool again sends it again"
 
 
-def update_to_full(ctx: Context) -> float:
-    """Tasmota lite's own update to the full build: tasmota.bin.gz uploaded
-    to its page, as any Tasmota takes an update by hand, once its uptime
-    says its quick-power-cycle erase, inside where the update is staged, has
-    passed (until_update_safe: the safety net beside the SetOption65 its
-    record has), before every send - lite may have just started again, after
-    a cut; then the full build answering, eboot having copied it over lite.
-    Refused, or cut with lite answering still, lite is restarted (taker)
-    and sent it again; not taken - lite answering still - sent it again;
-    cut and answering as neither, restarted - switched off and on by the
-    person where it does not answer - and looked for again
-    (resend.until_taken), as the installer is at L2; refused or not taken on
-    the last send, the run stops, lite running as before. How long the first
-    send waited."""
-    update = official("update")
+def update_to_full(ctx: Context) -> None:
+    """Tasmota lite's own update to the full build: tasmota.bin.gz, fetched
+    from this computer and checked by Tasmota against the MD5 it is given,
+    until it is taken (own_update.sent) - each send once its uptime says its
+    quick-power-cycle erase, inside where the update is staged, has passed
+    (the safety net beside the SetOption65 its record has): lite may have
+    just started again, after a cut. Then the full build answering, eboot
+    having copied it over lite. Refused or not taken on the last send, or
+    this computer never reached, the run stops, lite running as before."""
     output.event("phase", phase="tasmota-update")
-    waits: list[float] = []
-
-    def send() -> None:
-        waits.append(until_update_safe(ctx))
-        output.say("    Uploading the full Tasmota to Tasmota lite, as its own update...")
-        ctx.device.upload_image(tasmota_release.ESP8266_FILES["update"], update, timeout=resend.ANSWER_WITHIN)
-
-    resend.until_taken(taker(ctx, "Tasmota lite", "the full Tasmota", LITE_LEFT), send,
-                       lambda: answering(ctx, (FULL,), "the full Tasmota", still=LITE))
-    return waits[0]
+    own_update.sent(ctx, "W2", own_update.taker(ctx, "Tasmota lite", "the full Tasmota", LITE_LEFT),
+                    tasmota_release.ESP8266_FILES["update"], official("update"),
+                    lambda: answering(ctx, (FULL,), "the full Tasmota", still=LITE))
 
 
 def step_configure(ctx: Context) -> dict[str, Any]:
@@ -453,7 +359,8 @@ def step_configure(ctx: Context) -> dict[str, Any]:
     is (kept_before_reset)."""
     kept = kept_before_reset(ctx)
     result = espressif_tasmota.step_configure(ctx)
-    answer = command(ctx, f"SetOption65 {POWER_CYCLE_RESET_DEFAULT}", "putting its quick-power-cycle reset back")
+    answer = own_update.command(ctx, f"SetOption65 {POWER_CYCLE_RESET_DEFAULT}",
+                                "putting its quick-power-cycle reset back")
     if not isinstance(answer, dict) or answer.get("SetOption65") not in ("OFF", "0", 0):
         raise Abort(f"Tasmota did not take its quick-power-cycle reset back ({answer}); it is safe to do this step "
                     "again")
@@ -508,23 +415,13 @@ def kept_elsewhere(ctx: Context) -> Identity | None:
 KEPT_IDENTITY = "sonoff_identity_record"
 
 
-def command(ctx: Context, text: str, what: str) -> Any:
-    """Tasmota's answer to `text`; Abort, saying `what` it was for, where it
-    does not answer: the step is safe to do again."""
-    try:
-        return ctx.device.command(text, timeout=espressif_tasmota.SLOW_COMMAND)
-    except (tasmota_device.DeviceError, OSError) as exc:
-        raise Abort(f"Tasmota has not answered on your Wi-Fi to the command {what} ({exc}); it is safe to do this "
-                    "step again") from exc
-
-
 def keep_in_rule(ctx: Context, kept: Identity | None) -> dict[str, Any]:
     """The device's Sonoff identity `kept` put back as the text of Tasmota's
     Rule3, left off (esp8266_identity.TASMOTA_RULE), and read back; what the
     report says of it. None to keep, nothing is sent."""
     if kept is None:
         return {"identity_kept": False}
-    command(ctx, esp8266_identity.tasmota_command(kept), "keeping the device's Sonoff identity")
+    own_update.command(ctx, esp8266_identity.tasmota_command(kept), "keeping the device's Sonoff identity")
     try:
         taken = identity.kept_in_settings(ctx) == kept
     except (tasmota_device.DeviceError, OSError, IdentityError):
@@ -543,12 +440,18 @@ POWER_CYCLE_RESET_DEFAULT = 0
 def step_started(ctx: Context) -> dict[str, Any]:
     """W2 - Tasmota started and on the Wi-Fi; on the way through lite, then its
     own update to the full build (update_to_full). Done again, it finds the
-    full build already, or lite, which it updates."""
+    full build already, or lite, which it updates. The full build starts on
+    lite's settings, the update address of this tool's among them
+    (own_update.sent): put back here, as the start that made it the full
+    build came after the last update lite was told to make. Not put back, it
+    is F4's to do, whose reset of the settings leaves the default."""
     started = time.monotonic()
     build = answering(ctx, (LITE, FULL), "Tasmota")
     result: dict[str, Any] = {"seconds": round(time.monotonic() - started, 1), "started": build}
     if build == LITE:
-        result["waited"] = update_to_full(ctx)
+        update_to_full(ctx)
+    if not own_update.put_back(ctx):
+        output.log_only("    Tasmota's update address was not put back: its settings' reset, next, does.")
     output.say(f"    The full Tasmota answered at {ctx.device.host} "
                f"({ctx.device.firmware_version()}).")
     return result

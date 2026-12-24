@@ -81,8 +81,8 @@ EVENTS = "events.jsonl"
 # suites' point inside the check (fault_points.end_check).
 END_CHECK = "end-check"
 PHASES = frozenset({"backup", "backup-stopped", "backup-resumed", "settings-reset", "template", "own-layout",
-                    "read", "read-done", "back", "back-done", "serving", "give-wifi", "given-joined", "promoted",
-                    "run-record", END_CHECK})
+                    "read", "read-done", "back", "back-done", "serving", "fetching", "give-wifi", "given-joined",
+                    "promoted", "run-record", END_CHECK})
 # Advice to switch the device off and on, however worded: each message saying it
 # matches, though wrapped over two lines (tests/autoflash/test_output.py holds
 # them to it).

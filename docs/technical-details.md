@@ -229,8 +229,8 @@ signal is read names its own:
   that window, so the time is the shortest the fetch has.
 - **Sonoff's firmware, Beken and ESP8266 (B1)**: the installer fetched
   through eWeLink (B2, `delivery` in `tools/autoflash/routes/helper_steps.py`).
-- **Tasmota (L2)**: the installer uploaded to Tasmota, or its safeboot, and
-  the time it has to answer (`to_tasmota` in `tools/autoflash/routes/resend.py`).
+- **Tasmota (L2)**: the installer uploaded to Tasmota's safeboot, or fetched
+  by an ESP8266's Tasmota, and the time an upload has to answer (`to_tasmota` in `tools/autoflash/routes/resend.py`).
 - **ESPHome (X3), and ESPHome on a Beken device (E1, E2)**: the firmware
   sent as an ESPHome update - a UF2 on a Beken device. ESPHome gives an
   update up only after a silence (`DEVICE_DATA_TIMEOUT` in

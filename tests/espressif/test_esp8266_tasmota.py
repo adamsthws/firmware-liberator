@@ -21,30 +21,31 @@ class UpdateWaitTests(unittest.TestCase):
             self.assertEqual(tasmota.update_wait(uptimesec), 0)
 
 
-class UploadRoomTests(unittest.TestCase):
-    def test_an_upload_has_from_a_sector_past_the_apps_end_to_fs_start(self):
-        # Official 16.0.0 builds (docs/espressif-research.md): tasmota.bin
-        # ends at 0xA3000 rounded, tasmota-minimal.bin at 0x5C000.
-        self.assertEqual(tasmota.upload_room(667_056), 356_352)
-        self.assertEqual(tasmota.upload_room(373_376), 647_168)
-        self.assertEqual(tasmota.upload_room(0xA3000), 356_352)
-        self.assertEqual(tasmota.upload_room(0xA3001), 356_352 - 0x1000)
+class UpgradeSpanTests(unittest.TestCase):
+    """Where an update Tasmota fetches from a URL is staged: up to its
+    settings, whatever runs."""
 
+    def test_an_update_is_staged_in_whole_sectors_up_to_the_settings(self):
+        # The pinned files, as seen in the emulator's flash journals
+        # (docs/espressif-research.md): L2's installer, W2's tasmota.bin.gz.
+        self.assertEqual(tasmota.upgrade_span(307_200), (0xB0000, 0xFB000))
+        self.assertEqual(tasmota.upgrade_span(469_152), (0x88000, 0xFB000))
+        self.assertEqual(tasmota.upgrade_span(1), (tasmota.UPGRADE_END - tasmota.UPGRADE_ROUND, tasmota.UPGRADE_END))
 
-class UploadSpanTests(unittest.TestCase):
-    def test_an_upload_is_staged_from_a_sector_past_the_apps_end_in_whole_sectors(self):
-        # The pinned 16.0.0 tasmota.bin, ending at 0xA3000 rounded, and the
-        # pinned installer's 307,200-byte upload (docs/espressif-research.md).
-        self.assertEqual(tasmota.upload_span(667_056, 307_200), (0xA4000, 0xEF000))
-        self.assertEqual(tasmota.upload_span(0xA3000, 1), (0xA4000, 0xA4000 + tasmota.UPLOAD_ROUND))
-        self.assertEqual(tasmota.upload_span(0xA3001, 0), (0xA5000, 0xA5000))
+    def test_the_room_is_from_the_apps_end_rounded_up(self):
+        # Official 16.0.0 builds: tasmota.bin ends at 0xA3000 rounded,
+        # tasmota-minimal.bin at 0x5C000. What Tasmota says as Free, 352 KB
+        # and 280 KB on tasmota-sensors (739,088 bytes), is the same.
+        self.assertEqual(tasmota.upgrade_room(667_056), 352 * 1024)
+        self.assertEqual(tasmota.upgrade_room(739_088), 280 * 1024)
+        self.assertEqual(tasmota.upgrade_room(0xA3001), tasmota.upgrade_room(0xA3000) - tasmota.UPGRADE_ROUND)
 
-    def test_the_room_is_what_reaches_upload_end_from_the_spans_start(self):
+    def test_an_update_as_long_as_the_room_is_staged_just_past_the_app(self):
         for app_size in (373_376, 667_056, 0xA3000, 0xA3001):
             with self.subTest(app_size=app_size):
-                room = tasmota.upload_room(app_size)
-                self.assertEqual(tasmota.upload_span(app_size, room), (tasmota.UPLOAD_END - room, tasmota.UPLOAD_END))
-                self.assertGreater(tasmota.upload_span(app_size, room + 1)[1], tasmota.UPLOAD_END)
+                room = tasmota.upgrade_room(app_size)
+                self.assertGreaterEqual(tasmota.upgrade_span(room)[0], app_size)
+                self.assertLess(tasmota.upgrade_span(room + 1)[0], app_size)
 
 
 if __name__ == "__main__":
