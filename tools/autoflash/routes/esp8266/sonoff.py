@@ -1071,7 +1071,7 @@ def flash_of(ctx: Context, installer: Helper, info: dict[str, str], found: Ident
     boot = bytearray(boot_bin.ljust(SECTOR, b"\xff"))
     now = installer.read_checked(0, SECTOR)
     boot[2] = now[2]
-    boot[3] = esp8266_boot.PROBE_SIZE_MAP << 4 | now[3] & 0x0F
+    boot[3] = layout.size_map << 4 | now[3] & 0x0F
     flash[:SECTOR] = boot
     flash[esp8266_boot.USER1:esp8266_boot.USER1 + len(app)] = app
     dispatch = identity.dispatch(ctx)

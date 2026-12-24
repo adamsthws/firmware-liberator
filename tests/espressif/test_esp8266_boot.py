@@ -53,6 +53,7 @@ class LayoutTests(unittest.TestCase):
                 flash = flash_with_map(size_map, size)
                 at = boot.layout(flash)
                 self.assertEqual((at.size, at.params, at.flag, at.user2), (size, params, flag, user2))
+                self.assertEqual(at.size_map, size_map)
                 self.assertEqual((boot.live_params(flash), boot.other_params(flash)), params[::-1])
                 flash[flag] = 0
                 self.assertEqual((boot.live_params(flash), boot.other_params(flash)), params)

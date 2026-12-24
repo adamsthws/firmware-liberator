@@ -51,16 +51,18 @@ if TYPE_CHECKING:
 ROOM = "esp8266_esphome"
 # The installer's high link, or user2 (option A).
 ROUTES = ("high", "user2")
-# Where ESPHome's own update is staged, by the flash's size: in front of its
-# linker script's _FS_start, from the top down, the update's length rounded
-# up to a sector (components/ota/ota_backend_esp8266.cpp, begin), refused
-# by it where that would reach into the app it runs, rounded up too. On
-# 1 MB, eagle.flash.1m.ld, no filesystem: 0xFB000, its settings' sector,
-# then the radio's calibration and the SDK's parameters
+# Where ESPHome's own update is staged: in front of its linker script's
+# _FS_start, from the top down, the update's length rounded up to a sector
+# (components/ota/ota_backend_esp8266.cpp, begin), refused by it where that
+# would reach into the app it runs, rounded up too. The linker script is the
+# one ESPHome is built with, never the device's flash: every ESP8266 device's
+# is built for 1 MB, whatever its flash's size, eagle.flash.1m.ld, no
+# filesystem: 0xFB000, its settings' sector, then the radio's calibration and
+# the SDK's parameters
 # (devices/sonoff-s20/research.md#esphome-in-the-flash). So the flash in
 # front of 0xFB000 must hold the app and an update of the same size, which
 # is all A5 can know of the next one: a larger one later has that much less.
-UPDATE_END = {0x100000: 0xFB000}
+UPDATE_END = 0xFB000
 
 
 def image_of(ctx: Context) -> bytes:
@@ -78,23 +80,17 @@ def image_of(ctx: Context) -> bytes:
         raise Abort(f"the ESPHome image cannot be used: {exc}. Nothing has been written") from exc
 
 
-def update_span(flash_size: int, upload_size: int) -> tuple[int, int]:
-    """Where ESPHome on an ESP8266 of `flash_size` bytes of flash stages an
-    update of `upload_size` bytes, (start, end): the sectors in front of
-    UPDATE_END that hold it. Abort where no place is known for it."""
-    if flash_size not in UPDATE_END:
-        raise Abort(f"ESPHome's own update has no known place on a {flash_size // 1024} KB ESP8266. Nothing has "
-                    "been written", failure="preparation")
-    end = UPDATE_END[flash_size]
-    return end - len(plans.padded(b"\0" * upload_size)), end
+def update_span(upload_size: int) -> tuple[int, int]:
+    """Where ESPHome on an ESP8266 stages an update of `upload_size` bytes,
+    (start, end): the sectors in front of UPDATE_END that hold it."""
+    return UPDATE_END - len(plans.padded(b"\0" * upload_size)), UPDATE_END
 
 
-def update_room(size: int, image: bytes) -> int:
+def update_room(image: bytes) -> int:
     """How many bytes ESPHome's own update, the size of `image`, would leave
-    spare between it (update_span) and the app it runs on an ESP8266 of
-    `size` bytes of flash, written whole sectors: negative where it would
-    not fit. Abort where no place is known for it."""
-    return update_span(size, len(image))[0] - len(plans.padded(image))
+    spare between it (update_span) and the app it runs, written whole
+    sectors: negative where it would not fit."""
+    return update_span(len(image))[0] - len(plans.padded(image))
 
 
 def lowest_link(found: images.Build) -> tuple[int, str]:
@@ -122,18 +118,16 @@ def step_files(ctx: Context) -> dict[str, Any]:
     (update_room). One that does not is refused while the device still runs
     its Sonoff firmware."""
     image = image_of(ctx)
-    layout = helper.layout_of(ctx)
-    link, name = lowest_link(images.build(layout))
+    link, name = lowest_link(images.build(helper.layout_of(ctx)))
     room = room_left(ctx, image, None, link)
     if room < 0:
         raise Abort(f"the ESPHome image ({len(image):,} bytes) ends {-room:,} bytes past {name} at 0x{link:x}, "
                     "where it may be written from, so it cannot be installed on this device. Nothing has been "
                     "written", failure="preparation")
-    spare = update_room(layout.size, image)
+    spare = update_room(image)
     if spare < 0:
-        end = UPDATE_END[layout.size]
         raise Abort(f"the ESPHome image ({len(image):,} bytes) leaves its own update too little room: one the same "
-                    f"size, staged in front of 0x{end:x}, would reach {-spare:,} bytes into it, so it cannot be "
+                    f"size, staged in front of 0x{UPDATE_END:x}, would reach {-spare:,} bytes into it, so it cannot be "
                     "installed on this device. Nothing has been written", failure="preparation")
     output.say(f"    ESPHome for the ESP8266: {len(image):,} bytes, {room:,} bytes in front of {name}, "
                f"{spare:,} spare beside an update of its own.")

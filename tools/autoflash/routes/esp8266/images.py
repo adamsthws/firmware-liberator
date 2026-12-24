@@ -37,9 +37,11 @@ RECORD = "build.json"
 # back to Sonoff's firmware (routes/esp8266/sonoff.py).
 USER1, USER2, HIGH, USER1_E9 = "user1.bin", "user2.bin", "high.bin", "user1-e9.bin"
 # Each kind's flash, by its Kind.layout: the size map boot.bin reads from
-# sector 0's header, and with it where user2 and the SDK's parameters are.
-# Only the one the probe was run on (esp8266_boot.PROBE_SIZE_MAP), the S20's.
-LAYOUTS = {"esp8266-1m": esp8266_boot.layout_of(esp8266_boot.PROBE_SIZE_MAP)}
+# sector 0's header, and with it where user2 and the SDK's parameters are:
+# size map 2, 1 MB, the one the probe was run on (esp8266_boot.PROBE_SIZE_MAP);
+# and size map 4, 4 MB, which moves the parameters to its own end and nothing
+# else, so the installer's links are the same.
+LAYOUTS = {"esp8266-1m": esp8266_boot.layout_of(2), "esp8266-4m": esp8266_boot.layout_of(4)}
 # The helper's layout (firmware/helper/esp8266/main/layout_esp8266.h, a test
 # keeps them alike): where its run's record begins, which every link ends
 # before, and the most a user link's image may be, past which on user1 the

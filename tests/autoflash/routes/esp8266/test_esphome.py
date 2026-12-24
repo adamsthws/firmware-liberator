@@ -17,7 +17,7 @@ from tests.autoflash.test_imprint import placeholder_payload
 from tests.espressif.test_esp8266_identity import IDENTITY, S20_SAVED_ENTITIES
 from tests.espressif.test_esp8266_image import elf2bin
 from tools.autoflash import errors, failures, imprint, kinds, plans, run_record
-from tools.autoflash.routes.esp8266 import esphome, helper
+from tools.autoflash.routes.esp8266 import esphome, helper, images
 from tools.autoflash.routes.espressif import images as espressif_images
 from tools.espressif import esp8266_identity, sonoff_identity
 from tests.espressif.test_esp8266_stores import SETTINGS
@@ -68,9 +68,20 @@ class FilesTests(EsphomeTestCase):
         self.assertEqual(len(self.device.writes), writes)
 
     def test_a5_takes_the_largest_image_its_own_update_still_fits_beside(self):
-        most = esphome.UPDATE_END[0x100000] // 2 // SECTOR * SECTOR
+        most = esphome.UPDATE_END // 2 // SECTOR * SECTOR
         with mock.patch.object(espressif_images, "published_image", return_value=IMAGE + bytes(most - len(IMAGE))):
             self.assertEqual(esphome.step_files(self.ctx)["room"], USER2 - most)
+
+    def test_a5_goes_by_the_megabyte_esphome_is_built_for_on_a_larger_flash_too(self):
+        most = esphome.UPDATE_END // 2 // SECTOR * SECTOR
+        with mock.patch.object(helper, "layout_of", return_value=images.LAYOUTS["esp8266-4m"]):
+            for size in (most, most + SECTOR):
+                with self.subTest(size=size),                         mock.patch.object(espressif_images, "published_image", return_value=IMAGE + bytes(size - len(IMAGE))):
+                    if size == most:
+                        self.assertEqual(esphome.step_files(self.ctx)["room"], USER2 - most)
+                    else:
+                        with self.assertRaisesRegex(errors.Abort, "its own update.*0xfb000.*Nothing has been written"):
+                            esphome.step_files(self.ctx)
 
     def test_a5_refuses_an_image_eboot_would_not_start(self):
         with mock.patch.object(espressif_images, "published_image",
@@ -212,20 +223,18 @@ class PlanMakerTests(unittest.TestCase):
 
 class UpdateSpanTests(unittest.TestCase):
     def test_an_update_is_staged_in_whole_sectors_ending_at_update_end(self):
-        end = esphome.UPDATE_END[0x100000]
-        self.assertEqual(esphome.update_span(0x100000, SECTOR), (end - SECTOR, end))
-        self.assertEqual(esphome.update_span(0x100000, SECTOR + 1), (end - 2 * SECTOR, end))
-        with self.assertRaisesRegex(errors.Abort, "no known place on a 2048 KB ESP8266"):
-            esphome.update_span(0x200000, SECTOR)
+        end = esphome.UPDATE_END
+        self.assertEqual(esphome.update_span(SECTOR), (end - SECTOR, end))
+        self.assertEqual(esphome.update_span(SECTOR + 1), (end - 2 * SECTOR, end))
 
     def test_the_room_is_what_an_update_the_images_size_leaves_in_front_of_its_span(self):
-        end = esphome.UPDATE_END[0x100000]
+        end = esphome.UPDATE_END
         for size in (len(IMAGE), end // 2 - 1, end // 2 + 1):
             image = bytes(size)
             with self.subTest(size=size):
-                start, _ = esphome.update_span(0x100000, size)
-                self.assertEqual(esphome.update_room(0x100000, image), start - len(plans.padded(image)))
-                self.assertEqual(esphome.update_room(0x100000, image), end - 2 * len(plans.padded(image)))
+                start, _ = esphome.update_span(size)
+                self.assertEqual(esphome.update_room(image), start - len(plans.padded(image)))
+                self.assertEqual(esphome.update_room(image), end - 2 * len(plans.padded(image)))
 
 
 if __name__ == "__main__":

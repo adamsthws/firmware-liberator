@@ -327,6 +327,16 @@ class RecordTests(Esp8266HelperTestCase):
             self.assertIsNone(helper.record_of(self.host))
         self.assertIn("another device's MAC", output.tell.call_args.args[0])
 
+    def test_on_a_4_mb_flash_its_mac_is_read_from_the_parameters_at_its_end(self):
+        self.device.flash += b"\xff" * (images.LAYOUTS["esp8266-4m"].size - LAYOUT.size)
+        installer, info = helper.reach(self.ctx), self.device.info() + f"chip id: 0x{MAC.replace(':', '')[6:]}\n"
+        with mock.patch.object(helper, "chip_mac", return_value=None):
+            said = dict(line.split(": ", 1) for line in info.splitlines() if ": " in line)
+            with self.assertRaisesRegex(ValueError, "MAC could not be told"):   # the first megabyte's are not its own
+                helper.installer_mac(installer, said)
+            self.device.flash[images.LAYOUTS["esp8266-4m"].params[0]:] = self.device.flash[LAYOUT.params[0]:LAYOUT.size]
+            self.assertEqual(helper.installer_mac(installer, said), MAC)
+
     def test_no_mac_to_be_told_the_record_is_left_out_and_said(self):
         helper.keep_record(self.ctx, helper.reach(self.ctx))
         self.device.info = lambda: Esp8266StandIn.info(self.device) + "chip id: 0x000001\n"

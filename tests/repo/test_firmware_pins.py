@@ -221,7 +221,8 @@ class Esp8266InstallerPinTests(unittest.TestCase):
         from unittest import mock
         from tools.autoflash.routes.esp8266 import images
         with mock.patch.dict(os.environ, {images.HELPER_BUILD: ""}):
-            found = images.build(images.LAYOUTS["esp8266-1m"])
+            found, *others = [images.build(layout) for layout in images.LAYOUTS.values()]
+        self.assertEqual(others, [found] * (len(images.LAYOUTS) - 1), "one build for every layout")
         self.assertEqual(found.version, self.PIN["version"])
         self.assertEqual({name: (f"0x{link.at:x}", sha256_bytes(link.data)) for name, link in found.links.items()},
                          {name: (entry["link"], entry["sha256"]) for name, entry in self.PIN["files"].items()})
@@ -270,12 +271,12 @@ class Esp8266StagedUploadTests(unittest.TestCase):
     PROVEN = {"L2": 0xE0000, "W2": 0xF0000, "X3": 0xF0000}
 
     def spans(self) -> dict[str, tuple[int, int]]:
-        from tools.autoflash.routes.esp8266 import esphome, images, sonoff
+        from tools.autoflash.routes.esp8266 import esphome, sonoff
         from tools.espressif import esp8266_tasmota
         installer = sonoff.pinned_installer_upload_size()
         return {"L2": esp8266_tasmota.upload_span(self.FILES["app"]["size"], installer),
                 "W2": esp8266_tasmota.upload_span(self.FILES["lite"]["size"], self.FILES["update"]["size"]),
-                "X3": esphome.update_span(images.LAYOUTS["esp8266-1m"].size, installer)}
+                "X3": esphome.update_span(installer)}
 
     def test_each_proven_cut_lies_inside_its_staged_upload(self):
         for step, (start, end) in self.spans().items():

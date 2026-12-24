@@ -1260,7 +1260,7 @@ class Esp8266ESPHomeTests(unittest.TestCase):
     def test_one_that_ends_past_user2_is_refused(self):
         from tools.autoflash.routes.esp8266 import esphome as esp8266_esphome
         # On 1 MB its own update binds first; past user2 alone with more room for it.
-        with mock.patch.dict(esp8266_esphome.UPDATE_END, {0x100000: 0x200000}), \
+        with mock.patch.object(esp8266_esphome, "UPDATE_END", 0x200000), \
                 self.assertRaisesRegex(uf.UpdateError, "ends at 0x82000, past user2's start at 0x81000"):
             self.room(0x81001, high=0x200000)
 

@@ -179,7 +179,9 @@ emulated chips. Only 3.7.1 was run.
 - **An installer that goes by the flash's own map**: its size, and where Sonoff's
   start-up choice is. Every ESP8266 device is sent the same installer, so a new
   one is proven again on each.
-- **The same second layout in the tool**, for the readout and the way back.
+- **A kind on the second layout the tool has**, `esp8266-4m` in
+  `tools/autoflash/routes/esp8266/images.py`: no device is on it until the
+  installer is.
 - **A scrub that knows what is above the first megabyte**: only the radio's data
   and the SDK's parameters kept there, the rest erased.
 - **A meter in the emulator**, or saying that its readings were not shown there.

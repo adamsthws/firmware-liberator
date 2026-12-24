@@ -203,7 +203,8 @@ def kept(family, flash=None, files=None, updates=OFFERED, matches=True, **manife
     """A readout.tar as the tool packs one (readout.package) for `family`,
     of its whole flash unless `flash` is given; `matches`, an ESP32's or an
     ESP8266's read checked against the device's own hash (a Beken's, None)."""
-    flash = b"\xff" * fault_verdicts.WHOLE_FLASH[family] if flash is None else flash
+    layout = manifest.setdefault("layout", "esp8266-1m" if family == "esp8266" else None)
+    flash = b"\xff" * fault_verdicts.whole_flash(family, layout) if flash is None else flash
     whole = {"espressif": {"flash.bin": flash, "efuse.bin": b"efuse", "info.txt": b"info", "report.json": b"{}"},
              "beken": {"flash.bin": flash, "info.txt": b"{}"},
              "esp8266": {"flash.bin": flash, "info.txt": b"{}"}}[family]
@@ -508,11 +509,17 @@ class ReadoutTests(unittest.TestCase):
             for matches in (None, False):
                 self.assertEqual(fault_verdicts.readout_problems(kept(family, matches=matches), family),
                                  ["the flash read does not match the device's own hash"], (family, matches))
-        # An ESP8266's whole flash is 1 MB: a 4 MB one judged by the Beken's size passes as no ESP8266's does.
+        # An ESP8266's whole flash is its layout's, 1 MB or 4 MB, and none's where the tool has no such layout.
         self.assertEqual(fault_verdicts.readout_problems(kept("esp8266"), "beken"),
                          ["flash.bin is 1,048,576 bytes, the manifest says 1048576: not the whole 4,194,304"])
         self.assertEqual(fault_verdicts.readout_problems(kept("esp8266", flash=FLASH), "esp8266"),
                          ["flash.bin is 4,194,304 bytes, the manifest says 4194304: not the whole 1,048,576"])
+        self.assertEqual(fault_verdicts.readout_problems(kept("esp8266", layout="esp8266-4m"), "esp8266"), [])
+        self.assertEqual(fault_verdicts.readout_problems(
+            kept("esp8266", flash=FLASH[:0x100000], layout="esp8266-4m"), "esp8266"),
+            ["flash.bin is 1,048,576 bytes, the manifest says 1048576: not the whole 4,194,304"])
+        self.assertEqual(fault_verdicts.readout_problems(kept("esp8266", flash=FLASH, layout=None), "esp8266"),
+                         ["flash.bin is 4,194,304 bytes, the manifest says 4194304: not the whole 0"])
 
     def test_read_unsent_and_with_no_contact(self):
         self.assertEqual(fault_verdicts.readout_problems(kept("beken", read=False), "beken"),

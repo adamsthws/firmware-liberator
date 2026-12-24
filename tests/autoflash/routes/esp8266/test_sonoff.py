@@ -688,6 +688,18 @@ class RebuiltTests(NoBackupTestCase):
         self.assertNotIn(PASSWORD, flash)
         return flash
 
+    def test_for_a_4_mb_layout_it_names_its_map_and_keeps_its_parameters_at_its_end(self):
+        layout = images.LAYOUTS["esp8266-4m"]
+        installer = helper.reach(self.ctx)
+        with mock.patch.object(helper, "layout_of", return_value=layout):
+            flash = sonoff.flash_of(self.ctx, installer, installer.info(), sonoff_identity.from_factory(FACTORY),
+                                    self.app, "account-key")
+        self.assertEqual((len(flash), esp8266_boot.layout(flash)), (layout.size, layout))
+        self.assertEqual(flash[2:4], bytes([EBOOT[2], 0x40]))
+        self.assertEqual(flash[layout.init_data:layout.init_data + len(INIT_DATA)], INIT_DATA)
+        self.assertEqual(sonoff.stock_slot(flash), esp8266_boot.USER1)
+        self.assertEqual(flash[LAYOUT.init_data:LAYOUT.size], b"\xff" * (LAYOUT.size - LAYOUT.init_data))
+
     def back_from_kept(self, kept: bytes, at: int = esp8266_identity.SETTINGS_AT) -> None:
         self.keep(kept, at)
         result = sonoff.step_sonoff_back(self.ctx)

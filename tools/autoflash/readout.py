@@ -419,9 +419,9 @@ class Reader(Protocol):
         """The firmware name a listed kind's own firmware has, where eWeLink's
         file did not say it; None to go by eWeLink's alone."""
 
-    def reads(self, learned: firmware_name.Learned, updates: list[offered_firmware.Offered]) -> Any:
-        """What reading the device needs - the bridge's chip, the Sonoff
-        firmware to put back, the installer's layout - or None where it
+    def reads(self, learned: firmware_name.Learned, updates: list[offered_firmware.Offered], kind: kinds.Kind) -> Any:
+        """What reading the device, a `kind`, needs - the bridge's chip, the
+        Sonoff firmware to put back, its flash's layout - or None where it
         cannot be read here."""
 
     def cannot(self, learned: firmware_name.Learned) -> str:
@@ -852,7 +852,7 @@ def _run(ctx: Context, device: dict[str, Any], address: str | None, batch: Batch
                              "link": item["path"]} for item in linked]
     if linked or any("url" in item for item in manifest["offered"]):
         manifest["cloud"] = CLOUD
-    found = reader.reads(learned, updates) if reader and not instead else None
+    found = reader.reads(learned, updates, listed) if reader and not instead else None
     if found is None and left is not None:
         output.log_only("    Sonoff's firmware to put back: the file kept on this computer, not eWeLink's")
         found = left

@@ -572,7 +572,7 @@ def sequences() -> dict[str, tuple[str, list[Part]]]:
         # X3: ESPHome stages it compressed, eboot copying it in from its app's sector.
         "tasmota-stage": ("L2", [staged(esp8266_tasmota.upload_span(pins["app"]["size"], len(upload))),
                                  *eboot_copy(0, padded(len(upload)))]),
-        "esphome-stage": ("X3", [staged(esphome.update_span(LAYOUT.size, len(gzip.compress(upload, 9)))),
+        "esphome-stage": ("X3", [staged(esphome.update_span(len(gzip.compress(upload, 9)))),
                                  *eboot_copy(SECTOR, padded(len(upload)))]),
         # R1 in two stages (Sonoff's firmware in user1, the installer there
         # under eboot): the installer to user2, its Wi-Fi cleared as it last

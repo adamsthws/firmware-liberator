@@ -62,8 +62,8 @@ class StockFromOfferedTests(unittest.TestCase):
                 rbl.pack(s61_app(), name="app", version="1.0.2"), name=name, version="1.0.2"))
         other, own = named("FWSW-01-OTHER-BK7238"), named("FWSW-01-S61-BK7238")
         learned = SimpleNamespace(name="FWSW-01-S61-BK7238")
-        self.assertIsNone(rb.reads(learned, [other]))
-        self.assertEqual(rb.reads(learned, [other, own]).file, own.data)
+        self.assertIsNone(rb.reads(learned, [other], kinds.SONOFF_S61))
+        self.assertEqual(rb.reads(learned, [other, own], kinds.SONOFF_S61).file, own.data)
 
 
 class KeptOfferedTests(unittest.TestCase):

@@ -84,7 +84,7 @@ def learned_of(kind) -> None:
     return None
 
 
-def reads(learned, updates) -> Stock | None:
+def reads(learned, updates, kind) -> Stock | None:
     """The device's own Sonoff firmware, from the files eWeLink offers it
     (stock_from_offered), to put back once read; None where none qualifies.
     A file under another name than the one `learned` never does: that may come

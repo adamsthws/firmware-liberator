@@ -2258,17 +2258,13 @@ def esp8266_room(kind: kinds.Kind, image: bytes, label: str) -> str:
     where either is too little."""
     from tools.autoflash.routes.esp8266 import esphome as esp8266_esphome   # it builds on the routes
     end = len(plans.padded(image))
-    layout = esp8266_images.LAYOUTS[kind.layout]
-    try:
-        spare = esp8266_esphome.update_room(layout.size, image)
-    except Abort as exc:
-        raise UpdateError(str(exc)) from exc
+    spare = esp8266_esphome.update_room(image)
     if spare < 0:
         raise UpdateError(f"{label} ends at 0x{end:x}, too far for an update of its own the same size, staged in "
-                          f"front of 0x{esp8266_esphome.UPDATE_END[layout.size]:x}")
+                          f"front of 0x{esp8266_esphome.UPDATE_END:x}")
     beside = f"{spare:,} bytes spare beside an update of its own"
     try:
-        link, name = esp8266_esphome.lowest_link(esp8266_images.build(layout))
+        link, name = esp8266_esphome.lowest_link(esp8266_images.build(esp8266_images.LAYOUTS[kind.layout]))
     except Abort as exc:
         raise UpdateError(str(exc)) from exc
     if end > link:

@@ -95,6 +95,11 @@ class Layout:
     def init_data(self) -> int:
         return self.size - 4 * SECTOR
 
+    @property
+    def size_map(self) -> int:
+        """The size map that names it (SIZE_MAPS), each a layout of its own."""
+        return next(number for number, named in SIZE_MAPS.items() if named == (self.size, self.user2))
+
 
 def layout_of(size_map: int) -> Layout:
     """The layout size map `size_map` names, refused if boot.bin has none."""

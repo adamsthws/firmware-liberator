@@ -488,9 +488,12 @@ class FirmwareTests(unittest.TestCase):
             flash[at:at + esp8266_stores.SECTOR] = b"\xff" * esp8266_stores.SECTOR
         self.assertEqual(readout_esp8266.firmware_of(bytes(flash))["apps"], sonoffs)
 
-    def test_the_layout_is_the_installers_and_its_name_none(self):
-        with mock.patch.object(images, "build"):
-            self.assertEqual(readout_esp8266.reads(None, []), LAYOUT)
+    def test_the_layout_is_the_kinds_and_its_name_none(self):
+        larger = mock.Mock(layout="esp8266-4m")
+        for kind, layout in ((S20, LAYOUT), (larger, images.LAYOUTS["esp8266-4m"])):
+            with self.subTest(kind.layout), mock.patch.object(images, "build") as built:
+                self.assertEqual(readout_esp8266.reads(None, [], kind), layout)
+                built.assert_called_once_with(layout)
         learned = readout_esp8266.learned_of(S20)
         self.assertEqual((learned.name, learned.chip), ("", "ESP8266"))
         self.assertTrue(readout.whole_readout(mock.Mock(status=kinds.Status.READOUT_WANTED, wrapper_model=""),
@@ -500,7 +503,7 @@ class FirmwareTests(unittest.TestCase):
         # Nothing set: the installer published in artifacts/ is what is sent.
         import os
         with mock.patch.dict(os.environ, {images.HELPER_BUILD: ""}):
-            self.assertEqual(readout_esp8266.reads(readout_esp8266.learned_of(S20), []), LAYOUT)
+            self.assertEqual(readout_esp8266.reads(readout_esp8266.learned_of(S20), [], S20), LAYOUT)
 
 
 if __name__ == "__main__":

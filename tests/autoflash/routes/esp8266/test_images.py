@@ -132,9 +132,14 @@ class BuildTests(unittest.TestCase):
             with self.subTest(spoilt=spoilt[:2]), self.assertRaises(plans.PlanError):
                 images.installable("it", spoilt)
 
-    def test_the_layout_is_the_one_the_probe_was_run_on(self):
+    def test_the_1_mb_layout_is_the_one_the_probe_was_run_on(self):
         self.assertEqual(LAYOUT, esp8266_boot.layout_of(esp8266_boot.PROBE_SIZE_MAP))
         self.assertEqual((LAYOUT.size, LAYOUT.user2), (0x100000, 0x81000))
+
+    def test_the_4_mb_layout_moves_the_parameters_alone(self):
+        larger = images.LAYOUTS["esp8266-4m"]
+        self.assertEqual((larger.size, larger.user2, larger.params, larger.flag),
+                         (0x400000, LAYOUT.user2, (0x3FD000, 0x3FE000), 0x3FF000))
 
 
 if __name__ == "__main__":

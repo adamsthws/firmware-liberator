@@ -78,14 +78,11 @@ def learned_of(kind: kinds.Kind) -> firmware_name.Learned:
     return firmware_name.Learned(kind.wrapper_model, CHIP, "this tool's list of devices")
 
 
-def reads(learned: firmware_name.Learned, updates: list) -> esp8266_boot.Layout | None:
-    """The flash's layout the installer is built for, where the installer's
-    build can be had (images.build): None where it cannot, and the device is
-    then read only as far as eWeLink tells, as one with no bridge for its
-    chip."""
-    # The one layout the installer is built for, the S20's: another unpacks
-    # to an error here, so a second ESP8266 kind says which is its own.
-    layout, = images.LAYOUTS.values()
+def reads(learned: firmware_name.Learned, updates: list, kind: kinds.Kind) -> esp8266_boot.Layout | None:
+    """The layout of `kind`'s flash, where the installer's build for it can be
+    had (images.build): None where it cannot, and the device is then read
+    only as far as eWeLink tells, as one with no bridge for its chip."""
+    layout = images.LAYOUTS[kind.layout]
     try:
         images.build(layout)
     except Abort as exc:

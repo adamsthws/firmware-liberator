@@ -58,7 +58,7 @@ def learned_of(kind: kinds.Kind) -> firmware_name.Learned:
                                  "this tool's list of devices")
 
 
-def reads(learned: firmware_name.Learned, updates: list) -> chips.Chip | None:
+def reads(learned: firmware_name.Learned, updates: list, kind: kinds.Kind) -> chips.Chip | None:
     """The chip the bridge is sent for, by the firmware name; None where
     there is no bridge for it."""
     return BRIDGE_CHIPS.get(learned.chip)
