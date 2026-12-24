@@ -153,8 +153,9 @@ start-up code prints on that line each time any firmware starts, Sonoff's
 included, and Tasmota logs there at 115200 baud until it has its template, the
 last step of a conversion. That this does the chip no harm is inferred: a
 frame needs `AA` and `55` at 19200, and a bridge flashed with Tasmota by wire
-has always run so until its module was set. The installer writes only errors
-there, and reads nothing.
+has always run so until its module was set. The installer writes its log there
+too, a line for each block it writes among others (seen in the emulator), and
+reads nothing.
 
 **The switch on the board** only connects the chip to that line. With it `OFF`
 every firmware runs as it does in the emulator, which has no radio chip.
