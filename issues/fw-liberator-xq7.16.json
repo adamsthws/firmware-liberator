@@ -26,11 +26,15 @@
     {
       "text": "Review: the first scrub let codes stored in any other shape through. Redone (71d5eb3cf on the branch): for this model everything that may hold a code is erased in the copy sent, and nothing is sent unless it is blank. In review again.",
       "timestamp": "2026-12-23T23:06:52Z"
+    },
+    {
+      "text": "Built again after two reviews (9364a0be8, 25e05278f, 92995a429, 50a4c16fc on the branch), a last check of the new parts under way. 9364a0be8 is a fault of every family's readout: text with no ASCII letter or digit was not made up. The whole readouts held were searched for such text: none in a field that names its owner, and what other text of that kind they hold is Sonoff's or the installer's own.",
+      "timestamp": "2026-12-24T00:05:00Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "RFBRIDGE433: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-23T23:06:52Z"
+  "updated_at": "2026-12-24T00:05:00Z"
 }
