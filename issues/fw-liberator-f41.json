@@ -18,11 +18,15 @@
     {
       "text": "2026-12-24, CORRECTION: the list above leaves out B2: all five outage lengths and the double, on both routes (12 scenarios), passed only after two or three switches off and on. So Sonoff's own firmware does not stay joined after an outage in the emulator either, not only Tasmota and ESPHome: these are to run again too.",
       "timestamp": "2026-12-24T14:32:20Z"
+    },
+    {
+      "text": "2026-12-24: one more to run again: tasmota\u003esonoff:R1:outage-30. The whole list, taken by script from every kept result, is in docs/testing.md with grh-review12. At B2, cancel, crash, hangup, power-cut and sleep scenarios also passed only by a switch, so the need for one there is not only the outage's.",
+      "timestamp": "2026-12-24T16:37:03Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "bekensim: a joined ESP8266 station joins the Wi-Fi again after the access point was off",
   "type": "bug",
-  "updated_at": "2026-12-24T14:32:20Z"
+  "updated_at": "2026-12-24T16:37:03Z"
 }
