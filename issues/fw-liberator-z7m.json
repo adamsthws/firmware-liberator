@@ -24,11 +24,15 @@
     {
       "text": "Last review: two more things first. An over-the-air update begun within about 0.6 s of switching the 20A's latching relay holds one coil on until the update ends (seen in the emulator; in 3.3.0 too), and the line that says the two outputs are apart is wiped from the screen as its stage ends. The POW Elite 20A's ESPHome has the same relay code and faults; it is not converted yet.",
       "timestamp": "2026-12-24T02:12:15Z"
+    },
+    {
+      "text": "Landed a846655a4, 0951af52d and 7308bd234. The contact follows the main relay by default on both kinds and both firmwares, never switched alone; a device already converted keeps the two apart until its owner joins them. Two faults of the 20A's ESPHome fixed with it, both in 3.3.0: a coil held on through an update begun as the relay was switched, and the relay left the other way by fast switching. Each switch is now one 75 ms pulse. Both checks passed whole; full suite 8489 tests, exit 0, on a VM. Not shown: a real device's relay on that pulse. The POW Elite 20A's ESPHome has the earlier relay code still, and should take devices/shared-esphome/latching-relay.yaml before it converts.",
+      "timestamp": "2026-12-24T03:45:48Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "TH Elite 20A and 16A: the dry contact follows the main relay on Tasmota and ESPHome, as on Sonoff's firmware",
   "type": "feature",
-  "updated_at": "2026-12-24T02:12:15Z"
+  "updated_at": "2026-12-24T03:45:48Z"
 }
