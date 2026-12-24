@@ -224,6 +224,10 @@ class Kind:
     # (tools/autoflash/dry_contact.py) and on ESPHome
     # (devices/shared-esphome/dry-contact.yaml), until its owner separates them.
     contact_follows: bool = False
+    # Whether its Sonoff firmware keeps inching, each relay's switching itself
+    # off after a time, as pulse<n>State and pulse<n>Time in its user settings:
+    # carried across to Tasmota (tools/autoflash/inching.py).
+    inching: bool = False
     # Whether its stock firmware is Sonoff's ais SDK, which keeps its eWeLink
     # identity in records of its own (tools/espressif/ais_records.py), not the
     # frame_params tools/espressif/sonoff_identity.py keeps and rebuilds: it
@@ -867,6 +871,7 @@ SONOFF_DUALR3 = Kind(
     product_model_decides=True,
     example_product_model="DUALR3",
     motor_mode=True,
+    inching=True,
 )
 
 

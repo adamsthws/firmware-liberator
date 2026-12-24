@@ -53,10 +53,46 @@ Pins from [Blakadder's template](https://templates.blakadder.com/sonoff_DUALR3.h
 whose warning stands: **its GPIOs are connected to AC power. Never connect
 anything to its pins with it on the mains.**
 
-**As two relays, inching set in the eWeLink app is not carried across**: a relay
-you had switch off by itself after a time stays on, once converted, until it is
-switched off. Sonoff's 1.6.1 has a setting for it (`pulses`); none by the name
-its other firmware has for interlock (`lock`) was found in it.
+## Inching
+
+As two relays, inching set in the eWeLink app - a relay that switches itself off
+a set time after it comes on - is carried across **from Sonoff's firmware to
+Tasmota**, each relay's own time, from your device's Sonoff backup. The end of the
+run says so: `Inching carried across: relay 1 goes off after 3 s.` It works as it
+did, however the relay is switched on, and after a power cut too.
+
+- **On ESPHome it is not carried across**: a relay you had switch off by itself
+  stays on, once converted, until it is switched off. So it does on a device that
+  goes from ESPHome to Tasmota.
+- **To change it** on Tasmota, type `PulseTime1` for relay 1 or `PulseTime2` for
+  relay 2 in its console, with tenths of a second up to `111` (`PulseTime1 30` is
+  3 seconds), or 100 more than the seconds from `112` (`PulseTime1 130` is 30
+  seconds); `0` turns it off. The tool does not change it again if you run it once
+  more on the device.
+- **A time Tasmota has no value for becomes the one just below it**, never a
+  longer one: 11.5 seconds becomes 11.1, and a half second after 12 is dropped, so
+  30.5 becomes 30. The end of the run gives both.
+- **If the end of the run says it was not carried across**, the relay stays on
+  until it is switched off. Set it as it tells you: it names each relay and what to
+  type. It says so of a time it does not understand, and where it finds inching in
+  your backup but cannot tell that the device came straight from Sonoff's firmware,
+  as when it carries on an unfinished run it has no record of.
+- **Converted to Tasmota by 3.3.0 or earlier**, it was not carried across, and the
+  tool does not add it now: set it as above.
+- **With a very short time on relay 1**, such as half a second, it is off again
+  before the end-of-run check reads the meter, so the check says `Switches (meter
+  unchanged)`.
+
+Sonoff's firmware for it (1.6.1) has no interlock
+([what was seen](../../docs/espressif-research.md#the-dual-r3s-inching)).
+In the emulator, on 24 December 2026, set in Sonoff's firmware as the app sets it
+and watched on the relays' pins once on Tasmota: relay 1 at 15 seconds and relay
+2 at 3 went off by themselves after that time, each switched on over the network,
+relay 1 by the button, relay 2 by S2, and both on again after a power cut. With
+relay 1 alone at 3 seconds, relay 2 stayed on; at 0.5 and 12 seconds both kept
+their time; at 30.5 and 11.5, relay 1 went off after 30 seconds and relay 2 after
+11.1, and the end of the run said so. Run again on the device, the tool left the
+times changed in Tasmota since as they were.
 
 ## A motor
 

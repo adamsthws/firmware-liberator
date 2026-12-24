@@ -204,6 +204,47 @@ motor calibrated at 8 s with its outputs reversed, as the firmware keeps one,
 its wall switches hold to run (`motorSwMode` 3) and swapped
 (`motorKeyReverse` true); a fourth (`--motor one-button`) `motorSwMode` 1.
 
+#### The Dual R3's inching
+
+As two relays, its firmware (1.6.1) can switch each off a set time after it
+comes on, eWeLink's inching. Set through [the cloud stub](cloud-stub.md) as the
+app sets it, `{"pulses": [{"outlet": 0, "pulse": "on", "width": 3000}]}`, and
+watched on the relays' pins in the emulator on 24 December 2026:
+
+- **Where it is kept**: in the user settings beside `deviceMode`, at once, as
+  `pulse0State` and `pulse1State` (true or false) and `pulse0Time` and
+  `pulse1Time` (milliseconds), 0 for output 1. The firmware writes false and 1000
+  for each where it finds none, so none ever set is that. One cleared is false
+  with its time kept, and does nothing.
+- **What it takes**: 500 to 3,600,000 ms, in steps of 500. Any other whole
+  number, or text, is refused with error 400 and changes nothing; 1500.5 was
+  taken as 1500.
+- **It only switches off.** A relay coming on went off its time later, to within
+  0.05 s, over the network, by its wall switch and at power-on, each relay by its
+  own time; the other, with none set, stayed on. One switched off stayed off. A
+  `switch` sent with `pulse`, as other devices have a direction, was taken,
+  not kept, and changed nothing. Setting it on a relay that was on switched that
+  relay off at once.
+- **The time starts again** when a relay that is on is told to come on, and
+  whole after a power cut, where the relay's power-on state has it on.
+- **It has no interlock.** `lock` 1 is answered with error 0, as any name it
+  does not know is (`interlock` was too), but it is not kept or reported, clears
+  no inching, and both relays were on together after it.
+
+Its button did nothing in relay mode, held for 0.06 to 1.2 s or pressed twice,
+where S1 and S2 switched their relays.
+
+Tasmota's `PulseTime` does the same, from its source (`SetPulseTimer`, 16.0.0):
+the time starts as the relay comes on, again when it is told to while on, and at
+power-on for a relay then on. Its value is tenths of a second up to 111, and above
+that the seconds and 100, up to 65535: so 11.5 s, and any half second after 12 s,
+has no value, and the tool gives the longest that is not longer, 11.1 s for 11.5.
+
+The user settings of other firmware Sonoff publishes hold more, by the names in
+them: `pulse%daction` beside the state and time in the S60's, the POW
+Elite's, the POWCT's, the TH Elite's and the M5's. What it does was not looked into;
+the tool reads none of theirs.
+
 #### Tasmota restarted while its motor runs
 
 Read in Tasmota 16.0.0's source and ESP-IDF 5.5's, and seen in the emulator on
