@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 from tests.autoflash.routes.espressif.test_espressif import RouteTestCase
-from tools.autoflash import join, report_data
+from tools.autoflash import join, kinds, report_data
 from tools.repo import report_schema
 
 REPORT_ID = "0123456789abcdef"
@@ -183,6 +183,14 @@ class PayloadTests(RouteTestCase):
             ctx.state.set_input(esp8266_esphome.ROOM, spoilt)
             self.assertIsNone(self.payload(ctx)["esp8266_esphome"], spoilt)
 
+    def test_a_run_turned_down_for_its_sonoff_version_says_whether_ewelink_offers_a_newer_one(self):
+        ctx = self.ctx(device_kind="sonoff-s20", stock_version="2.6.0")
+        self.assertIsNone(self.payload(ctx)["too_old"], "not turned down for it")
+        for word, sent in (*((word, word) for word in kinds.UPDATES_OFFERED), ("2.6.0", None), (True, None)):
+            ctx.state.set_input(kinds.TOO_OLD, word)
+            data = self.payload(ctx, "failed", failure=kinds.refusal_too_old("the device", "2.6.0"))
+            self.assertEqual((data["too_old"], data["stock_version"]), (sent, "2.6.0"))
+
     def test_what_the_check_of_sonoffs_firmware_found_is_sent_as_its_word_and_null_where_none_ran(self):
         from tools.autoflash.routes import arrival
         ctx = self.ctx(device_kind="sonoff-s61")
@@ -208,7 +216,6 @@ class PayloadTests(RouteTestCase):
         self.assertIsNone(self.payload(ctx)["identity_check"])
 
     def test_the_firmware_name_the_device_checks_is_sent_and_whether_it_is_the_tools(self):
-        from tools.autoflash import kinds
         for name, expected in ((kinds.SONOFF_S60.wrapper_model, True), ("FWSW-E32S60B-S60-ESP32C3FN4", False)):
             with self.subTest(name=name):
                 ctx = self.ctx(run=f"name-{expected}", firmware="tasmota", device_kind="sonoff-s60")
@@ -457,7 +464,6 @@ class ReadoutPayloadTests(unittest.TestCase):
             self.assertNotIn(private, shown)
 
     def test_a_device_ewelink_names_no_product_of_is_named_by_its_kind_where_it_has_one_model(self):
-        from tools.autoflash import kinds
         powct = kinds.SONOFF_POWCT.stock_model
         self.assertEqual(self.payload(product="", model=powct)["model"], "POWCT")
         # A BASICR4 only its product model tells from its neighbours: no kind, so no model.
@@ -499,6 +505,15 @@ class ReadoutPayloadTests(unittest.TestCase):
         self.assertEqual(report_schema.validate(schema, {**sent, "proof": "1794000000:198"}), [])
         self.assertIsNone(self.payload(identity_check={"platform": "ais", "fields": {"deviceid": "1000abcdef"}})
                           ["identity_check"])
+
+    def test_one_turned_down_for_its_sonoff_version_says_what_a_runs_does(self):
+        schema = report_schema.current()["readout"]
+        self.assertIsNone(self.payload()["too_old"])
+        for word in kinds.UPDATES_OFFERED:
+            sent = self.payload(update_offered=word)
+            self.assertEqual(sent["too_old"], word)
+            self.assertEqual(report_schema.validate(schema, {**sent, "proof": "1794000000:198"}), [])
+        self.assertIsNone(self.payload(update_offered="2.6.0")["too_old"])
 
     def test_how_a_device_left_on_the_reader_was_put_back_is_sent_in_words_alone(self):
         from tools.autoflash import readout_beken as beken

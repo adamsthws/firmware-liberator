@@ -284,6 +284,11 @@ class Kind:
         offers = latest.get("offers")
         return offers is not None and all(self.too_old(str(offer.get("version") or "")) for offer in offers)
 
+    def update_offered(self, latest: dict[str, Any]) -> str:
+        """What eWeLink offers (account.Asked.latest) a device of this kind
+        turned down as too_old, in a word of UPDATES_OFFERED, for its report."""
+        return "not-said" if latest.get("offers") is None else "not-offered" if self.offered_too_old(latest) else "offered"
+
     @property
     def status(self) -> Status:
         """How far it is proven (devices/status.json); one not listed there is not supported."""
@@ -1354,6 +1359,13 @@ def refusal(subject: str, product_model: str | None, stock_model: str | None) ->
         return f"{subject} has {NO_PRODUCT_MODEL} it is. {_NOTHING_WRITTEN}"
     return (f"{subject} is {f'a {stock_model}' if stock_model else 'a device of unknown model'}, "
             f"which this tool does not convert yet. {_NOTHING_WRITTEN}")
+
+
+# Whether eWeLink offers a device turned down for its Sonoff version
+# (Kind.too_old) one this tool reads (Kind.update_offered), and where a run
+# keeps it for its report (report_data.too_old).
+UPDATES_OFFERED = ("offered", "not-offered", "not-said")
+TOO_OLD = "too_old"
 
 
 def refusal_too_old(subject: str, version: str, update: bool = True) -> str:

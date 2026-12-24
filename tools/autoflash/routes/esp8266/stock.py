@@ -40,11 +40,13 @@ def step_identify(ctx: Context) -> dict[str, Any]:
     ctx.state.set_input("device_kind", kind.key)
     ctx.state.set_input("stock_version", identity["version"])
     ctx.state.set_input("product_model", product)
+    ctx.state.set_input(kinds.TOO_OLD, None)   # for its report: updated since, it is not
     if kind.too_old(identity["version"]):
         try:
             latest = account.ask_account(ctx, str(device.get("deviceid") or "")).latest
         except Abort:
             latest = {}   # not said: an update may help
+        ctx.state.set_input(kinds.TOO_OLD, kind.update_offered(latest))
         raise Abort(kinds.refusal_too_old("the device", identity["version"], not kind.offered_too_old(latest)))
     prompts.section("What the device reported", quiet=True, body=[
         f"Model            {identity['model']}",

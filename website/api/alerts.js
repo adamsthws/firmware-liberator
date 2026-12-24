@@ -30,7 +30,8 @@
 // through lite, first reported yesterday: a full build outgrowing the
 // installer's high link before every run goes that way. And yesterday's Beken
 // devices found on a stopped readout's reader, by how they were put back on
-// Sonoff's firmware. And each product
+// Sonoff's firmware. And each Sonoff version too old for the tool to read a
+// device was turned down on, first reported yesterday. And each product
 // model the project has no page for (report-schema.json's knownProducts),
 // first counted as seen yesterday in readouts, reports, addresses' devices or
 // devices asked of: it wants listing.
@@ -145,6 +146,7 @@ export async function alertLines(db, today, limits) {
   lines.push(...await bootLeftLines(db, yesterday));
   lines.push(...await viaLiteLines(db, yesterday));
   lines.push(...await putBackLines(db, yesterday));
+  lines.push(...await tooOldLines(db, yesterday));
   lines.push(...await unlistedProductLines(db, yesterday));
   return lines;
 }
@@ -228,6 +230,34 @@ async function putBackLines(db, yesterday) {
     + `${results.map((row) => `${row.n} ${PUT_BACK_ENDED[row.outcome]}${row.source ? ` (${PUT_BACK_FROM[row.source]})` : ""}`)
       .join("; ")}. One still on the reader is put back by its next readout, where its firmware can be had `
     + "(tools/autoflash/readout_beken.py, put_back)."];
+}
+
+// What eWeLink offers a device turned down for its Sonoff version
+// (tools/autoflash/kinds.py UPDATES_OFFERED), as the nightly email words it; a
+// test holds it to the report's schema.
+export const TOO_OLD = {
+  "offered": "eWeLink offers one it reads, so owners are told to update first.",
+  "not-offered": "eWeLink offers none it reads, so owners can go no further until the tool reads that version's own "
+    + "record (docs/espressif-research.md, Sonoff's earlier record).",
+  "not-said": "eWeLink did not say what it offers, so owners are told to update first.",
+};
+
+// Each Sonoff version, of each kind, that devices were turned down on as too
+// old for the tool to read (a report's too_old, reports.js), first reported
+// `yesterday` by people's runs and readouts alone: told once for each answer
+// of eWeLink's.
+async function tooOldLines(db, yesterday) {
+  const { results } = await db.prepare(`SELECT device, stock_version AS version, too_old AS offered, count(*) AS n
+    FROM (SELECT device, stock_version, too_old, day FROM reports
+        WHERE too_old IS NOT NULL AND tag = 'user' AND quarantined = 0
+      UNION ALL SELECT device, stock_version, too_old, day FROM readout_reports
+        WHERE too_old IS NOT NULL AND tag = 'user' AND quarantined = 0)
+    GROUP BY device, stock_version, too_old
+    HAVING min(day) = ?
+    ORDER BY device, stock_version, too_old`).bind(yesterday).all();
+  return results.map((row) => `Sonoff's firmware ${row.version ?? "of a version not known"} on the `
+    + `${schema.deviceNames[row.device] ?? "device of a kind not known"} was turned down as too old for the tool to `
+    + `read, first reported on ${yesterday}: ${row.n} ${row.n === 1 ? "report" : "reports"}. ${TOO_OLD[row.offered]}`);
 }
 
 // Each reason an ESP8266 run took official Tasmota through lite

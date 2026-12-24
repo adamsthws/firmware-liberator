@@ -40,6 +40,13 @@ class TooOldTests(unittest.TestCase):
         self.assertEqual(kinds.SONOFF_S60.sonoff_from, ())
         self.assertFalse(kinds.SONOFF_S60.too_old("0.0.1"))
 
+    def test_what_ewelink_offers_one_is_a_word_for_its_report(self):
+        found = [kinds.SONOFF_S20.update_offered(latest) for latest in (
+            {"offers": [{"version": "2.6.1"}, {"version": "3.8.2"}]}, {"offers": [{"version": "2.6.1"}]},
+            {"problem": "OSError"})]
+        self.assertEqual(tuple(found), kinds.UPDATES_OFFERED)
+        self.assertEqual(kinds.SONOFF_S20.update_offered({"offers": []}), "not-offered")
+
 
 class KnownByTests(unittest.TestCase):
     def test_an_account_device_is_known_by_its_product_model_or_its_firmware(self):

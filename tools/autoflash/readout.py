@@ -272,6 +272,7 @@ class Became:
     put_back: dict[str, Any] | None = None   # one left on the reader: how it was put back (readout_beken.PUT_BACK)
     report_id: str | None = None   # its report's, once kept to send (report_upload.send_readout)
     too_old: str = ""           # what to say of one not read for its Sonoff version alone (too_old_says)
+    update_offered: str | None = None   # ... and whether eWeLink offers it a newer one (kinds.UPDATES_OFFERED)
 
     @classmethod
     def of(cls, device: dict[str, Any], **ended: Any) -> Became:
@@ -755,6 +756,7 @@ def _run(ctx: Context, device: dict[str, Any], address: str | None, batch: Batch
         whole = False
         says = too_old_says(listed, asked, bool(ip) and READERS[listed.family].answers(ip))
         ctx.readout.too_old = says if batch is None else f"{ctx.readout.name}: {says}"
+        ctx.readout.update_offered = listed.update_offered(asked.latest)
     # A Beken device a readout stopped part way left on its reader is still
     # read and put back where eWeLink now offers it nothing, a file of another
     # name (`instead`) or one reads turns down: from the file kept then, or

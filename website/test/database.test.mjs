@@ -22,6 +22,7 @@ const WRITTEN = {
   "0009_esp8266_tasmota.sql": "3ffe7c092683210aaf0a98047cad89bc3d02229688449dbe352533a2816b8671",
   "0010_esp8266_esphome.sql": "d06e7bd4b61dc3dd2ea2b487ae7b87589e53977a5bb5f2a85c3cca89be7420d8",
   "0011_reader_put_back.sql": "78394788a7e5d3ef69717f17764625ecb6f2668569fd39ee50fc13b3ab113a5c",
+  "0012_too_old.sql": "93f4fdf2c9a29050413a7e6b6c5a7704c104fa8a7c25ff620bb7116eaec9b91c",
 };
 
 test("the migrations are numbered one after another, from 0001", () => {
@@ -193,6 +194,20 @@ test("migration 0011 keeps every readout's report, with no putting back said", (
   migrate(db, ["0011_reader_put_back.sql"]);
   assert.deepEqual({ ...db.db.prepare("SELECT id, put_back_source, put_back_outcome FROM readout_reports").get() },
     { id: "readout", put_back_source: null, put_back_outcome: null });
+});
+
+test("migration 0012 keeps every report, a run's and a readout's, with none turned down as too old", () => {
+  const db = d1({ migrated: false });
+  migrate(db, migrations().slice(0, 11));
+  for (const table of ["reports", "readout_reports"]) {
+    const needed = db.db.prepare(`SELECT name, type FROM pragma_table_info('${table}')
+      WHERE "notnull" AND dflt_value IS NULL AND name != 'id'`).all();
+    db.db.prepare(`INSERT INTO ${table} (id, ${needed.map((column) => column.name).join(", ")})
+      VALUES ('${table}', ${needed.map((column) => (column.type === "INTEGER" ? "0" : "'x'")).join(", ")})`).run();
+  }
+  migrate(db, ["0012_too_old.sql"]);
+  assert.deepEqual(db.db.prepare("SELECT id, too_old FROM reports UNION ALL SELECT id, too_old FROM readout_reports").all()
+    .map((row) => ({ ...row })), [{ id: "reports", too_old: null }, { id: "readout_reports", too_old: null }]);
 });
 
 test("a database is ready only once it has the newest migration", async () => {

@@ -288,8 +288,8 @@ class ReadoutTests(unittest.TestCase):
                 self.assertEqual((manifest["read"], manifest["stock_version"], files), (False, version, None))
                 # What tells the project of it: the kind, its version, and that its memory was not read.
                 sent = report_data.readout_payload("id", readout.became(self.ctx), 1.0)
-                self.assertEqual((sent["device"], sent["stock_version"], sent["whole"], sent["error"]),
-                                 (S20.key, version, False, None))
+                self.assertEqual((sent["device"], sent["stock_version"], sent["whole"], sent["error"], sent["too_old"]),
+                                 (S20.key, version, False, None, "offered"))
 
     def test_it_is_said_to_be_updated_first_where_the_website_needs_nothing_of_it_too(self):
         said = self.on_version("2.6.0", wanted=readout.Wanted(False))
@@ -306,9 +306,11 @@ class ReadoutTests(unittest.TestCase):
             with self.subTest(latest):
                 said = self.on_version("2.6.0", latest=latest)
                 self.assertEqual(said, "done\n" + readout.NO_UPDATE.format(version="2.6.0"))
+                self.assertEqual(readout.became(self.ctx).update_offered, "not-offered")
                 self.assertNotIn("Update it", said)
         # What it offers not said: updating may help.
         self.assertIn("Update it in the eWeLink app", self.on_version("2.6.0", latest={"problem": "OSError"}))
+        self.assertEqual(readout.became(self.ctx).update_offered, "not-said")
         self.assertEqual(self.events, [])
 
     def test_one_on_the_installer_already_is_to_be_switched_off_and_on_before_it_is_updated(self):

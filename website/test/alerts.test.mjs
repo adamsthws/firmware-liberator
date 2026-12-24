@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { alert, alertLines, BOOT_LEFT, isKnownProduct, PRODUCTS_NAMED, PUT_BACK_ENDED, PUT_BACK_FROM, STORE_WARN,
-  VIA_LITE } from "../api/alerts.js";
+  TOO_OLD, VIA_LITE } from "../api/alerts.js";
 import { DOWNLOADS_STALE_NIGHTS, TOKEN_FIX } from "../api/downloads.js";
 import { LIST_JUMP, LIST_STALE_DAYS } from "../api/networks.js";
 import { OFFER_FETCH_ALERT_DAYS } from "../api/offered.js";
@@ -437,6 +437,43 @@ test("devices found on a readout's reader are told the night after, counted by h
   assert.deepEqual(Object.keys(PUT_BACK_FROM), source.enum.filter((word) => word !== null));
   assert.deepEqual(Object.keys(PUT_BACK_ENDED), outcome.enum);
 });
+
+// A report of an S20 turned down for its Sonoff version, a readout's or a
+// run's, kept as the API keeps one, on `day`.
+let turnedDown = 0;
+async function tooOldReported(bindings, day, too_old, { sample = READOUT_SAMPLE, held = null, ...changes } = {}) {
+  turnedDown += 1;
+  const made = { ...sample, table_refused: null, family: "esp8266", device: "sonoff-s20", model: "S20", stock_version: "2.6.0",
+    ...changes, id: `d${turnedDown.toString(16).padStart(15, "0")}`, too_old };
+  await bindings.DB.batch(writes(bindings.DB, made, null, day, held));
+}
+
+test("a Sonoff version turned down as too old is told the night after it is first reported, by what eWeLink offers",
+  async () => {
+    const bindings = env();
+    const day = "2026-11-09";
+    await tooOldReported(bindings, day, "offered");
+    await tooOldReported(bindings, day, "offered", { sample: REFUSED });   // a run's, counted with it
+    await tooOldReported(bindings, day, "not-offered", { stock_version: "1.6.0" });
+    await tooOldReported(bindings, day, "not-said", { sample: REFUSED, stock_version: "3.3.0" });
+    await tooOldReported(bindings, day, null);   // not turned down: not told
+    await tooOldReported(bindings, day, "offered", { stock_version: "2.9.0", tag: "dev" });
+    await tooOldReported(bindings, day, "offered", { stock_version: "2.9.0", held: "words no report would hold" });
+    const says = (version, n) => `Sonoff's firmware ${version} on the Sonoff S20 was turned down as too old for the `
+      + `tool to read, first reported on 2026-11-09: ${n}. `;
+    assert.deepEqual(await alertLines(bindings.DB, TODAY, LIMITS), [
+      `${says("1.6.0", "1 report")}eWeLink offers none it reads, so owners can go no further until the tool reads that `
+        + "version's own record (docs/espressif-research.md, Sonoff's earlier record).",
+      `${says("2.6.0", "2 reports")}eWeLink offers one it reads, so owners are told to update first.`,
+      `${says("3.3.0", "1 report")}eWeLink did not say what it offers, so owners are told to update first.`,
+    ]);
+    await tooOldReported(bindings, "2026-11-10", "offered", { sample: REFUSED });
+    assert.deepEqual(await alertLines(bindings.DB, "2026-11-11", LIMITS), [], "told once, a run's after a readout's too");
+    // Every word the report may give, worded.
+    for (const { too_old: { enum: words } } of [schema.properties, schema.readout.properties]) {
+      assert.deepEqual(Object.keys(TOO_OLD), words.filter((word) => word !== null));
+    }
+  });
 
 let sightings = 0;
 const SEEN_IN = {

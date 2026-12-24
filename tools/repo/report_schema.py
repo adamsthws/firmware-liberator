@@ -97,6 +97,10 @@ def schema() -> dict[str, Any]:
     # What the check of Sonoff's firmware found before a switch off and on was
     # asked for (report_data.stock_check): null where none ran.
     stock_check = nullable(words(*arrival.STOCK_CHECKS.values()))
+    # Whether eWeLink offers a device turned down for its Sonoff version one
+    # the tool reads (report_data.too_old): sent from 4.0.0, null for one not
+    # turned down for it.
+    too_old = nullable(words(*kinds.UPDATES_OFFERED))
     # Whether the device's identity could be rebuilt from its eWeLink account
     # record (identity_check.check): its platform, and each field's outcome
     # alone, never a value. Null where none ran.
@@ -157,7 +161,8 @@ def schema() -> dict[str, Any]:
             # Sonoff's firmware (report_data.put_back): sent from 4.0.0.
             "put_back": nullable(record({"source": nullable(words(*readout_beken.PUT_BACK_SOURCES)),
                                          "outcome": words(*readout_beken.PUT_BACK_OUTCOMES)})),
-        }, optional=("stopped", "stock_check", "identity_check", "put_back")),
+            "too_old": too_old,
+        }, optional=("stopped", "stock_check", "identity_check", "put_back", "too_old")),
         **record({
             **shared,
             "kind": words("run"),
@@ -251,10 +256,11 @@ def schema() -> dict[str, Any]:
             "esp8266_esphome": nullable(record({
                 "route": nullable(words(*esp8266_esphome.ROUTES)),
                 "room": {"type": "integer", "minimum": -report_data.ROOM_MOST, "maximum": report_data.ROOM_MOST}})),
+            "too_old": too_old,
             "stock_check": stock_check,
             "identity_check": identity,
         }, optional=("offers", "table_refused", "home_wifi", "esp8266_boot", "esp8266_tasmota", "esp8266_esphome",
-                    "stock_check", "identity_check")),
+                    "too_old", "stock_check", "identity_check")),
     }
 
 

@@ -294,7 +294,9 @@ check.
   is told to be updated in the eWeLink app first, and nothing is sent to it: a
   version that old keeps your Wi-Fi and the device's identity where the tool
   cannot read them to take them out
-  ([readouts](docs/readouts.md#making-a-readout)).
+  ([readouts](docs/readouts.md#making-a-readout)). The report says whether
+  eWeLink offers it a newer version the tool reads, as a word
+  ([what the tool sends](docs/what-the-tool-sends.md)).
 - The Sonoff POW Elite 20A (POWR320D) is now **Readout wanted**: the tool
   turns a conversion of it down and reads it out in full, as it does the POW
   Elite 16A, whose firmware it shares. Before, it was listed and read only as

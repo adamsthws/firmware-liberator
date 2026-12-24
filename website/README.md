@@ -406,6 +406,26 @@ python3 tools/repo/database.py "SELECT put_back_outcome, put_back_source, count(
   WHERE put_back_outcome IS NOT NULL AND tag = 'user' GROUP BY 1, 2 ORDER BY readouts DESC"
 ```
 
+### A Sonoff version too old to read
+
+The tool sends nothing to an ESP8266 device on a Sonoff version before those
+whose stores it reads (`sonoff_from` in `tools/autoflash/kinds.py`): its
+readout ends after its first stage, and its conversion at B1. The report of
+either says whether eWeLink offers it a version the tool reads (`too_old`,
+the same column in `reports` and `readout_reports`: `offered`, `not-offered`
+or `not-said`), its version being in `stock_version`; nothing for a device
+not turned down for its version, nor from 3.3.1 or before. The nightly email
+tells of each version, by kind and what eWeLink offers, the night after it is
+first reported (`api/alerts.js`): one with nothing newer offered cannot be
+helped by an update.
+
+```sh
+python3 tools/repo/database.py "SELECT device, stock_version, too_old, count(*) AS reports FROM (
+  SELECT device, stock_version, too_old, tag FROM reports
+  UNION ALL SELECT device, stock_version, too_old, tag FROM readout_reports)
+  WHERE too_old IS NOT NULL AND tag = 'user' GROUP BY 1, 2, 3 ORDER BY reports DESC"
+```
+
 ### A product model with no page
 
 Every product model seen should have a page: a kind's, or one listed in

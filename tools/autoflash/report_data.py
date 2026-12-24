@@ -295,6 +295,7 @@ def readout_payload(report_id: str, became: Became, seconds: float) -> dict[str,
         # outcomes alone (identity_check): None where its memory was not read.
         "identity_check": identity_check.valid(became.identity_check),
         "put_back": put_back(became),
+        "too_old": too_old(became.update_offered),
     }
 
 
@@ -312,6 +313,14 @@ def put_back(became: Became) -> dict[str, Any] | None:
             became.outcome == CANCELLED and ended == readout_beken.ON_READER):
         return None
     return {"source": source if source in readout_beken.PUT_BACK_SOURCES else None, "outcome": ended}
+
+
+def too_old(offered: Any) -> str | None:
+    """Whether eWeLink offers a device turned down as its Sonoff version is
+    before those the tool reads (kinds.Kind.too_old) one that it reads, a word
+    of kinds.UPDATES_OFFERED: None for one not turned down for it. The version
+    is the report's stock_version. The same for a run and a readout."""
+    return offered if offered in kinds.UPDATES_OFFERED else None
 
 
 def stock_check(found: Any) -> str | None:
@@ -430,6 +439,7 @@ def payload(ctx: Context, report_id: str, seconds: float, resumed: bool, ending:
         "esp8266_boot": esp8266_boot(state),
         "esp8266_tasmota": esp8266_tasmota(state),
         "esp8266_esphome": esp8266_esphome(state),
+        "too_old": too_old(state.input(kinds.TOO_OLD)),
         "stock_check": stock_check(state.input(arrival.STOCK_CHECK)),
         # Whether the identity in the backup C3 took could be rebuilt from the
         # account record, as outcomes alone (identity.check_backup).

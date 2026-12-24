@@ -162,6 +162,24 @@
         "plan": "option-a", "reason": "unlisted"},
       "esp8266_tasmota": {"route": "via-lite", "reason": "option-a", "room": 40960},
       "esp8266_esphome": {"route": "user2", "room": 74752}
+    },
+    {
+      "format": 1, "id": "aeaeaeaeaeaeaeae", "proof": "1794000000:12", "tag": "user", "tool": "4.0.0", "kind": "run",
+      "result": "failed",
+      "stopped": {"step": "B1", "error": "unsupported-device", "text": "the device runs Sonoff's firmware 2.6.0, which this tool does not convert yet. Nothing was written: eWeLink offers it no version this tool converts", "crash_site": null, "question": null},
+      "family": "esp8266", "device": "sonoff-s20", "model": "S20", "stock_version": "2.6.0",
+      "device_hash": "f5b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1", "firmware": "tasmota",
+      "source": "sonoff", "backup": "not taken", "identity": null,
+      "os": {"family": "linux", "version": "Ubuntu 24.04", "arch": "x86-64"},
+      "python": {"version": "3.12.4", "source": "portable"}, "seconds": 30, "resumed": false, "stages": {},
+      "signal": null, "wifi_typed": false, "setup_network": false, "power_cycled": false, "checks": "not-run",
+      "meter": null, "nth_device": null, "chip": {"revision": null, "flash_id": null, "flash_mb": null},
+      "computer": {"connection": "wifi", "vpn": false, "networks": 1, "security_note": false, "firewall": "none", "admin": false},
+      "ewelink_region": "eu", "ctrl_c_carried_on": 0, "launcher": "start.sh", "install": "download",
+      "firmware_name": null, "firmware_name_expected": null, "begun_on": null, "back_after_power_cycle": null,
+      "home_wifi": null, "stock_check": null,
+      "identity_check": null,
+      "too_old": "not-offered"
     }
   ],
   "invalid": [
@@ -227,6 +245,8 @@
     {"why": "ESPHome's room larger than an ESP8266's flash", "set": {"esp8266_esphome": {"route": "high", "room": -1048577}}},
     {"why": "a link ESPHome is written from no word names", "set": {"esp8266_esphome": {"route": "user1", "room": 0}}},
     {"why": "ESPHome's room without where from", "set": {"esp8266_esphome": {"room": 253952}}},
+    {"why": "a version turned down with an answer no word names", "set": {"too_old": "2.6.0"}},
+    {"why": "a version turned down as true or false", "set": {"too_old": true}},
     {"why": "a check of Sonoff's firmware no word names", "set": {"stock_check": "sonoff answers"}},
     {"why": "a check of Sonoff's firmware as true or false", "set": {"stock_check": true}},
     {"why": "an identity check's value, not its outcome", "set": {"identity_check": {"platform": "esf",
@@ -281,6 +301,16 @@
       "python": {"version": "3.12.3", "source": "venv"},
       "seconds": 410, "converted_here": 0, "stopped": null, "stock_check": null, "identity_check": null,
       "put_back": {"source": "backup", "outcome": "back"}
+    },
+    {
+      "format": 1, "id": "5123456789abcdef", "proof": "1794000000:198", "tag": "user",
+      "tool": "4.0.0", "kind": "readout", "result": "accepted", "error": null, "family": "esp8266",
+      "device": "sonoff-s20", "model": "S20", "stock_model": "PSA-B01-GL", "stock_version": "2.6.0",
+      "whole": false, "device_hash": "e5b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1",
+      "os": {"family": "linux", "version": "Ubuntu 24.04.5 LTS", "arch": "x86-64"},
+      "python": {"version": "3.12.3", "source": "venv"},
+      "seconds": 20, "converted_here": 0, "stopped": null, "stock_check": null, "identity_check": null,
+      "put_back": null, "too_old": "offered"
     }
   ],
   "readoutInvalid": [
@@ -304,6 +334,8 @@
       "fields": {"deviceid_matches": "1000abcdef"}}}},
     {"why": "an identity check's field no check names", "set": {"identity_check": {"platform": "ais",
       "fields": {"deviceid": "yes"}}}},
+    {"why": "a version turned down with an answer no word names", "set": {"too_old": "2.6.0"}},
+    {"why": "a version turned down as true or false", "set": {"too_old": true}},
     {"why": "a place put back from that no word names", "set": {"put_back": {"source": "192.0.2.10", "outcome": "back"}}},
     {"why": "how a putting back ended as true or false", "set": {"put_back": {"source": "backup", "outcome": true}}},
     {"why": "a putting back that does not say how it ended", "set": {"put_back": {"source": "backup"}}},

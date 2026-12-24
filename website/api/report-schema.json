@@ -720,6 +720,18 @@
           "outcome"
         ],
         "additionalProperties": false
+      },
+      "too_old": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "offered",
+          "not-offered",
+          "not-said",
+          null
+        ]
       }
     },
     "required": [
@@ -1657,6 +1669,18 @@
         "room"
       ],
       "additionalProperties": false
+    },
+    "too_old": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "offered",
+        "not-offered",
+        "not-said",
+        null
+      ]
     },
     "stock_check": {
       "type": [

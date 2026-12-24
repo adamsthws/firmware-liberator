@@ -59,8 +59,10 @@ class FromStockTests(Esp8266TestCase):
         records.remember_device(MAC, ewelink_id="1001234abc")
         update, none = "update it in the eWeLink app, then start again$", "eWeLink offers it no version this tool converts$"
         # Told to update it unless eWeLink says it offers it none that helps; it may not say, or not answer.
-        for latest, says in (({"offers": [{"version": "3.8.2"}]}, update), ({"offers": [{"version": "2.6.1"}]}, none),
-                             ({"offers": []}, none), ({"problem": "OSError"}, update), (errors.Abort("no"), update)):
+        for latest, says, word in (({"offers": [{"version": "3.8.2"}]}, update, "offered"),
+                                   ({"offers": [{"version": "2.6.1"}]}, none, "not-offered"),
+                                   ({"offers": []}, none, "not-offered"), ({"problem": "OSError"}, update, "not-said"),
+                                   (errors.Abort("no"), update, "not-said")):
             asked = mock.Mock(side_effect=[latest if isinstance(latest, Exception) else mock.Mock(latest=latest)])
             with self.subTest(latest), mock.patch.object(stock.account, "ask_account", asked), \
                     self.assertRaisesRegex(errors.Abort, "firmware 2.6.0, which this tool does not convert yet. "
@@ -68,7 +70,12 @@ class FromStockTests(Esp8266TestCase):
                 stock.step_identify(ctx)
             self.assertEqual(asked.call_args.args[1], "1001234abc")
             self.assertEqual(failures.class_of(raised.exception), "unsupported-device")
-            self.assertEqual(ctx.state.input("stock_version"), "2.6.0")   # for its report
+            self.assertEqual((ctx.state.input("stock_version"), ctx.state.input(kinds.TOO_OLD)), ("2.6.0", word))
+        # Updated, and the run carried on: its report no longer says so.
+        ctx.account_devices = lambda: [self.DEVICE]
+        with mock.patch.object(stock.prompts, "section"):
+            stock.step_identify(ctx)
+        self.assertIsNone(ctx.state.input(kinds.TOO_OLD))
 
     def test_b1_weighs_a_weak_signal_against_the_installer_s_fetch_through_ewelink(self):
         ctx = self.context(device_kind=None)
