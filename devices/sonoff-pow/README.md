@@ -8,7 +8,7 @@
 
 Not worked on yet ([what that means for a listed device](../README.md#devices-listed-without-a-kind)). Two things hold it up ([research](research.md)):
 
-- **Its newest Sonoff firmware is an old one.** eWeLink offers it 2.6.1, which keeps its Wi-Fi and its identity where this tool and its installer do not read them, so the installer cannot join your Wi-Fi by itself, and a copy of its memory could not have them taken out.
+- **Its newest Sonoff firmware is an old one.** eWeLink offers it 2.6.1, which keeps its Wi-Fi and its identity in [Sonoff's earlier record](../../docs/espressif-research.md#sonoffs-earlier-record-esp8266). The tool and its installer read them there, but only for a device that is made a kind to keep them so, and the POW is not one yet.
 - **Its flash looks to be larger** than the 1 MB of every ESP8266 device the tool knows. No real one's has been seen.
 
 ## The device

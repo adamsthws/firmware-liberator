@@ -272,6 +272,17 @@ class Kind:
     # turned down before anything is sent to the device (too_old). () where
     # none is known not to.
     sonoff_from: tuple[int, ...] = ()
+    # What the newest Sonoff firmware for it keeps its Wi-Fi and identity in,
+    # on an ESP8266 (tools/espressif/esp8266_record.kept): the encrypted
+    # "stores" of 3.4.0 on, or the clear "record" of the versions before.
+    sonoff_keeps: str = "stores"
+
+    @property
+    def back_from_backup_alone(self) -> bool:
+        """Whether it goes back to Sonoff's firmware from its own backup
+        alone: where that firmware keeps the earlier record, of which no real
+        device's has been read, so none is written from its identity."""
+        return self.sonoff_keeps == "record"
 
     def too_old(self, version: str) -> bool:
         """Whether Sonoff's `version`, as eWeLink gives it, is one before

@@ -351,6 +351,8 @@ WRITE_OVER_SONOFF = ("saved", "existing", "not wanted", "not taken")
 # Espressif route would go on - an installer that cannot read, say - this
 # one stops too.
 NO_WAY_BACK = "without it the way back to it rests on eWeLink still offering Sonoff's firmware for this device"
+# And on a kind that goes back from its own backup alone (Kind.back_from_backup_alone).
+NO_WAY_BACK_AT_ALL = "without it this tool cannot put it back"
 
 
 def backed_up_or_waived(ctx: Context) -> bool:
@@ -370,7 +372,8 @@ def stopped_without_backup(ctx: Context) -> Abort:
     L1 and W1 stop here too, before reaching it."""
     from tools.autoflash.routes.espressif import installer   # it builds on the shared steps
     found = (ctx.state.data.get("steps", {}).get("N1", {}).get("result") or {})
-    return installer.stopped_without_backup(NO_WAY_BACK, bool(found.get("sonoff_next")),
+    why = NO_WAY_BACK_AT_ALL if kinds.of_run(ctx.state).back_from_backup_alone else NO_WAY_BACK
+    return installer.stopped_without_backup(why, bool(found.get("sonoff_next")),
                                             found.get("link"), found.get("sonoff_in"))
 
 

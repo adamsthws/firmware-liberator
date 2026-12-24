@@ -3,6 +3,7 @@ backup held to the device's chip, then written back by the installer started
 by eboot, boot.bin last (R1). Against the ESP8266 helper's stand-in of
 test_helper.py, after a made-up conversion; made-up images throughout."""
 import contextlib
+import dataclasses
 import hashlib
 import json
 import re
@@ -14,13 +15,13 @@ from tests.autoflash.routes.esp8266.test_helper import (LAYOUT, RECORD_AT, Esp82
 from tests.autoflash.routes.esp8266.test_stock import MAC
 from tests.espressif.test_esp8266_identity import FACTORY, S20_SAVED_WORDS, sonoff_app
 from tests.espressif.test_esp8266_stores import KEY, app
-from tools.autoflash import (errors, failures, handover, helper_protocol, join, output, plans, prompts, records,
-                             routes, run_record, runner)
+from tools.autoflash import (errors, failures, handover, helper_protocol, join, kinds, output, plans, prompts,
+                             records, routes, run_record, runner)
 from tools.autoflash.device import DeviceError, UploadRefused
 from tools.autoflash.routes import arrival, helper_steps, resend
 from tools.autoflash.routes.esp8266 import helper, identity, images, sonoff
-from tools.espressif import (esp8266_boot, esp8266_identity, esp8266_seal, esp8266_stores, esp8266_tasmota,
-                             sonoff_identity)
+from tools.espressif import (esp8266_boot, esp8266_identity, esp8266_record, esp8266_seal, esp8266_stores,
+                             esp8266_tasmota, sonoff_identity)
 
 SECTOR = plans.SECTOR
 FLASH_ID = 0x1440EF
@@ -1142,6 +1143,62 @@ class FilesFromInstallerTests(NoBackupTestCase):
         self.assertIsNone(esp8266.sonoff_without_backup(self.ctx, "installer"))
         self.keep(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY), S20_SAVED_WORDS))
         self.assertIn("identity the device keeps", esp8266.sonoff_without_backup(self.ctx, "installer"))
+
+
+class RecordKindTests(NoBackupTestCase):
+    """A kind whose newest Sonoff firmware keeps the earlier record, with no
+    backup of the device here: refused, nothing written or fetched, wherever
+    it goes back from and whatever identity there is."""
+
+    def setUp(self):
+        super().setUp()
+        kind = dataclasses.replace(kinds.SONOFF_S20, sonoff_keeps=esp8266_record.RECORD)
+        self.ctx.device = mock.Mock()
+        self.ctx.device.command.return_value = {"Rule3": {"Rules": sonoff_identity.to_text(
+            sonoff_identity.from_factory(FACTORY)).decode()}}
+        self.keep(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY), S20_SAVED_WORDS))
+        patch = mock.patch.object(kinds, "of_run", return_value=kind)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.why = re.escape(sonoff.BACKUP_ALONE.format(kind=kind.name))
+
+    def refused(self, run) -> None:
+        with self.assertRaisesRegex(errors.NothingWritten, self.why) as stopped:
+            run()
+        self.assertEqual(failures.class_of(stopped.exception), "backup")
+        identity.espressif_identity.account_record.assert_not_called()
+        sonoff.sonoff_firmware.offered.assert_not_called()
+
+    def test_it_is_refused_as_it_is_chosen_and_at_a5(self):
+        from tools.autoflash.routes import esp8266
+        for source in ("tasmota", "untemplated", "esphome", "installer"):
+            with self.subTest(source):
+                self.ctx.state.set_input("source", source)
+                self.ctx.state.set_input("device_ip", self.host)
+                self.refused(lambda source=source: esp8266.sonoff_without_backup(self.ctx, source))
+                self.refused(lambda: sonoff.step_files(self.ctx))
+
+    def test_r1_puts_nothing_together_where_the_backup_has_gone_since(self):
+        writes = len(self.device.writes)
+        installer = helper_protocol.Helper(self.host)
+        self.refused(lambda: sonoff.flash_to_restore(self.ctx, installer, installer.info()))
+        self.assertEqual(len(self.device.writes), writes)
+
+    def test_on_the_installers_own_network_only_a_sonoff_firmware_still_whole_is_counted_on(self):
+        from tools.autoflash.routes import esp8266
+        self.ctx.state.set_input("source", "installer")
+        self.ctx.state.set_input("firmware", "sonoff")
+        self.ctx.state.set_input("device_ip", None)
+        self.assertEqual(esp8266.sonoff_without_backup(self.ctx, "installer"), esp8266.ONLY_IF_WHOLE)
+        self.refused(lambda: sonoff.step_files(self.ctx))   # and nothing fetched first
+
+    def test_with_its_backup_here_it_goes_back_as_any(self):
+        records.find_backup.return_value = self.backup_here
+        self.ctx.state.set_input("source", "tasmota")
+        self.assertEqual(sonoff.step_files(self.ctx), {"from": "backup"})
+
+    def test_a_backup_not_read_going_in_says_there_is_no_way_back_without_one(self):
+        self.assertIn(helper.NO_WAY_BACK_AT_ALL, str(helper.stopped_without_backup(self.ctx)))
 
 
 class FromTasmotaTests(SonoffBackTestCase):

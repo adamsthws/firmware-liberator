@@ -303,9 +303,10 @@ to follow: the latest commit adding one shows every file it touches.
    `serial_radio` (a radio chip on its serial line) or `serial_light` (a chip
    there that drives its light). The test that each made-from kind changes only
    what it must lists what it may. A device eWeLink offers no version from
-   3.4.0 on, as the POW, is not made a kind this way: the tool reads nothing
-   older (`sonoff_from`,
-   [why](espressif-research.md#sonoffs-earlier-record-esp8266)).
+   3.4.0 on, as the POW, sets `sonoff_keeps` to `"record"` and `sonoff_from`
+   to none: its Wi-Fi and identity are read from
+   [the earlier record](espressif-research.md#sonoffs-earlier-record-esp8266),
+   and it goes back to Sonoff's firmware from its own backup alone.
 2. **Its test copy.** `flash.py --device KEY` writes its model's release
    (`RELEASES`) into user1 of the S26R2's public flash, or of the one `DONORS`
    names for it: its own, or a near device's on the same build. To run an

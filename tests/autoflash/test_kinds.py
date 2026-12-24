@@ -13,6 +13,7 @@ from pathlib import Path
 from tools.autoflash import kinds
 from tools.autoflash.errors import Abort
 from tools.autoflash.state import RunState
+from tools.espressif import esp8266_record
 
 
 S60 = kinds.SONOFF_S60
@@ -20,6 +21,20 @@ ROOT = Path(__file__).resolve().parents[2]
 # The kinds with no ESPHome config yet, and why: every other has one, ready or not.
 NO_ESPHOME_YET = {"sonoff-ws01tpe-e": "its pins are inferred from the Type F's: its firmware is built once its own "
                                       "firmware is known"}
+
+
+class SonoffKeepsTests(unittest.TestCase):
+    """What a kind's Sonoff firmware keeps its settings in (Kind.sonoff_keeps)."""
+
+    def test_every_kind_there_is_keeps_the_stores_and_goes_back_with_no_backup_too(self):
+        # Until the first POW or the B1 is one; a word esp8266_record.kept says either way.
+        for kind in kinds.EVERY:
+            with self.subTest(kind.key):
+                self.assertEqual((kind.sonoff_keeps, kind.back_from_backup_alone), (esp8266_record.STORES, False))
+
+    def test_one_that_keeps_the_record_goes_back_from_its_backup_alone(self):
+        self.assertTrue(dataclasses.replace(kinds.SONOFF_S20, sonoff_keeps=esp8266_record.RECORD)
+                        .back_from_backup_alone)
 
 
 class TooOldTests(unittest.TestCase):

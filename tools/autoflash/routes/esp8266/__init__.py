@@ -258,6 +258,9 @@ SONOFF_FROM_BACKUP = True
 INSTALLER_DECIDES = ("what the installer finds on the device once this computer joins its network: its Sonoff "
                      "firmware, if still whole, else the Sonoff identity the device keeps, or your eWeLink "
                      "account's record of it, with Sonoff's firmware as eWeLink offers it")
+# The same, for a kind that goes back from its own backup alone.
+ONLY_IF_WHOLE = ("its Sonoff firmware, if the installer finds it still whole on the device once this computer joins its "
+                 "network, and nothing else")
 
 
 def sonoff_without_backup(ctx: Context, source: str) -> str | None:
@@ -283,25 +286,29 @@ def sonoff_without_backup(ctx: Context, source: str) -> str | None:
     through it counts (sonoff.kept_on_installer). Up on its own network,
     which this computer joins only once a step reaches it, nothing is asked
     now: A5 asks it there, and stops the run, nothing written, where there
-    is nothing (INSTALLER_DECIDES)."""
+    is nothing (INSTALLER_DECIDES). A kind that goes back from its own backup
+    alone (Kind.back_from_backup_alone) has only that firmware still whole:
+    NothingWritten where it is not (sonoff.refuse_without_backup)."""
+    alone = kinds.of_run(ctx.state).back_from_backup_alone
     if source == "installer":
         host = str(ctx.state.input("device_ip") or "")
         if not host:
-            return INSTALLER_DECIDES
+            return ONLY_IF_WHOLE if alone else INSTALLER_DECIDES
         try:
             installer = Helper(host)
             info = installer.info()   # asked once: each may wait a minute
             if fallback_address(info) is not None:
                 return "its Sonoff firmware, still whole on the device"
-            kept = sonoff.kept_on_installer(ctx, installer, info) is not None
+            kept = not alone and sonoff.kept_on_installer(ctx, installer, info) is not None
         except (HelperError, Refused, NothingWritten):
             kept = False  # only what a run would use is said here
     else:
         try:
-            kept = source in ("tasmota", "untemplated") and \
+            kept = not alone and source in ("tasmota", "untemplated") and \
                 identity.its_own(ctx, identity.kept_in_settings(ctx)) is not None
         except (DeviceError, OSError, IdentityError):
             kept = False  # only what a run would use is said here
+    sonoff.refuse_without_backup(ctx)
     if kept:
         return "the Sonoff identity the device keeps, with Sonoff's firmware as eWeLink offers it"
     try:

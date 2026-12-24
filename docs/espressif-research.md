@@ -2164,7 +2164,13 @@ Sonoff's ESP8266 firmware has kept a device's Wi-Fi and identity in two
 ways. Up to 3.0.1, one packed record holds them **in clear**; from 3.4.0 on,
 the encrypted stores do ([`esp8266_stores.py`](../tools/espressif/esp8266_stores.py)),
 and both a conversion and a readout, with their installer, read the Wi-Fi and
-the identity from whichever a flash keeps. Found on 24 December 2026 in
+the identity from whichever a flash keeps. A kind says which its newest
+Sonoff firmware keeps (`sonoff_keeps` in
+[`kinds.py`](../tools/autoflash/kinds.py)). One that keeps the record goes back
+to Sonoff's firmware from the device's own backup alone
+(`back_from_backup_alone`): with none on the computer, a record would have to be
+made from the identity kept, some of its bytes are not understood, and no real
+device's has been read. Found on 24 December 2026 in
 every build below: which each keeps is told by whether its app carries the
 stores' key and the names of their fields, and those marked "run" kept it so
 in the emulator, joining the network their record named and registering at the

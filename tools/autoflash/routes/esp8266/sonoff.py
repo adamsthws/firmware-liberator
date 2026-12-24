@@ -543,8 +543,10 @@ def firmware_to_hand(ctx: Context, installer: Helper | None = None) -> dict[str,
     settings (identity.in_settings), the copy Tasmota last saved among them:
     R1 finds what this finds, unless an older copy holds another record
     made on this chip - then R1 writes nothing, two that differ - or the
-    rule was changed between the two. Where the identity came from goes into the step's
-    result."""
+    rule was changed between the two. A kind that goes back from its backup
+    alone is refused first (refuse_without_backup). Where the identity came
+    from goes into the step's result."""
+    refuse_without_backup(ctx)
     source = "kept"
     try:
         found = identity.its_own(ctx, identity.kept_in_settings(ctx)) \
@@ -607,7 +609,7 @@ def step_files(ctx: Context) -> dict[str, Any]:
     installer = None
     if runs.run_source(ctx.state) == "installer":
         from tools.autoflash.routes import source   # it reads the routes, which build on this module
-        if source.fetches_first(ctx, backup_here(ctx)):
+        if source.fetches_first(ctx, backup_here(ctx)) and not kinds.of_run(ctx.state).back_from_backup_alone:
             fetched_first(ctx)   # its own network may be joined next
         installer = reach(ctx)
         if helper_protocol.fallback_address(installer.info()) is not None:
@@ -926,7 +928,9 @@ def rebuilt_from(ctx: Context, installer: Helper, info: dict[str, str]) -> bytes
     account's record; Sonoff's firmware as eWeLink offers it the device,
     the one A5 checked (CHECKED_APP); and the rest from Espressif's SDK and
     the device itself (flash_of). Says which; NothingWritten where there is
-    no identity, or two that differ."""
+    no identity, or two that differ, or the kind goes back from its backup
+    alone (refuse_without_backup)."""
+    refuse_without_backup(ctx)
     kept = kept_on_installer(ctx, installer, info)
     where = ("the Sonoff identity the device kept" if kept else
              "its eWeLink account's record of it (its id, key, model and kind)")
@@ -1012,6 +1016,21 @@ NO_IDENTITY = ("there is no backup of this device's Sonoff firmware on this comp
                "that converted it")
 
 
+# Said, on a kind that goes back to Sonoff's firmware from its own backup alone
+# (Kind.back_from_backup_alone), where this computer has none.
+BACKUP_ALONE = ("there is no backup of this device's Sonoff firmware on this computer, and this tool puts a {kind}'s "
+                "back only from one. Nothing has been written: go back to Sonoff's firmware on the computer that "
+                "converted it")
+
+
+def refuse_without_backup(ctx: Context) -> None:
+    """Stops a run going back to Sonoff's firmware with no backup of the
+    device here, where its kind goes back from one alone (BACKUP_ALONE)."""
+    kind = kinds.of_run(ctx.state)
+    if kind.back_from_backup_alone:
+        raise NothingWritten(BACKUP_ALONE.format(kind=kind.name))
+
+
 def official_app(ctx: Context, found: Identity) -> tuple[bytes, str]:
     """Sonoff's firmware for the device, as eWeLink offers it the device by
     its id (the Espressif route's sonoff_firmware.offered): its user1 file,
@@ -1042,7 +1061,8 @@ def checked_app(app: bytes, model: str) -> bytes:
     """`app`, if it is a whole user1 image of Sonoff's firmware for `model`:
     an `ea` image for user1, sealed (esp8266_image.ea_size), fitting
     Sonoff's slot, naming the model, and carrying a key its stores are kept
-    under (esp8266_stores.key_in)."""
+    under (esp8266_stores.key_in): none for a kind whose app keeps the earlier
+    record comes here (refuse_without_backup)."""
     try:
         size = esp8266_image.ea_size(app)
         esp8266_stores.key_in(app)
