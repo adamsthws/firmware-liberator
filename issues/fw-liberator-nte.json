@@ -229,6 +229,10 @@
     {
       "text": "FLAKE 2026-12-24 | tests: test_esp8266_emu_sh ComputerTests.test_its_readouts_go_to_the_api_beside_the_device | a test machine | grh-review12 c9d973646 (fw-liberator-grh) | temp dir ENOTEMPTY; passed alone; fixed later on the same branch (the API's watcher waited for)",
       "timestamp": "2026-12-24T16:37:02Z"
+    },
+    {
+      "text": "FLAKE 2026-12-24 | tests: test_remote_tree BackupTests.test_stop_ends_a_batch_and_the_runs_it_started_as_process_groups_of_their_own | a loaded test machine | grh-review12 (fw-liberator-grh) | exit 137 where 143 wanted; passed alone",
+      "timestamp": "2026-12-24T16:37:02Z"
     }
   ],
   "priority": 3,
