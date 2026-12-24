@@ -13,11 +13,15 @@
     {
       "text": "Built (33b0d2db6, 2cc0ab369, c923ee009, 0e887ab58 on branch ifan04, in review). The ESP8285 drives the relays itself; each speed switches the relays Sonoff's 3.5.0 and 3.6.1 switch, seen on the pins. No remote's code reaches it by its app; the scrub fails closed for its firmware all the same. Its check passed whole on 3.6.1 and 3.5.0, two mutations failed as wanted.",
       "timestamp": "2026-12-24T09:55:34Z"
+    },
+    {
+      "text": "Landed a8ec56caf (every ESP8266 kind's conversion: the Wi-Fi is asked for where it cannot be read, --wifi heeded), f492a1e56 (the scrub fails closed for its firmware), dc3ba8b8d, 3abf1e5f8 and 75d2ef66f. Its check passed whole on 3.6.1, and on 3.5.0 with the ESPHome before its last change; full suite 8615 tests, exit 0, on a VM. Left open: anything with a motor or a remote; an update that stalls before it begins can hold a pair of relays Sonoff's has on for half a second.",
+      "timestamp": "2026-12-24T11:15:22Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "IFAN04: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-24T09:55:34Z"
+  "updated_at": "2026-12-24T11:15:22Z"
 }
