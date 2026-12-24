@@ -314,11 +314,15 @@
     {
       "text": "2026-12-24: the maintainer asked for a pause once the agents now running come back: nothing new is started and nothing lands after that until they say so. Running: the Espressif suite's landing check (branch espressif-landing); fw-liberator-0cj's suite and its fast restart (branch esp8266-checked-upload); a review of 0cj's first six commits. When taken up again: check and review espressif-landing, then prove it; fix what 0cj's review finds, review its new commits, land it with both cancel-new scenarios passing; then fw-liberator-f41; then the whole ESP8266 list in one run.",
       "timestamp": "2026-12-24T19:53:07Z"
+    },
+    {
+      "text": "2026-12-24, 21:25: resumed at the maintainer's word. espressif-landing (seven commits, e0d53cf3b) is finishing its own emulator runs after a usage limit cut it off; fw-liberator-0cj's suite and fast restart are being built. The review of 0cj comes after that, of the whole branch, instead of its first six commits alone.",
+      "timestamp": "2026-12-24T21:23:29Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-24T19:53:07Z"
+  "updated_at": "2026-12-24T21:23:29Z"
 }
