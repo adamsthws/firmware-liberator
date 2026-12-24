@@ -40,12 +40,15 @@ SIZE_MAPS = {0: (0x80000, 0x41000), 2: (0x100000, 0x81000), 3: (0x200000, 0x8100
 # The station's MAC and the soft AP's name in each copy, as NONOS SDK 2.2
 # lays them out.
 PARAMS_STATION_MAC, PARAMS_AP_SSID = 0x492, 0xB4
-# The boot parameter versions whose choice has been seen: 7, Sonoff's
+# The boot parameter versions whose every choice has been seen: 7, Sonoff's
 # boot_v1.7's. port.c treats others otherwise (4, and 2 and 0x1f as it
 # writes), and a boot.bin not seen may too: refused, not guessed. 1.3 to
-# 1.6 were seen only with the two settings the stock updater writes (user1,
-# user2), not every combination port.c's rule covers, so they stay out.
+# 1.6 were seen only with the two settings the stock updater and the
+# installer write (UPDATERS: user1, user2), so only those are read of them.
 VERSIONS_SEEN = (7,)
+# Byte 0's low three bits as the stock updater and the installer leave them
+# (normal): usr_bin 0 or 1, boot_status set.
+UPDATERS = (4, 5)
 # What precedes the version in the line boot.bin prints as it starts.
 BOOT_VERSION = b"2nd boot version : "
 # The boot.bins the probe was run on, each by the version string it prints
@@ -132,10 +135,13 @@ def chosen(param: bytes, at: Layout) -> Choice:
     """The boot parameter's choice on a flash laid out as `at`, as boot_v1.7
     makes it (test mode aside). In normal mode, port.c's rule
     (esp_get_updated_partition_table_addr): usr_bin 1 starts user1 unless
-    boot_status is set; any other usr_bin starts user1 if it is."""
+    boot_status is set; any other usr_bin starts user1 if it is. One of the
+    BASE_VERSIONS before 1.7's is read only as the stock updater and the
+    installer write it (UPDATERS)."""
     b0, b1 = param[0], param[1]
     version = b1 & 0x1F
-    if version not in VERSIONS_SEEN:
+    written = version in BASE_VERSIONS and b1 & 0x80 and b0 & 7 in UPDATERS
+    if version not in VERSIONS_SEEN and not written:
         raise ValueError(f"boot parameter version {version}: boot.bin's choice is known only for "
                          f"{', '.join(map(str, VERSIONS_SEEN))}")
     status = bool(b0 & 4)

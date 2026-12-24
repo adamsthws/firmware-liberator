@@ -107,12 +107,22 @@ class ChoiceTests(unittest.TestCase):
                 self.assertEqual(boot.chosen(param, ONE_MB).start, start)
 
     def test_a_version_not_seen_is_refused(self):
-        for version in (2, 4, 6, 0x1F):
+        for version in (2, 8, 0x1F):
             param = STOCK[:1] + bytes([0xE0 | version]) + STOCK[2:]
             with self.subTest(version=version), self.assertRaisesRegex(ValueError, f"version {version}:"):
                 boot.chosen(param, ONE_MB)
         with self.assertRaisesRegex(ValueError, "version 4:"):
             boot.chosen(boot.enhanced(STOCK[:1] + b"\xe4" + STOCK[2:], 0xA6000, 0x1000), ONE_MB)
+
+    def test_a_boot_bin_before_1_7_is_read_as_the_stock_updater_writes_it_and_no_other_way(self):
+        for version in range(3, 7):
+            param = STOCK[:1] + bytes([0xE0 | version]) + STOCK[2:]
+            for user2, start in ((False, 0x1000), (True, 0x81000)):
+                with self.subTest(version=version, user2=user2):
+                    self.assertEqual(boot.chosen(boot.normal(param, user2=user2), ONE_MB).start, start)
+            for low in (0, 1, 2, 3, 6, 7):
+                with self.subTest(version=version, low=low), self.assertRaisesRegex(ValueError, f"version {version}:"):
+                    boot.chosen(bytes([0xF8 | low]) + param[1:], ONE_MB)
 
     def test_enhanced_mode_starts_any_address_and_falls_back(self):
         high = boot.enhanced(STOCK, 0xA6000, 0x1000)

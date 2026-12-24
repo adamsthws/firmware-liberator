@@ -187,6 +187,26 @@ class ReadoutTests(unittest.TestCase):
         live = esp8266_boot.live_params(bytes(self.device))
         self.assertEqual(esp8266_boot.chosen(bytes(self.device[live:live + 8]), LAYOUT).start, esp8266_boot.USER1)
 
+    def with_boot_v16(self, user2: bool) -> None:
+        """A device read out where boot.bin is 1.6,
+        whose parameter is of version 6 (a Sonoff Basic's whole flash on
+        1.6.0 holds one), naming user1, or `user2`, as the reader is in."""
+        flash = bytearray(naming(FLASH, user2=user2))
+        live = esp8266_boot.live_params(FLASH)
+        flash[live + 1] = 0xE6
+        self.run_it(self.reading(flash=bytes(flash)))
+        live = esp8266_boot.live_params(bytes(self.device))
+        self.assertEqual(self.device[live + 1], 0xE6)   # its version kept
+        self.assertEqual(esp8266_boot.chosen(bytes(self.device[live:live + 8]), LAYOUT).start, esp8266_boot.USER1)
+
+    def test_a_device_with_an_earlier_boot_bin_is_put_back_too(self):
+        self.with_boot_v16(user2=False)
+        self.assertEqual(self.events, ["sent", "found", "read", "kept", "back"])
+
+    def test_the_installer_named_next_on_an_earlier_boot_bin_is_put_right(self):
+        self.with_boot_v16(user2=True)
+        self.assertEqual(self.events, ["sent", "found", "read", "kept", "sonoff_start", "back"])
+
     def test_one_that_cannot_be_put_right_is_not_restarted(self):
         odd = bytearray(naming(FLASH, user2=True))
         live = esp8266_boot.live_params(FLASH)

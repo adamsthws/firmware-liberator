@@ -154,6 +154,13 @@ December 2026:
   with the stores the tool reads. An update leaves boot.bin as it was: the
   1.6.0 flash's is 1.6, not the 1.7 of every later flash seen, and its boot
   parameter is of version 6.
+- **Read out after that update**, the 1.6.0 flash was read whole and the device
+  back on its Sonoff firmware, its copy holding none of its identity. Before
+  the tool read such a parameter as Sonoff's updater and the installer write
+  it (`UPDATERS` in [`esp8266_boot.py`](../../tools/espressif/esp8266_boot.py)),
+  that readout stopped once the flash was read, leaving the device on the
+  installer, though the installer had chosen Sonoff's firmware for the next
+  start.
 
 ## The emulator check
 
