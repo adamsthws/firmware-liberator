@@ -1,10 +1,12 @@
 """The unit tests' own runner (tests/run.py): a test that leaves the tool's
 screen state set is reported, as it changes how the next test in the same
 worker process draws; so is one that leaves anything where the tool keeps
-what it records, which is never your captures/. Nothing a run or a C build
-starts outlives it (tests/subprocesses.py)."""
+what it records, which is never your captures/. A run that loses a worker
+ends, saying what it was running. Nothing a run or a C build starts outlives
+it (tests/subprocesses.py)."""
 
 import contextlib
+import io
 import json
 import os
 import shutil
@@ -14,6 +16,7 @@ import sys
 import tempfile
 import time
 import unittest
+from collections.abc import Sequence
 from pathlib import Path
 from unittest import mock
 
@@ -36,6 +39,27 @@ class LeftBehindTests(unittest.TestCase):
     def test_every_state_named_is_one_the_screen_keeps(self):
         for name in run.SCREEN_STATE:
             self.assertIsInstance(getattr(output._s, name), bool, name)
+
+
+class MainTests(unittest.TestCase):
+    def test_a_run_in_a_test_leaves_its_worker_its_own_groups(self):
+        # Else what later tests in that worker start is not noted, so not killed at the run's end.
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, {subprocesses.GROUPS: folder}), \
+                mock.patch.object(run, "TIMES", Path(folder) / "times.json"), \
+                mock.patch.object(run, "setup_path"), mock.patch.object(run, "collect", return_value=([], [])), \
+                mock.patch.object(run, "Worker"), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(run.main(["-j", "1"]), 0)
+            self.assertEqual(os.environ.get(subprocesses.GROUPS), folder)
+
+    def test_on_windows_no_more_workers_than_it_can_wait_for(self):
+        for platform, jobs in (("win32", 61), ("linux", 64)):
+            with self.subTest(platform), tempfile.TemporaryDirectory() as folder, \
+                    mock.patch.object(run, "TIMES", Path(folder) / "times.json"), \
+                    mock.patch.object(run, "setup_path"), mock.patch.object(run, "collect", return_value=([], [])), \
+                    mock.patch.object(run, "Worker") as worker, mock.patch.object(run.sys, "platform", platform), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(run.main(["-j", "64"]), 0)
+                self.assertEqual(worker.call_count, jobs)
 
 
 class CapturesTests(unittest.TestCase):
@@ -267,20 +291,90 @@ class GroupsKilledTests(unittest.TestCase):
             self.assertEqual(run_fixture.returncode, 128 + signal.SIGTERM)
             self.assertTrue(subprocesses.ended_within(said["child"]))
 
+    def test_a_worker_killed_ends_the_run_naming_its_test(self):
+        # As the kernel kills one, short of memory.
+        with tempfile.TemporaryDirectory() as folder:
+            run_fixture, said = self.run_fixture(folder, "Passes", "HangsWithAChild")
+            try:
+                end = time.monotonic() + 50
+                while not said.exists() and run_fixture.poll() is None and time.monotonic() < end:
+                    time.sleep(0.05)
+                said = json.loads(said.read_text(encoding="utf-8"))
+                os.kill(said["worker"], signal.SIGKILL)
+                out, err = run_fixture.communicate(timeout=20)
+            finally:
+                run_fixture.kill()
+                run_fixture.wait()
+        self.assertEqual(run_fixture.returncode, 1, out + err)
+        self.assertIn("ERROR: repo.runner_fixture.HangsWithAChild.test_hangs_with_a_child_running", out)
+        self.assertIn("killed by SIGKILL", out)
+        self.assertIn("Ran 1 tests", out)   # the one already in
+        self.assertIn("FAILED (failures=0, errors=1)", out)
+        self.assertTrue(subprocesses.ended_within(said["child"]))
+
+    def test_a_worker_killed_between_tests_ends_the_run(self):
+        # It waits for a test holding what multiprocessing's own pool shares
+        # between its workers: that pool then never closed.
+        with tempfile.TemporaryDirectory() as folder:
+            run_fixture, _ = self.run_fixture(folder, "HangsWithTheOtherWorkerKilled", jobs=2)
+            try:
+                out, err = run_fixture.communicate(timeout=30)
+            finally:
+                run_fixture.kill()
+                run_fixture.wait()
+        self.assertEqual(run_fixture.returncode, 1, out + err)
+        self.assertIn("ERROR: (a worker with no test)", out)
+        self.assertIn("killed by SIGKILL", out)
+
+    def test_a_test_given_to_a_worker_as_it_ended_is_not_blamed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            run_fixture, _ = self.run_fixture(folder, "PassesThenItsWorkerIsKilled", "Passes")
+            try:
+                out, err = run_fixture.communicate(timeout=50)
+            finally:
+                run_fixture.kill()
+                run_fixture.wait()
+        self.assertEqual(run_fixture.returncode, 1, out + err)
+        self.assertIn("ERROR: (a worker with no test)", out)
+        self.assertIn("Its process ended between tests: killed by SIGKILL", out)
+        self.assertIn("with no result from 1 more", out)   # said to be not run
+        self.assertNotIn("test_passes\n", out)
+        self.assertIn("Ran 1 tests", out)
+
+    def test_a_stuck_test_is_stopped_and_the_rest_still_run(self):
+        # The limit is the passing test's too: on a computer so busy that it
+        # took longer than the first, it is given more.
+        for limit in ("2", "20"):
+            with tempfile.TemporaryDirectory() as folder:
+                run_fixture, _ = self.run_fixture(folder, "HangsWithAChild", "Passes", options=["--timeout", limit])
+                try:
+                    out, err = run_fixture.communicate(timeout=50)
+                finally:
+                    run_fixture.kill()
+                    run_fixture.wait()
+            if "Ran 1 tests" in out:
+                break
+        self.assertEqual(run_fixture.returncode, 1, out + err)
+        self.assertIn(f"Still running after {limit} s: stopped. Where each thread was:", out)
+        self.assertIn("in test_hangs_with_a_child_running", out)
+        self.assertIn("Ran 1 tests", out)
+
     @staticmethod
-    def run_fixture(folder: str, test: str, ignore_hang_up: bool = False) -> tuple[subprocess.Popen, Path]:
-        """runner_fixture's `test` run through tests/run.py, its times kept
+    def run_fixture(folder: str, *tests: str, jobs: int = 1, options: Sequence[str] = (),
+                    ignore_hang_up: bool = False) -> tuple[subprocess.Popen, Path]:
+        """runner_fixture's `tests` run through tests/run.py, its times kept
         in `folder` rather than your captures/ - with SIGHUP ignored, as
-        nohup starts it, if `ignore_hang_up`: the run, and where the test
+        nohup starts it, if `ignore_hang_up`: the run, and where a test
         says what it was given."""
         said = Path(folder) / "said.json"
         code = ("import run, sys; from pathlib import Path; run.TIMES = Path(sys.argv[1]) / 'times.json'; "
-                f"sys.exit(run.main(['-j', '1', 'repo.runner_fixture.{test}']))")
+                "sys.exit(run.main(sys.argv[2:]))")
+        names = [f"repo.runner_fixture.{test}" for test in tests]
         env = {name: value for name, value in os.environ.items() if name != subprocesses.GROUPS}
         # Set either way: these tests may run under nohup themselves.
         hang_up = signal.SIG_IGN if ignore_hang_up else signal.SIG_DFL
-        return subprocess.Popen([sys.executable, "-c", code, folder], cwd=run.TESTS, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, text=True, env={**env, "RUNNER_FIXTURE": str(said)},
+        return subprocess.Popen([sys.executable, "-c", code, folder, "-j", str(jobs), *options, *names], cwd=run.TESTS,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env={**env, "RUNNER_FIXTURE": str(said)},
                                 preexec_fn=lambda: signal.signal(signal.SIGHUP, hang_up)), said
 
 

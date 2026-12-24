@@ -105,7 +105,9 @@ that is neither mirrored nor listed.
 core, or `-j N`), in an order unittest never uses, so a test must pass
 whatever ran before it in its process and beside it in the others. A test
 still running after 60 seconds (`--timeout`; the longest takes about 10) is
-stopped, reported with where each of its threads was, and fails the run.
+stopped, reported with where each of its threads was, and fails the run. A
+process that ends under its test - the system kills one when short of memory -
+ends the run, which names the test and what ended it.
 
 2,000 runs in a row passed, each in a new random order, on Python 3.10, 3.12
 and 3.14 and on 2 to 64 processes. The rules below come from what the first

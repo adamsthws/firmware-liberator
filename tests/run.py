@@ -3,7 +3,8 @@
 runs, in a fraction of the time.
 
     python3 tests/run.py               all of them
-    python3 tests/run.py -j 4          on 4 processes (default: 2 per core)
+    python3 tests/run.py -j 4          on 4 processes (default: 2 per core;
+                                       on Windows, 61 at most)
     python3 tests/run.py autoflash.test_output autoflash.test_detect.EsphomeLoginTests
                                        those modules, classes or tests
     python3 tests/run.py espressif     one directory's tests: autoflash (the tool),
@@ -22,8 +23,12 @@ shown, as with unittest's --buffer; a failing one's is, with its traceback.
 The workflows still run `python -m unittest discover -b -s tests`, under coverage.
 
 The longest test takes about 10 s, so one still running after --timeout is
-stuck: it is stopped, with where each of its threads was, reported as an
-error, and the run ends there rather than waiting for ever.
+stuck: it is stopped, with where each of its threads was, and reported as an
+error. A worker process that ends any other way - killed for want of memory,
+say - ends the run, not 0, naming what ended it and the test it was running,
+if any: a pool of multiprocessing's own waited for ever on the lock such a one
+had held, so here each worker has a pipe of its own, and shares nothing with
+the others.
 
 Nothing a run starts outlives it: each worker process is a process group of
 its own, as is each C build a test starts (tests/subprocesses.py), and every
@@ -41,9 +46,9 @@ been left in yours, beside your devices' records.
 from __future__ import annotations
 
 import argparse
+import collections
 import contextlib
 import faulthandler
-import functools
 import io
 import json
 import multiprocessing
@@ -56,6 +61,7 @@ import tempfile
 import threading
 import time
 import unittest
+from multiprocessing import connection
 from pathlib import Path
 
 TESTS = Path(__file__).resolve().parent
@@ -73,6 +79,10 @@ TOGETHER = {
     "test_awake.AwakeTests": "systemd's sleep inhibitors: one test takes a hold while another checks none is left",
 }
 
+# The most on Windows, whatever is asked: it waits for 63 things at once and
+# no more (hear), and concurrent.futures keeps to 61 for that.
+WINDOWS_WORKERS = 61
+
 
 DUMPS: Path | None = None   # where a worker writes what it runs, and where a stuck test was
 TIMEOUT = 60.0
@@ -80,7 +90,7 @@ CAPTURES: Path | None = None   # this worker's tests' captures/ (AUTOFLASH_CAPTU
 
 
 def setup_path(dumps: str | None = None, timeout: float = TIMEOUT, captures: str | None = None, *,
-               groups: bool = False) -> None:
+               groups: str | None = None) -> None:
     global DUMPS, TIMEOUT, CAPTURES
     DUMPS, TIMEOUT = (Path(dumps) if dumps else None), timeout
     if captures:
@@ -89,6 +99,8 @@ def setup_path(dumps: str | None = None, timeout: float = TIMEOUT, captures: str
         CAPTURES = Path(captures) / str(os.getpid())
         CAPTURES.mkdir()
         os.environ["AUTOFLASH_CAPTURES"] = str(CAPTURES)
+    if groups:
+        os.environ[subprocesses.GROUPS] = groups
     if groups and hasattr(os, "setpgid"):
         # A group of its own, which what its tests start is in too (but a C
         # build, in one of its own, noted as well): all killed at the run's end.
@@ -200,13 +212,88 @@ def load_times() -> dict[str, float]:
         return {}
 
 
-def stuck(waiting: list[str], dumps: Path, timeout: float) -> list[tuple[str, str, str]]:
-    """Each test with no result: where its threads were when it was stopped."""
-    where: dict[str, str] = {}
+def work(tasks: connection.Connection, dumps: str, timeout: float, captures: str, groups: str) -> None:
+    """A worker process: each test named on `tasks` run, its result sent back."""
+    setup_path(dumps, timeout, captures, groups=groups)
+    while True:
+        try:
+            task = tasks.recv()
+        except EOFError:
+            return   # the run has gone
+        tasks.send(run_one(task))
+
+
+class Worker:
+    """A process running one test at a time (work), and the test it has."""
+
+    def __init__(self, dumps: str, timeout: float, captures: str, groups: str):
+        # Started afresh, not forked from this process, which has imported the
+        # tool already - with your captures/ as records.CAPTURES.
+        context = multiprocessing.get_context("spawn")
+        self.pipe, theirs = context.Pipe()
+        self.process = context.Process(target=work, args=(theirs, dumps, timeout, captures, groups), daemon=True)
+        self.process.start()
+        theirs.close()   # its own end the only one, so the pipe ends with it
+        self.task: str | None = None
+
+    def give(self, tasks: collections.deque[str]) -> None:
+        self.task = tasks.popleft() if tasks else None
+        if self.task is not None:
+            with contextlib.suppress(OSError):   # ended just now: found so when next heard
+                self.pipe.send(self.task)
+
+    def how_it_ended(self) -> str:
+        self.process.join(timeout=5)
+        code = self.process.exitcode
+        if code is None:
+            return "it closed its pipe to the run"
+        if code >= 0:
+            return f"it ended by itself, with exit status {code}"
+        name = next((each.name for each in signal.Signals if each == -code), f"signal {-code}")
+        return f"killed by {name}" + (
+            " - by the system, short of memory, if nobody did: -j N runs fewer at once" if name == "SIGKILL" else "")
+
+
+def hear(workers: list[Worker]) -> tuple[list[tuple[Worker, tuple]], list[Worker]]:
+    """The results that came in, waited for a second at most, and the workers that have ended."""
+    # A process a test left running can hold its worker's pipe open, so each
+    # is looked at too - first, so what one sent before it ended is still read.
+    # (Only one killed part way through sending, a process it had forked still
+    # running, would hold recv up until that ended.)
+    ended = [worker for worker in workers if worker.process.exitcode is not None]
+    ready = connection.wait([worker.pipe for worker in workers], timeout=0 if ended else 1)
+    results = []
+    for worker in workers:
+        if worker.pipe in ready:
+            try:
+                results.append((worker, worker.pipe.recv()))
+            except (EOFError, OSError):
+                if worker not in ended:
+                    ended.append(worker)
+    heard = [worker for worker, _ in results]
+    return results, [worker for worker in ended if worker not in heard]
+
+
+def stopped_at(dumps: Path) -> dict[str, str]:
+    """Each test stopped at the time limit, and where its threads were."""
+    where = {}
     for dump in dumps.glob("*.txt"):
         name, _, traceback = dump.read_text(encoding="utf-8", errors="replace").partition("\n")
         if traceback.strip():
             where[name] = traceback
+    return where
+
+
+def last_begun(dumps: Path, worker: Worker) -> str:
+    """The last test `worker` began (run_one writes its name first), "" where it began none."""
+    try:
+        return (dumps / f"{worker.process.pid}.txt").read_text(encoding="utf-8", errors="replace").partition("\n")[0]
+    except FileNotFoundError:
+        return ""
+
+
+def stuck(waiting: list[str], where: dict[str, str], timeout: float) -> list[tuple[str, str, str]]:
+    """Each test with no result: where its threads were when it was stopped."""
     return [("ERROR", test_id, f"Still running after {timeout:g} s: stopped. Where each thread was:\n\n"
              + where.get(test_id, "(not known: its process ended without saying)\n")) for test_id in waiting]
 
@@ -232,6 +319,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeout", type=float, default=TIMEOUT, help="seconds before a test is stopped")
     parser.add_argument("names", nargs="*", help="modules, classes or tests, as unittest names them")
     args = parser.parse_args(argv)
+    if args.jobs < 1:
+        parser.error("-j: at least 1")
+    if sys.platform == "win32":
+        args.jobs = min(args.jobs, WINDOWS_WORKERS)
     setup_path()
     os.chdir(ROOT)
     started = time.monotonic()
@@ -251,34 +342,62 @@ def main(argv: list[str] | None = None) -> int:
     dumps = tempfile.mkdtemp(prefix="autoflash-tests-")
     captures = tempfile.mkdtemp(prefix="autoflash-tests-captures-")
     groups = tempfile.mkdtemp(prefix="autoflash-tests-groups-")
-    os.environ[subprocesses.GROUPS] = groups   # before the workers start: they are given this environment
     waiting = list(tasks)
+    queue = collections.deque(tasks)
+    workers: list[Worker] = []
     put_back = ended_as_by_ctrl_c()
+
+    def start() -> None:
+        workers.append(Worker(dumps, args.timeout, captures, groups))
+        workers[-1].give(queue)
     try:
-        # Each worker started afresh, not forked from this process, which has
-        # imported the tool already - with your captures/ as records.CAPTURES.
-        with multiprocessing.get_context("spawn").Pool(args.jobs, initializer=functools.partial(setup_path, groups=True),
-                                                       initargs=(dumps, args.timeout, captures)) as pool:
-            results = pool.imap_unordered(run_one, tasks)
-            for _ in tasks:
-                try:
-                    # A stuck test's process is ended at --timeout: no answer after that is coming.
-                    test_id, count, found, skips, seconds = results.next(timeout=args.timeout + 15)
-                except multiprocessing.TimeoutError:
-                    problems += stuck(waiting, Path(dumps), args.timeout)
-                    print("T" * len(waiting), end="")
-                    pool.terminate()
-                    break
+        for _ in range(args.jobs):
+            start()
+        heard = time.monotonic()
+        while waiting:
+            results, ended = hear(workers)
+            for worker, (test_id, count, found, skips, seconds) in results:
+                heard = time.monotonic()
                 waiting.remove(test_id)
                 times[test_id] = round(seconds, 3)
                 ran += count
                 skipped += skips
                 problems += [(kind, test_id, text) for kind, text in found]
                 print("." if not found else "F", end="", flush=True)
+                worker.give(queue)
+            where = stopped_at(Path(dumps)) if ended else {}
+            lost = [worker for worker in ended if worker.task not in where]
+            for worker in ended:
+                if worker not in lost:   # its test was stuck: another worker takes its place
+                    problems += stuck([worker.task], where, args.timeout)
+                    print("T", end="", flush=True)
+                    waiting.remove(worker.task)
+                    heard = time.monotonic()
+                    workers.remove(worker)
+                    start()
+            for worker in lost:
+                if worker.task != last_begun(Path(dumps), worker):
+                    worker.task = None   # given it as it ended: not run, so not to blame
+            if lost:
+                left = len(waiting) - sum(worker.task is not None for worker in lost)
+                problems += [("ERROR", worker.task or "(a worker with no test)",
+                              f"Its process ended {'before the test did' if worker.task else 'between tests'}: "
+                              f"{worker.how_it_ended()}.\n"
+                              f"The run ended there, with no result from {left} more.") for worker in lost]
+                print("X" * len(lost), end="")
+                break
+            # A stuck test's process is ended at --timeout: no answer after that is coming.
+            if time.monotonic() - heard > args.timeout + 15:
+                problems += stuck(waiting, stopped_at(Path(dumps)), args.timeout)
+                print("T" * len(waiting), end="")
+                break
     finally:
         # Workers, and what they started: a stopped test's build, a child left running.
+        for worker in workers:
+            worker.process.kill()
         subprocesses.kill_groups(Path(groups))
-        del os.environ[subprocesses.GROUPS]
+        for worker in workers:
+            worker.process.join(timeout=5)
         shutil.rmtree(groups, ignore_errors=True)
         shutil.rmtree(dumps, ignore_errors=True)
         shutil.rmtree(captures, ignore_errors=True)
