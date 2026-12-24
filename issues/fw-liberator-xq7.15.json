@@ -18,11 +18,15 @@
     {
       "text": "2026-12-24: eWeLink's offered 2.6.1 (PSC-B01-GL) is now to hand, both slots, fetched as the website fetches offers and matching the SHA-256s a first stage gave: 5f921b250028... (user1) and 7fcb1735b45e... (user2), 426980 bytes each, build name FWSW-01P, ESP8266, SDK of February 2018. The first ESP8266 kind with a meter, so it is being planned first.",
       "timestamp": "2026-12-24T01:13:19Z"
+    },
+    {
+      "text": "Plan attached. Not reachable with a kind alone: Sonoff's 2.6.1 keeps its settings in an earlier, clear record that the installer, the scrub and the way back do not read, writes above 1 MB, and has a meter. In the emulator it took the update command and the installer started, which then found no Wi-Fi and put up its own network. FlashDumps publishes both 2.6.1 files, the same bytes. Its research is being recorded now; the device stays listed until its maintainer decides on the rest. Being checked with it: whether the S20, BASIC2 and BASICR2, seen on 1.6.0, 2.6.0 and 2.9.0 too, are met by the same.",
+      "timestamp": "2026-12-24T02:43:32Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "POW: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-24T01:13:19Z"
+  "updated_at": "2026-12-24T02:43:32Z"
 }
