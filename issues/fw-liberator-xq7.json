@@ -32,11 +32,15 @@
     {
       "text": "2026-12-24: Sonoff's ESP8266 firmware before 3.4.0 (shown for 1.5.5 to 3.0.1; 3.1 to 3.3 not known) keeps its settings in an earlier record the tool cannot read. S20s on 1.6.0 and 2.6.0, a BASIC2 on 2.6.0, a BASICR2 on 2.9.0 and an S55R1 on 3.3.0 are among the devices seen. Their readout ended on the installer's own network, and its copy was refused, nothing sent. On branch pow, in review: such a device is turned down before anything is sent, and told to update in the eWeLink app first, which was shown to bring the new record. For every ESP8266 kind to come.",
       "timestamp": "2026-12-24T04:10:38Z"
+    },
+    {
+      "text": "2026-12-24: found in the Basic's review, on main and not released: a real TX1C or RFBRIDGE433 would be given its first stage alone, though listed Readout wanted, as the public file list gives it a firmware name an ESP8266 kind has none to match. The emulator skips that list, so no check showed it. And a device whose product a kind takes on another firmware model lost its first stage. Both being fixed on branch basic, for every ESP8266 kind, with tests that use the list's real names.",
+      "timestamp": "2026-12-24T04:20:18Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "Every reachable listed device is Readout wanted, one device at a time",
   "type": "epic",
-  "updated_at": "2026-12-24T04:10:38Z"
+  "updated_at": "2026-12-24T04:20:18Z"
 }
