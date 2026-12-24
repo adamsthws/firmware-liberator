@@ -119,6 +119,35 @@ class EsphomeUpdatePasswordTests(unittest.TestCase):
             handover.send_as_esphome_update(ctx, b"image", "the startup firmware")
         self.assertEqual(upload.call_args.kwargs["password"], "s3cret-71")
 
+    def test_a_motor_is_stopped_before_an_update_whatever_it_answers(self):
+        # ESPHome does nothing else until the update is over: a motor moving
+        # would run on past its travel time.
+        for kind, cover, takes, stopped in (("sonoff-dualr3", {"state": "OPEN"}, True, 1),
+                                            ("sonoff-dualr3", {"state": "OPEN"}, False, 1),
+                                            ("sonoff-dualr3", None, True, 0), ("sonoff-s60", {"state": "OPEN"}, True, 0)):
+            with self.subTest(kind=kind, cover=cover, takes=takes):
+                order = mock.Mock()
+                with mock.patch.object(esphome, "cover", return_value=cover), \
+                        mock.patch.object(esphome, "stop_cover", order.stop), \
+                        mock.patch.object(output, "log_only") as log, mock.patch.object(esphome_ota, "upload", order.upload):
+                    order.stop.return_value = takes
+                    handover.send_as_esphome_update(self.ctx("s3cret-71", kind=kind), b"image", "the startup firmware")
+                self.assertEqual([call[0] for call in order.mock_calls], ["stop"] * stopped + ["upload"])
+                said = [call.args[0] for call in log.call_args_list if "motor" in call.args[0]]
+                self.assertEqual(["did not" in line for line in said], [not takes] * stopped)
+
+    def test_a_motor_whose_cover_is_not_the_tools_is_logged_as_not_stopped(self):
+        for drives in (True, False):
+            with self.subTest(drives=drives), mock.patch.object(esphome, "cover", return_value=None), \
+                    mock.patch.object(esphome, "stop_cover") as stop, mock.patch.object(output, "log_only") as log, \
+                    mock.patch.object(handover.motor, "drives", return_value=drives), \
+                    mock.patch.object(esphome_ota, "upload") as upload:
+                handover.send_as_esphome_update(self.ctx("s3cret-71", kind="sonoff-dualr3"), b"image", "the installer")
+            stop.assert_not_called()
+            upload.assert_called_once()
+            self.assertEqual(["not told to stop" in call.args[0] for call in log.call_args_list
+                              if "motor" in call.args[0]], [True] * drives)
+
     def test_on_an_esp8266_every_question_goes_to_its_update_port(self):
         # Its port from the run's kind, as every caller's: none is passed.
         ctx = self.ctx(kind="sonoff-s20")

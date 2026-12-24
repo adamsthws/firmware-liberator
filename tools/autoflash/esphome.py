@@ -184,6 +184,11 @@ def cover(host: str) -> dict | None:
     return found if isinstance(found, dict) and "state" in found else None
 
 
+def stop_cover(host: str) -> bool:
+    """The cover asked to stop, and whether the device took it."""
+    return _request(host, f"/cover/{urllib.parse.quote(COVER)}/stop", post=True) is not None
+
+
 # The Wi-Fi signal sensor, by its name in devices/sonoff-s60/esphome.yaml.
 SIGNAL_SENSOR = "WiFi Signal"
 

@@ -191,7 +191,9 @@ a device you adopted into Home Assistant's ESPHome builder, change the release
 after the `@v` in its config to 4.0.0 or later and install
 ([taking a fix](../../docs/home-assistant-adoption.md#taking-a-fix)). Taking it
 to Tasmota or back to Sonoff's firmware instead begins with an update of its
-ESPHome too: keep the motor still then as well.
+ESPHome too: keep the motor still then as well. The tool stops its own build's
+motor first, whichever you choose, but not one an ESPHome of your own drives;
+Home Assistant stops neither.
 
 ## Checking it on your motor
 

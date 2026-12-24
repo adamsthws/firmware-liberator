@@ -30,7 +30,8 @@ check.
   not on a real motor. With the motor standing still, and left so until the
   update is done, run the tool on the device again and choose ESPHome: it offers
   the update and keeps your settings. Moving it to Tasmota, or back to Sonoff's,
-  wants the motor still too. The tool leaves a device you adopted into
+  wants the motor still too. The tool now stops it before it sends
+  the update; Home Assistant's own installs of an earlier release do not. The tool leaves a device you adopted into
   Home Assistant's ESPHome builder alone: there, change its config's `@v` to
   4.0.0 or later and install
   ([more](devices/sonoff-dualr3/README.md#a-motor-on-releases-310-to-330)). A

@@ -8,7 +8,7 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
-from tools.autoflash import errors, esphome_ota, join, kinds, output, prompts, testers, unlock
+from tools.autoflash import errors, esphome, esphome_ota, join, kinds, motor, output, prompts, testers, unlock
 from tools.autoflash.errors import Abort, NothingWritten
 
 if TYPE_CHECKING:
@@ -79,6 +79,22 @@ def esphome_update(size: int) -> join.Transfer:
     return join.Transfer(size, esphome_ota.DEVICE_DATA_TIMEOUT, chunk=esphome_ota.BLOCK)
 
 
+def stop_motor(ctx: Context, host: str) -> None:
+    """A motor the ESPHome at `host` drives stopped, just before an update is
+    sent: ESPHome does nothing else until the update is over, and releases to
+    3.3.0 left the motor running (devices/sonoff-dualr3/README.md). An
+    ESPHome of the person's own, whose cover goes by another name, is not
+    stopped, and the log says so. Never a reason not to send it."""
+    kind = kinds.recorded(ctx.state)
+    if not (kind and kind.motor_mode):
+        return
+    if esphome.cover(host) is not None:
+        output.log_only("    The motor was told to stop before the update."
+                        if esphome.stop_cover(host) else "    The motor did not take its stop before the update.")
+    elif motor.drives(ctx):
+        output.log_only("    The motor was not told to stop before the update: its ESPHome has no cover of this tool's.")
+
+
 def send_as_esphome_update(ctx: Context, image: bytes, what: str) -> float:
     """`image` as an ordinary ESPHome update, to the ESPHome (or the mover) at
     the device's address, on its chip family's port (unlock.esphome_port).
@@ -87,7 +103,6 @@ def send_as_esphome_update(ctx: Context, image: bytes, what: str) -> float:
     that does not send again."""
     host = ctx.state.input("device_ip")
     port = unlock.esphome_port(ctx)
-    started = time.monotonic()
 
     moved = output.MovedShare(what)
 
@@ -99,6 +114,8 @@ def send_as_esphome_update(ctx: Context, image: bytes, what: str) -> float:
     # that changed since, or a run sending it once more.
     waited = False
     while True:
+        stop_motor(ctx, host)
+        started = time.monotonic()  # the time asked for a password is not the time sending
         try:
             esphome_ota.upload(host, image, port=port, progress=progress, password=ctx.esphome_password,
                                key=ctx.esphome_key)
@@ -125,7 +142,6 @@ def send_as_esphome_update(ctx: Context, image: bytes, what: str) -> float:
             raise Abort(f"sending {what} to the device failed: {exc}") from exc
         finally:
             output.progress_clear()
-        started = time.monotonic()  # the time asked is not the time sending
     return round(time.monotonic() - started, 1)
 
 
