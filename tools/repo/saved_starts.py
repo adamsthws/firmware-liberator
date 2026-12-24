@@ -178,6 +178,9 @@ ADMIT_SLOW = ("no room for the emulator of a starting device in {wait:.0f} s (th
 HELD: dict[Path, IO[str]] = {}
 # The locks this process holds exclusive now (exclusive), which a making inside one takes no second of.
 LOCKED: set[Path] = set()
+# Held by each chain of a prep (make_chains) as it puts its start in place: the group's file is one a
+# device (GROUP_SEALED), so two at once would seal over, and remove, each other's.
+PUTTING = threading.Lock()
 
 
 def say(line: str) -> None:
@@ -265,11 +268,13 @@ def put_in_place(final: Path, kept: Mapping[Path, Path] | None = None) -> None:
     now that the new one is whole, with each of `kept` (a file in the new one,
     and the place beside it that it goes to: read). The new one is sealed
     first, naming those, so that a swap stopped half way is finished, not lost
-    (recover), and one whose second step fails puts the old one back."""
-    seal(final, kept)
-    seal_group([final])
-    swap(final)
-    group_file(final.parent, whose_of(final)).unlink()
+    (recover), and one whose second step fails puts the old one back. One at a
+    time in this process (PUTTING)."""
+    with PUTTING:
+        seal(final, kept)
+        seal_group([final])
+        swap(final)
+        group_file(final.parent, whose_of(final)).unlink()
 
 
 def seal(final: Path, kept: Mapping[Path, Path] | None = None) -> None:

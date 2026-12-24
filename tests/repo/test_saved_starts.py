@@ -961,6 +961,106 @@ class ChainTests(unittest.TestCase):
         saved_starts.make_chains([], [], Going())   # nothing to make: nothing to run it on
 
 
+class ChainsSavingTests(unittest.TestCase):
+    """The chains of one prep that save their starts at the same moment: one device's, so one group file."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.saved = Path(tmp.name)
+        self.addCleanup(saved_starts.LOCKED.clear)
+        for patch in (mock.patch.object(saved_starts, "say"), mock.patch.object(saved_starts, "CHAIN_POLL", 0.01)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def save(self, start, text):
+        def fill(path):
+            path.mkdir()
+            (path / "flash.bin").write_text(text, encoding="utf-8")
+        saved_starts.replace(self.saved / f"{start}@dev", fill)
+
+    def left(self):
+        return {path.name: (path / "flash.bin").read_text(encoding="utf-8")
+                for path in self.saved.iterdir() if not path.name.endswith(".lock")}
+
+    def test_chains_that_save_at_the_same_moment_each_put_their_start_in_place(self):
+        names, rounds = [f"start{i}" for i in range(8)], 25
+        together = threading.Barrier(len(names))
+
+        def chain(name):
+            def run(n):
+                for turn in range(rounds):
+                    together.wait(30)
+                    self.save(name, f"{name} {turn}")
+            return saved_starts.Chain(name, run)
+        with saved_starts.exclusive(self.saved, "dev"):
+            saved_starts.make_chains([chain(name) for name in names], range(1, 9), Going())
+        self.assertEqual(self.left(), {f"{name}@dev": f"{name} {rounds - 1}" for name in names})
+
+    def test_a_prep_killed_as_one_of_two_chains_saves_leaves_each_start_whole(self):
+        """Killed at each rename of one chain's start while the other's waits to save: the next making's
+        recover finishes the one sealed, and the other's start is there whole, the old or the new."""
+        real = os.replace
+        for last in range(1, 7):
+            for start in ("a", "b"):
+                self.save(start, "old")
+            child = os.fork()
+            if child == 0:
+                together, moves = threading.Barrier(2), []
+
+                def killed(source, target):
+                    moves.append(1)
+                    if len(moves) == last:
+                        os._exit(0)
+                    real(source, target)
+
+                def chain(name):
+                    def run(n):
+                        together.wait(30)
+                        self.save(name, "new")
+                    return saved_starts.Chain(name, run)
+                try:
+                    with mock.patch.object(saved_starts.os, "replace", killed), \
+                            saved_starts.exclusive(self.saved, "dev"):
+                        saved_starts.make_chains([chain("a"), chain("b")], [1, 2], Going())
+                finally:
+                    os._exit(1)
+            with self.subTest(killed_at_move=last):
+                self.assertEqual(os.waitpid(child, 0)[1], 0)
+                sealed = [path.name.removesuffix(saved_starts.MAKING) for path in self.saved.glob("*.making")
+                          if saved_starts.committed(saved_starts.final_of(path))]
+                with saved_starts.exclusive(self.saved, "dev"):
+                    pass
+                left = self.left()
+                self.assertEqual(set(left), {"a@dev", "b@dev"})
+                self.assertLessEqual(set(left.values()), {"old", "new"})
+                self.assertTrue(all(left[name] == "new" for name in sealed), (sealed, left))
+                if last > 3:   # the first chain's three moves were done: its start is the new one
+                    self.assertIn("new", left.values())
+
+    def test_a_chain_that_takes_the_lock_its_prep_holds_puts_nothing_right_of_anothers_making(self):
+        """recover is the lock's first taker's alone: a chain's own look (exclusive inside the prep's) leaves
+        the start another chain is making, and one it is putting in place."""
+        half, looked = threading.Event(), threading.Event()
+
+        def making(n):
+            def fill(path):
+                path.mkdir()
+                half.set()
+                self.assertTrue(looked.wait(30))
+                (path / "flash.bin").write_text("made", encoding="utf-8")
+            saved_starts.replace(self.saved / "a@dev", fill)
+
+        def looking(n):
+            self.assertTrue(half.wait(30))
+            with saved_starts.exclusive(self.saved, "dev"):
+                looked.set()
+        with saved_starts.exclusive(self.saved, "dev"):
+            saved_starts.make_chains([saved_starts.Chain("a", making), saved_starts.Chain("b", looking)], [1, 2],
+                                     Going())
+        self.assertEqual(self.left(), {"a@dev": "made"})
+
+
 class SpreadTests(unittest.TestCase):
     """What a prep spread over machines asks of a tree: its starts' groups, some of them, packed and unpacked."""
 
