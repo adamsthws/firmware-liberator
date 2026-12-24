@@ -23,11 +23,15 @@
     {
       "text": "2026-12-24: trials done in the emulator, the design holds; seven corrections added to the plan as section 14 (re-attached). The one that matters most: OtaUrl put back while Tasmota still retries made it fetch and install the other image unchecked, so Tasmota is restarted first, always. Build next.",
       "timestamp": "2026-12-24T14:15:48Z"
+    },
+    {
+      "text": "2026-12-24: W2 is shown to have the same gap. With the corrupt fault landing in the upload itself, lite took a spoilt full build twice: once one byte of the app was wrong and Tasmota ran, passing every check (the scenario's earlier PASS was false); once 35 bytes were, and it halted at every start. L2: one byte wrong in the installer, restarted by its watchdog over and over. unprobed\u003etasmota:W2:corrupt-once is out of the list under this issue till its fix; a device converted to Tasmota must now hold the pinned Tasmota byte for byte (FAIL-SPOILT-FIRMWARE).",
+      "timestamp": "2026-12-24T14:21:17Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "An ESP8266 Tasmota upload at L2 and W2 is refused when spoilt on its way",
   "type": "bug",
-  "updated_at": "2026-12-24T14:15:48Z"
+  "updated_at": "2026-12-24T14:21:17Z"
 }
