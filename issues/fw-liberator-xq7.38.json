@@ -17,11 +17,15 @@
     {
       "text": "Settled: SetOption1 1 is dropped, kept to the iFan02 as the maintainer had it. The review read the issues cited: #5449's lost settings were restarts by an exception since fixed, and #5917's owner had the option set already. Tasmota's own remedy for touches nobody made (SetOption1 1, SetOption13 0, SetOption40 10) goes on the page as something an owner can type. Nothing changes for the TX1C and TX2C but a warning on their pages.",
       "timestamp": "2026-12-24T05:51:04Z"
+    },
+    {
+      "text": "Landed 2e71cf333 (the TX 1-gang's and 2-gang's pages warn against a motor or a heater) and acf86d894. The check passed whole on 3.8.2 and 3.5.1; full suite 8522 tests, exit 0, on a VM. Its Tasmota is as Tasmota comes, without SetOption1; Tasmota's remedy for touches nobody made is on its page. Left open: which TX eWeLink's TX3C is, and anything of a real board.",
+      "timestamp": "2026-12-24T06:31:56Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "TX3C: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-24T05:51:04Z"
+  "updated_at": "2026-12-24T06:31:56Z"
 }
