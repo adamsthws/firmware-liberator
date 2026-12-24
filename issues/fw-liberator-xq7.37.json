@@ -13,11 +13,15 @@
     {
       "text": "Built (01cecf42d on branch rf, in review). A second chip reads the remotes and presses the ESP8266's button line, and by the schematic and the 3.8.1 app no remote code is in the ESP8266's flash. The check passed whole on 3.8.1 and on another build's 3.4.1. SetOption1 1, which it gives Tasmota, is to go unless owners' reports call for it.",
       "timestamp": "2026-12-24T06:03:28Z"
+    },
+    {
+      "text": "Review: sound, no path found for a remote's code into the ESP8266's flash. One owner's report does call for SetOption1 (Tasmota #954, 2017): a remote held about 10 s reset Tasmota, which then took a 4 s hold; it takes 40 s now. Being built without the option, as the maintainer has kept it to the iFan02, with the report and the option on its page; the maintainer has been asked.",
+      "timestamp": "2026-12-24T06:10:00Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "RF: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-24T06:03:28Z"
+  "updated_at": "2026-12-24T06:10:00Z"
 }
