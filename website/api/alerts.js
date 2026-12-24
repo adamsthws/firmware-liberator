@@ -151,6 +151,7 @@ export async function alertLines(db, today, limits) {
   lines.push(...await wifiSecurityRefusalLines(db, yesterday));
   lines.push(...await bootLeftLines(db, yesterday));
   lines.push(...await viaLiteLines(db, yesterday));
+  lines.push(...await ownUpdateLines(db, yesterday));
   lines.push(...await putBackLines(db, yesterday));
   lines.push(...await tooOldLines(db, yesterday));
   lines.push(...await flashSizeMapLines(db, yesterday));
@@ -377,6 +378,39 @@ async function viaLiteLines(db, yesterday) {
   return results.map((row) => `${row.n} ESP8266 ${row.n === 1 ? "run" : "runs"} took official Tasmota through lite, `
     + `first reported on ${yesterday}, the full build ending ${Math.abs(row.room).toLocaleString("en")} bytes `
     + `${row.room < 0 ? "past" : "in front of"} the installer's high link: ${VIA_LITE[row.reason]}`);
+}
+
+// What an ESP8266's Tasmota was given at each step as its own update
+// (tools/autoflash/routes/esp8266/own_update.py STEPS), as the nightly email
+// words it; a test holds it to the report's schema.
+export const OWN_UPDATE = {
+  "L2": "the installer, on the way back to Sonoff's firmware",
+  "W2": "the full build for Tasmota lite",
+};
+
+// Each way an update an ESP8266's Tasmota was to fetch from the computer went
+// wrong (a report's esp8266_update, reports.js) - refused, or never fetched -
+// first reported so `yesterday` by people's runs alone: told once for each
+// step and release of the tool, so one a release makes common is told again.
+async function ownUpdateLines(db, yesterday) {
+  const lines = [];
+  for (const [column, went, means] of [
+    ["esp8266_update_refused", "refused", "What came was not what was sent, by its MD5: spoilt on its way, most "
+      + "likely, or the computer's server is at fault. Tasmota keeps running and is sent it again."],
+    ["esp8266_update_never_fetched", "never fetched", "The device did not reach the computer: a firewall, a guest "
+      + "network or client isolation. The run stops, as nothing unchecked is sent instead "
+      + "(tools/autoflash/routes/esp8266/own_update.py)."]]) {
+    const { results } = await db.prepare(`SELECT esp8266_update_step AS step, tool, count(*) AS n
+      FROM reports
+      WHERE ${column} > 0 AND tag = 'user' AND quarantined = 0
+      GROUP BY esp8266_update_step, tool
+      HAVING min(day) = ?
+      ORDER BY esp8266_update_step, tool`).bind(yesterday).all();
+    lines.push(...results.map((row) => `An update an ESP8266's Tasmota was to fetch from the computer `
+      + `(${OWN_UPDATE[row.step]}) was ${went}, first reported with ${row.tool} on ${yesterday}: ${row.n} `
+      + `${row.n === 1 ? "run" : "runs"}. ${means}`));
+  }
+  return lines;
 }
 
 // Each reason an ESP8266 run's boot.bin was left on option A

@@ -213,12 +213,16 @@ class OwnUpdateTestCase(unittest.TestCase):
     def started(self):
         return "the installer" if self.device.installed else None
 
+    def counted(self) -> dict:
+        return self.ctx.state.input(own_update.UPDATES)
+
 
 class SentTests(OwnUpdateTestCase):
     def test_taken_it_is_the_image_checked_against_its_md5(self):
         self.begin(FetchingTasmota())
         self.assertEqual(self.send(), ("the installer", 1))
         self.assertEqual(self.device.installed, [IMAGE])
+        self.assertEqual(self.counted(), {"step": "L2", "refused": 0, "never_fetched": 0})
         self.assertEqual(len(self.device.asked), 1)
         # Kept for the caller: put back by W2, dropped by L2.
         self.assertEqual(self.ctx.state.input(own_update.KEPT_URL), OWNERS_URL)
@@ -252,6 +256,7 @@ class SentTests(OwnUpdateTestCase):
         self.assertEqual((self.device.installed, self.device.url), ([], OWNERS_URL))
         self.assertIsNone(self.ctx.state.input(own_update.KEPT_URL))
         self.assertEqual(self.device.heard.count("Restart 1"), resend.SENDS)   # by the loop alone
+        self.assertEqual(self.counted(), {"step": "L2", "refused": resend.SENDS, "never_fetched": 0})
 
     def test_the_md5_given_is_the_good_images_in_lower_case(self):
         # Cores before 2.7 compare it as text (docs/espressif-research.md).
@@ -268,6 +273,7 @@ class SentTests(OwnUpdateTestCase):
         self.started = lambda: looked.append(1) or ("the installer" if self.device.installed else None)
         self.assertEqual(self.send(), ("the installer", 2))
         self.assertEqual(len(looked), 1)
+        self.assertEqual(self.counted()["refused"], 0)   # cut is not refused
         self.assertRegex("\n".join(self.told), r"Tasmota did not get all of the installer \([\d,]+ of [\d,]+ bytes "
                                                r"sent\): restarting it and sending again \(2 of 3\)")
 
@@ -314,6 +320,7 @@ class SentTests(OwnUpdateTestCase):
         self.assertEqual(failures.classify(str(stopped)), "upload-cut")
         firewall.prompts.section.assert_called_once_with("The firmware was not delivered", ["the firewall"])
         self.assertEqual(self.device.heard.count("Upgrade 1"), 1)
+        self.assertEqual(self.counted(), {"step": "L2", "refused": 0, "never_fetched": 1})
         # Still trying as it gave up: restarted before the address went back.
         self.assertEqual((self.device.url, self.device.installed), (OWNERS_URL, []))
         self.assertLess(self.device.heard.index("Restart 1"), self.device.heard.index(f"OtaUrl {OWNERS_URL}"))
@@ -346,6 +353,7 @@ class SentTests(OwnUpdateTestCase):
         # Tasmota asks for it after "wrong flash size" too, which the image's first bytes, changed on their way, say.
         self.begin(FetchingTasmota(faults=("minimal",)))
         self.assertEqual(self.send(), ("the installer", 2))
+        self.assertEqual(self.counted(), {"step": "L2", "refused": 1, "never_fetched": 0})
 
     def test_reached_on_its_later_tries_alone_it_is_not_taken_for_another_device(self):
         self.begin(FetchingTasmota())
@@ -361,6 +369,7 @@ class SentTests(OwnUpdateTestCase):
         self.assertRegex(stopped, "^the device fetched 0 of .*only on its later tries")
         self.assertEqual(failures.classify(stopped), "upload-cut")
         self.assertNotIn("another device", stopped)
+        self.assertEqual(self.counted()["never_fetched"], 1)
 
     def test_no_port_free_stops_before_tasmota_is_told_anything(self):
         self.begin(FetchingTasmota())

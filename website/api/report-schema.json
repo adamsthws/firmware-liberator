@@ -1692,6 +1692,37 @@
       ],
       "additionalProperties": false
     },
+    "esp8266_update": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "step": {
+          "type": "string",
+          "enum": [
+            "L2",
+            "W2"
+          ]
+        },
+        "refused": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99
+        },
+        "never_fetched": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99
+        }
+      },
+      "required": [
+        "step",
+        "refused",
+        "never_fetched"
+      ],
+      "additionalProperties": false
+    },
     "too_old": {
       "type": [
         "string",

@@ -66,6 +66,11 @@ stages people choose to stop at, and which devices people want supported next: s
   the installer. These are the same on every device for one release of the
   tool and of Tasmota, so they say nothing of yours; they tell the project
   when Tasmota is outgrowing the room it is given.
+- **On an ESP8266 device whose Tasmota fetched an update from your computer,
+  how that went**: which of the two steps that do it, how many times Tasmota
+  refused what came, and how many times it never came for it. Counts alone,
+  so nothing of yours; they tell the project where devices do not reach the
+  computer.
 - **On an ESP8266 device converted to ESPHome, where the installer wrote
   ESPHome from and how much room it leaves** in front of the installer:
   its high link, or Sonoff's second app slot where boot.bin is not one the

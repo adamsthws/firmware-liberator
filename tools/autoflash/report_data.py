@@ -473,6 +473,7 @@ def payload(ctx: Context, report_id: str, seconds: float, resumed: bool, ending:
         "esp8266_boot": esp8266_boot(state),
         "esp8266_tasmota": esp8266_tasmota(state),
         "esp8266_esphome": esp8266_esphome(state),
+        "esp8266_update": esp8266_update(state),
         "too_old": too_old(state.input(kinds.TOO_OLD)),
         "flash_size_map": flash_size_map(state.input(kinds.FLASH_SIZE_MAP)),
         "settings_kept": settings_kept(state.input(kinds.SETTINGS_KEPT)),
@@ -582,6 +583,25 @@ def esp8266_esphome(state: Any) -> dict[str, Any] | None:
     if not isinstance(room, int) or isinstance(room, bool) or abs(room) > ROOM_MOST:
         return None
     return {"route": route, "room": room}
+
+
+def esp8266_update(state: Any) -> dict[str, Any] | None:
+    """How the update an ESP8266 run had Tasmota fetch from this computer went
+    (routes/esp8266/own_update.UPDATES): the step (one of STEPS), and how
+    many sends of it Tasmota refused, its MD5 not that of what came, and how
+    many it never came for (COUNTS, each UPDATES_MOST at most). None for a
+    run that had it make none. Counts alone: nothing of its owner's."""
+    from tools.autoflash.routes.esp8266 import own_update   # it builds on the routes
+    found = state.input(own_update.UPDATES) or {}
+    counts = [found.get(name) for name in own_update.COUNTS]
+    if found.get("step") not in own_update.STEPS or not all(
+            isinstance(count, int) and not isinstance(count, bool) and count >= 0 for count in counts):
+        return None
+    return {"step": found["step"], **{name: min(count, UPDATES_MOST) for name, count in zip(own_update.COUNTS, counts)}}
+
+
+# The most sends of one kind a report counts: a run done again and again keeps counting.
+UPDATES_MOST = 99
 
 
 def offers_info(ctx: Context) -> dict[str, Any]:

@@ -285,6 +285,23 @@ class PayloadTests(ReportTestCase):
             ctx.state.set_input(esp8266_tasmota.ROUTE, spoilt)
             self.assertIsNone(self.payload(ctx)["esp8266_tasmota"], spoilt)
 
+    def test_how_an_esp8266s_tasmota_took_its_update_is_sent(self):
+        from tools.autoflash import report_data
+        from tools.autoflash.routes.esp8266 import own_update
+        ctx = self.ctx(firmware="sonoff", device_kind="sonoff-s20")
+        self.assertIsNone(self.payload(ctx)["esp8266_update"], "none made")
+        for step in own_update.STEPS:
+            found = {"step": step, "refused": 2, "never_fetched": 1}
+            ctx.state.set_input(own_update.UPDATES, found)
+            self.assertEqual(self.payload(ctx)["esp8266_update"], found)
+        ctx.state.set_input(own_update.UPDATES, {"step": "L2", "refused": 1000, "never_fetched": 0})
+        self.assertEqual(self.payload(ctx)["esp8266_update"]["refused"], report_data.UPDATES_MOST)
+        for spoilt in ({"step": "F2", "refused": 0, "never_fetched": 0}, {"step": "L2", "refused": 0}, {},
+                       {"step": "L2", "refused": True, "never_fetched": 0},
+                       {"step": "L2", "refused": -1, "never_fetched": 0}):
+            ctx.state.set_input(own_update.UPDATES, spoilt)
+            self.assertIsNone(self.payload(ctx)["esp8266_update"], spoilt)
+
     def test_where_an_esp8266s_esphome_was_written_from_and_the_room_left_are_sent(self):
         from tools.autoflash.routes.esp8266 import esphome as esp8266_esphome
         ctx = self.ctx(firmware="esphome", device_kind="sonoff-s20")

@@ -370,6 +370,27 @@ python3 tools/repo/database.py "SELECT esp8266_tasmota_route, esp8266_tasmota_re
   GROUP BY 1, 2, 3 ORDER BY runs DESC"
 ```
 
+### An update an ESP8266's Tasmota fetches from the computer
+
+On an ESP8266 device Tasmota takes the installer, on the way back to
+Sonoff's firmware (L2), and Tasmota lite the full build (W2), by fetching it
+from the computer, which has Tasmota check it before it is installed; where
+the device cannot reach the computer the run stops, as Tasmota's page for an
+upload checks nothing on this chip
+(`tools/autoflash/routes/esp8266/own_update.py`). A run's report says how that
+went (`esp8266_update`, in the columns `esp8266_update_step`,
+`esp8266_update_refused`, how many sends Tasmota refused, and
+`esp8266_update_never_fetched`, how many it never came for); nothing from a
+run on another chip, nor from 3.3.1 or before. The nightly email tells of
+each of the two, by step and release of the tool, the night after it is first
+reported (`api/alerts.js`).
+
+```sh
+python3 tools/repo/database.py "SELECT tool, esp8266_update_step, count(*) AS runs,
+  sum(esp8266_update_refused > 0) AS refused, sum(esp8266_update_never_fetched > 0) AS never_fetched
+  FROM reports WHERE esp8266_update_step IS NOT NULL AND tag = 'user' GROUP BY 1, 2 ORDER BY runs DESC"
+```
+
 ### An ESP8266's ESPHome and the room it leaves
 
 On an ESP8266 device the installer writes this project's ESPHome from its

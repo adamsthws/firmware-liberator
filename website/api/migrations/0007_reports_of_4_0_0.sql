@@ -150,3 +150,20 @@ ALTER TABLE readout_reports ADD COLUMN settings_kept TEXT;
 --   carried'.
 ALTER TABLE reports ADD COLUMN inching TEXT;
 ALTER TABLE reports ADD COLUMN interlock TEXT;
+
+-- How the update an ESP8266 run had Tasmota fetch from the computer went (a
+-- run's report's "esp8266_update", tools/autoflash/report_data.py
+-- esp8266_update), as columns of the report, each NULL where the report gave
+-- none - a run on another chip, or one that had Tasmota make none - or came
+-- from a tool that sends no such field:
+-- - `esp8266_update_step`: 'L2' (the installer, on the way back to Sonoff's
+--   firmware) or 'W2' (Tasmota lite's update to the full build).
+-- - `esp8266_update_refused`: how many sends of it Tasmota refused, having
+--   checked what came against the MD5 it was given.
+-- - `esp8266_update_never_fetched`: how many it never came for, not reaching
+--   the computer; the run then stops, Tasmota as it was.
+--   The nightly job emails the maintainer each of the two, by step and
+--   release of the tool, first reported the day before (alerts.js).
+ALTER TABLE reports ADD COLUMN esp8266_update_step TEXT;
+ALTER TABLE reports ADD COLUMN esp8266_update_refused INTEGER;
+ALTER TABLE reports ADD COLUMN esp8266_update_never_fetched INTEGER;

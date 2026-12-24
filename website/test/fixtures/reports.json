@@ -161,7 +161,8 @@
       "esp8266_boot": {"version": "1.6", "sha256": "a0aa2ad9027d24235d2cd50b19f387c072d1e2f63126c4ad976aeaa4324f3063",
         "plan": "option-a", "reason": "unlisted"},
       "esp8266_tasmota": {"route": "via-lite", "reason": "option-a", "room": 40960},
-      "esp8266_esphome": {"route": "user2", "room": 74752}
+      "esp8266_esphome": {"route": "user2", "room": 74752},
+      "esp8266_update": {"step": "W2", "refused": 1, "never_fetched": 0}
     },
     {
       "format": 1, "id": "aeaeaeaeaeaeaeae", "proof": "1794000000:12", "tag": "user", "tool": "4.0.0", "kind": "run",
@@ -281,6 +282,9 @@
     {"why": "ESPHome's room larger than an ESP8266's flash", "set": {"esp8266_esphome": {"route": "high", "room": -1048577}}},
     {"why": "a link ESPHome is written from no word names", "set": {"esp8266_esphome": {"route": "user1", "room": 0}}},
     {"why": "ESPHome's room without where from", "set": {"esp8266_esphome": {"room": 253952}}},
+    {"why": "Tasmota's own update at a step that makes none", "set": {"esp8266_update": {"step": "F2", "refused": 0, "never_fetched": 0}}},
+    {"why": "more sends refused than a report counts", "set": {"esp8266_update": {"step": "L2", "refused": 100, "never_fetched": 0}}},
+    {"why": "sends refused without those never fetched", "set": {"esp8266_update": {"step": "L2", "refused": 1}}},
     {"why": "a version turned down with an answer no word names", "set": {"too_old": "2.6.0"}},
     {"why": "a version turned down as true or false", "set": {"too_old": true}},
     {"why": "a flash's size map no header holds", "set": {"flash_size_map": 16}},

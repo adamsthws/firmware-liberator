@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { alert, alertLines, BOOT_LEFT, INCHING_UNREAD, isKnownProduct, PRODUCTS_NAMED, PUT_BACK_ENDED, PUT_BACK_FROM,
-  STORE_WARN, SETTINGS_KEPT, TOO_OLD, VIA_LITE } from "../api/alerts.js";
+import { alert, alertLines, BOOT_LEFT, INCHING_UNREAD, isKnownProduct, OWN_UPDATE, PRODUCTS_NAMED, PUT_BACK_ENDED,
+  PUT_BACK_FROM, STORE_WARN, SETTINGS_KEPT, TOO_OLD, VIA_LITE } from "../api/alerts.js";
 import { DOWNLOADS_STALE_NIGHTS, TOKEN_FIX } from "../api/downloads.js";
 import { LIST_JUMP, LIST_STALE_DAYS } from "../api/networks.js";
 import { OFFER_FETCH_ALERT_DAYS } from "../api/offered.js";
@@ -395,6 +395,44 @@ test("ESP8266 runs taking Tasmota through lite are told the night after each way
   // Every reason the report may give for going through lite, worded.
   const reasons = schema.properties.esp8266_tasmota.properties.reason.enum;
   assert.deepEqual(Object.keys(VIA_LITE).sort(), reasons.filter((reason) => reason !== "fits").sort());
+});
+
+// A run's report of the update an ESP8266's Tasmota was to fetch, kept as the API keeps one, on `day`.
+let ownUpdates = 0;
+async function ownUpdateReported(bindings, day, { step = "L2", refused = 0, never_fetched = 0, held = null,
+  ...changes } = {}) {
+  ownUpdates += 1;
+  const made = { ...REFUSED, table_refused: null, family: "esp8266", device: "sonoff-s20", model: "S20", ...changes,
+    id: `u${ownUpdates.toString(16).padStart(15, "0")}`, esp8266_update: { step, refused, never_fetched } };
+  await bindings.DB.batch(writes(bindings.DB, made, null, day, held));
+}
+
+test("an ESP8266's update refused or never fetched is told the night after it is first reported", async () => {
+  const bindings = env();
+  const day = "2026-11-09";
+  await ownUpdateReported(bindings, day);   // taken: not told
+  await ownUpdateReported(bindings, day, { refused: 2 });
+  await ownUpdateReported(bindings, day, { refused: 1 });
+  await ownUpdateReported(bindings, day, { step: "W2", never_fetched: 1 });
+  await ownUpdateReported(bindings, day, { step: "W2", refused: 1, tag: "dev" });
+  await ownUpdateReported(bindings, day, { step: "W2", refused: 1, held: "words no run of the tool's would write" });
+  const tool = REFUSED.tool;
+  assert.deepEqual(await alertLines(bindings.DB, TODAY, LIMITS), [
+    `An update an ESP8266's Tasmota was to fetch from the computer (the installer, on the way back to Sonoff's `
+      + `firmware) was refused, first reported with ${tool} on ${day}: 2 runs. What came was not what was sent, by `
+      + "its MD5: spoilt on its way, most likely, or the computer's server is at fault. Tasmota keeps running and is "
+      + "sent it again.",
+    `An update an ESP8266's Tasmota was to fetch from the computer (the full build for Tasmota lite) was never `
+      + `fetched, first reported with ${tool} on ${day}: 1 run. The device did not reach the computer: a firewall, a `
+      + "guest network or client isolation. The run stops, as nothing unchecked is sent instead "
+      + "(tools/autoflash/routes/esp8266/own_update.py).",
+  ]);
+  await ownUpdateReported(bindings, "2026-11-10", { refused: 1 });
+  assert.deepEqual(await alertLines(bindings.DB, "2026-11-11", LIMITS), [], "told once a release");
+  await ownUpdateReported(bindings, "2026-11-10", { refused: 1, tool: "99.0.0" });
+  assert.equal((await alertLines(bindings.DB, "2026-11-11", LIMITS)).length, 1, "another release's is told");
+  // Every step the report may name, worded.
+  assert.deepEqual(Object.keys(OWN_UPDATE), schema.properties.esp8266_update.properties.step.enum);
 });
 
 // A product model seen on `day` in each place the API keeps one: a readout's

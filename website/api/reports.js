@@ -148,6 +148,11 @@ const COLUMNS = (report, hash, day, held) => {
     // Where an ESP8266's ESPHome was written from, and the room it left in front of that link.
     esp8266_esphome_route: report.esp8266_esphome?.route ?? null,
     esp8266_esphome_room: report.esp8266_esphome?.room ?? null,
+    // How the update an ESP8266's Tasmota fetched from the computer went (alerts.js tells the maintainer of
+    // the first refused or never fetched).
+    esp8266_update_step: report.esp8266_update?.step ?? null,
+    esp8266_update_refused: report.esp8266_update?.refused ?? null,
+    esp8266_update_never_fetched: report.esp8266_update?.never_fetched ?? null,
     // Whether eWeLink offers one turned down for its Sonoff version a newer one (alerts.js tells the maintainer).
     too_old: report.too_old ?? null,
     // The size map of an ESP8266's flash turned down as not its kind's (alerts.js tells the maintainer).

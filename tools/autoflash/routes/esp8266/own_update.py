@@ -69,6 +69,13 @@ MINIMAL = "-minimal"
 # What it adds to a .bin's name from its sixth try at an update on.
 LATER = ".gz"
 
+# The run's record of the updates it had Tasmota make, for its report
+# (report_data.esp8266_update): the step, one of STEPS, and how many sends
+# Tasmota refused and how many it never came for (COUNTS).
+UPDATES = "esp8266_update"
+STEPS = ("L2", "W2")
+COUNTS = ("refused", "never_fetched")
+
 # How long Tasmota may take to ask for the image once told to: its own tries,
 # each waiting for a connection, end within 94 s where nothing is at the
 # address (seen in the emulator).
@@ -361,6 +368,13 @@ class Update:
         may have taken it, and be gone."""
         return self.request is not None and self.request.whole and not self.runs_on
 
+    def count(self, what: str | None = None) -> None:
+        """One more send that went as `what` (COUNTS) in the run's record of
+        this step (UPDATES); with none, that the step made one."""
+        found = self.ctx.state.input(UPDATES) or {}
+        found = found if found.get("step") == self.step else {"step": self.step, **dict.fromkeys(COUNTS, 0)}
+        self.ctx.state.set_input(UPDATES, {**found, **({what: found[what] + 1} if what else {})})
+
     def send(self) -> None:
         """The image offered to Tasmota once, and Tasmota told to fetch it:
         returns where it has it all and did not ask again, so may have taken
@@ -421,6 +435,7 @@ class Update:
         except (tasmota_device.DeviceError, OSError):
             self.before = None
         self.asked = True   # before the command, whose answer may be lost
+        self.count()
         try:
             said = self.ctx.device.command("Upgrade 1", timeout=espressif_tasmota.SLOW_COMMAND)
         except tasmota_device.NeedsPassword:
@@ -443,11 +458,13 @@ class Update:
             none = f"the device fetched 0 of {len(self.image):,} bytes: "
             if any(late.status == 404 and late.path == f"/{next(iter(server.names))}{LATER}"
                    for late in server.requests):   # another device is answered 403
+                self.count("never_fetched")
                 raise Abort(f"{none}{self.taker.name} reached this computer only on its later tries, which ask for "
                             f"another file: its Wi-Fi may be weak. Run this again. {self.taker.left}")
             if server.requests:
                 raise Abort(f"{none}what asked this computer for {self.taker.what} from its address was another "
                             f"device, or asked for another file, and was refused. {self.taker.left}")
+            self.count("never_fetched")
             firewall.say_never_fetched(self.ctx)
             raise Abort(f"{none}{self.taker.name} never reached this computer to ask for {self.taker.what}. Try again "
                         f"once it can, as said above. {self.taker.left}")
@@ -472,12 +489,14 @@ class Update:
             # name another flash size: then it has the room.
             has = room(self.ctx)
             if has is not None and has >= len(self.image):
+                self.count("refused")
                 raise handover.UpdateRefused(f"{self.taker.name} refused {self.taker.what}",
                                              "it asked for its minimal build instead, though it has room")
             raise Abort(f"{self.taker.name} did not take {self.taker.what}: it asked for its minimal build instead, as "
                         f"it does where it has no room for an update. {self.taker.left}{self.no_room(has)}")
         if request.whole:
             if again:
+                self.count("refused")
                 raise handover.UpdateRefused(f"{self.taker.name} refused {self.taker.what}",
                                              "it had all of it, and asked for it again")
             return

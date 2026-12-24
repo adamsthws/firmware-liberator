@@ -37,7 +37,8 @@ from tools.autoflash import (failures, inching, interlock, join, kinds, offers, 
                              records, report, report_data, report_upload, routes)
 from tools.autoflash.routes import arrival  # noqa: E402
 from tools.autoflash.routes.esp8266 import esphome as esp8266_esphome  # noqa: E402
-from tools.autoflash.routes.esp8266 import helper as esp8266_helper, tasmota as esp8266_tasmota  # noqa: E402
+from tools.autoflash.routes.esp8266 import helper as esp8266_helper, own_update as esp8266_own_update  # noqa: E402
+from tools.autoflash.routes.esp8266 import tasmota as esp8266_tasmota  # noqa: E402
 from tools.espressif import identity_check  # noqa: E402
 from tools.repo import listed_devices  # noqa: E402
 
@@ -266,6 +267,12 @@ def schema() -> dict[str, Any]:
             "esp8266_esphome": nullable(record({
                 "route": nullable(words(*esp8266_esphome.ROUTES)),
                 "room": {"type": "integer", "minimum": -report_data.ROOM_MOST, "maximum": report_data.ROOM_MOST}})),
+            # The update it had Tasmota fetch from the computer
+            # (report_data.esp8266_update): sent from 4.0.0.
+            "esp8266_update": nullable(record({
+                "step": words(*esp8266_own_update.STEPS),
+                **{name: integer(0, report_data.UPDATES_MOST) for name in esp8266_own_update.COUNTS},
+            })),
             "too_old": too_old,
             "flash_size_map": size_map,
             "settings_kept": settings_kept,
@@ -276,6 +283,7 @@ def schema() -> dict[str, Any]:
             "stock_check": stock_check,
             "identity_check": identity,
         }, optional=("offers", "table_refused", "home_wifi", "esp8266_boot", "esp8266_tasmota", "esp8266_esphome",
+                    "esp8266_update",
                     "too_old", "flash_size_map", "settings_kept", "inching", "interlock", "stock_check",
                     "identity_check")),
     }
