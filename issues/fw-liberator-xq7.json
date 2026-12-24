@@ -44,11 +44,15 @@
     {
       "text": "Maintainer 2026-12-24: go on with one new ESP8266 installer (xq7.50), which the POWR2, POWR3, POW and B1 wait for, and the ZBBridge in part.",
       "timestamp": "2026-12-24T09:54:34Z"
+    },
+    {
+      "text": "Maintainer's instruction 2026-12-24: at most two agents at work at any time from here on. Those running finish their round; no new one starts until fewer than two are left. Queue, in order: land L1 and iFan04 once fixed; land the POWR2's listing; the POW Elite 20A's relay (12t); the new ESP8266 installer (xq7.50) by its plan; then what the maintainer decides on monitoring and on interlock and inching.",
+      "timestamp": "2026-12-24T10:07:34Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "Every reachable listed device is Readout wanted, one device at a time",
   "type": "epic",
-  "updated_at": "2026-12-24T09:54:34Z"
+  "updated_at": "2026-12-24T10:07:34Z"
 }
