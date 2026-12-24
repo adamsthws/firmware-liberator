@@ -319,6 +319,10 @@
     {
       "text": "2026-12-24, 21:25: resumed at the maintainer's word. espressif-landing (seven commits, e0d53cf3b) is finishing its own emulator runs after a usage limit cut it off; fw-liberator-0cj's suite and fast restart are being built. The review of 0cj comes after that, of the whole branch, instead of its first six commits alone.",
       "timestamp": "2026-12-24T21:23:29Z"
+    },
+    {
+      "text": "2026-12-24: the Beken and ESP8266 power-off brought from inside the emulator is follow-up fw-liberator-5yl (maintainer approved).",
+      "timestamp": "2026-12-24T21:31:49Z"
     }
   ],
   "priority": 2,
