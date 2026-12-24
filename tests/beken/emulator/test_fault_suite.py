@@ -4474,7 +4474,7 @@ class OtherSuiteTests(unittest.TestCase):
             start_problem=lambda start: None, prep_command=lambda maker: f"made_up.py {maker}",
             cannot_make=lambda start, maker: None, dump_absent=lambda: None,
             keep_for_saving=fault_suite.keep_for_saving, suite_roots=lambda: [Path(tmp, "suite")],
-            migrate=lambda: ["moved nothing"], start_held=lambda instance, sc: None,
+            migrate=lambda: ["moved nothing"], start_held=lambda instance, sc: None, NOT_YET={},
             bricked=mock.Mock(return_value=False),
             latest=lambda firmware: "2026.1.0", release_of=lambda instance, firmware: "2025.12.0",
             meter_demand=mock.Mock(return_value=None), prep=mock.Mock())

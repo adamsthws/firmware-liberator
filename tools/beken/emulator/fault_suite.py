@@ -234,6 +234,7 @@ def suite_of(instance) -> object:
         start_held(instance, sc)
                         why a scenario's start was not what its route means,
                         once its runs are done (NOT-FIRED), or None
+        NOT_YET         its scenarios left out of every list, each with why
         backup_whole(instance)
                         whether the backup a run took is whole, by its
                         family's manifest (backup_held)
@@ -465,6 +466,9 @@ NETWORK = [("weak", 60), ("corrupt", "once"), ("double", "deviceoff-1"), ("doubl
 # says, refusing to switch part way, to start again with --new.
 OTHER = {"openbeken": "esphome", "esphome": "openbeken"}
 SWITCH_REFUSED = "cannot switch to"
+# The scenarios that cannot pass yet, each with why, its issue first, left out
+# of every list until it is fixed (fault_gate.left_out): none here.
+NOT_YET: dict[str, str] = {}
 # How long the countdown after one Ctrl-C waits in the emulator, for the
 # second to land in it (ctrlc-countdown; prompts.countdown_carry_on).
 COUNTDOWN = 30
@@ -3643,6 +3647,8 @@ def main(argv: list[str], suite=None) -> int:
     for line in suite.migrate():
         print(line, file=sys.stderr)
     makers = set(suite.STARTS.values())
+    if command in ("list", "batch") and (out := fault_gate.left_out(suite.NOT_YET)):
+        print(out, file=sys.stderr)   # never among the ids, which a list is read for
     if command in ("prep", "starts", "batch") or command == "prep-update" and command in makers:
         import argparse
         parser = argparse.ArgumentParser(prog=f"fault_suite.py {command}")

@@ -1,6 +1,7 @@
 """The parity gate's lists (tools/repo/fault_gate.py), from the fault suites' own."""
 
 import contextlib
+import io
 import os
 import subprocess
 import sys
@@ -342,10 +343,10 @@ class DeclaredTests(unittest.TestCase):
 
 
 class ListsTests(unittest.TestCase):
-    def run_lists(self, small=False, returncode=0):
+    def run_lists(self, small=False, returncode=0, stderr=""):
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(fault_gate.subprocess, "run",
-                                  return_value=subprocess.CompletedProcess([], returncode, "a\nb\nc\n", "no good")) as ran:
+                                  return_value=subprocess.CompletedProcess([], returncode, "a\nb\nc\n", stderr)) as ran:
             folder = Path(tmp, "gate")
             said = fault_gate.lists(folder, small)
             files = {path.name: path.read_text(encoding="utf-8") for path in folder.iterdir()}
@@ -382,7 +383,34 @@ class ListsTests(unittest.TestCase):
 
     def test_a_suite_that_fails_stops_the_gate_with_what_it_said(self):
         with self.assertRaisesRegex(SystemExit, "list gate for sonoff-s61 failed:\nno good"):
-            self.run_lists(returncode=1)
+            self.run_lists(returncode=1, stderr="no good")
+
+    def test_the_gate_says_what_a_suite_leaves_out_and_keeps_it_out_of_the_ids(self):
+        left_out = fault_gate.left_out({"a": "fw-1: why"})
+        _, said, files = self.run_lists(stderr=f"moved the old results\n{left_out}\nw.py:1: DeprecationWarning: old\n")
+        self.assertEqual([line for line in said if line.startswith("  ")], [f"  {left_out}"] * (len(said) // 2),
+                         "a migration's line, or a warning, is not what it leaves out")
+        self.assertTrue(all(text == "a\nb\nc\n" for text in files.values()))
+
+
+class LeftOutTests(unittest.TestCase):
+    def test_how_many_are_left_out_is_said_by_issue(self):
+        self.assertEqual(fault_gate.left_out({}), "")
+        said = fault_gate.left_out({"a": "fw-1: why", "b": "fw-2: another: thing", "c": "fw-1: why"})
+        self.assertIn("3 scenarios are left out", said)
+        self.assertIn("2 by fw-1, 1 by fw-2", said)
+
+    def test_each_suites_list_and_batch_say_so_beside_the_ids_not_among_them(self):
+        for suite in (esp8266, beken):
+            for command in (["list"], ["list", "quick"], ["list", "gate", "small"]):
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                        mock.patch.object(beken.emulator_stats, "mark"):
+                    self.assertEqual(beken.main(command, suite), 0)
+                with self.subTest(suite=suite.__name__, command=command):
+                    self.assertEqual(err.getvalue().strip(), fault_gate.left_out(suite.NOT_YET))
+                    self.assertNotIn("left out", out.getvalue())
+        self.assertTrue(fault_gate.left_out(esp8266.NOT_YET))
 
 
 if __name__ == "__main__":

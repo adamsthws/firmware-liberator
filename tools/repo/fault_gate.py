@@ -39,6 +39,7 @@ NOT_GATED with its reason, which comes off when the suite lands."""
 from __future__ import annotations
 
 import argparse
+import collections
 import dataclasses
 import importlib
 import os
@@ -143,6 +144,20 @@ def gate_scenarios(scenarios: Callable[..., Iterable[Scenario]], wide: bool) -> 
     return [sc for sc in full if sc["id"] in chosen]
 
 
+LEFT_OUT = "scenarios are left out of every list until their issues are fixed (NOT_YET): "
+
+
+def left_out(not_yet: Mapping[str, str]) -> str:
+    """What a suite's `list` and batch say of the scenarios it leaves out of
+    every list until an issue is fixed (`not_yet`: each one's id, and why,
+    its issue first): how many, by issue. Empty where it leaves out none."""
+    issues = collections.Counter(why.partition(":")[0] for why in not_yet.values())
+    if not issues:
+        return ""
+    return (f"{len(not_yet)} {LEFT_OUT}"
+            + ", ".join(f"{count} by {issue}" for issue, count in issues.items()))
+
+
 # How a suite is asked for a gate device: the arguments before its command, and
 # the settings in its environment.
 Run = tuple[tuple[str, ...], Mapping[str, str]]
@@ -221,6 +236,8 @@ def lists(folder: Path, small: bool) -> list[str]:
         target = folder / f"{family}-{kind.key}.txt"
         target.write_text(done.stdout, encoding="utf-8")
         said.append(f"{target}: {len(done.stdout.splitlines())} scenarios, {kind.key}'s {part} gate")
+        # What the suite leaves out, of all it may say beside its ids (a migration's line, a warning).
+        said += [f"  {line}" for line in done.stderr.splitlines() if LEFT_OUT in line]
     return said
 
 
