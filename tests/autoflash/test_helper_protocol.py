@@ -165,6 +165,10 @@ class StandIn:
         """POST /restart?into=: refused, as the ESP-IDF layer does (plat_start_into)."""
         return helper_protocol.UNSAFE, b"This helper starts nothing by address.\n"
 
+    def tell_layout(self, size_map: int) -> tuple[int, bytes]:
+        """POST /layout, which the ESP8266's helper alone serves."""
+        return 404, b"Not found.\n"
+
     def refusal(self, at: int, length: int, whole: bool, table: str) -> str | None:
         if at % SECTOR or not length or at + length > len(self.flash):
             return "not whole sectors inside the flash"
@@ -253,6 +257,9 @@ def serve(stand_in: StandIn) -> tuple[http.server.HTTPServer, str]:
             if path == "/restart":
                 self.drain()
                 return self.answer(*(stand_in.restart_into(int(q["into"], 0)) if "into" in q else stand_in.restart()))
+            if path == "/layout":
+                self.drain()
+                return self.answer(*stand_in.tell_layout(int(q["map"])))
             if path == "/update":
                 stand_in.updates.append(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
                 stand_in.others.discard(1 - stand_in.running)

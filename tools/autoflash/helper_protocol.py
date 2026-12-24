@@ -28,6 +28,9 @@ the helper writes it, reads it back and refuses what is unsafe:
   chip's memory sets), where the run's record goes ("run record"), and
   which start the helper is on ("boot id") and how long it has been up
   ("uptime"), by which its restart is told (Helper.boot).
+- POST /layout?map=, on an ESP8266 alone: which size map its flash is laid out
+  by, which only this computer can say once Sonoff's boot loader is gone;
+  until then /info says it is "not told", and every write is refused.
 
 Every write names the partition table it was planned for (`table`, the
 SHA-256 of the table's sector), and the helper refuses it where the device
@@ -219,6 +222,21 @@ def boot_of(info: dict[str, str]) -> Boot:
     each None where it does not say."""
     uptime = info.get(UPTIME_LINE, "")
     return info.get(BOOT_LINE) or None, int(uptime) if uptime.isdigit() else None
+
+
+# /info's lines on an ESP8266's flash (layout_info in
+# firmware/helper/esp8266/main/layout_esp8266.c, whose C tests hold its words):
+# the size map it is laid out by, or that it is not told yet, or "N, not
+# served"; where the SDK's parameters begin; and the helper's own links.
+SIZE_MAP_LINE, PARAMETERS_LINE, LINKS_LINE = "size map", "parameters", "links"
+NOT_TOLD = "not told"
+
+
+def layout_not_told(info: dict[str, str]) -> bool:
+    """Whether an ESP8266's helper says it is not told how its flash is laid
+    out (Helper.tell_layout): not yet, or it has restarted since. It then
+    refuses every write. False on every other chip, which says nothing of it."""
+    return info.get(SIZE_MAP_LINE) == NOT_TOLD
 
 
 def write_limit(info: dict[str, str]) -> int:
@@ -461,6 +479,13 @@ class Helper(Booted):
         if self.sha256(at, length) == plans.erased_sha256(length):
             return "already clear\n"
         return self._text(f"/erase?at={at:#x}&len={length:#x}&table={table}", b"")
+
+    def tell_layout(self, size_map: int) -> str:
+        """An ESP8266's helper told the size map its flash is laid out by
+        (POST /layout), which it keeps in memory alone: a restart forgets it.
+        Refused for one it does not serve on its flash chip, another than its
+        boot loader's header names, or another than it has written by."""
+        return self._text(f"/layout?map={size_map}", b"")
 
     def restart(self) -> str:
         """Sent once: an answer lost may be the helper restarting already

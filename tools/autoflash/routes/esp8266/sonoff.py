@@ -113,7 +113,7 @@ def kept_backup(ctx: Context) -> tuple[bytes, dict[str, Any]]:
     """The device's whole flash as B4 kept it (records.save_esp8266_backup),
     filed under its MAC, and its manifest: the flash as the manifest says
     (its SHA-256, the MAC it was taken from), as Beken's backup_copy holds
-    its files to theirs. NothingWritten where this computer has none, or
+    its files to theirs, and laid out as the kind's. NothingWritten where this computer has none, or
     none that is so: the way back is then without it (flash_to_restore)."""
     mac = ctx.state.input("device_mac")
     found = records.find_backup(mac) if mac else None
@@ -130,9 +130,17 @@ def kept_backup(ctx: Context) -> tuple[bytes, dict[str, Any]]:
         raise NothingWritten(f"the backup in {found.directory.name} is not as its manifest says it was taken (its "
                              "SHA-256 or the MAC it was taken from differs), so it is not written back. Nothing "
                              "has been written")
-    if len(flash) != helper.layout_of(ctx).size:
+    layout = helper.layout_of(ctx)
+    if len(flash) != layout.size:
         raise NothingWritten(f"the backup in {found.directory.name} is not the device's whole flash. Nothing has "
                              "been written")
+    if flash[3] >> 4 != layout.size_map:
+        # Written back, its boot.bin would look for the parameters elsewhere,
+        # and the installer write nothing more but sector 0 (plat_may_write in
+        # firmware/helper/esp8266/main/layout_esp8266.c).
+        raise NothingWritten(f"the backup cannot be written back: the boot loader in {found.directory.name} names "
+                             f"size map {flash[3] >> 4}, not this device's {layout.size_map}. Nothing has been "
+                             "written")
     return flash, manifest
 
 
@@ -310,8 +318,14 @@ def answering_as(ctx: Context, sonoff: bool = False) -> Callable[[str | None], s
 
 
 def installer_running(ctx: Context) -> Helper | None:
-    """The installer, where the device runs it already (this step done again)."""
-    return reach(ctx) if resend.looked_for(ctx, answering_as(ctx), 0, "") == INSTALLER else None
+    """The installer, where the device runs it already (this step done again),
+    the run's record written on it, as the step first done writes it
+    (reached): it may have stopped before that."""
+    if resend.looked_for(ctx, answering_as(ctx), 0, "") != INSTALLER:
+        return None
+    found = reach(ctx)
+    helper.keep_record(ctx, found)
+    return found
 
 
 def checked_before_sending(ctx: Context, said_flash_id: Callable[[], int | None]) -> bytes | None:
@@ -430,6 +444,7 @@ def no_room(room: int | None, needed: int) -> str:
             "the official one. Then run this again")
 
 
+@said_cut_off(failed=helper_steps.DID_NOT_ANSWER)   # once it is there: only its record is written
 def step_helper_from_tasmota(ctx: Context) -> dict[str, Any]:
     """L2 - the installer uploaded to Tasmota's own update page, behind
     Tasmota's eboot (installer_image), once the backup is held to the device
@@ -470,6 +485,7 @@ def step_helper_from_tasmota(ctx: Context) -> dict[str, Any]:
     return {**found, "sends": sends, "signal_dbm": signal}
 
 
+@said_cut_off(failed=helper_steps.DID_NOT_ANSWER)   # as L2
 def step_helper_from_esphome(ctx: Context) -> dict[str, Any]:
     """X3 - the installer sent to ESPHome as an ordinary ESPHome update, behind
     the eboot this project's ESPHome is built with (installer_image), once

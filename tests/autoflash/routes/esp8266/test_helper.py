@@ -21,7 +21,7 @@ from tests.autoflash.routes.esp8266.test_stock import MAC, Esp8266TestCase
 from tests.autoflash.test_helper_protocol import StandIn, serve
 from tests.espressif.test_esp8266_identity import FACTORY
 from tests.espressif.test_esp8266_stores import KEY, SETTINGS, app
-from tools.autoflash import errors, helper_protocol, hostsys, output, plans, prompts, records, run_record, runs
+from tools.autoflash import errors, failures, helper_protocol, hostsys, output, plans, prompts, records, run_record, runs
 from tools.autoflash.routes import helper_steps
 from tools.autoflash.routes.espressif import images as espressif_images, installer
 from tools.autoflash.routes.esp8266 import helper, images
@@ -30,7 +30,7 @@ from tools.beken import aes
 from tools.espressif import esp8266_boot, esp8266_stores
 
 SECTOR = plans.SECTOR
-LAYOUT = images.LAYOUTS["esp8266-1m"]
+LAYOUT, FOUR_MB = images.LAYOUTS["esp8266-1m"], images.LAYOUTS["esp8266-4m"]
 RECORD_AT = 0xF5000
 VERSION = "1.7(made-up)"
 
@@ -86,6 +86,11 @@ class Esp8266StandIn(StandIn):
         self.tells_fallback = False
         self.eboot = lambda: False
         self.restarts: list[int] = []
+        # The size map its flash is laid out by, as the helper read it from
+        # boot.bin's header as it started, or was told it (layout_find,
+        # layout_handler); None, not told, where eboot started it.
+        self.size_map: int | None = sector0[3] >> 4
+        self.chip_size = len(self.flash)
         self.limit = SECTOR
         self.erase_from = SECTOR   # sector 0, boot.bin, only ever written whole
         self.home = "home network: joined 192.0.2.50 (wpa2)\n"
@@ -101,11 +106,30 @@ class Esp8266StandIn(StandIn):
 
     def info(self) -> str:
         name = {at: file.removesuffix(".bin") for file, at in self.links.items()}[self.running]
-        return (f"bridge 5.0.0\nchip: esp8266\nflash size: {len(self.flash)}\nbootloader: 0x0 boot.bin\n"
+        links = ", ".join(f"{file.removesuffix('.bin')} 0x{at:x}" for file, at in self.links.items())
+        return (f"bridge 5.0.0\nchip: esp8266\n{self.layout_lines()}bootloader: 0x0 boot.bin\n"
                 f"partition table: 0x0\npartition table sha256: {self.table()}\n"
                 f"own image: 0x{self.running:x} to 0x{self.own_end():x}\nwrite limit: {self.limit}\n"
                 f"run record: 0x{RECORD_AT:x}\nrunning slot: {name} at 0x{self.running:x}\n"
+                f"links: {links}\n"
                 f"fallback slot: {self.fallback_line()}\n")
+
+    def layout_lines(self) -> str:
+        """/info's lines on the flash (layout_info)."""
+        chip = f"flash chip size: {self.chip_size}\n"
+        if self.size_map is None:
+            return f"{chip}size map: not told\n"
+        size, user2 = esp8266_boot.SIZE_MAPS.get(self.size_map, (0, 0))
+        if user2 != self.links["user2.bin"] or size > self.chip_size:
+            return f"{chip}size map: {self.size_map}, not served\n"
+        return f"flash size: {size}\n{chip}size map: {self.size_map}\nparameters: 0x{size - 3 * SECTOR:x}\n"
+
+    def tell_layout(self, size_map: int) -> tuple[int, bytes]:
+        size, user2 = esp8266_boot.SIZE_MAPS.get(size_map, (0, 0))
+        if self.size_map not in (None, size_map) or user2 != self.links["user2.bin"] or size > self.chip_size:
+            return helper_protocol.UNSAFE, b"Size map %d is not one this helper serves.\n" % size_map
+        self.size_map = size_map
+        return 200, b"size map: %d\n" % size_map
 
     def fallback(self) -> int | None:
         """Where the slot boot.bin starts next is, where it holds Sonoff's
@@ -148,7 +172,14 @@ class Esp8266StandIn(StandIn):
         self.flash[other:other + SECTOR] = pinned
         self.flash[LAYOUT.flag:LAYOUT.flag + 4] = bytes([0 if other == LAYOUT.params[0] else 1, 0, 0, 0])
 
+    def start_again(self) -> None:
+        """Restarted for a moment, no request seeing it gone: what it was told
+        of its layout is forgotten, and boot.bin's header read again."""
+        self.size_map = None if self.eboot() else self.flash[3] >> 4
+
     def refusal(self, at: int, length: int, whole: bool, table: str) -> str | None:
+        if self.size_map is None:
+            return "The flash's size map is not told (POST /layout)."
         if at % SECTOR or not length or at + length > len(self.flash):
             return "not whole sectors inside the flash"
         if at < self.own_end() and self.running < at + length:
@@ -167,6 +198,7 @@ class Esp8266StandIn(StandIn):
         if not self.enhanced:   # read in normal mode: the slot usr_bin names
             param = bytes([param[0], param[1] | 0x80]) + param[2:]
         self.running = esp8266_boot.chosen(param, LAYOUT).start
+        self.start_again()
         self.restarts.append(self.running)
         return 200, b"Restarting.\n"
 
@@ -255,6 +287,68 @@ class ReachTests(Esp8266HelperTestCase):
             self.assertIsNone(helper_steps.reach(self.ctx).as_sent)
 
 
+class LaidOutTests(Esp8266HelperTestCase):
+    """The installer held to the kind's layout, and told it where eboot
+    started it, as every step reaches it."""
+
+    def refused(self, why: str) -> None:
+        """reach stopping the run, `why`, nothing read or written."""
+        self.device.requests.clear()
+        with self.assertRaisesRegex(errors.Abort, why) as stopped:
+            helper.reach(self.ctx)
+        self.assertEqual({path for _, path in self.device.requests} - {"/status", "/info", "/layout"}, set())
+        self.assertEqual(failures.class_of(stopped.exception), "unexpected-layout")
+
+    def test_started_by_eboot_it_is_told_the_kinds_before_anything_is_written(self):
+        self.device.size_map = None
+        with self.assertRaisesRegex(helper_protocol.Refused, "size map is not told"):
+            helper_protocol.Helper(self.host).write(RECORD_AT, b"x" * SECTOR, self.device.table())
+        installer_now = helper.reach(self.ctx)
+        self.assertEqual(self.device.size_map, LAYOUT.size_map)
+        installer_now.write(RECORD_AT, b"x" * SECTOR, self.device.table())
+        # Under boot.bin it says its own: nothing told, there or once told.
+        self.device.requests.clear()
+        helper.reach(self.ctx)
+        self.assertNotIn(("POST", "/layout"), self.device.requests)
+
+    def test_one_laid_out_otherwise_stops_the_run(self):
+        with mock.patch.dict(images.LAYOUTS, {"esp8266-1m": FOUR_MB}):   # the S20, were it such a kind
+            self.refused("not laid out as this tool expects a Sonoff S20 to be: the installer says size map 2, where "
+                         "it should say 4. Nothing more has been written: the device stays on the installer, and "
+                         "neither .* nor running this again changes that. Please open an issue with this run's log")
+            self.device.tells_fallback = True
+            self.refused("switch the device off and on to go back to its Sonoff firmware$")
+        helper.reach(self.ctx)
+        self.device.size_map = 5
+        self.refused("says size map 5, not served, where it should say 2")
+
+    def test_one_it_is_told_and_does_not_serve_stops_the_run(self):
+        self.device.size_map = None
+        with mock.patch.dict(images.LAYOUTS, {"esp8266-1m": FOUR_MB}):   # on a 1 MB chip
+            self.refused("the installer refused it .*Nothing more has been written: the device stays on the installer. "
+                         "Switch it off and on, then run this again; if it stops here again, please open an issue")
+
+    def test_one_that_restarts_once_told_is_a_transfer_cut_off_never_laid_out_otherwise(self):
+        self.device.size_map = None
+        told = self.device.tell_layout
+        with mock.patch.object(self.device, "eboot", lambda: True), mock.patch.object(
+                self.device, "tell_layout", lambda size_map: (told(size_map), self.device.start_again())[0]), \
+                self.assertRaises(errors.CutOff) as stopped:
+            helper.reach(self.ctx)
+        self.assertEqual(failures.class_of(stopped.exception), "upload-cut")
+        helper.reach(self.ctx)   # as the step tried again reaches it
+        self.assertEqual(self.device.size_map, LAYOUT.size_map)
+
+    def test_its_links_and_parameters_are_the_layouts(self):
+        for line, other in (("user2 0x81000", "user2 0x101000"), ("parameters: 0xfd000", "parameters: 0x1fd000")):
+            with self.subTest(other), mock.patch.object(
+                    self.device, "info", lambda line=line, other=other: Esp8266StandIn.info(self.device).replace(
+                        line, other)):
+                self.refused("not laid out as this tool expects")
+        with mock.patch.object(self.device, "info", lambda: Esp8266StandIn.info(self.device).replace("size map", "x")):
+            helper.reach(self.ctx)   # one built before it said
+
+
 class PlansMade(contextlib.ExitStack):
     """While in use, each plan `makers` (each a module and the name of a plan
     maker in it) make, and each plan the helper carries out
@@ -327,15 +421,45 @@ class RecordTests(Esp8266HelperTestCase):
             self.assertIsNone(helper.record_of(self.host))
         self.assertIn("another device's MAC", output.tell.call_args.args[0])
 
-    def test_on_a_4_mb_flash_its_mac_is_read_from_the_parameters_at_its_end(self):
-        self.device.flash += b"\xff" * (images.LAYOUTS["esp8266-4m"].size - LAYOUT.size)
-        installer, info = helper.reach(self.ctx), self.device.info() + f"chip id: 0x{MAC.replace(':', '')[6:]}\n"
+    def test_its_mac_is_read_wherever_a_layout_keeps_the_parameters_told_which_or_not(self):
+        installer, said = helper_protocol.Helper(self.host), {"chip id": f"0x{MAC.replace(':', '')[6:]}"}
+        self.device.size_map = None   # started by eboot
         with mock.patch.object(helper, "chip_mac", return_value=None):
-            said = dict(line.split(": ", 1) for line in info.splitlines() if ": " in line)
-            with self.assertRaisesRegex(ValueError, "MAC could not be told"):   # the first megabyte's are not its own
-                helper.installer_mac(installer, said)
-            self.device.flash[images.LAYOUTS["esp8266-4m"].params[0]:] = self.device.flash[LAYOUT.params[0]:LAYOUT.size]
             self.assertEqual(helper.installer_mac(installer, said), MAC)
+            ours = self.device.flash[LAYOUT.params[0]:LAYOUT.size]
+            self.device.flash[LAYOUT.params[0]:LAYOUT.size] = b"\xff" * len(ours)
+            with self.assertRaisesRegex(ValueError, "MAC could not be told"):   # a 1 MB chip: nowhere else to look
+                helper.installer_mac(installer, said)
+            self.device.flash += b"\xff" * (FOUR_MB.size - LAYOUT.size)
+            self.device.flash[FOUR_MB.params[0]:] = ours
+            self.assertEqual(helper.installer_mac(installer, said), MAC)
+            # Another chip's, as a flash moved from one: not taken.
+            with self.assertRaisesRegex(ValueError, "MAC could not be told"):
+                helper.installer_mac(installer, {"chip id": "0x000001"})
+
+    def test_written_on_an_installer_that_restarted_since_it_was_told_its_layout(self):
+        # Under eboot, as L2 and X3 write it: told again, and written.
+        self.device.eboot = lambda: True
+        self.device.start_again()
+        installer = helper.reach(self.ctx)
+        self.device.start_again()
+        helper.keep_record(self.ctx, installer)
+        self.assertEqual(self.device.size_map, LAYOUT.size_map)
+        self.assertIsNotNone(self.record())
+
+    def test_not_written_it_never_stops_the_run_nor_is_the_layout_told_for_another_refusal(self):
+        installer = helper.reach(self.ctx)
+        self.device.requests.clear()
+        with mock.patch.object(self.device, "refusal", return_value="refused as asked"):
+            helper.keep_record(self.ctx, installer)
+        self.assertNotIn(("POST", "/layout"), self.device.requests)
+        self.device.eboot = lambda: True
+        self.device.start_again()
+        for asked in ("info", "tell_layout"):   # gone as it is asked, or as it is told
+            with self.subTest(asked=asked), mock.patch.object(
+                    helper_protocol.Helper, asked, side_effect=helper_protocol.NoAnswer("gone")):
+                helper.keep_record(self.ctx, installer)
+        self.assertIsNone(self.record())
 
     def test_no_mac_to_be_told_the_record_is_left_out_and_said(self):
         helper.keep_record(self.ctx, helper.reach(self.ctx))
@@ -494,6 +618,24 @@ class BackupTests(Esp8266HelperTestCase):
         self.assertEqual({call.args[2] for call in read.call_args_list}, {helper.READ_RANGE})
         self.assertEqual(read.call_count, LAYOUT.size // helper.READ_RANGE)
 
+    def test_a_larger_flashs_hash_is_waited_for_longer(self):
+        # Seen in the emulator on a busy computer: 4 MB took over a minute.
+        self.device.flash += b"\xff" * (FOUR_MB.size - LAYOUT.size)
+        self.device.chip_size = FOUR_MB.size
+        for size_map, minutes in ((2, 1), (4, 4)):
+            self.device.size_map, waits = size_map, []
+            asked = helper_protocol.Helper.sha256
+
+            def sha256(helper_now, at, length, waits=waits, asked=asked):
+                waits.append((length, helper_now.timeout))
+                return asked(helper_now, at, length)
+            size = esp8266_boot.SIZE_MAPS[size_map][0]
+            with self.subTest(size=size), mock.patch.object(helper_protocol.Helper, "sha256", sha256):
+                flash, whole = helper.read_flash_checked(self.host, {})
+            self.assertEqual((len(flash), whole), (size, plans.sha256(flash)))
+            self.assertEqual(waits[-1], (size, 60.0 * minutes))
+            self.assertEqual({wait for _, wait in waits[:-1]}, {60.0})
+
     def test_a_read_on_reads_again_only_what_sonoffs_firmware_wrote_meanwhile(self):
         from tools.espressif import dump_stock_flash
         kept = {}
@@ -522,9 +664,10 @@ class BackupTests(Esp8266HelperTestCase):
         with self.assertRaisesRegex(ValueError, "524,288 bytes, not the 1,048,576"):
             helper.flash_facts(bytes(self.device.flash[:0x80000]), LAYOUT.size)
         with mock.patch.object(self.device, "info", lambda: Esp8266StandIn.info(self.device).replace(
-                f"flash size: {LAYOUT.size}", "flash size: 524288")), self.assertRaises(errors.Abort):
+                f"flash size: {LAYOUT.size}", "flash size: 524288")), self.assertRaisesRegex(
+                    errors.Abort, "not laid out as this tool expects"):
             helper.step_backup(self.ctx)
-        self.assertEqual(self.ctx.state.input("backup_outcome"), "failed")
+        self.assertNotIn(("GET", "/flash"), self.device.requests)
         self.assertIsNone(records.find_backup(MAC))
 
     def test_the_backup_is_filed_under_the_chips_mac_as_the_installer_answers_with_it(self):

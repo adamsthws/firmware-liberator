@@ -36,7 +36,9 @@ LEARN = firmware_name.learn   # which ReadoutTests stands in for
 LAYOUT = images.LAYOUTS[S20.layout]
 FLASH = device()
 INFO = {"name": "autoflash helper 5.0.0", "chip": "esp8266", "chip id": "0x0e8e07", "flash id": "0x1440ef",
-        "bootloader": helper.BOOT_BIN, "running slot": f"user2 at 0x{LAYOUT.user2:x}"}
+        "bootloader": helper.BOOT_BIN, "running slot": f"user2 at 0x{LAYOUT.user2:x}",
+        "flash size": str(LAYOUT.size), "size map": str(LAYOUT.size_map), "parameters": f"0x{LAYOUT.params[0]:x}",
+        "links": f"user1 0x{esp8266_boot.USER1:x}, user2 0x{LAYOUT.user2:x}, high 0xad000"}
 PARAMS = LAYOUT.params[0]
 WANTED = readout.Wanted(True)   # the website's answer
 
@@ -176,6 +178,20 @@ class ReadoutTests(unittest.TestCase):
         self.assertIn("spare firmware slot", warned)
         # A kind the tool does not convert yet: its reader has not run on a real one.
         self.assertIn("New to this tool", warned)
+
+    def test_one_whose_flash_is_not_laid_out_as_its_kinds_is_not_read(self):
+        info = dict(INFO)
+        patches = self.reading()
+        patches[5] = mock.patch.object(readout_esp8266, "Helper", return_value=mock.Mock(info=lambda: info))
+        for said in ("4", "6, not served"):
+            info.update({"size map": said, "flash size": "4194304", "parameters": "0x3fd000",
+                         "fallback slot": "user1 at 0x1000"})
+            with self.subTest(said=said), self.assertRaisesRegex(
+                    Abort, f"says size map {said}, where it should say 2.*switch the device off and on to go back"):
+                self.run_it(patches)
+            patches = []
+            self.assertEqual(self.events, ["sent", "found"])
+            self.events.clear()
 
     def test_a_reader_left_by_a_readout_stopped_part_way_is_read_through(self):
         self.run_it(self.reading(answers=True))

@@ -25,7 +25,7 @@ import struct
 import time
 from typing import Any, Callable, TYPE_CHECKING
 
-from tools.autoflash import (helper_protocol, hostsys, kinds, output, plans, records, run_record, runs,
+from tools.autoflash import (errors, helper_protocol, hostsys, kinds, output, plans, records, run_record, runs,
                              setup_network)
 from tools.autoflash.errors import Abort
 from tools.autoflash.helper_protocol import Helper
@@ -82,8 +82,18 @@ def layout_of(ctx: Context) -> esp8266_boot.Layout:
 
 def keep_record(ctx: Context, helper: Helper, complete: bool = False) -> None:
     """The run's record kept on the device (helper_steps.keep_record), in the
-    tail past every link, where /info says."""
-    helper_steps.keep_record(ctx, helper, layout_of(ctx).size, complete)
+    tail past every link, where /info says; and again where the helper had
+    restarted under it, once told the layout anew (helper_steps.forgot_layout)."""
+    layout = layout_of(ctx)
+    if helper_steps.keep_record(ctx, helper, layout.size, complete):
+        return
+    try:
+        if not helper_steps.forgot_layout(helper):
+            return
+        helper.tell_layout(layout.size_map)
+    except (helper_protocol.HelperError, helper_protocol.Refused):
+        return   # why it was not written is logged, and never stops the run
+    helper_steps.keep_record(ctx, helper, layout.size, complete)
 
 
 def link_name(info: dict[str, str], line: str = "running slot") -> str:
@@ -122,20 +132,26 @@ def installer_mac(helper: Helper, info: dict[str, str]) -> str:
     neighbour table has the helper's address (chip_mac); else - on the
     helper's own network, where it answers from its access point - the
     station MAC in the live SDK parameters, where its last three bytes are
-    the chip id /info says, as they are the chip's own. ValueError where
+    the chip id /info says, as they are the chip's own. They are looked for
+    where each layout there is keeps them: under eboot nothing yet says which
+    is Sonoff's, and the firmware written there keeps them by its own.
+    ValueError where
     neither tells it. The run's record is held to it (mac_said), and a run
     begun on the installer up on its own network the installer reached
     (source.check_installer_reached)."""
     found = chip_mac(helper.host)
     if found:
         return found
-    layout = next((layout for layout in images.LAYOUTS.values() if layout.size == facts(info)[1]), None)
     chip = info.get("chip id", "")
-    if layout is not None and re.fullmatch(r"0x[0-9a-f]{6}", chip):
-        mac = live_copy(helper.read(layout.params[0], 3 * SECTOR))[
-            esp8266_boot.PARAMS_STATION_MAC:esp8266_boot.PARAMS_STATION_MAC + 6]
-        if mac[3:] == int(chip, 16).to_bytes(3, "big"):
-            return ":".join(f"{byte:02x}" for byte in mac)
+    if re.fullmatch(r"0x[0-9a-f]{6}", chip):
+        for layout in images.LAYOUTS.values():
+            try:
+                now = helper.read(layout.params[0], 3 * SECTOR)
+            except helper_protocol.Refused:
+                continue   # past the end of its flash
+            mac = live_copy(now)[esp8266_boot.PARAMS_STATION_MAC:esp8266_boot.PARAMS_STATION_MAC + 6]
+            if mac[3:] == int(chip, 16).to_bytes(3, "big"):
+                return ":".join(f"{byte:02x}" for byte in mac)
     raise ValueError("its MAC could not be told")
 
 
@@ -155,19 +171,63 @@ def restarts_into_sonoff(host: str) -> bool:
         return False
 
 
-# ------------------------------------------------------------------- N1
+# --------------------------------------------------- how its flash is laid out
+
+NOT_LAID_OUT = "the device is not laid out as this tool expects a {kind} to be"
 
 
-def checked(ctx: Context, helper: Helper) -> dict[str, str]:
-    """What the installer says of itself (/info), held to the run's kind:
-    its chip, and boot.bin in sector 0. Abort otherwise, nothing written. N1
-    checks it so, and a readout before it reads anything (readout_esp8266)."""
-    info = helper.info()
-    kind = kinds.of_run(ctx.state)
+def laid_out(ctx: Context, helper: Helper) -> dict[str, str]:
+    """What the installer says of itself (/info), held to the run's kind: its
+    chip, and its flash laid out as the kind's (Kind.layout) - its size map,
+    its size, where the SDK's parameters are, and its user links the layout's
+    slots. One started by eboot cannot tell how, as nothing in the flash
+    names Sonoff's layout any more, and writes nothing until it is told
+    (Helper.tell_layout): told here, by the kind's. One built before it could
+    says nothing of it, and is gone on with. Abort otherwise, saying how the
+    device goes on: back to Sonoff's firmware where that starts next; an
+    installer told another layout before forgets it once restarted; and one
+    whose boot loader names a layout it does not serve can write nothing,
+    which no restart changes. CutOff where it restarted between being told
+    and being asked: the step is tried again."""
+    kind, layout, info = kinds.of_run(ctx.state), layout_of(ctx), helper.info()
     chip = facts(info)[0]
     if chip != kind.chip:
         raise Abort(f"the installer did not answer as a device this tool converts: it is on a "
                     f"{chip or 'chip it does not name'}, not the {kind.name}'s {kind.chip}")
+    if helper_protocol.layout_not_told(info):
+        try:
+            helper.tell_layout(layout.size_map)
+        except helper_protocol.Refused as exc:
+            raise Abort(f"{NOT_LAID_OUT.format(kind=kind.name)}: the installer refused it ({exc}). Nothing more has "
+                        "been written: the device stays on the installer. Switch it off and on, then run this again; "
+                        "if it stops here again, please open an issue with this run's log") from exc
+        info = helper.info()
+        if helper_protocol.layout_not_told(info):
+            raise errors.CutOff(helper_steps.RESTARTED)
+    said = info.get(helper_protocol.SIZE_MAP_LINE)
+    if said is None:
+        return info
+    links = info.get(helper_protocol.LINKS_LINE, "").split(", ")
+    if (said, info.get("flash size"), info.get(helper_protocol.PARAMETERS_LINE), links[:2]) != (
+            str(layout.size_map), str(layout.size), f"0x{layout.params[0]:x}",
+            [f"user1 0x{esp8266_boot.USER1:x}", f"user2 0x{layout.user2:x}"]):
+        back = helper_protocol.fallback_address(info) is not None
+        raise Abort(f"{NOT_LAID_OUT.format(kind=kind.name)}: the installer says size map {said}, where "
+                    f"it should say {layout.size_map}. Nothing more has been written: "
+                    + ("switch the device off and on to go back to its Sonoff firmware" if back
+                       else "the device stays on the installer, and neither switching it off and on nor running this "
+                            "again changes that. Please open an issue with this run's log, to be told the way on"))
+    return info
+
+
+# ------------------------------------------------------------------- N1
+
+
+def checked(ctx: Context, helper: Helper) -> dict[str, str]:
+    """What the installer says of itself, held to the run's kind (laid_out),
+    and boot.bin in sector 0. Abort otherwise, nothing written. N1
+    checks it so, and a readout before it reads anything (readout_esp8266)."""
+    info = laid_out(ctx, helper)
     if info.get("bootloader") != BOOT_BIN:
         raise Abort("the device is not laid out as this tool expects: the installer says sector 0 holds no "
                     "boot.bin, which every step after this needs. Nothing has been written: switch the device off "
@@ -223,11 +283,15 @@ SPOILT_WRITES = ("W1", "I1", "R1")
 
 def reach(ctx: Context) -> Helper:
     """The installer reached as every family's is (helper_steps.reach), its
-    writes sent spoilt where a test asks for the step's, of SPOILT_WRITES
-    (espressif_images.as_sent): the installer refuses such a block by its
-    SHA-256, and it is sent again. At any other step they go as they are."""
+    flash laid out as the kind's, and told so where it cannot tell (laid_out):
+    the one way every step comes to it. Its writes are sent spoilt where a
+    test asks for the step's, of SPOILT_WRITES (espressif_images.as_sent): the
+    installer refuses such a block by its SHA-256, and it is sent again. At any
+    other step they go as they are."""
     spoils = ctx.running_step in SPOILT_WRITES
-    return helper_steps.reach(ctx, as_sent=espressif_images.as_sent if spoils else None)
+    helper = helper_steps.reach(ctx, as_sent=espressif_images.as_sent if spoils else None)
+    laid_out(ctx, helper)
+    return helper
 
 
 @said_cut_off
@@ -327,7 +391,9 @@ def read_flash_checked(host: str, kept: dict[int, bytes]) -> tuple[bytes, str]:
 
     try:
         flash = dump_stock_flash.read_ranges(helper, kept, progress, READ_RANGE)
-        whole = helper.sha256(0, len(flash))
+        # Its core works the hash out, with no hardware for it: a larger
+        # flash is given longer, by its size.
+        whole = Helper(host, helper.timeout * max(1, len(flash) // 0x100000)).sha256(0, len(flash))
     except (helper_protocol.HelperError, helper_protocol.Refused) as exc:
         raise dump_stock_flash.IncompleteDump(str(exc)) from exc
     finally:

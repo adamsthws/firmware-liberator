@@ -259,10 +259,28 @@ def phase(plan: plans.Plan, step: object) -> str:
     return f"{plan.name}-{step.blob if isinstance(step, plans.Write) else 'erase'}"
 
 
+# Why a step is tried again where an ESP8266's helper restarted under it.
+RESTARTED = ("the transfer to the installer stopped part way: it restarted, and is to be told again how the device's "
+             "flash is laid out")
+
+
+def forgot_layout(helper: Helper) -> bool:
+    """Whether the helper, which refused a write, did because it restarted
+    since the step reached it (helper_protocol.layout_not_told): asked, never
+    taken from the refusal's words."""
+    try:
+        return helper_protocol.layout_not_told(helper.info())
+    except helper_protocol.Refused:
+        return False   # no helper's answer: the refusal stands
+
+
 def run_plan(ctx: Context, helper: Helper, plan: plans.Plan) -> dict[str, Any]:
     """`plan` carried out by the helper, its progress on the stage line and
     each step's start an event (phase). A refusal stops the run saying how
-    much of the plan was written before it."""
+    much of the plan was written before it - but one by an ESP8266's helper
+    that restarted for a moment, and forgot the layout it was told
+    (forgot_layout), is a transfer cut off, as a longer outage would be: the
+    step is tried again, which reaches the helper and tells it anew."""
     moved = output.MovedShare(plan.name)
 
     def progress(done: int, total: int) -> None:
@@ -273,6 +291,8 @@ def run_plan(ctx: Context, helper: Helper, plan: plans.Plan) -> dict[str, Any]:
     try:
         result = helper.run(plan, progress=progress, before=lambda step: output.event("phase", phase=phase(plan, step)))
     except helper_protocol.Refused as exc:
+        if forgot_layout(helper):
+            raise errors.CutOff(RESTARTED) from exc
         written = (f"after {exc.written} of its {plan.blocks()} blocks were written, each checked" if exc.written
                    else "and wrote nothing")
         raise Abort(f"the installer refused {plan.title}, {written}: {exc}") from exc
@@ -375,14 +395,15 @@ def this_record(ctx: Context, info: dict[str, str], flash_size: int, complete: b
                              complete=complete)
 
 
-def keep_record(ctx: Context, helper: Helper, flash_size: int, complete: bool = False) -> None:
+def keep_record(ctx: Context, helper: Helper, flash_size: int, complete: bool = False) -> bool:
     """The run's record on the device brought up to date, where /info says it
     goes (helper_protocol.record_place): written in the place not holding the
     latest (run_record.to_write), whole and read back, where what is there is
     not this record. What the record's place holds that is neither a record
     nor clear is cleared first: it is the helper's own, which nothing else
     writes. Never stops the run: the record is for a computer that carries it
-    on, and a run without one is carried on here."""
+    on, and a run without one is carried on here. Whether the device holds
+    it now."""
     try:
         info = helper.info()
         at = helper_protocol.record_place(info)
@@ -401,12 +422,13 @@ def keep_record(ctx: Context, helper: Helper, flash_size: int, complete: bool = 
         # The device holds the record now: a run carried on elsewhere can go by it.
         output.event("phase", phase="run-record")
         if write is None:
-            return
+            return True
     except (helper_protocol.HelperError, helper_protocol.Refused, ValueError) as exc:
         output.log_only(f"    The device's record of this run was not written: {exc}")
-        return
+        return False
     output.log_only(f"    The device's record of this run written at 0x{at + write[0]:x}: to {record.firmware}, "
                     f"backup {'taken' if record.backup_taken else 'not taken'}, {record.status}.")
+    return True
 
 
 def install(ctx: Context, helper: Helper, plan: plans.Plan, firmware: str, into: str) -> dict[str, Any]:

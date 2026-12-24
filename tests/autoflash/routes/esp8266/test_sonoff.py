@@ -14,7 +14,8 @@ from tests.autoflash.routes.esp8266.test_helper import (LAYOUT, RECORD_AT, Esp82
 from tests.autoflash.routes.esp8266.test_stock import MAC
 from tests.espressif.test_esp8266_identity import FACTORY, S20_SAVED_WORDS, sonoff_app
 from tests.espressif.test_esp8266_stores import KEY, app
-from tools.autoflash import errors, failures, handover, helper_protocol, join, plans, prompts, records, run_record
+from tools.autoflash import (errors, failures, handover, helper_protocol, join, output, plans, prompts, records,
+                             routes, run_record, runner)
 from tools.autoflash.device import DeviceError, UploadRefused
 from tools.autoflash.routes import arrival, helper_steps, resend
 from tools.autoflash.routes.esp8266 import helper, identity, images, sonoff
@@ -71,6 +72,7 @@ class SonoffBackTestCase(Esp8266HelperTestCase):
         flash[E9_END:E9_END + SECTOR] = helper_protocol.wifi_sector("home-wifi", PASSWORD.decode())
         flash[0xF5000:0xFB000] = b"\x33" * 0x6000
         self.device.running = 0x1000
+        self.device.size_map = None   # as nothing eboot starts it on says
         # Started by eboot, its own image ends at that Wi-Fi sector (own_end
         # in layout_esp8266.c).
         self.device.own_end = lambda: E9_END if self.under_eboot() and self.device.running == 0x1000 \
@@ -200,6 +202,85 @@ class FromUser2Tests(SonoffBackTestCase):
         sonoff.step_sonoff_back(self.ctx)
         self.assertEqual(self.leaks, [])
         self.assertNotIn(PASSWORD, bytes(self.device.flash))
+
+
+class RestartedTestCase(SonoffBackTestCase):
+    """The installer restarting for a moment part way through R1's writes,
+    which no request sees: under eboot it has then forgotten the layout it
+    was told, and refuses the next write until it is told again."""
+
+    def setUp(self):
+        super().setUp()
+        routes.apply_target("sonoff", "tasmota", routes.esp8266)
+        self.addCleanup(routes.apply_target, "tasmota", "sonoff")
+        stage = mock.patch.multiple(output._s, after_stage=output._s.after_stage)   # a stage begun and ended here
+        stage.start()
+        self.addCleanup(stage.stop)
+        self.put, self.puts, self.restart_at = self.device.put, 0, range(0)
+
+        def put(at: int, data: bytes) -> None:
+            self.put(at, data)
+            self.puts += 1
+            if self.puts in self.restart_at:
+                self.device.start_again()
+        self.device.put = put
+
+    def r1(self) -> int:
+        """R1 as a run carries it out, its tries counted; its exit code."""
+        self.device.requests.clear()
+        with mock.patch.object(runner.time, "sleep"):
+            return runner.execute_with_retries(self.ctx, "R1")
+
+    def tries(self) -> int:
+        return self.ctx.state.data["captures"]["R1.attempts"]
+
+    def tried_again_and_back(self, *kept: tuple[int, int]) -> None:
+        """R1 with a restart after each of its writes in turn, where eboot is
+        what starts it then: done at the second try, the flash as the backup
+        holds it but for `kept`."""
+        began = bytes(self.device.flash), self.device.running
+        self.assertEqual((self.r1(), self.tries()), (0, 1))
+        total, again = self.puts, 0
+        self.assertGreater(total, 10)
+        # Each of the first and the last writes, and some of the many between.
+        for at in sorted({*range(1, 6), *range(6, total, 7), *range(total - 5, total + 1)}):
+            self.device.flash[:], self.device.running = began
+            self.device.start_again()
+            self.puts, self.restart_at = 0, (at,)
+            with self.subTest(restarted_after=at):
+                self.assertEqual(self.r1(), 0, output.tell.call_args_list[-3:])
+                self.assertLessEqual(self.tries(), 2)
+                again += self.tries() == 2
+                self.assert_as_the_backup_but(*kept)
+        self.assertGreater(again, 5)   # under boot.bin it reads its layout again: nothing to tell
+
+
+class RestartedFromUser1Tests(RestartedTestCase):
+    def test_r1_is_tried_again_by_itself_and_puts_sonoffs_firmware_back(self):
+        self.tried_again_and_back((0x81000, 0x81000 + len(plans.padded(self.files[images.USER2]))), TAIL)
+
+
+class RestartedFromUser2Tests(RestartedTestCase):
+    stock_in_user2 = True
+
+    def test_r1_is_tried_again_by_itself_and_puts_sonoffs_firmware_back(self):
+        self.tried_again_and_back((0x1000, E9_END), TAIL)
+
+    def test_one_that_never_stays_up_ends_the_run_as_a_transfer_cut_off(self):
+        self.restart_at = range(1, 10000)
+        output.tell.reset_mock()
+        self.assertEqual((self.r1(), self.tries()), (1, runner.ATTEMPTS))
+        self.assertTrue(self.ctx.cut_off)
+        self.assertEqual(failures.classify(self.ctx.last_failure), "upload-cut")
+        said = "\n".join(str(call.args[0]) for call in output.tell.call_args_list)
+        self.assertIn("the transfer to the installer stopped part way: it restarted", said)
+        self.assertNotIn("refused", said)
+
+    def test_any_other_refusal_stops_the_run_as_ever(self):
+        with mock.patch.object(self.device, "refusal", return_value="The flash's size map is not told, it says."):
+            self.assertEqual((self.r1(), self.tries()), (1, 1))
+        self.assertRegex(self.ctx.last_failure, "^the installer refused Sonoff's firmware, and wrote nothing: ")
+        self.assertFalse(self.ctx.cut_off)
 
 
 class WholeAlreadyTestCase(SonoffBackTestCase):
@@ -564,6 +645,20 @@ class RefusalTests(SonoffBackTestCase):
                 with self.assertRaisesRegex(errors.NothingWritten, "not as its manifest says"):
                     sonoff.backup_of(self.ctx)
 
+    def test_a_backup_whose_boot_loader_names_another_size_map_is_refused_nothing_sent_or_written(self):
+        # Its boot.bin written back, the installer would write nothing more
+        # but sector 0, and the boot loader look for the parameters elsewhere.
+        flash = bytearray(self.backup)
+        flash[3] = 4 << 4 | flash[3] & 0x0F
+        self.rewrite(bytes(flash))
+        writes = len(self.device.writes)
+        for refused in (lambda: sonoff.checked_before_sending(self.ctx, lambda: None),
+                        lambda: sonoff.step_files(self.ctx), lambda: sonoff.step_sonoff_back(self.ctx)):
+            with self.assertRaisesRegex(errors.NothingWritten, "names size map 4, not this device's 2") as stopped:
+                refused()
+            self.assertEqual(failures.class_of(stopped.exception), "backup")
+        self.assertEqual(self.device.writes[writes:], [])
+
     def test_a_backup_whose_parameter_names_the_installer_is_refused(self):
         flash = bytearray(self.backup)
         installer = bytearray(b"\xea\x04" + b"\x00" * 0x200)
@@ -699,6 +794,8 @@ class RebuiltTests(NoBackupTestCase):
         self.assertEqual(flash[layout.init_data:layout.init_data + len(INIT_DATA)], INIT_DATA)
         self.assertEqual(sonoff.stock_slot(flash), esp8266_boot.USER1)
         self.assertEqual(flash[LAYOUT.init_data:LAYOUT.size], b"\xff" * (LAYOUT.size - LAYOUT.init_data))
+        # The SDK's check of its parameters, beside the choice: none, never a wrong one.
+        self.assertEqual(flash[layout.flag:layout.size], b"\0".ljust(SECTOR, b"\xff"))
 
     def back_from_kept(self, kept: bytes, at: int = esp8266_identity.SETTINGS_AT) -> None:
         self.keep(kept, at)
@@ -1442,6 +1539,22 @@ class AnsweredTests(SonoffBackTestCase):
         reached.assert_called_once_with(self.ctx)
         self.kept.assert_called_once()
 
+    def test_sent_and_done_again_its_record_is_written_all_the_same(self):
+        stack, reached = self.reaching()
+        with stack, mock.patch.object(sonoff.resend, "looked_for", return_value=sonoff.INSTALLER):
+            for step in (sonoff.step_helper_from_tasmota, sonoff.step_helper_from_esphome):
+                self.kept.reset_mock()
+                self.assertEqual(step(self.ctx), {"already": True})
+                self.kept.assert_called_once_with(self.ctx, reached.return_value)
+
+    def test_the_installer_gone_as_it_is_reached_is_a_transfer_cut_off_not_a_surprise(self):
+        stack, reached = self.reaching()
+        reached.side_effect = helper_protocol.NoAnswer("gone")
+        with stack, mock.patch.object(sonoff.resend, "looked_for", return_value=sonoff.INSTALLER):
+            for step in (sonoff.step_helper_from_tasmota, sonoff.step_helper_from_esphome):
+                with self.assertRaises(errors.CutOff):
+                    step(self.ctx)
+
     def test_neither_it_is_unseen_for_the_loop_to_restart_or_reach_its_way(self):
         # reach asks the person to join the installer's network, once the
         # loop has restarted the device where it can (resend.until_taken).
@@ -1491,6 +1604,15 @@ class PlanMakerTests(unittest.TestCase):
         self.assertEqual(sonoff.sonoff_start_plan(now, param, self.TABLE, LAYOUT),
                          plans.esp8266_selecting("sonoff_start", "the boot parameter", LAYOUT.params[0], now, param,
                                                  self.TABLE, flash_size=LAYOUT.size))
+
+    def test_a_choice_made_leaves_none_of_the_sdks_checks_of_the_copies_before(self):
+        # They cover the boot parameter, and with a wrong one Sonoff's SDK
+        # leaves the live copy for the other (docs/espressif-research.md).
+        flash = bytearray(Esp8266StandIn().flash)
+        flash[LAYOUT.flag + 4:LAYOUT.flag + 0x20] = b"\xaa\x55\xaa\x55" + b"\x20" * 24
+        now = bytes(flash[LAYOUT.params[0]:LAYOUT.params[0] + 3 * SECTOR])
+        plan = sonoff.sonoff_start_plan(now, sonoff.backup_param(bytes(flash)), self.TABLE, LAYOUT)
+        self.assertEqual(plan.blobs["parameter_flag"], b"\1\0\0\0".ljust(SECTOR, b"\xff"))
 
     def test_boot_bin_is_the_backups_sector_0(self):
         flash = bytes(Esp8266StandIn().flash)
