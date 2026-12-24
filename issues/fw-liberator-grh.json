@@ -306,11 +306,15 @@
     {
       "text": "2026-12-24: grh-review12 LANDED, 8e4c96746 (12 commits). Review round 15 (Opus 5.6), attached: 0 bugs, 2 should-fix, 6 nits, none holding up the landing; the two make some unlucky Espressif runs a FAIL that is run again, never a false pass. They and the nits go into the next piece: the Espressif suite held to its step as the other two are (fault_points.over_by), its faults from outside brought from inside the emulator. Being planned now. Still open here: fw-liberator-0cj, fw-liberator-f41, then the whole ESP8266 list in one run.",
       "timestamp": "2026-12-24T18:43:01Z"
+    },
+    {
+      "text": "2026-12-24: plan for the Espressif suite's landing check attached (esp32-landing-plan.md). From 4,802 kept runs: the whole fault is at D5, whose point comes 0.05 s before the step ends, so every fault from outside there landed in the next step; at every other step in the lists none of the runs that could be bounded was late, and the rest had seconds to spare. CORRECTION of the note above: D4 is in no list now. Not to be trusted: 82 scenarios at D5 (S60 full list; outage, computer off, sleep, weak network, cancel, Ctrl-C, hang-up), and 24 power cuts there are unproven. Decisions on the plan's recommendations: D5's faults move to its start under new ids, so its old passes count for nothing by themselves; past passes at other steps are not run again; all four parts are built, not only the first ones. Build next.",
+      "timestamp": "2026-12-24T19:02:08Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-24T18:43:01Z"
+  "updated_at": "2026-12-24T19:02:08Z"
 }
