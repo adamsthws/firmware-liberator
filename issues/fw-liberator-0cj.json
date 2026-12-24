@@ -39,11 +39,15 @@
     {
       "text": "2026-12-24: complete on branch esp8266-checked-upload, ten commits, b8519ef2c. The four new: two faults in the first six fixed (the person's own OtaUrl lost by a run begun anew; a killed run carried on asked a blocked Tasmota at once and stopped twice); a device that does not answer is no longer taken for one on Sonoff's firmware, on any family: the tool goes by where its last run left it, waits for one it knows to be blocked (bounded, said on screen), else stops and says so; and the suite: both corrupt-once back on the list and PASS, badimage-once at L2 and W2, and ownupdate (spoilt every time, out of reach, stopped), whose 'stopped' catches OtaUrl put back too early. With no x-MD5 sent, every one of them fails or the device no longer starts. Unit 8939 OK. The firewall prompt on the way back from Tasmota is untested, as the emulated computer has none. Review of the whole branch next.",
       "timestamp": "2026-12-24T23:28:54Z"
+    },
+    {
+      "text": "2026-12-24: the whole branch reviewed (Opus 5.6), attached. No path found that leaves a device worse off than today's upload, or installs an unmeant or unchecked image. 3 bugs hold the landing: an empty OtaUrl (a self-built Tasmota's default) is never put back; --firmware sonoff after a readout stopped part way stops falsely, on every family, new with the branch; L2's installer taken but not reached ends in 50 s of tidying a Tasmota that is gone. 3 should-fix, 6 nits. Fix round next, then a short review of it, then the proof the review lists.",
+      "timestamp": "2026-12-24T23:56:59Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "An ESP8266 Tasmota upload at L2 and W2 is refused when spoilt on its way",
   "type": "bug",
-  "updated_at": "2026-12-24T23:28:54Z"
+  "updated_at": "2026-12-24T23:56:59Z"
 }
