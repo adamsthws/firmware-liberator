@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-24T07:44:59Z",
+  "description": "tests/repo/test_remote_tree.py, test_stop_ends_a_batch_and_the_runs_it_started_as_process_groups_of_their_own: seen on a test VM on 2026-12-09, 2026-12-11 and 2026-12-24, passing on the rerun each time. The batch ended by KILL (137) where TERM (143) was to do it: remote_tree.py stop sends TERM, then KILL to what is left after a minute, so either the wait was cut short on a loaded machine or something ignored TERM. Done when: the cause is found, and the test tells a real failure to pass TERM on from a slow machine. The occurrences are on fw-liberator-nte.",
+  "id": "fw-liberator-fcq",
+  "labels": [
+    "repo"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "test_remote_tree's stop test sometimes sees 137 where 143 is wanted",
+  "type": "bug",
+  "updated_at": "2026-12-24T07:44:59Z"
+}
