@@ -8,9 +8,15 @@
   "labels": [
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "Decided 2026-12-24 by the maintainer: what older releases still send is taken as it is, and the stored copies stay as they are. So this is done when the scrub, its check and docs/readouts.md are right.",
+      "timestamp": "2026-12-24T16:10:43Z"
+    }
+  ],
   "priority": 0,
   "status": "in_progress",
   "title": "A readout's copy keeps values the scrub does not know: the ESP32's account key and saved networks, and Beken's unnamed settings",
   "type": "bug",
-  "updated_at": "2026-12-24T15:44:53Z"
+  "updated_at": "2026-12-24T16:10:43Z"
 }
