@@ -10,9 +10,15 @@
     "security",
     "website"
   ],
+  "comments": [
+    {
+      "text": "Decided 2026-12-24 by the maintainer: older releases' readouts are not refused, and the stored ones are not cleaned. They are stored privately, and what they hold is of low value and low risk. The scrub itself is still fixed for later releases (fw-liberator-rjt).",
+      "timestamp": "2026-12-24T16:10:40Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Readouts that older releases send unscrubbed are refused, and those already stored are cleaned",
   "type": "task",
-  "updated_at": "2026-12-08T00:05:50Z"
+  "updated_at": "2026-12-24T16:10:40Z"
 }
