@@ -265,6 +265,10 @@
     {
       "text": "FLAKE 2026-12-24 | tests: test_emulator_stats test_a_batch_says_what_it_set_out_to_run | a test machine | esp8266-checked-upload (fw-liberator-0cj) | connection reset by peer; passed in later full suites",
       "timestamp": "2026-12-24T19:52:42Z"
+    },
+    {
+      "text": "FLAKE 2026-12-24 | tests: test_fault_gate ..._whatever_pythons_hash_seed | a loaded test machine | esp8266-checked-upload (fw-liberator-0cj) | over its 60 s; passed in later full suites",
+      "timestamp": "2026-12-24T19:52:42Z"
     }
   ],
   "priority": 3,
