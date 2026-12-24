@@ -13,6 +13,7 @@ from unittest import mock
 
 from tests.espressif.test_esp8266_image import gen_appbin_crc
 from tests.espressif.test_esp8266_stores import KEY, app
+from tools.autoflash.routes.esp8266 import sonoff
 from tools.espressif.emulator import public_dump, rewrite_nvs
 from tools.espressif import esp8266_boot, esp8266_record as record, esp8266_seal, esp8266_stores as stores
 from tools.espressif.emulator.esp8266 import flash
@@ -401,7 +402,10 @@ class EarlierRecordTests(unittest.TestCase):
 
     def test_a_record_with_no_app_that_reads_it_is_no_device(self):
         out = bytearray(flash.built(readable_donor(), RECORD_APP))
-        for slot in (b"\xff" * 16, b"\xe9" + RECORD_APP[1:], app(b"\x44" * 32)):   # erased, another's, no word
+        # This tool's installer, which holds the word too, as it reads the record.
+        described = (sonoff.APP_DESC_MAGIC.ljust(sonoff.APP_DESC_PROJECT_AT, b"\0") + sonoff.HELPER_PROJECT)
+        for slot in (b"\xff" * 16, b"\xe9" + RECORD_APP[1:], app(b"\x44" * 32),   # erased, another's, no word
+                     RECORD_APP + described):
             out[flash.USER1:flash.USER1 + flash.SLOT_LIMIT] = slot.ljust(flash.SLOT_LIMIT, b"\xff")
             with self.subTest(slot=slot[:4]), self.assertRaisesRegex(flash.NoSonoffApp, "no Sonoff app"):
                 flash.stub_device(bytes(out))
@@ -423,6 +427,13 @@ class EarlierRecordTests(unittest.TestCase):
             self.assertEqual(flash.main(["--model", "PSC-B01-GL", "--user2", str(out)]), 0)
             self.assertEqual(out.read_bytes(), flash.on_user2(
                 flash.built(fetched[flash.DONOR.file], RECORD_APP, model="PSC-B01-GL"), RECORD_APP + b"2"))
+            out.unlink()
+            # The POW R2's, on its own flash, 4 MB of which its dump holds half.
+            fetched |= {flash.POWR2_DONOR.file: half_read(), flash.B67_USER1.file: APP + b"R2"}
+            self.assertEqual(flash.main(["--model", "PSC-B67-GL", str(out)]), 0)
+            self.assertEqual(out.read_bytes(),
+                             flash.built(flash.one_flash(half_read()), APP + b"R2", model="PSC-B67-GL"))
+            self.assertEqual(esp8266_boot.layout(out.read_bytes()).size_map, 4)
             out.unlink()
             for refused in (["--model", "PSF-NON-GL"], ["--model", "PSC-B01-GL", "--device", "sonoff-s20"],
                             ["--model", "PSC-B01-GL", "--app", str(out)],

@@ -107,7 +107,8 @@ devices'. Nothing of Sonoff's or of the donor's is in this repository:
   `0x78000`, the CoolKit CA at `0x7F000`, RF calibration, PHY data and the
   SDK's parameters at the top. It ran 3.5.1 from user1, waiting to be paired.
   A device with a public flash of its own is built on that instead
-  (`DONORS` in `flash.py`): the Dual R2 on a real Dual R2's (an ESP8285),
+  (`DONORS` in `flash.py`, and `MODEL_DONORS` for a model of no device the tool
+  converts, the POW R2's, of which 2 MB of 4 is public: `one_flash` makes it whole): the Dual R2 on a real Dual R2's (an ESP8285),
   laid out the same, its boot.bin the S26R2's, on 3.4.1 and not paired, its
   factory record with no `uiid`, which `--stub-device` gives as -1
   ([the Dual R2's build](../../../../docs/espressif-research.md#the-dual-r2s-build));

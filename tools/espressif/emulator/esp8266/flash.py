@@ -18,7 +18,7 @@ the S26R2's own. --app USER1 writes that file instead, a Sonoff app linked for
 user1. Either way the factory record then names the model the device KEY's
 firmware calls itself, where the app names it or names none, else one the
 app names. The flash is as large as the donor's header says it is laid out
-for (its size map, esp8266_boot.SIZE_MAPS): 1 MB on every flash here today.
+for (its size map, esp8266_boot.SIZE_MAPS): 1 MB on every kind's today.
 Of a dump that holds less, a 2 MB read of a 4 MB flash, one_flash makes the
 whole.
 
@@ -45,11 +45,12 @@ identity.
     python3 tools/espressif/emulator/esp8266/flash.py [--instance N] --model MODEL [--trust-ca CA] [OUT]
 
 writes the release published for MODEL (RELEASES), whether a kind's or, as
-the first POW's PSC-B01-GL and the B1's PSF-BLB-GL, no kind's yet, on the
-S26R2's flash, its record naming MODEL. Not with --device, --app or --readout.
-Those two keep the earlier record (esp8266_record.py), not the stores, so the
-donor's stores become one (with_stores): the same made-up identity, the
-emulator's Wi-Fi and the same dispatch address in it.
+the POW R2's PSC-B67-GL, the first POW's PSC-B01-GL and the B1's PSF-BLB-GL,
+no kind's yet, on the flash MODEL_DONORS names for it, the POW R2's own 4 MB,
+else the S26R2's, its record naming MODEL. Not with --device, --app or
+--readout. The POW's and the B1's keep the earlier record (esp8266_record.py),
+not the stores, so the donor's stores become one (with_stores): the same
+made-up identity, the emulator's Wi-Fi and the same dispatch address in it.
 
     python3 tools/espressif/emulator/esp8266/flash.py [--instance N] [--device KEY] [--app USER1] --trust-ca CA [OUT]
 
@@ -127,6 +128,7 @@ ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT))
 
 from tools.autoflash import anonymise, kinds, names, records  # noqa: E402
+from tools.autoflash.routes.esp8266 import sonoff  # noqa: E402
 from tools.espressif.emulator import public_dump, rewrite_nvs  # noqa: E402
 from tools.espressif import (esp8266_boot, esp8266_image, esp8266_record as record, esp8266_seal,  # noqa: E402
                              esp8266_stores as stores)
@@ -268,6 +270,14 @@ B1_USER1 = Published(B1_FILE.format(1), "d625f92e71d308f29a2e02020f0ed51383edb89
                      f"{public_dump.OTA_FIRMWARE}/{B1_FILE.format(1)}")
 B1_USER2 = Published(B1_FILE.format(2), "d0dda932c9a90b4084e2749ebb3077d0a154bb2125e62e690b483bd8708e5ff3",
                      f"{public_dump.OTA_FIRMWARE}/{B1_FILE.format(2)}")
+# Sonoff's 3.7.1 for the POW R2 (FWSW-01P76), whose firmware calls itself
+# PSC-B67-GL, as FlashDumps publishes it: byte for byte the two files eWeLink
+# offers a POWR2 (docs/espressif-research.md, "The POW R2's build").
+B67_FILE = "SONOFF_POW-R2_(FWSW-01P76)_ESP8266_v3.7.1_user{}.bin"
+B67_USER1 = Published(B67_FILE.format(1), "2f0f1ca3508d78a4122f5723ce698da340eb6170c608f0682a93e7513b88f5ba",
+                      f"{public_dump.OTA_FIRMWARE}/{B67_FILE.format(1)}")
+B67_USER2 = Published(B67_FILE.format(2), "09a5e02e45ead79d09c1d56dce03392a09e6f3a2123dc9314fd57c266a8a38bd",
+                      f"{public_dump.OTA_FIRMWARE}/{B67_FILE.format(2)}")
 # A real Dual R2's whole flash (an ESP8285), on 3.4.1, the file Sonoff then
 # published for the 4CH Pro: its own stores and radio calibration, its boot.bin
 # the S26R2's. Its factory record holds no uiid (stub_device).
@@ -294,6 +304,11 @@ MINIR2_DONOR = Published("Sonoff-Mini-R2.bin", "1fb083f65d49965e9f91073f75fe9a00
 TH_DONOR = Published("ESP8266_WS_03H1-aka-_Sonoff_TH10slash16.bin",
                      "4210752678d1d1cdc246b9911c60bee2e6fcefad1a75b29a76f26570fd091df4",
                      f"{FLASH_DUMPS}/ESP8266_WS_03H1-aka-_Sonoff_TH10slash16.bin")
+# A real POW R2's flash on 3.5.0, laid out for 4 MB (size map 4), the one such
+# public: its first 2 MB, which one_flash makes whole.
+POWR2_DONOR = Published("ESP8266_WS_04H1-aka-_Sonoff_POW_R2.bin",
+                        "61976fad6a85e9585de1ee2942ad3f886ef0641f1502bb833e024d6529f4ae14",
+                        f"{FLASH_DUMPS}/ESP8266_WS_04H1-aka-_Sonoff_POW_R2.bin")
 # The flash a kind's test copy is built on, where a dump of its own is
 # public, or, as the MINI's, of a device on its own firmware build; the
 # S26R2's (DONOR) for every other. A record with no uiid, as the Dual R2's
@@ -301,6 +316,9 @@ TH_DONOR = Published("ESP8266_WS_03H1-aka-_Sonoff_TH10slash16.bin",
 # where a real account gives eWeLink's number for the kind.
 DONORS = {"sonoff-dualr2": DUALR2_DONOR, "sonoff-basicr2": BASICR2_DONOR, "sonoff-mini": MINIR2_DONOR,
           "sonoff-th16r2": TH_DONOR, "sonoff-th10r2": TH_DONOR}
+# The same for a model of no kind yet (--model), whose flash is laid out
+# another way than the S26R2's.
+MODEL_DONORS = {"PSC-B67-GL": POWR2_DONOR}
 
 
 @dataclass(frozen=True)
@@ -326,6 +344,7 @@ RELEASES = {"PSA-B01-GL": Release("3.8.2", PSA_USER1, PSA_USER2),
             "PSF-BRA-GL": Release("3.6.2", BRA_USER1, BRA_USER2),
             "PSF-BTA-GL": Release("3.4.3", BTA_USER1, BTA_USER2),
             "PSF-BFB-GL": Release("3.6.1", BFB_USER1, BFB_USER2),
+            "PSC-B67-GL": Release("3.7.1", B67_USER1, B67_USER2),
             "PSC-B01-GL": Release("2.6.1", POW_USER1, POW_USER2),
             "PSF-BLB-GL": Release("2.6.0", B1_USER1, B1_USER2)}
 
@@ -337,10 +356,10 @@ def release(kind: kinds.Kind) -> Release:
     return RELEASES[kind.stock_model]
 
 
-def donor(kind: kinds.Kind | None) -> Published:
-    """The flash `kind`'s test copy is built on (DONORS); the S26R2's for
-    none."""
-    return DONORS.get(kind.key, DONOR) if kind else DONOR
+def donor(kind: kinds.Kind | None, model: str | None = None) -> Published:
+    """The flash `kind`'s test copy is built on (DONORS), or with none, that
+    of `model` (MODEL_DONORS); the S26R2's for any other."""
+    return DONORS.get(kind.key, DONOR) if kind else MODEL_DONORS.get(model, DONOR)
 
 
 def emulated_flash_id(size: int) -> int:
@@ -550,8 +569,9 @@ class NoSonoffApp(Exception):
 def knows_record(app: bytes) -> bool:
     """Whether `app` is one that reads the earlier record, by the record's
     word in its code. Those that keep the stores do too: a record is what
-    `app` keeps only where it carries no key."""
-    return app[:1] == b"\xea" and RECORD_WORD in app
+    `app` keeps only where it carries no key. This tool's installer reads it
+    as well, and keeps none."""
+    return app[:1] == b"\xea" and RECORD_WORD in app and not sonoff.holds_installer(app)
 
 
 def held(flash: bytes, *apps: bytes) -> tuple[dict, dict]:
@@ -853,7 +873,7 @@ def main(argv: list[str] | None = None) -> int:
         model = kind.stock_model if kind else given.get("--model")
         published = release(kind) if kind else RELEASES[model or "PSF-B01-GL"]
         app = Path(given["--app"]).read_bytes() if "--app" in given else public_dump.fetched(published.user1)
-        flash = built(one_flash(public_dump.fetched(donor(kind))), app, made_up(instance), ca_pem=ca_pem,
+        flash = built(one_flash(public_dump.fetched(donor(kind, model))), app, made_up(instance), ca_pem=ca_pem,
                       model=model)
         if "--user2" in given:
             flash = on_user2(flash, public_dump.fetched(published.user2), ca_pem)
