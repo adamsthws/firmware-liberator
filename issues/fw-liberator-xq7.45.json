@@ -9,9 +9,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "Built (dcb6b3632 the 4CH R3, 81c45a561 the 4CH, on branch 4ch, in review). Each check passed whole on 3.8.2 and 3.4.1.",
+      "timestamp": "2026-12-24T07:44:43Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "4CH: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-24T06:31:57Z"
+  "updated_at": "2026-12-24T07:44:43Z"
 }
