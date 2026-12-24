@@ -14,11 +14,15 @@
     {
       "text": "Built (3a57d34ec on branch ws01tpe-e, in review), on inferred firmware and pins. New source: a real Type E reports 1.0.4 on a BK7238 over Matter (krissvia, MATTER.md at 848dccfb). The readout is sent only where eWeLink offers the file named FWSW-01-WS01-BK7238 with the known partition table; a conversion is turned down. Seen in the emulator: a Beken readout turns the relay off until Sonoff's firmware is back, which docs/readouts.md had said it did not.",
       "timestamp": "2026-12-23T23:31:53Z"
+    },
+    {
+      "text": "Fixed after review (2376600fa and 63ce6dd71 on the branch). 2376600fa is every Beken device's: a readout keeps the offered Sonoff firmware on disk before its reader goes in, so that a rerun offered nothing can still put it back; shown on the S61 in the emulator. In a last review.",
+      "timestamp": "2026-12-24T00:44:19Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "WS01TPE-E: Readout wanted, on the Beken route as the Type F is",
   "type": "task",
-  "updated_at": "2026-12-23T23:31:53Z"
+  "updated_at": "2026-12-24T00:44:19Z"
 }
