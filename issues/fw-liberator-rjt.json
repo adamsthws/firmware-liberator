@@ -12,11 +12,15 @@
     {
       "text": "Decided 2026-12-24 by the maintainer: what older releases still send is taken as it is, and the stored copies stay as they are. So this is done when the scrub, its check and docs/readouts.md are right.",
       "timestamp": "2026-12-24T16:10:43Z"
+    },
+    {
+      "text": "The ESP32 part landed: c8313c31c and 136cf367e. The scrub keeps only what is listed as naming no one (RULES in tools/espressif/scrub.py) and drops the rest; what earlier values left is cleared; scrub_check.py searches the copy apart, by place and by shape, and refuses it. A Wi-Fi field cleared by its first byte is taken out whole on every family. Copies start in the emulator and are read as their kind on seven devices; the M5's never starts its Wi-Fi there, scrubbed or not. Suite 8752 tests. Beken, by the same rule, is being done.",
+      "timestamp": "2026-12-24T18:02:10Z"
     }
   ],
   "priority": 0,
   "status": "in_progress",
   "title": "A readout's copy keeps values the scrub does not know: the ESP32's account key and saved networks, and Beken's unnamed settings",
   "type": "bug",
-  "updated_at": "2026-12-24T16:10:43Z"
+  "updated_at": "2026-12-24T18:02:10Z"
 }
