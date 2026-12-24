@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-24T19:48:41Z",
+  "description": "devices/shared-esphome/overload.yaml keeps its threshold with restore_value alone, so ESPHome writes it to flash at the next flash_write_interval, up to a minute later. Seen in the emulator on the S60, 2026-12-24: set from 3,500 W to 200 W and the power cut 0.4 s after, it came back as 3,500 W: the device protects less than its owner was shown. relay.yaml and inching.yaml write theirs at once (delay: 0s, then global_preferences-\u003esync()). Done when: the threshold does too, seen kept over such a cut on a device of each chip family, a test holds it, every other setting that guards something is looked at for the same, and each image that includes the file is built and checked again.",
+  "id": "fw-liberator-wag",
+  "labels": [
+    "esphome"
+  ],
+  "priority": 1,
+  "status": "open",
+  "title": "ESPHome: an overload threshold is lost where the power is cut within a minute of setting it",
+  "type": "bug",
+  "updated_at": "2026-12-24T19:48:41Z"
+}
