@@ -8,9 +8,15 @@
   "labels": [
     "emulator"
   ],
+  "comments": [
+    {
+      "text": "2026-12-24: again, ComputerTests.test_its_readouts_go_to_the_api_beside_the_device, 'Directory not empty' as its temporary folder was removed, on a busy machine; the suite clean when run again.",
+      "timestamp": "2026-12-24T15:31:46Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "The ESP8266 emulator script's computer test leaves something writing to its folder as it ends",
   "type": "bug",
-  "updated_at": "2026-12-23T21:34:50Z"
+  "updated_at": "2026-12-24T15:31:46Z"
 }
