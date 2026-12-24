@@ -594,22 +594,22 @@ class KnownByTests(unittest.TestCase):
             # buttons, on another build of 3.8.2 (PSF-B04-GL); its ESPHome
             # saves two relays' entities.
             (kinds.SONOFF_DUALR2, kinds.SONOFF_S20,
-             {"tasmota_gpio", "stock_model", "push_button_switches", "esphome_saved_entities"}),
+             {"tasmota_gpio", "stock_model", "push_button_switches", "esphome_saved_words"}),
             # The TX two-gang, on the Dual R2's firmware (PSF-B04-GL), wired as
             # Blakadder's TX two-gang templates: its touch panels buttons, its
             # ESPHome saving two relays' entities.
-            (kinds.SONOFF_TX2C, kinds.SONOFF_S20, {"tasmota_gpio", "stock_model", "esphome_saved_entities"}),
+            (kinds.SONOFF_TX2C, kinds.SONOFF_S20, {"tasmota_gpio", "stock_model", "esphome_saved_words"}),
             # The 4CH Pro R3, on that firmware too, wired as Blakadder's
             # 4CHPROR3 template on Tasmota's 4CH Pro module: four buttons, four
             # relays, its ESPHome saving four relays' entities.
             (kinds.SONOFF_4CHPROR3, kinds.SONOFF_S20,
-             {"tasmota_gpio", "stock_model", "tasmota_base", "esphome_saved_entities"}),
+             {"tasmota_gpio", "stock_model", "tasmota_base", "esphome_saved_words"}),
             # The iFan02, on that firmware too, wired as Blakadder's iFan02
             # template on Tasmota's iFan02 module, with SetOption1 and its fan's
             # speeds; its ESPHome saving its light's entities and its fan's.
             (kinds.SONOFF_IFAN02, kinds.SONOFF_S20,
              {"tasmota_gpio", "stock_model", "tasmota_base", "tasmota_options", "fan_speeds",
-              "esphome_saved_entities"}),
+              "esphome_saved_words"}),
             # The 4CH Pro R2, the R3's in all but its name.
             (kinds.SONOFF_4CHPROR2, kinds.SONOFF_4CHPROR3, set()),
             # The MINI, on a build of its own (PSF-BD1-GL), wired as Blakadder's
@@ -623,12 +623,12 @@ class KnownByTests(unittest.TestCase):
             # a radio chip on its serial line, its template on Tasmota's Sonoff
             # Bridge module; its ESPHome saving no entity.
             (kinds.SONOFF_RFBRIDGE433, kinds.SONOFF_S20,
-             {"tasmota_gpio", "stock_model", "tasmota_base", "has_relay", "esphome_saved_entities", "serial_radio"}),
+             {"tasmota_gpio", "stock_model", "tasmota_base", "has_relay", "esphome_saved_words", "serial_radio"}),
             # The L1, on a build of its own (PSF-BTA-GL): no relay, a chip on its
             # serial line that drives its light, its template on Tasmota's
             # Sonoff L1 module; its ESPHome saving its light.
             (kinds.SONOFF_L1, kinds.SONOFF_S20,
-             {"tasmota_gpio", "stock_model", "tasmota_base", "has_relay", "esphome_saved_entities", "serial_light"}),
+             {"tasmota_gpio", "stock_model", "tasmota_base", "has_relay", "esphome_saved_words", "serial_light"}),
             # The TH10 R2, the TH16 R2's in all but its name.
             (kinds.SONOFF_TH10R2, kinds.SONOFF_TH16R2, set()),
             # The first Basic, on the S20's build, which names its model too: the
@@ -637,21 +637,21 @@ class KnownByTests(unittest.TestCase):
             # The TX three-gang, on the Dual R2's firmware (PSF-B04-GL), wired
             # as Blakadder's TX three-gang templates; its ESPHome saving three
             # relays' entities.
-            (kinds.SONOFF_TX3C, kinds.SONOFF_S20, {"tasmota_gpio", "stock_model", "esphome_saved_entities"}),
+            (kinds.SONOFF_TX3C, kinds.SONOFF_S20, {"tasmota_gpio", "stock_model", "esphome_saved_words"}),
             # The RF, the Basic's firmware, button, relay and LED, with its
             # template's free pins.
             (kinds.SONOFF_RF, kinds.SONOFF_BASIC, {"tasmota_gpio"}),
             # The 4CH R3, on the Dual R2's firmware (PSF-B04-GL), wired as
             # Blakadder's 4CHR3 template, the 4CH Pros' pins, on Tasmota's Sonoff Basic module, as
             # it has no second chip; its ESPHome saving four relays' entities.
-            (kinds.SONOFF_4CHR3, kinds.SONOFF_S20, {"tasmota_gpio", "stock_model", "esphome_saved_entities"}),
+            (kinds.SONOFF_4CHR3, kinds.SONOFF_S20, {"tasmota_gpio", "stock_model", "esphome_saved_words"}),
             # The 4CH, the 4CH R3's in all but its name.
             (kinds.SONOFF_4CH, kinds.SONOFF_4CHR3, set()),
             # The iFan04, on a build of its own (PSF-BFB-GL), wired as Tasmota's
             # iFan04 templates on its iFan03 module, with its fan's speeds; its
             # ESPHome saving its light's entities, its fan's and its buzzer.
             (kinds.SONOFF_IFAN04, kinds.SONOFF_S20,
-             {"tasmota_gpio", "stock_model", "tasmota_base", "fan_speeds", "esphome_saved_entities"}),
+             {"tasmota_gpio", "stock_model", "tasmota_base", "fan_speeds", "esphome_saved_words"}),
         )
         for kind, base, own in made_from:
             with self.subTest(kind.key):

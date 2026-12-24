@@ -221,10 +221,10 @@ came in once 8 bytes have, or 50 ms have passed: ESPHome 2026.10.0 has no
 component for this chip, and those others wrote are fetched from their
 repositories as it builds.
 
-It takes the room of seven saved entities: the light's state and power-on choice,
-the fan's saved state and power-on choice and its own preference, as two
+It takes fourteen words: two each for the light's state and power-on choice and
+the fan's saved state and power-on choice, four for the fan's own preference
 ([the iFan02's research](../sonoff-ifan02/research.md#its-esphome) says why), and
-whether the remote beeps.
+two for whether the remote beeps.
 
 ### An update between two speeds
 

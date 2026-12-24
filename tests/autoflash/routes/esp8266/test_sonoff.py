@@ -12,7 +12,7 @@ from unittest import mock
 from tests.autoflash.routes.esp8266.test_helper import (LAYOUT, RECORD_AT, Esp8266HelperTestCase, Esp8266StandIn,
                                                          PlansMade, boot_bin)
 from tests.autoflash.routes.esp8266.test_stock import MAC
-from tests.espressif.test_esp8266_identity import FACTORY, S20_SAVED_ENTITIES, sonoff_app
+from tests.espressif.test_esp8266_identity import FACTORY, S20_SAVED_WORDS, sonoff_app
 from tests.espressif.test_esp8266_stores import KEY, app
 from tools.autoflash import errors, failures, handover, helper_protocol, join, plans, prompts, records, run_record
 from tools.autoflash.device import DeviceError, UploadRefused
@@ -645,7 +645,7 @@ class HalfConvertedNoBackupTests(NoBackupTestCase):
             param = bytes([flash[copy], (flash[copy + 1] & 0xE0) | version]) + bytes(flash[copy + 2:copy + SECTOR])
             flash[copy:copy + SECTOR] = esp8266_boot.enhanced(param, running, running) if running == HIGH else \
                 esp8266_boot.normal(param, user2=running == USER2)
-        self.keep(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY), S20_SAVED_ENTITIES))
+        self.keep(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY), S20_SAVED_WORDS))
 
     def test_the_parameter_is_the_devices_own_set_to_user1_and_sector_0_is_never_written(self):
         for version in (2, 7):
@@ -709,7 +709,7 @@ class RebuiltTests(NoBackupTestCase):
         self.assertEqual(self.ctx.state.data["captures"]["R1.identity"], "kept")
 
     def test_from_the_identity_kept_at_the_top_of_esphomes_preferences(self):
-        self.back_from_kept(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY), S20_SAVED_ENTITIES))
+        self.back_from_kept(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY), S20_SAVED_WORDS))
 
     def test_from_the_identity_kept_in_tasmotas_rule3_whichever_copy_of_its_settings(self):
         self.back_from_kept(esp8266_identity.tasmota_rule(bytes(SECTOR), sonoff_identity.from_factory(FACTORY)),
@@ -722,7 +722,7 @@ class RebuiltTests(NoBackupTestCase):
         self.assertEqual(self.ctx.state.data["captures"]["R1.identity"], "account")
 
     def test_kept_but_not_in_the_account_it_goes_back_to_be_paired_again(self):
-        self.keep(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY), S20_SAVED_ENTITIES))
+        self.keep(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY), S20_SAVED_WORDS))
         self.record = None
         with mock.patch.object(sonoff.output, "tell") as told:
             sonoff.step_sonoff_back(self.ctx)
@@ -738,7 +738,7 @@ class RebuiltTests(NoBackupTestCase):
 
     def test_two_kept_identities_that_differ_write_nothing(self):
         other = sonoff_identity.from_factory({**FACTORY, "deviceid": "10000ab002"})
-        self.keep(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY), S20_SAVED_ENTITIES))
+        self.keep(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY), S20_SAVED_WORDS))
         self.keep(esp8266_identity.tasmota_rule(bytes(SECTOR), other), esp8266_identity.SETTINGS_AT - SECTOR)
         writes = len(self.device.writes)
         with self.assertRaisesRegex(errors.NothingWritten, "more than one Sonoff identity"):
@@ -767,7 +767,7 @@ class RebuiltTests(NoBackupTestCase):
         for kept in (False, True):   # the account's key is looked up even with the identity kept
             with self.subTest(kept=kept):
                 if kept:
-                    self.keep(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY), S20_SAVED_ENTITIES))
+                    self.keep(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY), S20_SAVED_WORDS))
                 self.record = UNREACHABLE
                 writes = len(self.device.writes)
                 with self.assertRaisesRegex(errors.Transient, "eWeLink could not be reached.*runs the installer"):
@@ -992,7 +992,7 @@ class FilesFromInstallerTests(NoBackupTestCase):
         self.record = None
 
     def test_a5_counts_the_identity_the_installer_reads(self):
-        self.keep(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY), S20_SAVED_ENTITIES))
+        self.keep(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY), S20_SAVED_WORDS))
         self.assertEqual(sonoff.step_files(self.ctx), {"from": "rebuilt", "identity": "kept"})
         self.assertEqual(self.ctx.state.input(sonoff.CHECKED_APP), plans.sha256(self.app))
 
@@ -1024,7 +1024,7 @@ class FilesFromInstallerTests(NoBackupTestCase):
 
     def test_a5_with_nothing_to_fetch_first_goes_on_as_before(self):
         # No account record: what the installer reads counts, as before.
-        self.keep(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY), S20_SAVED_ENTITIES))
+        self.keep(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY), S20_SAVED_WORDS))
         with mock.patch.object(sonoff.sonoff_firmware, "offered", side_effect=lambda ctx, found: self.app) as asked:
             self.assertEqual(sonoff.step_files(self.ctx), {"from": "rebuilt", "identity": "kept"})
         asked.assert_called_once()
@@ -1043,7 +1043,7 @@ class FilesFromInstallerTests(NoBackupTestCase):
         from tools.autoflash.routes import esp8266
         self.ctx.state.set_input("device_ip", self.host)
         self.assertIsNone(esp8266.sonoff_without_backup(self.ctx, "installer"))
-        self.keep(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY), S20_SAVED_ENTITIES))
+        self.keep(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY), S20_SAVED_WORDS))
         self.assertIn("identity the device keeps", esp8266.sonoff_without_backup(self.ctx, "installer"))
 
 

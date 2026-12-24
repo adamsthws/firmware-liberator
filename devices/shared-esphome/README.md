@@ -93,6 +93,23 @@ its readings into the totals, and sends a copy of it, named `Energy` (or
 held back to be sent, the totals would lose what it had counted since the
 last one sent whenever the device restarts.
 
+On an ESP8266 each value saved takes room the device's Sonoff identity shares
+(`esphome_saved_words` in
+[`kinds.py`](../../tools/autoflash/kinds.py)), and the four totals and their
+date take 14 of its words. A config with too little room left leaves the
+yearly total out, which gives back three: its own text takes the sensor away
+and has the value behind it, which `energy-totals.yaml` still adds to, start
+from 0 at each start. Home Assistant can work a year's energy out from the total.
+
+```yaml
+globals:
+  - id: !extend energy_yearly_wh
+    restore_value: false
+
+sensor:
+  - id: !remove energy_yearly
+```
+
 A device with two channels, as the Dual R3, includes a meter's files once for
 each, with `id_end: "_1"` and `name_end: " 1"`, then `"_2"` and `" 2"`. A device a
 file does not apply to says why beside its includes, as the POWCT's does for

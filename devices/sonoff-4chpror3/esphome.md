@@ -33,7 +33,7 @@ the `WiFi Signal` sensor's and `Relay` switch's names, the `autoflash_wifi`
 action and the two `AUTOFLASH-IMPRINT-` placeholders: the tool uses each
 ([how](../sonoff-s60/esphome.md#changing-it)). Its relays' states and
 power-on choices take room in its preferences, which the device's Sonoff
-identity shares (its kind's `esphome_saved_entities` in
+identity shares (its kind's `esphome_saved_words` in
 [`kinds.py`](../../tools/autoflash/kinds.py), and `esphome_room` in
 [`esp8266_identity.py`](../../tools/espressif/esp8266_identity.py)): one
 more entity that saves needs that count changed with it.

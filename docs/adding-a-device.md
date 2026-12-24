@@ -295,9 +295,10 @@ to follow: the latest commit adding one shows every file it touches.
 1. **Its kind.** Made from the S20's with `dataclasses.replace`, its
    `stock_model` the firmware model and `product` its product model, matched
    whole. Where it differs from the S20, it sets its own:
-   `tasmota_gpio`, `tasmota_base`, `tasmota_options`, `esphome_saved_entities`
-   (what its ESPHome saves: a relay's state and power-on choice are two, a
-   fan's four, a light that restores its state six), `fan_speeds`, `has_relay` (with no relay its config includes
+   `tasmota_gpio`, `tasmota_base`, `tasmota_options`, `esphome_saved_words`
+   (what its ESPHome saves, in words: a relay's state and power-on choice are
+   four, a fan's eight, a light that restores its state twelve, a meter's
+   energy totals fourteen), `fan_speeds`, `has_relay` (with no relay its config includes
    no `relay.yaml`, and the tool knows its ESPHome by its `comment` alone),
    `serial_radio` (a radio chip on its serial line) or `serial_light` (a chip
    there that drives its light). The test that each made-from kind changes only

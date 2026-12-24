@@ -1041,15 +1041,34 @@ official firmware - and in what is counted on when going back is chosen
   preference taking the next words in the order it is made; this
   project's ESPHome for the S20 takes 224 bytes, 56 words (two Wi-Fi records
   of 26, and a value word and a checksum word each for its relay's state and
-  its power-on choice), as seen in the emulator; one with two relays, as
-  the Dual R2's, two words more for each, worked out the same way rather
-  than seen. The record ends at 0x200, and the tool refuses one that would
-  reach into what that device's kind's ESPHome takes (`esphome_own`, from
-  the kind's `esphome_saved_entities` in `tools/autoflash/kinds.py`; what is
-  left is `esphome_room`). `tests/repo/test_esp8266_identity_room.py` holds
-  each kind's count to the entities its config saves. ESPHome's factory
-  reset, a build without `restore_from_flash` (64 words), or one saving
-  more entities than its kind's count replaces it.
+  its power-on choice), as seen in the emulator; one with two relays, as the
+  Dual R2's, four words more for the second, worked out the same way rather
+  than seen. A value takes its bytes rounded up to words and one word more
+  for its checksum (`preference_words`), so an energy total, a double, takes
+  three. Seen on 24 December 2026 in the emulator, on a build of the shared
+  files a device with one relay and a meter includes, its totals set by a
+  line of its own: each total's three words and their date's two were where
+  ESPHome's source puts them, their checksums right, and the next preference
+  made was at word 72; built with the yearly total not saved
+  ([how](../devices/shared-esphome/README.md)), at word 69, with a 228-byte
+  record behind it whole after ESPHome had written the sector. The record
+  ends at 0x200, and the tool refuses one that would reach into what that
+  device's kind's ESPHome takes (`esphome_own`, from the kind's
+  `esphome_saved_words` in `tools/autoflash/kinds.py`; what is left is
+  `esphome_room`). `tests/repo/test_esp8266_identity_room.py` holds each
+  kind's count to what its config saves, and a build stops where ESPHome's
+  source no longer counts so (`ESPHOME_INTERNALS` in
+  `tools/repo/update_firmware.py`). ESPHome's factory reset, a build without
+  `restore_from_flash` (64 words), or one saving more than its kind's count
+  replaces it.
+- **A meter's totals would wear that sector.** ESPHome on an ESP8266 has the
+  one sector, erased and written whole at each save that changes a value
+  (`sync` in `preferences.cpp`), not spread over several as an ESP32's
+  store is. The totals change for as long as a load draws power, so at
+  `base.yaml`'s `flash_write_interval` of a minute that is up to 1,440
+  erases a day, where flash chips of this sort are commonly rated for about
+  100,000 of a sector: some ten weeks of a load always on. Read from the
+  source and worked out, not measured. The identity is in the same sector.
 
 A5, on the way back with no backup, reads Rule3 through Tasmota: only the
 rule Tasmota runs on, as an ESP8266's Tasmota has no Berry to read its flash

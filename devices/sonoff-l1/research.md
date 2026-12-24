@@ -168,9 +168,9 @@ chip says sets the light, and yours is told after. A line starts 280 ms after th
 last one did at the soonest: up to 70 to send it, then the 200 Tasmota's driver
 leaves the chip. Changes made meanwhile are left out but the last.
 
-A light that restores its state saves 44 bytes of it, the room of six other
-saved entities, which its Sonoff identity's room allows for
-(`esphome_saved_entities`). The tool knows the firmware by its `comment`, as
+A light that restores its state saves 44 bytes of it, twelve words with its
+checksum, which its Sonoff identity's room allows for
+(`esphome_saved_words`). The tool knows the firmware by its `comment`, as
 there is no `Relay` switch to find.
 
 ## In the emulator

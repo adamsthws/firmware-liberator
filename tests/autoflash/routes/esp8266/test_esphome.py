@@ -14,7 +14,7 @@ from tests.autoflash.routes.esp8266.test_helper import LAYOUT, RECORD_AT, PlansM
 from tests.autoflash.routes.esp8266.test_images import LINKS
 from tests.autoflash.routes.esp8266.test_tasmota import TasmotaTestCase
 from tests.autoflash.test_imprint import placeholder_payload
-from tests.espressif.test_esp8266_identity import IDENTITY, S20_SAVED_ENTITIES
+from tests.espressif.test_esp8266_identity import IDENTITY, S20_SAVED_WORDS
 from tests.espressif.test_esp8266_image import elf2bin
 from tools.autoflash import errors, failures, imprint, kinds, plans, run_record
 from tools.autoflash.routes.esp8266 import esphome, helper, images
@@ -106,7 +106,7 @@ class WriteTests(EsphomeTestCase):
         # end of the words ESPHome keeps, kept from the backup.
         self.assertLess(order.index(esp8266_identity.SETTINGS_AT), order.index(0x1000))
         self.assertEqual(self.written(esp8266_identity.SETTINGS_AT, SECTOR), esp8266_identity.esphome_settings(
-            IDENTITY, kinds.of_run(self.ctx.state).esphome_saved_entities))
+            IDENTITY, kinds.of_run(self.ctx.state).esphome_saved_words))
         self.assertEqual((result["identity_kept"], result["identity_from"]),
                          (True, "its Sonoff backup on this computer"))
         self.assertEqual(self.written(HIGH, 2), b"\xea\x04", "the installer untouched")
@@ -120,7 +120,7 @@ class WriteTests(EsphomeTestCase):
         self.on(HIGH, "high")
         record = len(sonoff_identity.to_record(IDENTITY))
         more = next(n for n in range(100) if esp8266_identity.esphome_room(n) < record)
-        crowded = dataclasses.replace(kinds.of_run(self.ctx.state), esphome_saved_entities=more)
+        crowded = dataclasses.replace(kinds.of_run(self.ctx.state), esphome_saved_words=more)
         writes = len(self.device.writes)
         with mock.patch.object(esphome.kinds, "of_run", return_value=crowded), \
                 self.assertRaisesRegex(errors.Abort, f"cannot be written: the identity, {record} bytes, does not fit") \
@@ -213,7 +213,7 @@ class WriteTests(EsphomeTestCase):
 class PlanMakerTests(unittest.TestCase):
     def test_esphome_plan_writes_the_image_its_wifi_in_it_as_i1_did(self):
         wifi = ("home-wifi", "made-up-password")
-        for settings in (None, esp8266_identity.esphome_settings(IDENTITY, S20_SAVED_ENTITIES)):
+        for settings in (None, esp8266_identity.esphome_settings(IDENTITY, S20_SAVED_WORDS)):
             with self.subTest(settings=settings is not None):
                 self.assertEqual(esphome.esphome_plan(IMAGE, wifi, settings, HIGH, "t" * 64, LAYOUT),
                                  plans.esp8266_eboot_image("esphome", "ESPHome", imprint.imprint(IMAGE, *wifi),

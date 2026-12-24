@@ -64,30 +64,39 @@ TASMOTA_RULE_NAME = f"Rule{TASMOTA_RULE}"   # as its commands name it
 # project's): the first 128 words - 512 bytes - of their sector, read whole
 # at its start and written back whole at each save (esp8266/preferences.cpp,
 # setup and sync), each preference given the next words in the order it is
-# made. The record ends where they end.
+# made (preference_words). The record ends where they end.
 ESPHOME_BYTES = 512
+
+
+def preference_words(size: int) -> int:
+    """The words ESPHome gives a preference of `size` bytes: its value's,
+    rounded up, and a checksum's (make_preference in esp8266/preferences.cpp,
+    rtc_pref_bytes_to_words in core/preferences_rtc.h; update_firmware.py's
+    ESPHOME_INTERNALS holds each build's ESPHome to both)."""
+    return (size + 3) // 4 + 1
+
+
 # What this project's ESP8266 ESPHome takes of them, from the first: its
-# Wi-Fi's two records of 26 words, then a value word and a checksum word for
-# each entity it saves, each relay's state and its power-on choice, and twice
-# that for a fan, whose preference ESPHome makes whatever it restores. The S20's
-# (devices/sonoff-s20/esphome.yaml) saves two, 56 words, 224 bytes, as seen
-# in the emulator (docs/espressif-research.md). How many each kind's saves
-# is its Kind's esphome_saved_entities, which
-# tests/repo/test_esp8266_identity_room.py counts in its config, so the
-# record never reaches into that kind's.
-ESPHOME_WIFI_WORDS = 2 * 26
+# Wi-Fi's two records (wifi_component.h's SavedWifiSettings, a name of 33 bytes
+# and a password of 65), then what its entities and globals save. The S20's
+# (devices/sonoff-s20/esphome.yaml) saves its relay's state and its power-on
+# choice, two words each: 56 words, 224 bytes, as seen in the emulator
+# (docs/espressif-research.md). The words each kind's saves are its Kind's
+# esphome_saved_words, which tests/repo/test_esp8266_identity_room.py counts
+# in its config, so the record never reaches into that kind's.
+ESPHOME_WIFI_WORDS = 2 * preference_words(33 + 65)
 
 
-def esphome_own(saved_entities: int) -> int:
-    """The bytes of its preferences an ESPHome that saves `saved_entities`
-    takes, from the first."""
-    return 4 * (ESPHOME_WIFI_WORDS + 2 * saved_entities)
+def esphome_own(saved_words: int) -> int:
+    """The bytes of its preferences an ESPHome whose entities and globals save
+    `saved_words` takes, from the first."""
+    return 4 * (ESPHOME_WIFI_WORDS + saved_words)
 
 
-def esphome_room(saved_entities: int) -> int:
-    """The room the record has in the preferences of an ESPHome that saves
-    `saved_entities`, past ESPHome's own."""
-    return ESPHOME_BYTES - esphome_own(saved_entities)
+def esphome_room(saved_words: int) -> int:
+    """The room the record has in the preferences of an ESPHome whose entities
+    and globals save `saved_words`, past ESPHome's own."""
+    return ESPHOME_BYTES - esphome_own(saved_words)
 
 
 def from_stores(flash: bytes, *apps: bytes) -> Identity | None:
@@ -146,14 +155,14 @@ def find(data: bytes, chips: frozenset[int] = frozenset()) -> Identity | None:
     return found[0] if found else None
 
 
-def esphome_settings(identity: Identity, saved_entities: int) -> bytes:
+def esphome_settings(identity: Identity, saved_words: int) -> bytes:
     """ESPHome's preferences sector as the tool writes it with ESPHome:
     erased, but for the record's bytes ending where the bytes ESPHome keeps
     end (ESPHOME_BYTES), which it then loads and writes back with its own;
-    IdentityError where it would reach into the own of an ESPHome that saves
-    `saved_entities`, the device's kind's (esphome_room)."""
+    IdentityError where it would reach into the own of an ESPHome whose
+    entities and globals save `saved_words`, the device's kind's (esphome_room)."""
     kept = to_record(identity)
-    room = esphome_room(saved_entities)
+    room = esphome_room(saved_words)
     if len(kept) > room:
         raise IdentityError(f"the identity, {len(kept)} bytes, does not fit the {room} ESPHome's "
                             "preferences leave")

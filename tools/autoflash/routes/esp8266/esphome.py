@@ -189,7 +189,7 @@ def step_write(ctx: Context) -> dict[str, Any]:
     try:
         wifi = helper.joined_wifi(ctx, installer, info)
         settings = None if found is None else esp8266_identity.esphome_settings(
-            found, kinds.of_run(ctx.state).esphome_saved_entities)
+            found, kinds.of_run(ctx.state).esphome_saved_words)
         plan = esphome_plan(image, wifi, settings, running, facts(info)[2], helper.layout_of(ctx))
     except (imprint.ImprintError, plans.PlanError, esp8266_identity.IdentityError) as exc:
         raise Abort(f"ESPHome cannot be written: {exc}. Nothing of it has been written",

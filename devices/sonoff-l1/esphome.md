@@ -45,9 +45,10 @@ Keep the `WiFi Signal` sensor's name, the `autoflash_wifi` action and the two
 `Light`'s name: the emulator's check switches it. Keep the log off the serial
 line (`baud_rate: 0`), as that line is the second chip's.
 
-Its light saves its state, which takes the room of six other saved entities.
+Its light saves its state, which takes twelve words of its preferences, six
+times what a relay's does.
 One you add that saves takes room its Sonoff identity shares: change its
-kind's `esphome_saved_entities` in
+kind's `esphome_saved_words` in
 [`kinds.py`](../../tools/autoflash/kinds.py) with it.
 
 ## Where it is in the flash

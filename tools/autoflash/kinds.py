@@ -245,12 +245,13 @@ class Kind:
     # The Tasmota module its template is on (its BASE): TASMOTA_BASIC unless
     # the device needs a driver of Tasmota's own that only its module runs.
     tasmota_base: int = TASMOTA_BASIC
-    # How many entities its ESPHome saves to its preferences, each relay's
-    # state and power-on choice, a fan taking the room of two: on an ESP8266
-    # the Sonoff identity is kept in the room past them
+    # The words its ESPHome's entities and globals take of its preferences:
+    # each saved value's and a checksum's (esp8266_identity.preference_words),
+    # so a relay's state and power-on choice two each. On an ESP8266 the
+    # Sonoff identity is kept in the room past them
     # (esp8266_identity.esphome_room). tests/repo/test_esp8266_identity_room.py
     # counts them in its config.
-    esphome_saved_entities: int = 2
+    esphome_saved_words: int = 4
     # For a fan: the relays on at each of its speeds, by number (1 the first),
     # off first. Only the emulator's check asks (emulator_check.Device.fan_problem):
     # Tasmota's module and the kind's ESPHome each hold the table themselves,
@@ -1029,7 +1030,7 @@ SONOFF_S55R1 = replace(SONOFF_S20, key="sonoff-s55r1", name="Sonoff S55", short=
 SONOFF_DUALR2 = replace(SONOFF_S20, key="sonoff-dualr2", name="Sonoff Dual R2", short="DUALR2",
                         product=re.compile(r"DUALR2"), stock_model="PSF-B04-GL", example_product_model="DUALR2",
                         tasmota_gpio=(160, 1, 0, 1, 0, 225, 161, 32, 224, 320, 0, 0, 0, 0),
-                        push_button_switches=True, esphome_saved_entities=4)
+                        push_button_switches=True, esphome_saved_words=8)
 # The TX series two-gang touch wall switch, eWeLink's product model TX2C
 # (devices/sonoff-tx2c/): reporting PSF-B04-GL 3.8.0, the name the Dual R2's
 # firmware, FWSWES-0485, calls itself, told apart by its product model
@@ -1042,7 +1043,7 @@ SONOFF_DUALR2 = replace(SONOFF_S20, key="sonoff-dualr2", name="Sonoff Dual R2", 
 SONOFF_TX2C = replace(SONOFF_S20, key="sonoff-tx2c", name="Sonoff TX 2-gang", short="TX2C",
                       product=re.compile(r"TX2C"), stock_model="PSF-B04-GL", example_product_model="TX2C",
                       tasmota_gpio=(32, 1, 1, 1, 0, 225, 33, 0, 224, 320, 0, 0, 0, 0),
-                      esphome_saved_entities=4)
+                      esphome_saved_words=8)
 # The TX series three-gang touch wall switch, eWeLink's product model TX3C
 # (devices/sonoff-tx3c/): reporting PSF-B04-GL, the name the Dual R2's
 # firmware, FWSWES-0485, calls itself, told apart by its product model alone.
@@ -1059,7 +1060,7 @@ SONOFF_TX2C = replace(SONOFF_S20, key="sonoff-tx2c", name="Sonoff TX 2-gang", sh
 SONOFF_TX3C = replace(SONOFF_S20, key="sonoff-tx3c", name="Sonoff TX 3-gang", short="TX3C",
                       product=re.compile(r"TX3C"), stock_model="PSF-B04-GL", example_product_model="TX3C",
                       tasmota_gpio=(32, 1, 0, 1, 226, 225, 33, 34, 224, 576, 0, 0, 0, 0),
-                      esphome_saved_entities=6)
+                      esphome_saved_words=12)
 # The 4CH Pro R3, four relays on an ESP8285 (devices/sonoff-4chpror3/):
 # eWeLink's product model 4CHPROR3, its firmware calling itself PSF-B04-GL,
 # the Dual R2's (FWSWES-0485), told apart by its product model alone. Its
@@ -1078,7 +1079,7 @@ SONOFF_4CHPROR3 = replace(SONOFF_S20, key="sonoff-4chpror3", name="Sonoff 4CH Pr
                           product=re.compile(r"4CHPROR3"), stock_model="PSF-B04-GL",
                           example_product_model="4CHPROR3",
                           tasmota_gpio=(32, 1, 1, 1, 226, 225, 33, 34, 224, 320, 35, 227, 0, 0),
-                          tasmota_base=TASMOTA_4CHPRO, esphome_saved_entities=8)
+                          tasmota_base=TASMOTA_4CHPRO, esphome_saved_words=16)
 # The 4CH Pro R2 (devices/sonoff-4chpror2/): eWeLink's product model
 # 4CHPROR2, on the R3's firmware, told apart by its product model alone, with
 # the R3's pins and module: Blakadder's Sonoff 4CH Pro (R2) template's, in
@@ -1103,7 +1104,7 @@ SONOFF_4CHPROR2 = replace(SONOFF_4CHPROR3, key="sonoff-4chpror2", name="Sonoff 4
 SONOFF_4CHR3 = replace(SONOFF_S20, key="sonoff-4chr3", name="Sonoff 4CH R3", short="4CHR3",
                        product=re.compile(r"4CHR3"), stock_model="PSF-B04-GL", example_product_model="4CHR3",
                        tasmota_gpio=(32, 1, 1, 1, 226, 225, 33, 34, 224, 320, 35, 227, 0, 0),
-                       esphome_saved_entities=8)
+                       esphome_saved_words=16)
 # The 4CH (devices/sonoff-4ch/): eWeLink's product model 4CH, on the 4CH R3's
 # firmware, told apart by its product model alone, matched whole, as other
 # 4CHs' names start with it. Its pins are the R3's: Blakadder's Sonoff 4CH
@@ -1133,7 +1134,7 @@ SONOFF_IFAN02 = replace(SONOFF_S20, key="sonoff-ifan02", name="Sonoff iFan02", s
                         product=re.compile(r"IFAN02"), stock_model="PSF-B04-GL", example_product_model="IFAN02",
                         tasmota_gpio=(32, 1, 0, 1, 226, 225, 33, 34, 224, 320, 35, 227, 0, 0),
                         tasmota_base=TASMOTA_IFAN02, tasmota_options=("SetOption1 1",),
-                        fan_speeds=((), (2,), (2, 3), (2, 4)), esphome_saved_entities=6)
+                        fan_speeds=((), (2,), (2, 3), (2, 4)), esphome_saved_words=12)
 
 # The MINI, an in-wall switch (devices/sonoff-mini/), on an ESP8285 by one of
 # the two configs on ESPHome's page: eWeLink's product model MINI, its
@@ -1187,7 +1188,7 @@ SONOFF_RFBRIDGE433 = replace(SONOFF_S20, key="sonoff-rfbridge433", name="Sonoff 
                              short="RFBRIDGE433", product=re.compile(r"RFBRIDGE433"), stock_model="PSF-BRA-GL",
                              example_product_model="RFBRIDGE433",
                              tasmota_gpio=(32, 3200, 1, 3232, 1, 1, 0, 0, 1, 320, 1, 0, 0, 0),
-                             tasmota_base=TASMOTA_BRIDGE, has_relay=False, esphome_saved_entities=0,
+                             tasmota_base=TASMOTA_BRIDGE, has_relay=False, esphome_saved_words=0,
                              serial_radio=True)
 
 # The L1, an RGB light strip and its controller, on an ESP8285
@@ -1200,11 +1201,11 @@ SONOFF_RFBRIDGE433 = replace(SONOFF_S20, key="sonoff-rfbridge433", name="Sonoff 
 # to show in text over the ESP's serial line, GPIO1 and 3. Its pins are those
 # of the Sonoff L1 template in Tasmota's TEMPLATES.md, on Tasmota's own module
 # for it (TASMOTA_L1), whose driver alone speaks to that chip: LED GPIO13
-# (inverted), and no button. Its ESPHome saves its light, the room of six.
+# (inverted), and no button. Its ESPHome saves its light, 44 bytes, twelve words.
 SONOFF_L1 = replace(SONOFF_S20, key="sonoff-l1", name="Sonoff L1", short="L1", product=re.compile(r"L1"),
                     stock_model="PSF-BTA-GL", example_product_model="L1",
                     tasmota_gpio=(0, 3200, 0, 3232, 0, 0, 0, 0, 0, 320, 0, 0, 0, 0),
-                    tasmota_base=TASMOTA_L1, has_relay=False, esphome_saved_entities=6,
+                    tasmota_base=TASMOTA_L1, has_relay=False, esphome_saved_words=12,
                     serial_light=True)
 
 # The iFan04, a ceiling fan and light controller on an ESP8285
@@ -1226,7 +1227,7 @@ SONOFF_L1 = replace(SONOFF_S20, key="sonoff-l1", name="Sonoff L1", short="L1", p
 SONOFF_IFAN04 = replace(SONOFF_S20, key="sonoff-ifan04", name="Sonoff iFan04", short="IFAN04",
                         product=re.compile(r"IFAN04"), stock_model="PSF-BFB-GL", example_product_model="IFAN04",
                         tasmota_gpio=(32, 3200, 0, 3232, 0, 0, 256, 512, 226, 320, 225, 227, 0, 0),
-                        tasmota_base=TASMOTA_IFAN03, fan_speeds=((), (2,), (2, 3), (4,)), esphome_saved_entities=7)
+                        tasmota_base=TASMOTA_IFAN03, fan_speeds=((), (2,), (2, 3), (4,)), esphome_saved_words=14)
 
 
 def _sonoff_m5(gang: int, gpio: tuple[int, ...]) -> Kind:

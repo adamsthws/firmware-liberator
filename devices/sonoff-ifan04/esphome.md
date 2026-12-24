@@ -56,10 +56,10 @@ firmware does with the capacitors on this board: `fan_lines`, `move_fan` and
 
 The light's state and power-on choice, the fan's, and the buzzer's take room in
 its preferences, which the device's Sonoff identity shares (its kind's
-`esphome_saved_entities` in [`kinds.py`](../../tools/autoflash/kinds.py), and
+`esphome_saved_words` in [`kinds.py`](../../tools/autoflash/kinds.py), and
 `esphome_room` in
 [`esp8266_identity.py`](../../tools/espressif/esp8266_identity.py)): a fan takes
-the room of two beside those, as ESPHome keeps room for its own saved state
+four words beside those, as ESPHome keeps room for its own saved state
 whatever it restores ([`fan.yaml`](../shared-esphome/fan.yaml)), and one more
 entity that saves needs that count changed with it.
 

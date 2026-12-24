@@ -2,6 +2,7 @@
 import argparse
 import dataclasses
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -16,6 +17,23 @@ from tools.espressif.emulator import public_dump
 from tools.repo import release_notes, update_firmware as uf
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+class EsphomeInternalsTests(unittest.TestCase):
+    def check(self, sources: dict[str, str]):
+        def cat(*args):
+            return sources[args[-1].removeprefix(f"{uf.ESPHOME_SOURCE}/")]
+        with mock.patch.object(uf, "docker", side_effect=cat):
+            uf.check_esphome_internals("esphome@sha256:d")
+
+    def test_each_line_gone_from_esphomes_source_stops_the_build_saying_what_rests_on_it(self):
+        whole = {name: "\n".join(needles) for name, (needles, _) in uf.ESPHOME_INTERNALS.items()}
+        self.check(whole)
+        for name, (needles, rests) in uf.ESPHOME_INTERNALS.items():
+            for needle in needles:
+                with self.subTest(name=name, needle=needle), \
+                        self.assertRaisesRegex(uf.UpdateError, re.escape(f"'{needle}': {rests} must be checked")):
+                    self.check({**whole, name: whole[name].replace(needle, "")})
 
 
 class SavePinsTests(unittest.TestCase):

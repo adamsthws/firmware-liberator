@@ -543,7 +543,7 @@ text of Rule3, which `Rule3` shows: `SonoffID:` then the record in base64,
 of the 512 bytes ESPHome keeps its preferences in, at 0xFB000 (written
 afresh as the tool installs ESPHome), past what that device's ESPHome takes
 for its own (`esphome_own` in `tools/espressif/esp8266_identity.py`, from the
-entities its kind's ESPHome saves). Either
+words its kind's ESPHome saves). Either
 way it is found by what it says it is, in any copy of the settings from
 0xF4000 to 0xFB000.
 

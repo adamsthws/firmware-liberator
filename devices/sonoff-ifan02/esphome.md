@@ -49,10 +49,10 @@ action and the two `AUTOFLASH-IMPRINT-` placeholders: the tool uses each
 ([how](../sonoff-s60/esphome.md#changing-it)). Keep the `Fan` fan's name too:
 the emulator's check sets it. The light's state and power-on choice, and the
 fan's, take room in its preferences, which the device's Sonoff identity
-shares (its kind's `esphome_saved_entities` in
+shares (its kind's `esphome_saved_words` in
 [`kinds.py`](../../tools/autoflash/kinds.py), and `esphome_room` in
 [`esp8266_identity.py`](../../tools/espressif/esp8266_identity.py)): a fan
-takes the room of two, as ESPHome keeps room for its own saved state
+takes four words beside those, as ESPHome keeps room for its own saved state
 whatever it restores ([`fan.yaml`](../shared-esphome/fan.yaml)), and one
 more entity that saves needs that count changed with it.
 

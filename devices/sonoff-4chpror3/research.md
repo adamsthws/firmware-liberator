@@ -242,7 +242,7 @@ results passing, as it had on 9 December with the same pins on Sonoff Basic:
   button 1 switched relay 1 on every firmware each way ended on. This
   ESPHome saves its four relays' states and power-on choices, so the
   identity's record has less room in its preferences than on a kind with
-  fewer relays (`esphome_saved_entities` in
+  fewer relays (`esphome_saved_words` in
   [`kinds.py`](../../tools/autoflash/kinds.py), `esphome_room` in
   [`esp8266_identity.py`](../../tools/espressif/esp8266_identity.py)); the
   record fitted, and the report said it was kept.

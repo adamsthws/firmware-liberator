@@ -164,7 +164,7 @@ every firmware runs as it does in the emulator, which has no radio chip.
 
 ESPHome's `rf_bridge` on the pins above, no relay, and nothing saved: so its
 Sonoff identity has the whole room of ESPHome's settings that another
-device's relay shares (`esphome_saved_entities`). The tool knows it by its
+device's relay shares (`esphome_saved_words`). The tool knows it by its
 `comment`, as there is no `Relay` switch to find. What each entity and action
 does is on [its page](esphome.md#what-it-reports).
 

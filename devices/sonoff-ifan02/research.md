@@ -106,10 +106,10 @@ ESPHome 2026.10.0's fan saves nothing under `restore_mode: NO_RESTORE`
 restore mode (`Fan::restore_state_`, called from the speed fan's `setup`):
 that is a `FanRestoreState`, 11 bytes packed, three words and a checksum
 word, in the preferences the device's Sonoff identity shares. So this
-config takes the room of six saved entities: the light's state and
-power-on choice, the fan's saved state and power-on choice, and the fan's
-own, as two ([`test_esp8266_identity_room.py`](../../tests/repo/test_esp8266_identity_room.py)'s
-`FAN_ROOM`; `esphome_saved_entities` in
+config takes twelve words: two each for the light's state and
+power-on choice and the fan's saved state and power-on choice, and the fan's
+own four ([`test_esp8266_identity_room.py`](../../tests/repo/test_esp8266_identity_room.py)'s
+`ENTITY_BYTES`; `esphome_saved_words` in
 [`kinds.py`](../../tools/autoflash/kinds.py)). The fan's saved state is
 one number of its own, a word and a checksum word, as a select's choice is.
 
@@ -182,7 +182,7 @@ exit status 0, all twelve results passing:
   exactly that speed's relays on at their pins, the light left as it was:
   Tasmota's `FanSpeed` ran, so its template was on its iFan02 module. F4
   found `SetOption1` answering `OFF`, gave it, and read it back as `ON`.
-  This ESPHome's preferences take the room of six saved entities
+  This ESPHome's preferences take twelve words of the room
   ([above](#its-esphome)); the identity's record fitted, and the report
   said it was kept.
 

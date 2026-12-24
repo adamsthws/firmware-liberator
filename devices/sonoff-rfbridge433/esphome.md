@@ -77,7 +77,7 @@ Keep the `WiFi Signal` sensor's name, the `autoflash_wifi` action and the two
 serial line (`baud_rate: 0`), as that line is the radio chip's.
 
 It saves no entity. One you add that saves takes room its Sonoff identity
-shares: change its kind's `esphome_saved_entities` in
+shares: change its kind's `esphome_saved_words` in
 [`kinds.py`](../../tools/autoflash/kinds.py) with it.
 
 ## Where it is in the flash

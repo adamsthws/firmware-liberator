@@ -213,15 +213,41 @@ BEKEN_BUILDS = {
         "openbeken": ("tools/beken/openbeken/drv_autoflash_readout.c", "artifacts/openbeken-readout-{version}.rbl"),
     },
 }
-# What every device's config reaches into ESPHome for, beyond its documented
-# options: devices/shared-esphome/base.yaml's last on_boot lambda saves the Wi-Fi
-# under the one fixed key an ESPHome build with no network of its own looks in
-# (it says why). An ESPHome that changes either is one the lambda must be
-# changed for.
-ESPHOME_WIFI_SOURCE = "/esphome/esphome/components/wifi"
+# What this project goes by in ESPHome's own source, beyond its documented
+# options: each file, what it must still say, and what must be checked against
+# it where it does not.
+ESPHOME_SOURCE = "/esphome/esphome"
+# devices/shared-esphome/base.yaml's last on_boot lambda saves the Wi-Fi under
+# the one fixed key an ESPHome build with no network of its own looks in (it
+# says why).
+WIFI_SAVED = "the last on_boot lambda of devices/shared-esphome/base.yaml"
+# The words each value saved takes on an ESP8266, which the Sonoff identity
+# is kept past.
+WORDS_SAVED = ("the count of the words an ESP8266's ESPHome saves (tools/espressif/esp8266_identity.py, "
+               "tests/repo/test_esp8266_identity_room.py)")
 ESPHOME_INTERNALS = {
-    "wifi_component.cpp": ("88491487UL",),
-    "wifi_component.h": ("struct SavedWifiSettings {", "char ssid[33];", "char password[65];"),
+    "components/wifi/wifi_component.cpp": (("88491487UL",), WIFI_SAVED),
+    "components/wifi/wifi_component.h": (
+        ("struct SavedWifiSettings {", "char ssid[33];", "char password[65];"), WIFI_SAVED),
+    "core/preferences_rtc.h": (("return (bytes + 3) / 4;",), WORDS_SAVED),
+    "components/esp8266/preferences.cpp": (
+        ("ESP8266_FLASH_STORAGE_SIZE = 128;", "total_words = length_words + 1;",
+         "this->current_flash_offset += total_words;"), WORDS_SAVED),
+    "components/globals/globals_component.h": (("make_preference<T>(",), WORDS_SAVED),
+    "components/switch/switch.cpp": (("make_entity_preference<bool>()",), WORDS_SAVED),
+    "components/template/number/template_number.cpp": (("make_entity_preference<float>()",), WORDS_SAVED),
+    "components/template/select/template_select.h": (("make_entity_preference<size_t>()",), WORDS_SAVED),
+    "components/fan/fan.cpp": (("make_entity_preference<FanRestoreState>(",), WORDS_SAVED),
+    "components/light/light_state.cpp": (("make_entity_preference<LightStateRTCState>()",), WORDS_SAVED),
+    # The two saved whole, member by member: one more is more bytes.
+    "components/fan/fan.h": (
+        ("  bool state;\n  int speed;\n  bool oscillating;\n  FanDirection direction;\n"
+         "  uint8_t preset_mode{NO_PRESET};\n\n",), WORDS_SAVED),
+    "components/light/light_state.h": (
+        ("  float brightness{1.0f};\n  float color_brightness{1.0f};\n  float red{1.0f};\n  float green{1.0f};\n"
+         "  float blue{1.0f};\n  float white{1.0f};\n  float color_temp{1.0f};\n  float cold_white{1.0f};\n"
+         "  float warm_white{1.0f};\n  uint32_t effect{0};\n  // Group smaller members at the end\n"
+         "  ColorMode color_mode{ColorMode::UNKNOWN};\n  bool state{false};\n};\n",), WORDS_SAVED),
 }
 
 
@@ -601,13 +627,13 @@ def esphome_builder(version: str) -> str:
 
 
 def check_esphome_internals(builder: str) -> None:
-    for name, needles in ESPHOME_INTERNALS.items():
-        text = docker("run", "--rm", "--entrypoint", "cat", builder, f"{ESPHOME_WIFI_SOURCE}/{name}")
+    """`builder`'s ESPHome still says what this project goes by in its source
+    (ESPHOME_INTERNALS); UpdateError, saying what to check, where it does not."""
+    for name, (needles, rests) in ESPHOME_INTERNALS.items():
+        text = docker("run", "--rm", "--entrypoint", "cat", builder, f"{ESPHOME_SOURCE}/{name}")
         for needle in needles:
             if needle not in text:
-                raise UpdateError(
-                    f"ESPHome's {name} no longer has '{needle}': the last on_boot lambda of "
-                    "devices/shared-esphome/base.yaml must be checked against it")
+                raise UpdateError(f"ESPHome's {name} no longer has '{needle}': {rests} must be checked against it")
 
 
 def next_minor(version: str) -> str:
