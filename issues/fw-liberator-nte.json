@@ -161,11 +161,15 @@
     {
       "text": "FLAKE 2026-12-24 | tests: test_esp8266_emu_sh ComputerTests.test_its_readouts_go_to_the_api_beside_the_device | s60vm2 (load ~25) | esp8266-fault-suite, first rebased tip f32b429e3 (fw-liberator-grh) | temp dir ENOTEMPTY; passed alone and in every later suite",
       "timestamp": "2026-12-24T00:48:25Z"
+    },
+    {
+      "text": "FLAKE 2026-12-24 | tests: test_the_core_on_an_esp8266_sonoffs_layout | test VM, an image build on the same cores | th-dry-contact (fw-liberator-z7m) | compile past its 45 s limit; passed on the next run",
+      "timestamp": "2026-12-24T02:00:46Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-24T00:48:25Z"
+  "updated_at": "2026-12-24T02:00:46Z"
 }
