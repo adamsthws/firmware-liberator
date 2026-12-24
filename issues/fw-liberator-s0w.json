@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-24T05:54:57Z",
+  "description": "Seen three times in two days on test VMs: 2026-12-23 (branch ws01tpe-e), 2026-12-24 (th-dry-contact, after one failed test it never named) and 2026-12-24 (dualr3-motor). The tests had run, then the runner hung as its worker pool closed, one worker dead; each was stopped by hand, and the rerun passed. Taken for a deadlock in multiprocessing's Pool.terminate after a worker is killed (SIGTERM, or by the kernel for want of memory), not confirmed. Done when: the cause is found; a run that loses a worker ends by itself, not 0, naming the test that worker had; a test holds it. The occurrences are on fw-liberator-nte.",
+  "id": "fw-liberator-s0w",
+  "labels": [
+    "repo"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "tests/run.py hangs at its end with a worker dead, on the test VMs",
+  "type": "bug",
+  "updated_at": "2026-12-24T05:54:57Z"
+}
