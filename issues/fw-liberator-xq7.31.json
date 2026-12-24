@@ -26,11 +26,15 @@
     {
       "text": "Last review of the put-back: with --device-ip and one device in the account, that device is taken for the one at the address even where the MACs differ, so another device's firmware could be written (shown at unit level). Being fixed before landing: the address is tied to the device by its MAC.",
       "timestamp": "2026-12-24T02:17:14Z"
+    },
+    {
+      "text": "Landed 62658d219 and 400d76703 (every Beken device: Sonoff's firmware put back however a readout ends, only a file of the device's own firmware, only on the device known by its MAC) and fc61b16f4 (the Type E: Readout wanted, on inferred firmware and pins). Its check passed whole; full suite 8459 tests, exit 0, on a VM. Left open: no real Type E's firmware, wiring or relay seen; the new ways back write only a log line, no report field yet.",
+      "timestamp": "2026-12-24T03:24:23Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "WS01TPE-E: Readout wanted, on the Beken route as the Type F is",
   "type": "task",
-  "updated_at": "2026-12-24T02:17:14Z"
+  "updated_at": "2026-12-24T03:24:23Z"
 }
