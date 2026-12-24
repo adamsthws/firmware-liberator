@@ -397,6 +397,14 @@ check.
   for those. Sonoff's auto mode is Sonoff's firmware's: once converted, the
   relay no longer follows the temperature by itself
   ([its page](devices/sonoff-th10r2/README.md#auto-mode-stops-with-sonoffs-firmware)).
+- The first Sonoff Basic (eWeLink's `BASIC`) is now **Readout wanted**, read
+  out as the S20 is, on the S20's build of Sonoff's firmware under its own
+  model name (`ITA-GZ1-GL`). Shown in the emulator with the 3.8.1 eWeLink
+  offers it, on the S26R2's published flash; the 3.4.0 and 3.5.0 some report
+  are not published, so 3.4.1 of another Sonoff build was run in their place.
+  Its pins are those of Itead's own schematic. A `BASIC` on another firmware
+  model counts as a device the tool has not seen, and is sent nothing
+  ([its page](devices/sonoff-basic/README.md#where-it-stops)).
 - A readout of a device on the RF Bridge 433's Sonoff firmware
   (`PSF-BRA-GL`) sends nothing known to hold a radio code its remotes and
   sensors taught it: all of the copy but its firmware, the settings the tool

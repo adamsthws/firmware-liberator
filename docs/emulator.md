@@ -1288,4 +1288,9 @@ kind.
   device's own, or for the MINI a Mini R2's and for the TH16 R2 and TH10 R2 a
   TH10's or TH16's; FlashDumps' POW R2 is not tried yet, and no dump of an S20, an
   original S26, an S26R1 or an SV is published (their 3.8.2 runs on the
-  S26R2's, `flash --device`).
+  S26R2's, `flash --device`). The first Basic's published one, on 1.6.0, keeps
+  its settings in
+  [Sonoff's earlier record](espressif-research.md#sonoffs-earlier-record-esp8266),
+  which `flash.py` does not read, so its 3.8.1 runs on the S26R2's too; that
+  flash itself was run made an S20
+  ([how](../devices/sonoff-basic/research.md#a-public-flash)).

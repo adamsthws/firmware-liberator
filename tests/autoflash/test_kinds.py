@@ -286,7 +286,7 @@ class KnownByTests(unittest.TestCase):
             # Not converted yet: no real run takes it.
             self.assertNotIn(kind, kinds.READY)
             self.assertIsNone(kinds.for_account(kind.example_product_model, kind.stock_model))
-        for other in ("0185", "S26R2X", "BASICR2X", "BASIC2X", "BASIC", "BASIC_R3", "BASICRF_R3", "BASICR3",
+        for other in ("0185", "S26R2X", "BASICR2X", "BASIC2X", "BASIC_R3", "BASICRF_R3", "BASICR3",
                       "TX1CX", "TX3C", "PS-16X", "PS16", "PS-16-DZ", "PS-16-M", "PS-16-NE", "PS-16-WPE",
                       "S55", "S55R1X", "S55TPB", "S55TPD", "S55TPE", "S55TPF", "S55TPG", "S55TPI", "", "OTHER"):
             with self.subTest(other):
@@ -314,6 +314,44 @@ class KnownByTests(unittest.TestCase):
             with self.subTest(product):
                 self.assertIs(kinds.for_account(product, "PSA-BHA-GL", among=kinds.EVERY), own)
                 self.assertIs(kinds.for_account("TH10R2", own.stock_model, among=kinds.EVERY), kind)
+
+    def test_the_basic_is_its_kind_by_its_product_model_alone(self):
+        # Its firmware calls itself ITA-GZ1-GL, as other devices' does: only its
+        # product model says it is a Basic, which eWeLink gives as Basic too.
+        kind = kinds.SONOFF_BASIC
+        for product in ("BASIC", "Basic", "basic"):
+            for stock in ("ITA-GZ1-GL", ""):
+                with self.subTest(product=product, stock=stock):
+                    self.assertIs(kinds.for_account(product, stock, among=kinds.EVERY), kind)
+        self.assertTrue(kind.product_model_decides)
+        self.assertNotIn(kind, kinds.READY)
+        self.assertIsNone(kinds.for_account("BASIC", "ITA-GZ1-GL"))
+        # The other names seen on its firmware model, which are no Basic's or
+        # not known to be (devices/README.md has SONOFF), the later Basics no
+        # kind has, as SonoffLAN's list and the Homey eWeLink app name them,
+        # and its name cut short or run on.
+        for other in ("SONOFF", "SONOFF BASIC", "RF", "SLAMPHER RF", "BASIC_R3", "BASICR3", "BASICRF", "BASICRF_R3",
+                      "BASIC-1GSP", "BASI", "BASICX", "BASIC 2", "XBASIC", ""):
+            with self.subTest(other):
+                self.assertIsNone(kinds.for_account(other, "ITA-GZ1-GL", among=kinds.EVERY))
+                self.assertIsNone(kinds.for_account(other, "", among=kinds.EVERY))
+        # The later Basics that are kinds stay their own, whatever model is given with them.
+        for product, own in (("BASICR2", kinds.SONOFF_BASICR2), ("BASIC2", kinds.SONOFF_BASIC2),
+                             ("BASICR4", kinds.SONOFF_BASICR4), ("BASIC-1GS", kinds.SONOFF_BASIC_1GS)):
+            with self.subTest(product):
+                self.assertIs(kinds.for_account(product, "ITA-GZ1-GL", among=kinds.EVERY), own)
+        # A BASIC on another firmware, as public logs show some, is this kind by
+        # its name, but not on its firmware: a readout or a conversion counts it
+        # as a device not seen.
+        for stock in ("PSF-B01-GL", "PSF-BD1-GL"):
+            with self.subTest(stock):
+                self.assertIs(kinds.for_account("BASIC", stock, among=kinds.EVERY), kind)
+                self.assertFalse(kind.on_its_firmware(stock))
+        self.assertTrue(kind.on_its_firmware("ITA-GZ1-GL"))
+        self.assertTrue(kind.names_its_tasmota("Sonoff-BASIC"))
+        for name in ("Sonoff-BASICR2", "Sonoff-BASIC2", "Sonoff-BASIC-1GS", "Sonoff-BASICR4"):
+            with self.subTest(name):
+                self.assertFalse(kind.names_its_tasmota(name))
 
     def test_the_devices_made_from_another_kind_share_all_but_their_names_with_it(self):
         # Made from another kind (dataclasses.replace): its firmware, layout and
@@ -373,6 +411,9 @@ class KnownByTests(unittest.TestCase):
              {"tasmota_gpio", "stock_model", "tasmota_base", "has_relay", "esphome_saved_entities", "serial_radio"}),
             # The TH10 R2, the TH16 R2's in all but its name.
             (kinds.SONOFF_TH10R2, kinds.SONOFF_TH16R2, set()),
+            # The first Basic, on the S20's build, which names its model too: the
+            # S20's button, relay and LED, and the header's GPIO14 free.
+            (kinds.SONOFF_BASIC, kinds.SONOFF_S20, {"tasmota_gpio", "stock_model"}),
         )
         for kind, base, own in made_from:
             with self.subTest(kind.key):
@@ -478,6 +519,13 @@ class KnownByTests(unittest.TestCase):
                 self.assertEqual({key: value for key, value in template.items() if key != "NAME"},
                                  {"GPIO": [32, 1, 0, 1, 1, 0, 0, 0, 224, 320, 1, 0, 0, 0], "FLAG": 0,
                                   "BASE": kinds.TASMOTA_BASIC})
+
+    def test_the_basics_template_is_the_one_tasmota_publishes_for_it(self):
+        # Blakadder's Sonoff Basic template, as Tasmota 16.0.0's TEMPLATES.md
+        # carries it, whole but for its name.
+        template = json.loads(kinds.SONOFF_BASIC.tasmota_template())
+        self.assertEqual({key: value for key, value in template.items() if key != "NAME"},
+                         {"GPIO": [32, 1, 0, 1, 0, 0, 0, 0, 224, 320, 1, 0, 0, 0], "FLAG": 0, "BASE": 1})
 
     def test_the_th16r2s_esphome_switches_the_relay_its_template_has(self):
         from tools.espressif.emulator.board import RELAY1, TEMPLATE_GPIOS

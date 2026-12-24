@@ -23,7 +23,7 @@
 #                     own; on the flash flash.py's DONORS names for the
 #                     device, its own or a near one's, else the S26R2's);
 #                     --app USER1: that file, a Sonoff app linked for user1.
-#                     Its factory record names the model the app names.
+#                     Its factory record names a model the app names.
 #                     --user2: as after Sonoff's own update to user2, the
 #                     release's user2 file there, trusting the stub, and the
 #                     boot parameter naming it, user1 kept (flash.py --user2;

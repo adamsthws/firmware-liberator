@@ -192,7 +192,8 @@
     "sonoff-mini": "Sonoff MINI",
     "sonoff-th16r2": "Sonoff TH16 R2",
     "sonoff-rfbridge433": "Sonoff RF Bridge 433",
-    "sonoff-th10r2": "Sonoff TH10 R2"
+    "sonoff-th10r2": "Sonoff TH10 R2",
+    "sonoff-basic": "Sonoff Basic"
   },
   "convertedKinds": [
     "sonoff-s60",
@@ -243,7 +244,8 @@
       "MINI",
       "TH16R2",
       "RFBRIDGE433",
-      "TH10R2"
+      "TH10R2",
+      "BASIC"
     ],
     "names": [
       "G1",
@@ -417,6 +419,7 @@
           "sonoff-th16r2",
           "sonoff-rfbridge433",
           "sonoff-th10r2",
+          "sonoff-basic",
           null
         ]
       },
@@ -882,6 +885,7 @@
         "sonoff-th16r2",
         "sonoff-rfbridge433",
         "sonoff-th10r2",
+        "sonoff-basic",
         null
       ]
     },

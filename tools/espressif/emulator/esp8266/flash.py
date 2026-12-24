@@ -15,8 +15,9 @@ release published for the model its firmware names (RELEASES), on the flash
 DONORS names for it, the device's own or a near device's (the MINI's is a
 Mini R2's), or on the S26R2's where it names none; with no --device it is
 the S26R2's own. --app USER1 writes that file instead, a Sonoff app linked for
-user1. Either way the factory record then names the model the app names,
-or, where it names none, the model the device KEY's firmware calls itself.
+user1. Either way the factory record then names the model the device KEY's
+firmware calls itself, where the app names it or names none, else one the
+app names.
 
 The donor is a stranger's device, so what identifies it is made up before
 the flash is written, as public_dump.py's donors are, and made for emulator
@@ -174,6 +175,15 @@ PSA_USER1 = Published(PSA_FILE.format(1), "2e6e185b74bb1653fff3c3d79b5125bf9198e
                       f"{public_dump.OTA_FIRMWARE}/{PSA_FILE.format(1)}")
 PSA_USER2 = Published(PSA_FILE.format(2), "7014205935ab8f4e1c75263ee0d9e384684402daa35a1a54fc65395110c00d9c",
                       f"{public_dump.OTA_FIRMWARE}/{PSA_FILE.format(2)}")
+# Sonoff's 3.8.1 of that build, as FlashDumps publishes it for ITA-GZ1-GL: byte
+# for byte the two files eWeLink offers a BASIC. It is the 3.8.2 above but for
+# its version, its build's time and its checksums, and names the same two
+# models (docs/espressif-research.md, "The first Basic's firmware").
+ITA_FILE = "eWeLink_ITA-GZ1-GL_(FWSW-01)_ESP8266_v3.8.1_user{}.bin"
+ITA_USER1 = Published(ITA_FILE.format(1), "2ed9c147d114671a602e308740b70c9c7841bfe6e564f5921beb5b0fea6ea8fc",
+                      f"{public_dump.OTA_FIRMWARE}/{ITA_FILE.format(1)}")
+ITA_USER2 = Published(ITA_FILE.format(2), "f929cc822099fcfbc1a993dcb7ca19c99e0174aa53e1cb0f3b19e3cfebc755e6",
+                      f"{public_dump.OTA_FIRMWARE}/{ITA_FILE.format(2)}")
 # Sonoff's 3.8.2 for the Dual R2 (FWSWES-0485), whose firmware calls itself
 # PSF-B04-GL, as FlashDumps publishes it: the two files eWeLink offers a Dual
 # R2, and the 4CH Pro R2 and R3 and TX2C on that model (offers reported to the
@@ -258,6 +268,7 @@ class Release:
 # what flash.py --device KEY writes into user1, and what the ESP8266 check
 # offers the device at its stub, as eWeLink offers it its own firmware.
 RELEASES = {"PSA-B01-GL": Release("3.8.2", PSA_USER1, PSA_USER2),
+            "ITA-GZ1-GL": Release("3.8.1", ITA_USER1, ITA_USER2),
             "PSF-B01-GL": Release("3.8.2", PSF_USER1, PSF_USER2),
             "PSF-B04-GL": Release("3.8.2", B04_USER1, B04_USER2),
             "PSF-BD1-GL": Release("3.8.1", BD1_USER1, BD1_USER2),
@@ -490,11 +501,14 @@ def with_stores(flash: bytes, app: bytes, identity: Identity,
                 dispatch: tuple[str, int] = rewrite_nvs.DISPATCH, model: str | None = None) -> bytes:
     """The donor's stores with its identity made up, the home Wi-Fi and the
     `dispatch` address in its settings: both copies of each, as the firmware
-    writes them. Its factory record names a model the app names, the first,
-    where it names others; where it names none, as an earlier app, which
-    reports the model the record names, `model`, else the donor's: the Dual
-    R2's public flash, on that build's 3.4.1, names its own. Refused where a copy of a value it replaced is left
-    anywhere in the flash, but one that is nobody's (nobodys)."""
+    writes them. Refused where a copy of a value it replaced is left anywhere
+    in the flash, but one that is nobody's (nobodys).
+
+    An app refuses a factory record whose model it does not name; an earlier
+    app names none, and reports the record's. So the record is given the first
+    of these the app names, or simply the first where it names none: `model`,
+    the device's own, where given; the model the donor's record had; the first
+    the app names."""
     key = stores.find_key(app, stores.current(flash, stores.SETTINGS))
     settings = stores.read(stores.current(flash, stores.SETTINGS), key)
     factory = stores.read(stores.current(flash, stores.FACTORY), key)
@@ -508,10 +522,10 @@ def with_stores(flash: bytes, app: bytes, identity: Identity,
                                           (settings["lanPwd"], identity.apikey)) if old}
     factory = {k: replaced.get(v, v) if isinstance(v, str) else v for k, v in factory.items()}
     models = app_models(app)
-    if models and factory["device_model"] not in models:
-        factory["device_model"] = models[0]
-    elif not models and model:
+    if model and (model in models or not models):
         factory["device_model"] = model
+    elif models and factory["device_model"] not in models:
+        factory["device_model"] = models[0]
     # Its own network's name is made from its device id (ITEAD-<deviceid>), where it has one.
     settings = {k: v.replace(deviceid, identity.deviceid) if isinstance(v, str) and deviceid else v
                 for k, v in settings.items()}
@@ -537,7 +551,7 @@ def built(donor: bytes, user1: bytes, identity: Identity | None = None, ca_pem: 
     """The donor's flash with `user1` in its user1 slot, the rest of the slot
     erased, its identity made up and its home Wi-Fi the emulator's; with
     `ca_pem`, the stub's device, trusting that CA; its factory record naming
-    `model` where `user1` names none (with_stores). The rest of the flash is
+    `model` where `user1` names it or none (with_stores). The rest of the flash is
     the donor's: what its user2 slot holds, and which slot its boot
     parameter starts."""
     identity = identity or made_up()

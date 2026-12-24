@@ -98,6 +98,10 @@ What was found out about one device is kept with its files, in its
 - [Sonoff POW](../devices/sonoff-pow/research.md): its Sonoff firmware, an
   earlier one than the others', its flash, its pins and its meter, and what
   both did in the ESP8266 emulator.
+- [Sonoff Basic](../devices/sonoff-basic/research.md): which Basic eWeLink's
+  `BASIC` is, Itead's schematic, its Sonoff firmware, the S20's but for its
+  version, a public flash on 1.6.0, and its check in the ESP8266 emulator, on
+  3.8.1 and on another build's 3.4.1.
 
 The emulators most of it was found with are described in
 [emulator.md](emulator.md) and

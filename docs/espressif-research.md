@@ -1543,6 +1543,23 @@ is a Basic R2's whole flash on 3.7.6 of `FWSW-0185`
 3.5.1, waiting to be paired
 ([the S26R2's research](../devices/sonoff-s26r2/research.md#its-flash)).
 
+### The first Basic's firmware
+
+First stages of the first Sonoff Basic (product model `BASIC`) show its
+firmware calling itself `ITA-GZ1-GL`, the second name in the S20's build
+(`FWSW-01`), on 1.6.0, 3.4.0, 3.5.0 and 3.8.1. eWeLink offers it 3.8.1, not the
+S20's 3.8.2. FlashDumps publishes it, at the commit `public_dump.COMMIT` pins,
+as `eWeLink_ITA-GZ1-GL_(FWSW-01)_ESP8266_v3.8.1_user1.bin` and `..._user2.bin`
+(`ITA_USER1` and `ITA_USER2` in
+[`flash.py`](../tools/espressif/emulator/esp8266/flash.py)): byte for byte the
+two files offered (compared 24 December 2026). They are the S20's 3.8.2 but for
+12 bytes of each half: the version, the time it was built, four and a half
+minutes after it, and the image's checksum and CRC-32. So what is said here of
+the S20's 3.8.2 holds of it. On 1.6.0 it keeps
+[the earlier record](#sonoffs-earlier-record-esp8266), which this tool does not
+read. A device whose firmware calls itself `ITA-GZ1-GL` is not always a Basic
+([the Basic's research](../devices/sonoff-basic/research.md#which-basic-it-is)).
+
 ### The Dual R2's build
 
 Another build of 3.8.2, `FWSWES-0485`, serves a group of devices whose
