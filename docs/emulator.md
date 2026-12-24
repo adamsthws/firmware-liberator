@@ -540,7 +540,10 @@ passes. The outputs are
 judged by the chip's own pins, read a hundred times a second, each change with
 its time (`board.output_changes`): never both on, one on at all, each on only
 once the other has been off `MOTOR_STOPS`, and the last command's on at the end,
-as the firmware says. Last, an update takes ESPHome over as its motor moves
+as the firmware says. Tasmota is then restarted by software as its motor moves
+(`restart_problem`), by `Restart 1` and by `Restart 99`, which saves nothing
+first, as a crash: the output must go off and stay off, and the first leave the
+shutter where it was. Last, an update takes ESPHome over as its motor moves
 (`update_problem`, run beside the device inside the emulator): stalled after its
 handshake, where the output must be off at the travel's end while the
 connection is still held; begun, where it must be off at once; and stalled as
@@ -562,6 +565,22 @@ look is logged with its time in
 the owner's rule's in `N-tasmota-owner.log`. The `emulator-check` workflow
 runs each copy's check as a job of its own, beside the Dual R3's relay-mode
 check, whenever it checks the Dual R3 (`emulator_check.py list`).
+
+A restart of the device's own is a clean power-on in the emulator (`-no-reboot`,
+[why](../tools/espressif/emulator/README.md)), which turns every pin off by
+itself and hides what a real one leaves on. For those two the check makes the
+instance's `soft-resets` file, for which the board has QEMU carry on across
+one (`SOFT_RESETS` in [board.py](../tools/espressif/emulator/board.py)): as on a real
+ESP32, the processors alone are reset, the pins stay as they were driven, and
+the firmware reads a software reset as the reason, which the check asks
+Tasmota for (`RestartReason`). Tasmota restarted so into itself and its
+safeboot, and a move on to the installer and ESPHome; other firmware may crash
+as it starts, as it did before `-no-reboot`.
+
+```sh
+docker exec autoflash-emu-N touch /run/autoflash-emu/soft-resets
+docker exec autoflash-emu-N rm /run/autoflash-emu/soft-resets
+```
 
 Before that, the check read Tasmota's relays five times, a second apart,
 after each move, and took the last look. The close then ran back from where

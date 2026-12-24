@@ -496,6 +496,11 @@ class Booted:
         )
 
 
+# The commands that restart Tasmota, alone or in a Backlog, of those this tool
+# gives: a template restarts one that runs on its template already.
+RESTARTS = re.compile(r"(?:^(?:Backlog\s)?|;)\s*(?:Restart|Reset|Module|Template)\s+\S", re.IGNORECASE)
+
+
 class Device(Booted):
     def __init__(
         self,
@@ -504,6 +509,7 @@ class Device(Booted):
         password: str | None = None,
         timeout: float = 10.0,
         follow: Callable[[], str | None] | None = None,
+        before_restart: Callable[[Device], None] | None = None,
     ) -> None:
         self.host = host
         self.user = user
@@ -514,6 +520,9 @@ class Device(Booted):
         # as a restart can bring it back on another address - a router may
         # give a new firmware another, which nobody had reserved.
         self.follow = follow
+        # Called with this Device before a command that restarts it (RESTARTS):
+        # a motor it drives is stopped first (motor.before_restart).
+        self.before_restart = before_restart
 
     def _followed(self) -> bool:
         """Whether the device answered `follow` at another address, now `host`."""
@@ -669,6 +678,8 @@ class Device(Booted):
 
     def command(self, command: str, timeout: float | None = None) -> Any:
         """Run one Tasmota console command and return parsed JSON when possible."""
+        if self.before_restart and RESTARTS.search(command):
+            self.before_restart(self)
         body = self._get("/cm", {"cmnd": command}, timeout or self.timeout)
         try:
             return json.loads(body)

@@ -19,6 +19,7 @@ from tools.autoflash import (
     hostsys,
     join,
     kinds,
+    motor,
     noise,
     offers,
     output,
@@ -470,6 +471,7 @@ class Context:
             # Found again by its hardware address once a restart brings it
             # back on another, as the Beken route's waits do (join.wait_for).
             follow=self.finder.poll,
+            before_restart=lambda found: motor.before_restart(self, found),
         )
 
     @property

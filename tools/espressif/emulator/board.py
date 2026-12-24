@@ -507,6 +507,12 @@ class Qmp:
 # pulse shorter than that may be missed. Written afresh each time the device
 # starts.
 OUTPUTS = "outputs"
+# While this file is in the run folder QEMU carries on across a reset of the
+# chip's own, in place of ending for device-supervisor to start it again from
+# a clean power-on (-no-reboot): a restart by software then resets what it does
+# on an ESP32, its CPUs alone, says so as its reason, and leaves its pins as
+# they were driven.
+SOFT_RESETS = "soft-resets"
 
 
 def unread(conn: socket.socket) -> int:
@@ -541,6 +547,7 @@ class Board:
         self.motor: Motor | None = None
         self.route = Routing()
         self.qmp: Qmp | None = None
+        self.soft_resets = False       # as QEMU starts, with -no-reboot
         self.lock = threading.Lock()   # one QMP call at a time
         self.listeners = [self.listen(f"uart{n}.sock") for n in range(self.soc.uarts)]
         self.monitor = self.listen("board-qmp.sock")
@@ -585,6 +592,7 @@ class Board:
                     if time.monotonic() - routed >= self.ROUTING_POLL:
                         self.reroute()
                         self.motor = Motor.of(self.run, self.motor) if self.motor_relays() else None
+                        self.follow_resets()
                         routed = time.monotonic()
                 except (ValueError, RuntimeError, IndexError) as exc:
                     if repr(exc) not in said:   # once each, not every look
@@ -594,6 +602,15 @@ class Board:
         except OSError:
             self.qmp = None
             return   # QEMU has gone, and its monitor with it
+
+    def follow_resets(self) -> None:
+        """Whether QEMU carries on across the chip's own resets, as SOFT_RESETS
+        says now: set as the file comes or goes, and once as each QEMU starts."""
+        soft = (self.run / SOFT_RESETS).exists()
+        if soft != self.soft_resets:
+            with self.lock:
+                self.qmp.call({"execute": "set-action", "arguments": {"reboot": "reset" if soft else "shutdown"}})
+            self.soft_resets = soft
 
     def note_outputs(self, outputs: int) -> None:
         """The pins driven high as just read, a change kept in OUTPUTS."""

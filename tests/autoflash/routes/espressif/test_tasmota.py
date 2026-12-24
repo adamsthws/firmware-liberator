@@ -328,7 +328,7 @@ class ConfigureStepTests(unittest.TestCase):
         `clock` ([seconds]), a restarting command is answered SLOW late."""
         import json
         settled = {"Template": json.loads(kinds.SONOFF_S60.tasmota_template()),
-                   "Module": {"Module": {"0": "Sonoff-S60"}}, "SaveData": {"SaveData": "ON"},
+                   "Module": {"Module": {"0": "Sonoff-S60"}}, "Status": {"Status": {"SaveData": 1}},
                    "Hostname": {"Hostname": hostname}, "Module2": {"Module2": {"0": "Sonoff-S60"}}}
 
         def command(c, timeout=None):
@@ -408,7 +408,7 @@ class ConfigureStepTests(unittest.TestCase):
         from types import SimpleNamespace
         template = kinds.SONOFF_S60.tasmota_template()
         answers = {"Template": json.loads(template), "Module": {"Module": {"0": "Sonoff-S60"}},
-                   "SaveData": {"SaveData": "ON"}, "Module2": {"Module2": {"1": "ESP32C3"}}}
+                   "Status": {"Status": {"SaveData": 1}}, "Module2": {"Module2": {"1": "ESP32C3"}}}
         device = SimpleNamespace(command=lambda c, timeout=None: answers.get(c))
         self.assertFalse(tasmota.template_in_place(device, template))
         self.assertTrue(tasmota.template_in_place(device, template, fallback=False))
@@ -421,7 +421,7 @@ class ConfigureStepTests(unittest.TestCase):
         template = kinds.SONOFF_S60.tasmota_template()
         events = []
         answers = {"Template": json.loads(template), "Module": {"Module": {"0": "Sonoff-S60"}},
-                   "SaveData": {"SaveData": "ON"}, "Module2": {"Module2": {"0": "Sonoff-S60"}}}
+                   "Status": {"Status": {"SaveData": 1}}, "Module2": {"Module2": {"0": "Sonoff-S60"}}}
         clock = [500.0]
 
         def command(c, timeout=None):
@@ -471,7 +471,7 @@ class ConfigureStepTests(unittest.TestCase):
         template = kinds.SONOFF_S60.tasmota_template()
         hooked, sent, reset = [], [], []
         settled = {"Template": json.loads(template), "Module": {"Module": {"0": "Sonoff-S60"}},
-                   "SaveData": {"SaveData": "ON"}, "Hostname": {"Hostname": "tasmota-abcdef"},
+                   "Status": {"Status": {"SaveData": 1}}, "Hostname": {"Hostname": "tasmota-abcdef"},
                    "Module2": {"Module2": {"0": "Sonoff-S60"}}}
 
         def command(c, timeout=None):
@@ -510,7 +510,7 @@ class ConfigureStepTests(unittest.TestCase):
         from unittest import mock
         template = kinds.SONOFF_S60.tasmota_template()
         answers = {"Template": json.loads(template), "Module": {"Module": {"0": "Sonoff-S60"}},
-                   "SaveData": {"SaveData": "ON"}, "Hostname": {"Hostname": "tasmota-abcdef"},
+                   "Status": {"Status": {"SaveData": 1}}, "Hostname": {"Hostname": "tasmota-abcdef"},
                    "Module2": {"Module2": {"0": "Sonoff-S60"}}}
         sent = []
 

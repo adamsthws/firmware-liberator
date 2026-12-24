@@ -79,7 +79,9 @@ wall switches, nor at a start.
 - **Tasmota**: its shutter, on both relays (`SetOption80 1`, `ShutterRelay1 1`),
   one to open and one to close (`ShutterMode 1`), the two relays interlocked
   (`Interlock 1,2`, `Interlock 1`), so that one switched on turns the other off
-  first, and both off at power-on (`PowerOnState 0`). `TASMOTA_COMMANDS` in
+  first, both off at power-on (`PowerOnState 0`), and the motor stopped before
+  Tasmota restarts ([more](#tasmota-restarted-while-it-moves)).
+  `TASMOTA_COMMANDS` in
   [`tools/autoflash/motor.py`](../../tools/autoflash/motor.py) is the list, and
   says why its order matters. If you are choosing between the two: told by Home
   Assistant to turn round, then within half a second to stop or turn back,
@@ -105,7 +107,7 @@ wall switches, nor at a start.
   the outputs to reverse in the app; then output 2 opens, and that is carried
   across too: on Tasmota as its template's two relays swapped (relay 1, which
   its shutter opens with, on output 2), on ESPHome as its `Reverse direction`
-  setting, on. The interlock and both off at a start hold either way.
+  setting, on. The interlock and both off at power-on hold either way.
 - **The wall switches**: they work as you set them in the app
   (`motorSwMode`, [as seen in the emulator](../../docs/espressif-research.md#the-dual-r3s-work-mode)),
   and that is carried across: push-buttons, the default, acting as one is
@@ -125,7 +127,9 @@ wall switches, nor at a start.
   the switches as hold to run, without the rule, and says so at the end of the
   run. Empty one of them and run the tool again: it sets them as they were in
   Sonoff's app. Until then, let the motor stop before you press the other
-  switch.
+  switch, or restart or update Tasmota: nothing stops it as Tasmota restarts,
+  and once it has, `Stop` does nothing. `Backlog Power1 0; Power2 0` in
+  Tasmota's console then stops it.
   Held together under hold to run, Tasmota runs the motor the way of the
   switch closed last, and stops it as either is let go, where Sonoff's
   firmware stops it while both are held. The rule has the button on the
@@ -241,6 +245,53 @@ position and availability among it, has not been tried in Home Assistant: check
 that it shows as available, and opens, stops and closes your motor, before you
 rely on it.
 
+### Tasmota restarted while it moves
+
+A restart by software is no power cut: the ESP32 keeps its pins as they were
+driven through it, and `PowerOnState` is for power-on alone. Releases 3.1.0 to
+3.3.0 left the motor running through one with nothing to end it: Tasmota put
+the output on again as it started, its shutter taking itself for still, so
+`ShutterStop1` did nothing. An update kept it on throughout: the small firmware
+that takes it, Tasmota's safeboot, has no command to switch an output off, so
+only cutting the power does. Now:
+
+- **A restart Tasmota makes itself** - `Restart 1`, a setting that restarts it,
+  an update from its own page - stops the motor first, by a line in the tool's
+  rule (`ON System#Save`), and its position is kept. Seen for `Restart 1` and
+  for `Restart 3`, to the safeboot; its page's update saves its settings the
+  same way first, by its source. Tasmota restarts a second after that, and
+  still does as it is told meanwhile: a switch pressed in that second starts
+  the motor again. After `Restart 1` it ran 4 s in the emulator, until Tasmota
+  had started; through an update nothing would stop it. So touch no
+  switch, and send the motor nothing, from when you start an update until it
+  is done.
+- **A crash** gives it no time to: the output stays on until Tasmota starts
+  again, when another line (`ON System#Init`) switches both pins off, half a
+  second into its start. Its position is then where its last move ended, as
+  after a power cut while it moves: stop a motor with no limit switches
+  yourself the first time you run it to an end. A Tasmota that hangs ends no
+  travel until its watchdog restarts it, which its source has it do; one made
+  to hang in the emulator (`Restart -2`) was not restarted in four minutes.
+- **The tool** stops the motor, and sees it still, before it restarts Tasmota
+  to update it, to move the device on or for any other reason, whichever
+  release set it up. One it cannot stop is in the run's log.
+- **`SetOption0 0`**, which the tool sets with its rule, has Tasmota put no
+  output back on after a restart. Without the rule it is worse than nothing:
+  Tasmota says the output is off while it is on, and `Power1 0` does not switch
+  it off. So if you clear the tool's rule, or write over it, set `SetOption0 1`
+  with it, as you should if you make the device two relays again yourself.
+- **With a rule of your own in all three sets** there is no room for the
+  tool's, and it sets `SetOption0 1`, Tasmota's default: a restart as the motor
+  moves leaves it running, and `Stop` does nothing, but
+  `Backlog Power1 0; Power2 0` in Tasmota's console stops it. Stop the motor
+  before you restart or update Tasmota: during an update only cutting the power
+  does.
+
+Seen in the emulator on the output pins, its chip then restarted as a real one
+is, its pins kept ([how](../../docs/emulator.md#a-motor)); that a real ESP32
+keeps them is from ESP-IDF's source (`esp_restart_noos`), which resets the
+processors and not the pins.
+
 ### A motor on releases 3.1.0 to 3.3.0
 
 Both firmwares had faults in those releases, seen in the emulator by the
@@ -272,11 +323,14 @@ Home Assistant stops neither.
 
 **On Tasmota:** a wall switch pressed within half a second of the press that
 turned the motor round was lost, in most tries, and the motor ran the way of
-the press before until its travel time ended. As hold to run, a short press of
+the press before until its travel time ended. Restarted or updated while it
+moved, it ran on with nothing to end it
+([more](#tasmota-restarted-while-it-moves)). As hold to run, a short press of
 one switch just after the other was let go left the motor running with neither
 held. The button on the device turned a closing motor round instead of stopping
 it. To put it right, run the tool on the device again and keep Tasmota: it
-gives it the rule above in place of its earlier one, and changes nothing else.
+gives it the rule above in place of its earlier one and sets `SetOption0 0`,
+and changes nothing else.
 Moved to ESPHome instead, it needs nothing more.
 
 ## Checking it on your motor
@@ -312,7 +366,10 @@ whether everything carried across. Each says what you should see.
    before it turns round, and each channel's power, in Home Assistant or on
    the web page, should never show both drawing at once.
 6. **A power cut while it moves.** Start it moving, cut the device's power,
-   and switch it back on: the motor should stay still.
+   and switch it back on: the motor should stay still. On Tasmota, start it
+   moving again and type `Restart 1` in its console: it should stop at once,
+   and stay still (not with a rule of your own in all three sets:
+   [why](#tasmota-restarted-while-it-moves)).
 7. **The wall switches**, as you had them in Sonoff's app. As push-buttons:
    S1 opens and S2 closes as you let go, and either stops it while it runs.
    As hold to run: it moves while you hold S1 or S2 and stops as you let go.

@@ -125,11 +125,12 @@ def restarting(running: str) -> str:
     return f"    Restarting the device ({detect.NAMES.get(running, running)})..."
 
 
-def restart(host: str, password: str | None = None) -> bool:
+def restart(host: str, password: str | None = None,
+            before_restart: Callable[[Device], None] | None = None) -> bool:
     """The device at `host` restarted, answering again: whether it was. False
     at once where what answers there has no way to be restarted; errors.Locked
     at once where it has, but wants its web password, `password` not being it
-    - nothing restarts it without."""
+    - nothing restarts it without. `before_restart`: device.Device's."""
     running = detect.identify(host, password=password)
     if running in LOCKED:
         raise detect.refusal(running, host, password=password)
@@ -141,6 +142,7 @@ def restart(host: str, password: str | None = None) -> bool:
         device = Device(host, timeout=10)
         if password and device.wants_password() is True:
             device = Device(host, timeout=10, password=password)
+        device.before_restart = before_restart
         return restart_tasmota(device, running) is True
     if running in HELPER:
         return restart_by_boot(Installer(host, timeout=10), lambda: ask(host, running), restarting(running),

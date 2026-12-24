@@ -112,7 +112,9 @@ def _execute(ctx: Context, step: str) -> int:
         host = ctx.state.input("device_ip")
         try:
             restarted = times > GO_BACK_LIMIT and not captures.get(f"{back.step}.restarted") and host and \
-                run_unlocked(ctx, "the restart", lambda context: restart.restart(host, password=context.web_password))
+                run_unlocked(ctx, "the restart", lambda context: restart.restart(
+                    host, password=context.web_password,
+                    before_restart=lambda found: motor.before_restart(context, found)))
         except errors.Locked as locked:
             return failed(ctx, step, locked)   # unattended: how to give it, said
         if restarted:

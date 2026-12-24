@@ -12,6 +12,7 @@ from tests.autoflash.test_tasmota_rules import RELEASED, THEIRS, FakeRuleSets
 from tools.autoflash import kinds, motor, tasmota_rules
 from tools.autoflash.errors import Abort
 from tools.espressif import flashmap, inspect_stock_nvs
+from tools.espressif.emulator import board
 
 
 class FakeTasmota(FakeRuleSets):
@@ -21,13 +22,27 @@ class FakeTasmota(FakeRuleSets):
     def __init__(self, takes=True):
         super().__init__(takes)
         self.settings = {"SetOption80": "OFF", "Interlock": "OFF", "Groups": "", "ShutterRelay1": 0,
-                         "ShutterMode": 0, "PowerOnState": 3}
+                         "ShutterMode": 0, "PowerOnState": 3, "SetOption0": "ON"}
+        # What its shutter and relays do: which way it moves, and which are on.
+        self.direction, self.power = 0, {"POWER1": "OFF", "POWER2": "OFF"}
         self.travel = {"ShutterOpenDuration1": 10.0, "ShutterCloseDuration1": 10.0}
         self.template = json.loads(kinds.find("sonoff-dualr3").tasmota_template())
         # Its switches as a template starts them, toggling their relays; no rules (FakeRuleSets).
         self.switchmodes = {"SwitchMode1": 0, "SwitchMode2": 0}
 
     def answer(self, name, value):
+        if name == "Status":
+            return {"StatusSNS": {"Shutter1": {"Position": 40, "Direction": self.direction, "Target": 100}}
+                    if self.settings["SetOption80"] == "ON" else {}}
+        if name == "Power0":
+            return dict(self.power)
+        if name in ("Power1", "Power2"):
+            self.power[name.upper()] = "ON" if value == "1" else "OFF"
+            return {name.upper(): self.power[name.upper()]}
+        if name == "ShutterStop1":
+            if self.direction and self.takes:
+                self.direction, self.power = 0, {"POWER1": "OFF", "POWER2": "OFF"}
+            return {"ShutterStop": "Done"}
         if name in self.switchmodes:
             if value and self.takes:
                 self.switchmodes[name] = int(value)
@@ -47,7 +62,7 @@ class FakeTasmota(FakeRuleSets):
                 self.settings["Groups"] = value
             elif name == "Interlock":
                 self.settings["Interlock"] = "ON" if value == "1" else "OFF"
-            elif name == "SetOption80":
+            elif name in ("SetOption80", "SetOption0"):
                 self.settings[name] = "ON" if value == "1" else "OFF"
             elif name == "ShutterRelay1" and self.settings["SetOption80"] != "ON":
                 pass
@@ -100,9 +115,19 @@ class RuleTextTests(unittest.TestCase):
         # run at once, was undone by the command before it.
         for mode, (_, rule) in motor.TASMOTA_SWITCHES.items():
             with self.subTest(mode):
-                clauses = rule.removesuffix(" ENDON").split(" ENDON ")
+                self.assertTrue(rule.endswith(motor.RESTARTS))
+                clauses = rule.removesuffix(motor.RESTARTS).removesuffix(" ENDON").split(" ENDON ")
                 self.assertTrue(all(" DO Backlog " in clause for clause in clauses), clauses)
                 self.assertEqual({clause.split("#")[0] for clause in clauses}, {"ON Switch1", "ON Switch2", "ON Button1"})
+
+    def test_every_rule_stops_the_motor_as_tasmota_restarts(self):
+        # At once, before its settings are saved: Backlog would run nothing more.
+        self.assertIn("ON System#Save DO ShutterStop1 ENDON", motor.RESTARTS)
+        # The pins driven low as it starts are the relays', whichever is relay 1.
+        self.assertEqual(motor.OUTPUT_PINS, tuple(sorted(board.relay_pins(kinds.find("sonoff-dualr3")).values())))
+        self.assertIn(f"for p:[{','.join(map(str, motor.OUTPUT_PINS))}]", motor.RESTARTS)
+        for _, rule in motor.TASMOTA_SWITCHES.values():
+            self.assertLess(len(rule), 512)   # the most a rule set holds, uncompressed
 
     def test_an_earlier_releases_text_is_the_motors_and_stale(self):
         with rule_changed():
@@ -331,7 +356,8 @@ class SetUpTasmotaTests(unittest.TestCase):
         self.assertEqual(result, {"motor": "set up"})
         self.assertTrue(motor.tasmota_in_force(device))
         self.assertEqual(device.settings, {"SetOption80": "ON", "Interlock": "ON", "Groups": "1,2",
-                                           "ShutterRelay1": 1, "ShutterMode": 1, "PowerOnState": 0})
+                                           "ShutterRelay1": 1, "ShutterMode": 1, "PowerOnState": 0,
+                                           "SetOption0": "OFF"})
         # Not timed: the short default each way, the person told to time theirs.
         self.assertEqual(device.travel, {"ShutterOpenDuration1": motor.DEFAULT_TRAVEL,
                                          "ShutterCloseDuration1": motor.DEFAULT_TRAVEL})
@@ -431,8 +457,11 @@ class SetUpTasmotaTests(unittest.TestCase):
         self.assertEqual(device.travel, {"ShutterOpenDuration1": 8.0, "ShutterCloseDuration1": 8.0})
         self.assertEqual(motor.tasmota_switches(device), motor.HOLD_TO_RUN)
         self.assertEqual(said[0], "Motor mode carried across: Switches are hold to run, not push-buttons.")
-        self.assertIn("empty one, then run this tool again", " ".join(said[1:3]))
-        self.assertEqual(said[3:], ["Its travel times carried across: 8 s to open, 8 s to close."])
+        self.assertIn("empty one, then run this tool again", " ".join(said[1:4]))
+        # Without the rule, SetOption0 0 would leave an output on that Power1 0 does not end.
+        self.assertEqual(device.settings["SetOption0"], "ON")
+        self.assertIn("Backlog Power1 0; Power2 0", said[3])
+        self.assertEqual(said[4:], ["Its travel times carried across: 8 s to open, 8 s to close."])
         # Run again as it is, nothing more to do; hold to run in Sonoff's app, told the same.
         with mock.patch.object(motor.output, "log_only"):
             self.assertEqual(self.set_up(device, setup={"switches": motor.HOLD_TO_RUN, "open": 8.0, "close": 8.0}),
@@ -454,6 +483,45 @@ class SetUpTasmotaTests(unittest.TestCase):
                 run = ctx(device=device)
                 motor.note_running(run, "tasmota")
                 self.assertEqual(motor.motor_setup(run).switches, mode)
+
+    def test_setoption0_is_off_only_with_the_tools_rule_at_every_command(self):
+        # Seen in the emulator: off without it, an output a restart left on was
+        # said to be off, and Power1 0 did not end it.
+        filled = {name: f"{THEIRS} ON Power{n}#State DO Var{n} 1 ENDON"
+                  for n, name in enumerate(tasmota_rules.RULE_SETS, 1)}
+        device = self.with_rules(**filled)
+        answer, unsafe = device.command, []
+
+        def command(text, timeout=None):
+            found = answer(text, timeout)
+            if device.settings["SetOption0"] == "OFF" and not motor.tasmota_held(device.rules):
+                unsafe.append(text)
+            return found
+        device.command = command
+        # None free; then one emptied; then the rule there given another mode, and switched off.
+        for change, mode, state in (("SetOption0 1", motor.PUSH_BUTTONS, "ON"), ('Rule2 "', motor.PUSH_BUTTONS, "OFF"),
+                                    ("SetOption0", motor.ONE_BUTTON, "OFF"),
+                                    ("Backlog SetOption0 1; Rule2 0", motor.HOLD_TO_RUN, "OFF")):
+            with self.subTest(change=change):
+                device.command(change)
+                self.assertEqual(self.set_up(device, setup={"switches": mode})[0], {"motor": "set up"})
+                self.assertEqual(device.settings["SetOption0"], state)
+                self.assertTrue(motor.tasmota_in_force(device))
+                self.assertEqual(motor.tasmota_held(device.rules), state == "OFF")
+        self.assertEqual(unsafe, [])
+
+    def test_the_tools_rule_written_over_has_setoption0_put_back(self):
+        # In a device's third set, the others the owner's; or its rule switched off.
+        for change, state in ((f"Rule3 {THEIRS}", "ON"), ("Rule3 0", "OFF"), ("Rule3 5", "OFF"), ('Rule3 "', "OFF")):
+            with self.subTest(change):
+                device = self.with_rules(Rule1=THEIRS, Rule2=THEIRS)
+                self.set_up(device, backup={"motorSwMode": motor.HOLD_TO_RUN})
+                self.assertTrue(motor.tasmota_in_force(device))
+                device.command(change)
+                self.assertFalse(motor.tasmota_in_force(device))
+                self.assertEqual(self.set_up(device, setup={"switches": motor.HOLD_TO_RUN})[0], {"motor": "set up"})
+                self.assertTrue(motor.tasmota_in_force(device))
+                self.assertEqual(device.settings["SetOption0"], state)
 
     def test_the_person_is_told_in_a_line_how_the_switches_were_carried(self):
         for mode, line in ((motor.PUSH_BUTTONS, "push-buttons"), (motor.HOLD_TO_RUN, "hold to run"),
@@ -530,7 +598,7 @@ class SetUpTasmotaTests(unittest.TestCase):
     def test_one_set_up_already_is_left_as_it_is(self):
         device = FakeTasmota()
         device.command("Backlog " + "; ".join([*motor.TASMOTA_COMMANDS,
-                                               *switch_commands(motor.PUSH_BUTTONS)]))
+                                               *switch_commands(motor.PUSH_BUTTONS), "SetOption0 0"]))
         device.command("ShutterRelay1")
         device.sent.clear()
         result, said = self.set_up(device)
@@ -548,12 +616,105 @@ class SetUpTasmotaTests(unittest.TestCase):
         self.assertEqual(self.set_up(device, mode=1)[0], {})
         self.assertEqual(device.sent, [])
 
-    def test_the_power_on_state_alone_missing_is_not_in_force(self):
+    def test_a_setting_for_a_start_alone_missing_is_not_in_force(self):
+        for command in ("PowerOnState 3", "SetOption0 1"):
+            with self.subTest(command):
+                device = FakeTasmota()
+                device.command("Backlog " + "; ".join([*motor.TASMOTA_COMMANDS, *switch_commands(motor.PUSH_BUTTONS),
+                                                       "SetOption0 0"]))
+                self.assertTrue(motor.tasmota_in_force(device))
+                device.command(command)
+                self.assertFalse(motor.tasmota_in_force(device))
+                self.assertTrue(motor.tasmota_motor(device))
+
+
+class BeforeRestartTests(unittest.TestCase):
+    """The motor stopped before this tool restarts its Tasmota, whatever that
+    Tasmota is set to."""
+
+    def moving(self, *commands, direction=1):
         device = FakeTasmota()
-        device.command("Backlog " + "; ".join(motor.TASMOTA_COMMANDS))
-        device.command("PowerOnState 3")
-        self.assertFalse(motor.tasmota_in_force(device))
-        self.assertTrue(motor.tasmota_motor(device))
+        device.command("Backlog " + "; ".join(commands or motor.TASMOTA_COMMANDS))
+        device.direction, device.power = direction, {"POWER1": "ON", "POWER2": "OFF"}
+        device.sent.clear()
+        return device
+
+    def stop(self, device, drives=True, kind="sonoff-dualr3"):
+        run = ctx(kind=kind, device=device, running="tasmota" if drives else None)
+        clock = [0.0]
+        with mock.patch.object(motor, "backup_settings", return_value=None), \
+                mock.patch.object(motor.output, "log_only") as log, \
+                mock.patch.object(motor.time, "monotonic", side_effect=lambda: clock[0]), \
+                mock.patch.object(motor.time, "sleep", side_effect=lambda s: clock.__setitem__(0, clock[0] + s)):
+            motor.before_restart(run, device)
+        return " ".join(call.args[0] for call in log.call_args_list)
+
+    def test_a_moving_shutter_is_stopped_and_seen_still_twice(self):
+        # As 3.3.0 set it up: SetOption0 and the rule not as they are now.
+        device = self.moving()
+        self.assertIn("was stopped before Tasmota restarts", self.stop(device))
+        self.assertEqual(device.sent.count("ShutterStop1"), 1)
+        self.assertEqual(device.sent.count("Status 10"), 3)
+        self.assertEqual(device.power, {"POWER1": "OFF", "POWER2": "OFF"})
+
+    def test_a_motor_turning_round_with_both_off_is_caught_as_it_starts(self):
+        device = self.moving(direction=0)
+        device.power["POWER1"] = "OFF"
+        answer, looks = device.answer, []
+
+        def turning(name, value):
+            if name == "Status":
+                looks.append(1)
+                if len(looks) == 2:
+                    device.direction, device.power["POWER2"] = -1, "ON"
+            return answer(name, value)
+        device.answer = turning
+        self.assertIn("was stopped", self.stop(device))
+        self.assertIn("ShutterStop1", device.sent)
+
+    def test_an_output_a_restart_left_on_is_switched_off_as_a_relay(self):
+        device = self.moving(direction=0)
+        self.assertIn("was stopped", self.stop(device))
+        self.assertEqual(device.power["POWER1"], "OFF")
+
+    def test_relays_interlocked_by_hand_with_no_shutter_are_switched_off(self):
+        device = self.moving("PowerOnState 0")
+        self.assertIn("was stopped", self.stop(device))
+        self.assertEqual([text for text in device.sent if text.endswith(" 0")], ["Power1 0", "Power2 0"])
+
+    def test_its_safeboot_which_has_no_command_for_it_is_not_waited_for(self):
+        device = self.moving()
+        device.command = mock.Mock(return_value={"Command": "Unknown"})
+        self.assertIn("was not seen to stop", self.stop(device))
+        self.assertEqual(device.command.call_count, 2)
+
+    def test_one_that_does_not_stop_or_answer_is_logged_and_no_reason_not_to_restart(self):
+        device = self.moving()
+        device.takes = False
+        self.assertIn("was not seen to stop", self.stop(device))
+        device.command = mock.Mock(side_effect=OSError("timed out"))
+        self.assertIn("could not be stopped (timed out)", self.stop(device))
+        device.command = mock.Mock(return_value="not JSON")
+        self.assertIn("could not be stopped", self.stop(device))
+
+    def test_two_relays_and_any_other_device_are_left_as_they_are(self):
+        for given in ({"drives": False}, {"kind": "sonoff-s60"}):
+            device = self.moving()
+            self.assertEqual(self.stop(device, **given), "")
+            self.assertEqual(device.sent, [])
+
+    def test_every_command_of_the_tools_that_restarts_tasmota_is_held_for_it(self):
+        from tools.autoflash import device as device_module
+        for command, restarts in (("Restart 1", True), ("Restart 3", True), ("Reset 4", True), ("Template {}", True),
+                                  ("Backlog Hostname a; Module2 0; Module 0", True), ("Module", False),
+                                  ("Template", False), ("Module2 0", False), ("Backlog Power1 0; Rule1 1", False),
+                                  ("ShutterStop1", False)):
+            with self.subTest(command):
+                held = []
+                found = device_module.Device("192.0.2.50", before_restart=held.append)
+                with mock.patch.object(found, "_get", side_effect=lambda *_: held.append("sent") or "{}"):
+                    found.command(command)
+                self.assertEqual(held, [found, "sent"] if restarts else ["sent"])
 
 
 class SonoffSetupTests(unittest.TestCase):

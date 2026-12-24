@@ -204,6 +204,50 @@ motor calibrated at 8 s with its outputs reversed, as the firmware keeps one,
 its wall switches hold to run (`motorSwMode` 3) and swapped
 (`motorKeyReverse` true); a fourth (`--motor one-button`) `motorSwMode` 1.
 
+#### Tasmota restarted while its motor runs
+
+Read in Tasmota 16.0.0's source and ESP-IDF 5.5's, and seen in the emulator on
+the output pins, the chip reset as a real one's software resets it
+([how](emulator.md#a-motor)), opening for 4 s before `Restart 1`:
+
+- **The pins outlive the restart.** `esp_restart_noos` (ESP-IDF's
+  `port/soc/esp32/system_internal.c`), which a crash ends in too, resets the
+  ESP32's processors, its radios, timers, SPI and UARTs, not its GPIO. That a
+  real one keeps them is from this source alone.
+- **`SetOption0 1`**, Tasmota's default, saves each relay's state as it
+  restarts (`SettingsSaveAll`) and puts it back (`SetPowerOnState`, which goes
+  by `PowerOnState` after a power-on alone). The output stayed on, `POWER1` ON,
+  the shutter's `Direction` 0 and its position the one before the move;
+  `ShutterStop1` did nothing, as it stops only a shutter that moves, and only
+  `Power1 0` ended it. Restarted into its safeboot (`Restart 3`, as an update
+  does), the output stayed on there too, and nothing could end it: the
+  safeboot, built as Tasmota's minimal firmware is, has no `Power` command,
+  nor any but the few an update needs.
+- **`SetOption0 0` alone** has Tasmota take every relay for off and write no
+  pin: the output stayed on with `POWER1` OFF, and neither `ShutterStop1` nor
+  `Power1 0` ended it, as the shutter has Tasmota skip a switch that changes
+  nothing (`skip_relay_change`).
+- **A rule on `System#Save`**, which runs as the settings are saved, stopped
+  the shutter before the restart, and its position was saved. With
+  `SetOption0 1` the output then came on again as Tasmota started, 3 s on: the
+  relays' states are saved before the rule runs. With `SetOption0 0` it stayed
+  off, into the safeboot too. A command the rule gives through `Backlog` would
+  come too late. The same event runs at `SaveData`, given or asked, whose
+  answer is then the rule's command's: the tool reads `SaveData` from `Status`.
+- **The second after `System#Save`**: Tasmota saves with `restart_flag` at 2 and
+  restarts a second later (`Every250mSeconds` in `support_tasmota.ino`), doing
+  what it is told meanwhile. Told to open 0.1 s after the output went off, it
+  switched it on again half a second later, and `Restart 1`'s `System#Init`
+  line ended it 3.6 s after that. After `Restart 3` nothing would, by its
+  source. No simple line in a rule closes this: `ShutterLock1` would, but
+  `System#Save` runs at `SaveData` as well, and the shutter would then stay
+  locked until the next restart.
+- **After `Restart 99`**, which saves nothing, `gpio.digital_write` in a rule on
+  `System#Init` switched the pins off 0.6 s into Tasmota's start.
+- **What else `SetOption0` does**: nothing but save and restore the relays'
+  states. The shutter keeps its position in a file of its own, written as it
+  stops, not as it moves. `PowerOnState 0` needs no state saved.
+
 ### Moving a device from ESPHome or Tasmota
 
 From release 4.0.0 a device the tool converted - or any device on ESPHome on

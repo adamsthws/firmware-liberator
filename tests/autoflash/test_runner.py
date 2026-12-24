@@ -925,7 +925,7 @@ class GoBackRestartTests(unittest.TestCase):
         self.ctx.web_password = "made-up-pw-1"
         with mock.patch.object(runner.restart, "restart", return_value=True) as restarted:
             self.execute()
-        restarted.assert_called_once_with("192.0.2.77", password="made-up-pw-1")
+        restarted.assert_called_once_with("192.0.2.77", password="made-up-pw-1", before_restart=mock.ANY)
 
     def test_a_device_wanting_its_password_to_restart_is_asked_for_it(self):
         # Attended: asked once, then restarted with it; unattended: the step
@@ -950,7 +950,7 @@ class GoBackRestartTests(unittest.TestCase):
         self.state.mark("C3", DONE)
         with mock.patch.object(runner.restart, "restart", return_value=True) as restarted:
             code, ended, told = self.execute()
-        restarted.assert_called_once_with("192.0.2.77", password=None)
+        restarted.assert_called_once_with("192.0.2.77", password=None, before_restart=mock.ANY)
         self.assertEqual((code, self.ctx.go_back), (0, "C3"))
         self.assertEqual((self.state.status("C3"), self.state.status("D5")), ("pending", "pending"))
         self.assertEqual(self.state.data["captures"]["C3.sent_again"], 0)

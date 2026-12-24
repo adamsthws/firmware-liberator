@@ -9,10 +9,11 @@ esphome.yaml give it, a device wired to a motor could have both on at once -
 from Home Assistant, its button, its wall switches or a relay's power-on
 state - which can burn the motor out. So a device the tool finds in motor
 mode ends as a cover: on Tasmota, its shutter on both relays, interlocked,
-both off at every start (set_up_tasmota); on ESPHome, the build made for it,
-devices/sonoff-dualr3/esphome-motor.yaml, whose outputs are interlocked in
-the build itself (routes/espressif/images.image_for). A device in relay mode
-is converted as before.
+both off at power-on, and stopped as it restarts (set_up_tasmota); on
+ESPHome, the build made for it, devices/sonoff-dualr3/esphome-motor.yaml,
+whose outputs are interlocked in the build itself
+(routes/espressif/images.image_for). A device in relay mode is converted as
+before.
 
 The mode is found where the device keeps it, whatever the route:
 
@@ -121,6 +122,24 @@ TASMOTA_TRAVEL = f"{TASMOTA_OPEN} and {TASMOTA_CLOSE}"
 # first is done. The device's button is in the rule for the same reason, and to
 # stop a motor that closes, which it turned round, by relay 1.
 #
+# RESTARTS ends the motor's run as Tasmota restarts. PowerOnState is for
+# power-on alone: after a restart by software Tasmota puts each relay back as it
+# was (SetOption0 1, its default), an output on with it, and its shutter, still
+# as it starts, never ends it; nor has its safeboot a command to. SetOption0 0
+# alone is worse: Tasmota takes both for off and drives neither, and an ESP32's
+# pins stay as they were driven through such a restart, so the output stays on
+# with Tasmota saying it is off, and nothing it is told turns it off (all seen
+# in the emulator, on the pins); with SetOption0 1, Power1 0 does. So a Tasmota
+# has SetOption0 0 only with the tool's rule in force, given after it, and
+# SetOption0 1 where no rule set is free for one (set_up_tasmota). With the
+# rule, the shutter is stopped as Tasmota saves its settings before a restart,
+# its position saved with them - at once, not through Backlog, which runs
+# nothing more by then - and SetOption0 0 keeps the state
+# saved, which is the one from before the stop, from being put back. Where
+# nothing is saved first, as in a crash, the two pins (OUTPUT_PINS) are driven
+# low as Tasmota starts, by themselves: its own commands leave a relay it takes
+# for off as it is.
+#
 # Hold to run works without a rule too, a relay on while its switch is held,
 # but for those presses: it is what a device with no rule set free is given.
 # Both switches held, it runs the motor the way of the one closed last, where
@@ -133,17 +152,20 @@ TASMOTA_TRAVEL = f"{TASMOTA_OPEN} and {TASMOTA_CLOSE}"
 # (tasmota_rules.RULE_TEXTS says why).
 RULE_FEATURE = "motor"
 BUTTON = " ON Button1#State=2 DO Backlog ShutterStopToggleDir1 ENDON"
+OUTPUT_PINS = (14, 27)   # the Dual R3's relays, whichever is relay 1
+RESTARTS = (" ON System#Save DO ShutterStop1 ENDON "
+            "ON System#Init DO Br import gpio for p:[14,27] gpio.pin_mode(p,3) gpio.digital_write(p,0) end ENDON")
 tasmota_rules.register(RULE_FEATURE, {
     PUSH_BUTTONS: ("ON Switch1#State=2 DO ShutterStopOpen1 ENDON ON Switch2#State=2 DO ShutterStopClose1 ENDON",
                    "ON Switch1#State=2 DO Backlog ShutterStopOpen1 ENDON "
-                   "ON Switch2#State=2 DO Backlog ShutterStopClose1 ENDON" + BUTTON),
+                   "ON Switch2#State=2 DO Backlog ShutterStopClose1 ENDON" + BUTTON + RESTARTS),
     ONE_BUTTON: ("ON Switch1#State=2 DO ShutterStopToggleDir1 ENDON "
                  "ON Switch2#State=2 DO ShutterStopToggleDir1 ENDON",
                  "ON Switch1#State=2 DO Backlog ShutterStopToggleDir1 ENDON "
-                 "ON Switch2#State=2 DO Backlog ShutterStopToggleDir1 ENDON" + BUTTON),
+                 "ON Switch2#State=2 DO Backlog ShutterStopToggleDir1 ENDON" + BUTTON + RESTARTS),
     HOLD_TO_RUN: ("ON Switch1#State=1 DO Backlog ShutterOpen1 ENDON ON Switch1#State=0 DO Backlog ShutterStop1 ENDON "
                   "ON Switch2#State=1 DO Backlog ShutterClose1 ENDON "
-                  "ON Switch2#State=0 DO Backlog ShutterStop1 ENDON" + BUTTON,),
+                  "ON Switch2#State=0 DO Backlog ShutterStop1 ENDON" + BUTTON + RESTARTS,),
 })
 TASMOTA_SWITCHES = {
     PUSH_BUTTONS: (4, tasmota_rules.written(RULE_FEATURE, PUSH_BUTTONS)),
@@ -168,6 +190,10 @@ TASMOTA_SWITCH2 = TASMOTA_SWITCH1 + 1
 # settings. With three emulators at once, a rule's setup took 12 s, and
 # another ran out at 10 s.
 TASMOTA_TAKES = 30.0
+# Before Tasmota restarts for this tool (stop_tasmota): how long its motor is
+# given to be seen still, and how far apart the two looks that see it so are,
+# longer than its shutter waits, both outputs off, to turn round.
+STOPS_WITHIN, STILL_FOR = 15.0, 0.7
 
 
 @dataclass(frozen=True)
@@ -331,12 +357,19 @@ def tasmota_switches(device: Any) -> int | None:
     return found if found and modes == {TASMOTA_SWITCHES[found][0]} else None
 
 
+def tasmota_held(rules: dict[str, dict[str, Any] | None]) -> bool:
+    """Whether a Tasmota's rule sets (tasmota_rules.read) hold the motor's
+    rule as it is written now, on and run each time, not once."""
+    owned = [rules[name] for name in tasmota_rules.owned(RULE_FEATURE, rules)]
+    return bool(owned) and all(not tasmota_rules.stale(rule) and str(rule.get("State")).upper() == "ON"
+                               and str(rule.get("Once")).upper() != "ON" for rule in owned)
+
+
 def tasmota_ruled(rules: dict[str, dict[str, Any] | None]) -> bool:
-    """Whether one of a Tasmota's rule sets (tasmota_rules.read) holds the
-    motor's rule as it is written now, or none can: each holds another."""
-    owned = tasmota_rules.owned(RULE_FEATURE, rules)
-    return not any(tasmota_rules.stale(rules[name]) for name in owned) if owned \
-        else not any(tasmota_rules.free(rule) for rule in rules.values())
+    """Whether a Tasmota's rule sets hold the motor's rule (tasmota_held), or
+    none can: each holds another."""
+    return tasmota_held(rules) or not (tasmota_rules.owned(RULE_FEATURE, rules)
+                                       or any(tasmota_rules.free(rule) for rule in rules.values()))
 
 
 def tasmota_switch_commands(mode: int, rules: dict[str, dict[str, Any] | None]) -> list[str] | None:
@@ -370,15 +403,59 @@ def tasmota_setup(device: Any, kind: kinds.Kind) -> Setup:
 
 
 def tasmota_in_force(device: Any) -> bool:
-    """Whether a Tasmota has every setting TASMOTA_COMMANDS gives."""
+    """Whether a Tasmota has every setting TASMOTA_COMMANDS gives, and
+    SetOption0 off with the motor's rule held, on without (RESTARTS)."""
     try:
         found = {name: device.command(name)
-                 for name in ("SetOption80", "Interlock", "ShutterRelay1", "ShutterMode", "PowerOnState")}
+                 for name in ("SetOption80", "Interlock", "ShutterRelay1", "ShutterMode", "PowerOnState",
+                              "SetOption0")}
     except (DeviceError, OSError):
         return False
     value = lambda name: found[name].get(name) if isinstance(found[name], dict) else None   # noqa: E731
     return (str(value("SetOption80")).upper() == "ON" and interlocked(found["Interlock"])
-            and value("ShutterRelay1") == 1 and value("ShutterMode") == 1 and value("PowerOnState") == 0)
+            and value("ShutterRelay1") == 1 and value("ShutterMode") == 1 and value("PowerOnState") == 0
+            and str(value("SetOption0")).upper() == ("OFF" if tasmota_held(tasmota_rules.read(device)) else "ON"))
+
+
+def stop_tasmota(device: Any) -> bool:
+    """The motor a Tasmota drives stopped: whether it was seen still, its
+    shutter not moving and neither output on, at two looks STILL_FOR apart. An
+    output on with the shutter still, as a restart leaves one (RESTARTS), or
+    with no shutter, is switched off as a relay. Its safeboot has no command
+    for either."""
+    began, still = time.monotonic(), 0
+    while time.monotonic() - began < STOPS_WITHIN:
+        shutter = ((device.command("Status 10") or {}).get("StatusSNS") or {}).get("Shutter1") or {}
+        power = device.command("Power0")
+        if "POWER1" not in power:
+            return False
+        still += 1
+        if shutter.get("Direction"):
+            device.command("ShutterStop1")
+            still = 0
+        elif "ON" in (power["POWER1"], power.get("POWER2")):
+            device.command("Power1 0")
+            device.command("Power2 0")
+            still = 0
+        if still == 2:
+            return True
+        time.sleep(STILL_FOR)
+    return False
+
+
+def before_restart(ctx: Context, device: Any) -> None:
+    """The motor stopped just before this tool restarts the Tasmota on
+    `device` (device.Device.before_restart), whether or not it has the rule
+    that does so by itself: one an earlier release set up has not. Never a
+    reason not to restart it."""
+    kind = kinds.recorded(ctx.state)
+    if not (kind and kind.motor_mode and drives(ctx)):
+        return
+    try:
+        said = "was stopped" if stop_tasmota(device) else "was not seen to stop"
+    except (DeviceError, OSError, AttributeError) as exc:
+        said = f"could not be stopped ({exc})"
+    output.log_only(f"    The motor {said} before Tasmota restarts.")
 
 
 def esphome_motor(host: str | None) -> bool | None:
@@ -498,7 +575,8 @@ def note_set_up(ctx: Context, travel_names: str, setup: Setup, rule_wanted: bool
         lines = [f"Motor mode carried across: Switches are {names[HOLD_TO_RUN]}"
                  + (f", not {names[setup.switches]}" if setup.switches != HOLD_TO_RUN else "") + ".",
                  "Each of Tasmota's rule sets holds a rule of yours: empty one, then run this tool again. Until then",
-                 "let the motor stop before you press the other switch, or it may run on by itself."]
+                 "let the motor stop before you press the other switch or restart Tasmota, or it may run on.",
+                 "After a restart, type Backlog Power1 0; Power2 0 in Tasmota's console to stop it."]
     lines.append(f"Its travel times carried across: {setup.open:g} s to open, {setup.close:g} s to close."
                  if timed(ctx) else
                  f"Time the motor's travel and set {travel_names}: {DEFAULT_TRAVEL:g} s until you do.")
@@ -531,7 +609,9 @@ def set_up_tasmota(ctx: Context) -> dict[str, Any]:
     TASMOTA_COMMANDS, its travel times and its wall switches' mode, each seen
     taken - hold to run with no rule where no rule set is free
     of the person's (tasmota_switch_commands), the person told; nothing for
-    one in relay mode. One that has every setting already,
+    one in relay mode. SetOption0 is off only once the rule is there, and on
+    before it and without it, so that a run cut off part way never leaves it
+    off alone (RESTARTS). One that has every setting already,
     its wall switches' among them in the rule written now, is left as it is,
     the person's travel times with it."""
     if not drives(ctx):
@@ -545,7 +625,7 @@ def set_up_tasmota(ctx: Context) -> dict[str, Any]:
     if tasmota_in_force(device) and tasmota_switches(device) == setup.switches \
             and tasmota_ruled(tasmota_rules.read(device)) \
             and tasmota_wiring(device, kind) in (None, wiring):
-        output.say("    Tasmota drives the motor already: its outputs interlocked, both off at every start.")
+        output.say("    Tasmota drives the motor already: its outputs interlocked, both off at power-on.")
         return {"motor": "in place"}
     if tasmota_wiring(device, kind) not in (None, wiring):
         from tools.autoflash.routes.espressif import tasmota   # which imports this
@@ -561,8 +641,9 @@ def set_up_tasmota(ctx: Context) -> dict[str, Any]:
     rule_wanted = commands is None
     if commands is None:
         switches, commands = HOLD_TO_RUN, switch_modes(HOLD_TO_RUN)
-    device.command("Backlog " + "; ".join([*TASMOTA_COMMANDS, f"{TASMOTA_OPEN} {setup.open:g}",
-                                           f"{TASMOTA_CLOSE} {setup.close:g}", *commands]), timeout=30.0)
+    device.command("Backlog " + "; ".join([*([] if tasmota_held(rules) else ["SetOption0 1"]), *TASMOTA_COMMANDS,
+                                           f"{TASMOTA_OPEN} {setup.open:g}", f"{TASMOTA_CLOSE} {setup.close:g}",
+                                           *commands, *([] if rule_wanted else ["SetOption0 0"])]), timeout=30.0)
     started = time.monotonic()
     while not (tasmota_in_force(device) and tasmota_travel(device) == (setup.open, setup.close)
                and tasmota_switches(device) == switches and tasmota_ruled(tasmota_rules.read(device))):

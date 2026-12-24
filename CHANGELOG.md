@@ -39,6 +39,11 @@ check.
     turn begins, `Stop` among them, and runs on to the end of its travel: wait
     until it has turned, then stop it, or choose ESPHome
     ([more](devices/sonoff-dualr3/README.md#turned-round-twice-in-half-a-second)).
+  - **On Tasmota, restarted or updated while it moved**, the motor ran on with
+    nothing to end it, this tool's own update and moves to other firmware among
+    them. Now Tasmota stops it before it restarts, and a crash's ends once it
+    has started again, but not where all three of its rule sets hold rules of
+    your own; and the tool stops it first whichever release set it up.
   - **What to do:** with the motor standing still, and left so until the run is
     done, run the tool on the device again and choose the firmware it has. It
     offers ESPHome's update, or gives Tasmota its new rule, and keeps your

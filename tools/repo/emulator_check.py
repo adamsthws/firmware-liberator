@@ -350,6 +350,10 @@ MOTOR_STOPS, SEEN_LATE = 0.5, 0.05
 # presses must each be HELD long enough to be seen under load, which three in
 # half a second are not.
 LONG_STOP = 3.0
+# How long Tasmota's motor has run as it is restarted, in the check's travel a
+# tenth of it, how long the restart is given before it is asked anything (s),
+# and how far from where it was the shutter may then say it is (of 100).
+RUN_BEFORE_RESTART, RESTART_TAKES, KEPT_WITHIN = 6.0, 12.0, 3
 # The travel an update is begun in, and how long its connection is then held
 # (s): past the travel's end.
 HELD_TRAVEL, UPDATE_HELD = 5.0, 8.0
@@ -492,8 +496,9 @@ def motor_problem(instance: int, saved: str, firmware: str, stub: tuple[str, ...
     both off; and its wall switches and button on `pins` move it and stop it
     (MotorDevice.inputs_problem); and it is turned round faster than it can
     stop, on ESPHome over the network (MotorDevice.turns_problem), on Tasmota
-    by its wall switches (MotorDevice.presses_problem); and an ESPHome's
-    update held as it moves (MotorDevice.update_problem). With `then`, the
+    by its wall switches (MotorDevice.presses_problem); and a Tasmota's
+    restarted as it moves (MotorDevice.restart_problem), and an ESPHome's
+    update held as it does (MotorDevice.update_problem). With `then`, the
     firmware is then set to it through its own settings, seen to keep it
     through a power cut, and the device kept as `saved` again so, for the next
     conversion to start from. What it saw is in `log`, after the run's own
@@ -523,7 +528,11 @@ def motor_problem(instance: int, saved: str, firmware: str, stub: tuple[str, ...
                 changes = lambda: board.output_changes(container)   # noqa: E731
                 problem = device.inputs_problem(buttons, pins, wanted)
                 if not problem and firmware == "tasmota":
-                    problem = device.presses_problem(buttons, pins["switches"], changes, relays, wanted)
+                    soft = lambda on: subprocess.run(   # noqa: E731
+                        ["docker", "exec", container, *(("touch",) if on else ("rm", "-f")),
+                         str(board.RUN / board.SOFT_RESETS)], capture_output=True, check=True)
+                    problem = device.presses_problem(buttons, pins["switches"], changes, relays, wanted) \
+                        or device.restart_problem(soft, changes, relays)
                 elif not problem:
                     hold = lambda *what: subprocess.run(   # noqa: E731
                         ["docker", "exec", container, "python3", "-c", HOLD_UPDATE, attended_engine.DEVICE, *what],
@@ -1438,6 +1447,50 @@ class MotorDevice(Device):
         self.note(f"its rule run for {ran} of 4 presses: {found or 'right'}")
         return found, ran
 
+    def restart_problem(self, soft: Callable[[bool], object], changes: Callable[[], list[tuple[float, int]]],
+                        relays: tuple[int, int]) -> str | None:
+        """What is wrong with what Tasmota's motor does as Tasmota restarts by
+        itself while it runs, the chip then keeping its pins as they were
+        driven (`soft`, board.SOFT_RESETS), as Tasmota must say it did: its
+        output goes off and stays off, whether Tasmota saves its settings first
+        (Restart 1, as an update does) or not (Restart 99, as a crash does
+        not); and, saved, its shutter says it is where it was."""
+        soft(True)
+        try:
+            time.sleep(RUN_BEFORE_RESTART)   # the board looks for it once a second
+            for command in ("Restart 1", "Restart 99"):
+                way = "open" if (self.shutter_at() or 0) < 50 else "close"   # room to run
+                self.note(f"asked to {way}, then {command}")
+                self.move(way)
+                if self.starts() != way:
+                    return f"asked to {way} before {command}, the motor did not"
+                time.sleep(RUN_BEFORE_RESTART)
+                before, asked = self.shutter_at(), time.monotonic()
+                self.tasmota(command)
+                time.sleep(RESTART_TAKES)
+                if not self.answers():
+                    return f"the device did not answer after {command}"
+                status = self.tasmota("Status 1").get("StatusPRM", {})
+                after, seen = self.shutter_at(), of_outputs(changes(), relays)
+                self.note(f"{status.get('RestartReason')}; the shutter at {before}, then {after}")
+                self.note_pins([change for change in seen if change[0] >= asked], relays)
+                if "Software reset" not in str(status.get("RestartReason")):
+                    return f"{command} restarted it as {status.get('RestartReason')!r}, not by software"
+                if seen[-1][1]:
+                    return f"{command} as the motor ran left an output on"
+                if len([at for at, _ in seen if at >= asked]) != 1:
+                    return f"{command} as the motor ran switched its outputs more than off"
+                if command == "Restart 1" and (None in (before, after) or abs(after - before) > KEPT_WITHIN):
+                    return f"the shutter at {before} before {command}, {after} after"
+        finally:
+            soft(False)
+        return None
+
+    def shutter_at(self) -> int | None:
+        """Where Tasmota's shutter says it is, 0 closed to 100 open."""
+        shutter = self.tasmota("Status 10").get("StatusSNS", {}).get("Shutter1")
+        return shutter.get("Position") if isinstance(shutter, dict) else None
+
     def update_problem(self, hold: Callable[..., subprocess.CompletedProcess],
                        changes: Callable[[], list[tuple[float, int]]], relays: tuple[int, int],
                        wanted: motor_setup.Setup) -> str | None:
@@ -1711,8 +1764,9 @@ class MotorDevice(Device):
 
     def problem(self, power_cut, wanted: motor_setup.Setup = motor_setup.DEFAULT) -> str | None:
         if self.firmware == "tasmota":
-            settings = self.settings("Interlock", "ShutterRelay1", "ShutterMode", "PowerOnState")
-            if settings != {"Interlock": "ON", "ShutterRelay1": 1, "ShutterMode": 1, "PowerOnState": 0}:
+            settings = self.settings("Interlock", "ShutterRelay1", "ShutterMode", "PowerOnState", "SetOption0")
+            if settings != {"Interlock": "ON", "ShutterRelay1": 1, "ShutterMode": 1, "PowerOnState": 0,
+                            "SetOption0": "OFF"}:
                 return f"Tasmota is not set up for its motor: {settings}"
         elif not self.get("/cover/Motor"):
             return "ESPHome has no cover"

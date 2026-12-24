@@ -290,6 +290,23 @@ class OutputsTests(unittest.TestCase):
         self.assertLess(board.Board.COIL_POLL, 0.03)   # the shortest: Sonoff's 1.0.2
 
 
+class SoftResetTests(unittest.TestCase):
+    """QEMU carries on across the chip's own reset only while asked to."""
+
+    def test_the_file_coming_and_going_is_told_to_qemu_once_each(self):
+        with tempfile.TemporaryDirectory() as run:
+            the_board = board.Board("esp32", DUALR3, Path(run), io.BytesIO())
+            the_board.qmp = mock.Mock()
+            the_board.follow_resets()   # QEMU ends at a reset as it starts (-no-reboot)
+            the_board.qmp.call.assert_not_called()
+            for there, action in ((True, "reset"), (False, "shutdown")):
+                (Path(run) / board.SOFT_RESETS).touch() if there else (Path(run) / board.SOFT_RESETS).unlink()
+                the_board.follow_resets()
+                the_board.follow_resets()
+                the_board.qmp.call.assert_called_once_with({"execute": "set-action", "arguments": {"reboot": action}})
+                the_board.qmp.reset_mock()
+
+
 class SendTests(unittest.TestCase):
     def test_what_a_uart_has_not_taken_is_not_queued(self):
         """A firmware that reads late gets the meter's frames from now, not

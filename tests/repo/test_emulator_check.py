@@ -658,6 +658,43 @@ class MotorCheckTests(unittest.TestCase):
         self.assertIn("right, its rule run for 3 of 4", found)
         self.assertEqual(len(pressed), check.PRESSES * 4)
 
+    def restarted(self, on=(), back=False, kept=True, reason="Software reset CPU"):
+        """What restart_problem makes of a Tasmota that restarts as its motor
+        runs: its output left on by each command of `on`, or, `back`, put on
+        again; its place `kept` where it saved it first."""
+        clock, pins, place, soft = [100.0], [(0.0, 0)], [20], []
+        device = check.MotorDevice("127.0.0.1:8081", "tasmota", lambda text: None)
+
+        def move(way):
+            self.assertEqual(way, "open")
+            pins.append((clock[0], self.ONE))
+
+        def tasmota(command):
+            if command.startswith("Restart"):
+                if command not in on:
+                    pins.append((clock[0] + 0.5, 0))
+                    if back:
+                        pins.append((clock[0] + 4, self.ONE))
+                if command == "Restart 1" and not kept:
+                    place[0] = 5
+            return {"StatusPRM": {"RestartReason": reason}} if command == "Status 1" else {}
+        device.move, device.tasmota, device.starts = move, tasmota, lambda: "open"
+        device.answers, device.shutter_at = lambda: True, lambda: place[0]
+        with mock.patch.object(check.time, "sleep", side_effect=lambda s: clock.__setitem__(0, clock[0] + s)), \
+                mock.patch.object(check.time, "monotonic", side_effect=lambda: clock[0]):
+            found = device.restart_problem(soft.append, lambda: list(pins), (27, 14))
+        self.assertEqual(soft, [True, False])   # the emulator left as it was
+        return found
+
+    def test_a_motor_must_stop_as_tasmota_restarts_by_itself(self):
+        self.assertIsNone(self.restarted())
+        for command in ("Restart 1", "Restart 99"):
+            self.assertIn(f"{command} as the motor ran left an output on", self.restarted(on=(command,)))
+        self.assertIn("left an output on", self.restarted(back=True))
+        self.assertIn("the shutter at 20 before Restart 1, 5 after", self.restarted(kept=False))
+        # A clean power-on turns the pins off by itself, and proves nothing.
+        self.assertIn("not by software", self.restarted(reason="Vbat power on reset"))
+
     def test_each_turn_is_judged_by_its_pins_and_by_what_the_cover_says(self):
         self.assertIsNone(self.turned())
         self.assertIsNone(self.turned(reversed=True))
@@ -732,7 +769,7 @@ class MotorCheckTests(unittest.TestCase):
         device.get = lambda path, post=False: '{"state": "OPEN", "position": 0.5}'
         device.setup = lambda known=None: setup
         device.set_travel = lambda wanted: None
-        settings = {"Interlock": "ON", "ShutterRelay1": 1, "ShutterMode": 1, "PowerOnState": 0}
+        settings = {"Interlock": "ON", "ShutterRelay1": 1, "ShutterMode": 1, "PowerOnState": 0, "SetOption0": "OFF"}
         device.tasmota = lambda command: {command: settings[command]} if command in settings else {}
         return device
 
@@ -797,7 +834,7 @@ class MotorCheckTests(unittest.TestCase):
         # Seen just after a start: ShutterMode and PowerOnState unanswered for
         # 10 s, once Interlock and ShutterRelay1 had answered - "not set up".
         device = check.MotorDevice("127.0.0.1:8081", "tasmota")
-        settings = {"Interlock": "ON", "ShutterRelay1": 1, "ShutterMode": 1, "PowerOnState": 0}
+        settings = {"Interlock": "ON", "ShutterRelay1": 1, "ShutterMode": 1, "PowerOnState": 0, "SetOption0": "OFF"}
         unanswered = {"ShutterMode": 2, "PowerOnState": 2}
 
         def answer(command):

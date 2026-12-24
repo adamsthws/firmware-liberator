@@ -873,7 +873,10 @@ def template_in_place(device: device.Device, template: str, hostname: str | None
     try:
         current = device.command("Template", timeout=SLOW_COMMAND)
         module = device.command("Module", timeout=SLOW_COMMAND)
-        saving = device.command("SaveData", timeout=SLOW_COMMAND)
+        # Not SaveData's own answer: asked, it saves the settings, which runs a
+        # rule on System#Save - the motor's (motor.RESTARTS) - whose command
+        # then answers in its place (seen in the emulator).
+        status = device.command("Status", timeout=SLOW_COMMAND)
         named = device.command("Hostname", timeout=SLOW_COMMAND) if hostname else {"Hostname": None}
         fallen = device.command("Module2", timeout=SLOW_COMMAND) if fallback else {"Module2": {"0": ""}}
     except (DeviceError, OSError):
@@ -881,7 +884,7 @@ def template_in_place(device: device.Device, template: str, hostname: str | None
     name = json.loads(template)["NAME"]
     return (isinstance(current, dict) and current.get("NAME") == name
             and isinstance(module, dict) and "0" in (module.get("Module") or {})
-            and isinstance(saving, dict) and saving.get("SaveData") in ("ON", "1", 1)
+            and isinstance(status, dict) and (status.get("Status") or {}).get("SaveData") == 1
             and isinstance(named, dict) and named.get("Hostname") == hostname
             and isinstance(fallen, dict) and "0" in (fallen.get("Module2") or {}))
 

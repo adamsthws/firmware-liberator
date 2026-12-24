@@ -384,7 +384,9 @@ its own with its own MAC (02:53:36:30:00:02).
   reset, so firmware restarting into a different image (stock into the bridge,
   the bridge into Tasmota) crashed at start-up on what the previous one left
   behind. QEMU now exits on a reset and is started again, a clean power-on;
-  nothing in the conversion depends on the reset type.
+  nothing in the conversion depends on the reset type. What does, a motor left
+  running through a restart, is seen with the run folder's `soft-resets` file
+  ([how](../../../docs/emulator.md#a-motor)).
 - **Through the device's board.** QEMU is started by
   [`board.py`](#the-devices-board-boardpy), which serves its serial ports and
   power meter.
