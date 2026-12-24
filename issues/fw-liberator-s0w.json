@@ -8,6 +8,12 @@
   "labels": [
     "repo"
   ],
+  "comments": [
+    {
+      "text": "2026-12-24: being fixed on branch unit-suite-lost-worker, with the number of workers held to the memory free.",
+      "timestamp": "2026-12-24T16:40:35Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "tests/run.py hangs at its end with a worker dead, on the test VMs",
