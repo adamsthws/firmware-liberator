@@ -205,11 +205,15 @@
     {
       "text": "FLAKE 2026-12-24 | scenario: Dual R3 motor check, push-buttons, the owner's-rule step | test VM, its emulator slots full | dualr3-motor (fw-liberator-1ba) | the fourth 0.3 s press missed by the emulated Tasmota; passed whole on the rerun. inputs_problem presses once, where other steps press up to three times",
       "timestamp": "2026-12-24T09:06:34Z"
+    },
+    {
+      "text": "FLAKE 2026-12-24 | tests: test_esp8266_emu_sh ComputerTests.test_its_readouts_go_to_the_api_beside_the_device | test VM | powr2 26ad82b0b (fw-liberator-xq7.39) | temp dir ENOTEMPTY, sixth time (fw-liberator-l0g)",
+      "timestamp": "2026-12-24T10:12:19Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-24T09:06:34Z"
+  "updated_at": "2026-12-24T10:12:19Z"
 }
