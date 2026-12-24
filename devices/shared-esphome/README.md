@@ -19,7 +19,7 @@ a device added later gets all of it by including the same files.
 | [`meter-report.yaml`](meter-report.yaml) | How often a meter's readings are sent: substitutions for its voltage, current and power and for the files below, which the owner's own config can set, and when a relay of the device last switched (`meter_switched_at`), after which every reading is sent for 12 s | once by each device with a meter |
 | [`energy-totals.yaml`](energy-totals.yaml) | A meter's daily, monthly, yearly and total energy, kept through restarts and updates | once for each meter channel |
 | [`power-reading.yaml`](power-reading.yaml) | A meter channel's real power, as it reads it, handed over by the power's filters: what the overload, the energy of a meter with none of its own, and the derived readings read | once for each meter channel |
-| [`overload.yaml`](overload.yaml) | The relay switched off when its load stays over a threshold the owner sets | once for each meter that measures its relay's own load |
+| [`overload.yaml`](overload.yaml) | The relay switched off when its load stays over a threshold the owner sets, written to flash as it is set | once for each meter that measures its relay's own load |
 | [`derived-power.yaml`](derived-power.yaml) | A meter's apparent power, reactive power and power factor, worked out every 2 s from its voltage, current and power | once for each meter channel |
 
 What each file takes, in `vars:`, is at its top. The S60's config shows them

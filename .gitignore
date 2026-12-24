@@ -44,7 +44,7 @@ __pycache__/
 !artifacts/esphome-sonoff-s60-imprintable-2026.10.0-5.bin
 !artifacts/sonoff-s60-partition-table.bin
 !artifacts/openbeken-sonoff-s61-1.18.320-3.rbl
-!artifacts/esphome-sonoff-s61-2026.10.0-4.rbl
+!artifacts/esphome-sonoff-s61-2026.10.0-5.rbl
 !artifacts/esphome-sonoff-pow-elite-imprintable-2026.10.0-5.bin
 !artifacts/esphome-esp32-bootloader-1.2.0.bin
 !artifacts/autoflash-bridge-esp32-5.0.0.bin

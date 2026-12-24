@@ -291,6 +291,37 @@ class InchingTests(unittest.TestCase):
                           "            - switch.toggle: ${relay}\n", updates)
 
 
+class SettingsTests(unittest.TestCase):
+    def test_each_setting_an_owner_makes_is_written_to_flash_as_it_is_made(self):
+        # Left to the next flash_write_interval, one is lost with the power cut
+        # up to a minute after, its owner having been shown it taken: an
+        # overload's threshold came back as the one before. A number or select
+        # saves its value once on_value has run, so its write waits for the
+        # next loop; a switch has saved its own before on_turn_on and
+        # on_turn_off run.
+        sync = "- lambda: global_preferences->sync();"
+        seen = set()
+        for path in sorted([*SHARED.glob("*.yaml"), *ROOT.glob("devices/*/esphome*.yaml")]):
+            config = path.read_text(encoding="utf-8")
+            for part in ("number", "select", "switch"):
+                for text in re.split(r"(?m)^  - ", section(config, part))[1:]:
+                    kept = r"(?m)^    restore_mode: RESTORE_" if part == "switch" else r"(?m)^    restore_value: true$"
+                    if not re.search(kept, text):
+                        continue
+                    name = re.search(r"(?m)^    id: (\S+)$|^id: (\S+)$", text)
+                    seen.add((path.name, name.group(1) or name.group(2)))
+                    with self.subTest(file=path.relative_to(ROOT).as_posix(), setting=name.group()):
+                        if part == "switch":
+                            for trigger in ("on_turn_on", "on_turn_off"):
+                                self.assertIn(sync, actions(text, trigger))
+                        else:
+                            steps = [line.strip() for line in actions(text, "on_value").splitlines()]
+                            self.assertEqual(steps[-2:], ["- delay: 0s", sync])
+        self.assertLessEqual({("overload.yaml", "overload_threshold${id_end}"), ("relay.yaml", "${relay}_power_on"),
+                              ("inching.yaml", "${relay}_inching"), ("esphome-motor.yaml", "open_duration"),
+                              ("esphome-motor.yaml", "reverse_direction")}, seen)
+
+
 class LatchingRelayTests(unittest.TestCase):
     INCLUDE = "  latching_relay: !include {{file: ../shared-esphome/latching-relay.yaml, " \
               "vars: {{relay: relay, on_pin: GPIO{on}, off_pin: GPIO{off}}}}}\n"

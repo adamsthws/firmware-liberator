@@ -28,6 +28,13 @@ number:
     optimistic: true
     restore_value: true
     mode: box
+    on_value:
+      # Written to flash now, not at the next flash_write_interval: unplugged
+      # before then, the device would guard at the threshold before. The number
+      # saves its value once on_value has run, so the write waits for the next
+      # loop.
+      - delay: 0s
+      - lambda: global_preferences->sync();
 
 binary_sensor:
   # Over the threshold now.

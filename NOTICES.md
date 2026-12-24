@@ -87,7 +87,7 @@ S60's config at 1.2.0 in this repository's history, built with ESPHome
 [ESPHome 2026.9.1 release](https://github.com/esphome/esphome/tree/2026.9.1)
 and that config.
 
-`artifacts/esphome-sonoff-s61-2026.10.0-4.rbl` is built with ESPHome 2026.10.0 and
+`artifacts/esphome-sonoff-s61-2026.10.0-5.rbl` is built with ESPHome 2026.10.0 and
 LibreTiny 1.13.0 from [`devices/sonoff-s61/esphome.yaml`](devices/sonoff-s61/esphome.yaml),
 the rt_ota image LibreTiny's build makes. Its corresponding source is the
 [ESPHome 2026.10.0 release](https://github.com/esphome/esphome/tree/2026.10.0),

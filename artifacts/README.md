@@ -24,15 +24,15 @@ is rebuilt and named. Earlier files are in `git log --all -- artifacts/`.
 | `tasmota-settings-template-esp8266-15.6.0.0.bin` | The same for an ESP8266, which the installer writes raw where Tasmota reads its settings first | `422c94fc004b311a5536f930eed9b8b0889298c66648c4f7185ccfd4f6ca2b78` |
 | `esphome-sonoff-s60-bootloader-1.2.0.bin` | [ESPHome's bootloader](#esphome-for-espressif-devices) for an ESP32-C3: it replaces Sonoff's when ESPHome is installed, so ESPHome can roll back an update that fails to start | `3792bb665916d69c410c9fd10f69d1a6968e61f2a9e4969829a1c49f9ea6f433` |
 | `esphome-esp32-bootloader-1.2.0.bin` | ESPHome's bootloader for a classic ESP32 | `b52ccf9f4602c83db673d44e84d391c44fed6d24329d4fefb9fc0d72a95a0d4f` |
-| `esphome-sonoff-s60-imprintable-2026.10.0-5.bin` | [ESPHome for the S60](#esphome-for-espressif-devices), installed instead of the final Tasmota when ESPHome is chosen, with placeholders for the device's Wi-Fi | `01430ce5ea3882c7dc4f78e6838b5bd0530f11ad05c52248e4881eb0311bd4c6` |
-| `esphome-sonoff-pow-elite-imprintable-2026.10.0-5.bin` | ESPHome for the POW Elite, the same way | `98f3c976d68e4efc9a5dbdcd12485a982e94b5ae392edf5a767f6357f190fb32` |
-| `esphome-sonoff-pow-elite-20a-imprintable-2026.10.0-1.bin` | ESPHome for the POW Elite 20A, the same way | `13ed01103d88ef8de86327a5ce71971b118f2887e611b81439b577288539be60` |
-| `esphome-sonoff-powr316-imprintable-2026.10.0-1.bin` | ESPHome for the POWR316, the same way | `534ebf6ab9fadde9c60c2c844bf8507b5c76085c8b0145667ffdce6ef7b741ad` |
+| `esphome-sonoff-s60-imprintable-2026.10.0-5.bin` | [ESPHome for the S60](#esphome-for-espressif-devices), installed instead of the final Tasmota when ESPHome is chosen, with placeholders for the device's Wi-Fi | `f4029177bb6bcba75ebe6ea37afe1b971b37cb41cd549d5a493b9e709130ee8f` |
+| `esphome-sonoff-pow-elite-imprintable-2026.10.0-5.bin` | ESPHome for the POW Elite, the same way | `69217311390e8a694d2eae195c4adf45c09f94386db43217b034c26c01b50114` |
+| `esphome-sonoff-pow-elite-20a-imprintable-2026.10.0-1.bin` | ESPHome for the POW Elite 20A, the same way | `46159830788c9a3b1d114492e227a7463608deeefeced9ee1cc2940096aa4909` |
+| `esphome-sonoff-powr316-imprintable-2026.10.0-1.bin` | ESPHome for the POWR316, the same way | `41b9d9a4923b18aaf1329329f575f6f1520adb3e35dab0d3cb08b4208e60b444` |
 | `esphome-sonoff-powct-imprintable-2026.10.0-6.bin` | ESPHome for the POW Ring (POWCT), the same way | `9c97fe1b30b534a2e598ca94832f3ffb25a67e7c67e841422880286e733c41e7` |
 | `esphome-sonoff-th-elite-imprintable-2026.10.0-5.bin` | ESPHome for the TH Elite, the same way | `5248a00bf7849348936acbe749b0853f37a66a49399794d973686cfe551ec9ca` |
 | `esphome-sonoff-th-elite-16a-imprintable-2026.10.0-1.bin` | ESPHome for the TH Elite 16A, the same way | `7237ef18e24c606cf22058b9847d3368fa9f0c72b9c55ba0feacbe60bb736495` |
 | `esphome-sonoff-thr316-imprintable-2026.10.0-1.bin` | ESPHome for the TH Origin 16A, the same way | `c1838405db7a1353e0efb10825eda74b5b02bbeb8656ab425ccc0e9815f13efc` |
-| `esphome-sonoff-dualr3-imprintable-2026.10.0-5.bin` | ESPHome for the Dual R3, the same way | `01ba3c35c04efb527f1359afc335d4db0a3a75a6b049a3cce506333eb9666122` |
+| `esphome-sonoff-dualr3-imprintable-2026.10.0-5.bin` | ESPHome for the Dual R3, the same way | `5df729d2c4fdf2c23ac2865ef9d506377940de9249edd5314ffeff4e7338a26d` |
 | `esphome-sonoff-basicr4-imprintable-2026.10.0-2.bin` | ESPHome for the BASICR4, the same way | `3f664757d0816ee54cbd59ed1e79c4cfbf3673c548076c63c5f2cf83cde9f91e` |
 | `esphome-sonoff-minir4-imprintable-2026.10.0-1.bin` | ESPHome for the MINIR4, the same way | `ba99a796db6e7d72fd665e32bc3d71865edabfd3912f8ec1465a411df3872744` |
 | `esphome-sonoff-dualr3-motor-imprintable-2026.10.0-5.bin` | ESPHome for a Dual R3 that drives a motor, from its `esphome-motor.yaml` | `927a1d7804bcddee87eba491fea149aca5d52ed1959e1b84303f3c1e0a843ff1` |
@@ -66,11 +66,11 @@ is rebuilt and named. Earlier files are in `git log --all -- artifacts/`.
 | `sonoff-th-elite-partition-table.bin` | Sonoff's partition table of the TH Elite, with a larger NVS and smaller app slots | `36d7dc76c5d2459ea174e48aaa19ff93dcb8130c43b124bba409d78b9c01c1b6` |
 | `sonoff-basicr4-partition-table.bin` | Sonoff's partition table of the BASICR4, Espressif's Matter SDK's, which its firmware reads at 0xC000 | `9f77593124a323cc4e5fad5e17a8197c67d3dca7b02ac3a51a6f16be5d421ac9` |
 | `openbeken-sonoff-s61-1.18.320-3.rbl` | [OpenBeken for the S61](#beken-devices), with the 4 MB table, the tool's OpenBeken driver and the S61's table for it; the installer writes it into the download slot on a run to OpenBeken | `c0cb97cc691cc458bf99b783e6ac014c1e52ff22af1457e05f5a8fa3df0c8910` |
-| `esphome-sonoff-s61-2026.10.0-4.rbl` | ESPHome for the S61, on LibreTiny. Nothing is written into it: its first boot reads the device's Wi-Fi and meter calibration from the stock store | `583ce81572f81be40882765bcdf07be0f03dbaa1f0c81dfa9f130861d05ed091` |
+| `esphome-sonoff-s61-2026.10.0-5.rbl` | ESPHome for the S61, on LibreTiny. Nothing is written into it: its first boot reads the device's Wi-Fi and meter calibration from the stock store | `3a1e6ff9b06f1247d38fda8622475e1f04d38204f1b7ea7df4c8a08efcddb214` |
 | `openbeken-sonoff-basic-1gs-1.18.320-2.rbl` | OpenBeken for the Basic Gen5, built as the S61's with that device's table for the driver | `ad02f39c72cd96f372fb19314f06243527cf271b2bf0c5f159dd95ebbc0feffa` |
 | `esphome-sonoff-basic-1gs-2026.10.0-3.rbl` | ESPHome for the Basic Gen5, built as the S61's less its meter. No real one has been converted | `7de065a559b8814d9d064764040c4ff97d8e415e881b828f7fa5cee1f35abcc9` |
 | `openbeken-sonoff-ws01tpf-e-1.18.320-1.rbl` | OpenBeken for the Orb Socket, built as the S61's with that device's table for the driver | `707cf5e19c02403248fc44ba394271bdd7adf7754a29e3c8622c3a6963e316d2` |
-| `esphome-sonoff-ws01tpf-e-2026.10.0-1.rbl` | ESPHome for the Orb Socket, built as the S61's with the same pins. No real one has been converted | `b8f9996cf316d0517e94ef5bc366407dc34e4c77de9c66975d888284951b4584` |
+| `esphome-sonoff-ws01tpf-e-2026.10.0-1.rbl` | ESPHome for the Orb Socket, built as the S61's with the same pins. No real one has been converted | `e844000e15a8df18cf98bbba89a624a9b3b90a75abffb60523f6e483b1c7b2e0` |
 | `openbeken-readout-1.18.320-2.rbl` | OpenBeken for a [readout](../docs/readouts.md) of a Beken device the tool does not convert yet (`tools/autoflash/readout.py`): the S61's, with a table that sets no pins, so nothing is driven on hardware nobody has mapped. It joins the device's Wi-Fi, serves the whole flash to be read, and takes Sonoff's firmware back | `fd3ed2d56cc988498d9f4406522429b65c69ff42298630fbd56e8a4e98bc81db` |
 
 ## The bridge

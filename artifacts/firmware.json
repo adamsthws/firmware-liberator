@@ -181,8 +181,8 @@
         "esphome": "2026.10.0",
         "esp_idf": "5.5.6",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "inputs_sha256": "8db9596b72c46fc0984dde663e57383ec5c7b2e9ac25358b95b66aad04102ebe",
-        "built": "2026-12-24 18:05:27 +0000",
+        "inputs_sha256": "b8b0e55879ef3f5038bb10a6fb799bf24f03711d4ab381a7b7c17ed061c3fcc2",
+        "built": "2026-12-24 21:27:15 +0000",
         "earlier_builds": [
           "2026-10-21 02:35:20 +0100",
           "2026-10-22 19:49:39 +0000",
@@ -193,8 +193,8 @@
           "2026-11-20 12:42:56 +0000",
           "2026-11-21 22:50:43 +0000"
         ],
-        "size": 978192,
-        "sha256": "01430ce5ea3882c7dc4f78e6838b5bd0530f11ad05c52248e4881eb0311bd4c6"
+        "size": 978304,
+        "sha256": "f4029177bb6bcba75ebe6ea37afe1b971b37cb41cd549d5a493b9e709130ee8f"
       }
     },
     "sonoff-pow-elite": {
@@ -205,8 +205,8 @@
         "esphome": "2026.10.0",
         "esp_idf": "5.5.6",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "inputs_sha256": "e8e9c12feda30a433b52fea00139002bedaeab1c8b0e6cc38dabfe2c0c7cefe6",
-        "built": "2026-12-24 18:05:54 +0000",
+        "inputs_sha256": "74d677a1ad649b634ee43c113507038cf35b71d7348a893ea77fb58e64c0576c",
+        "built": "2026-12-24 21:30:26 +0000",
         "earlier_builds": [
           "2026-11-05 23:13:00 +0000",
           "2026-11-06 22:23:44 +0000",
@@ -214,8 +214,8 @@
           "2026-11-20 12:41:40 +0000",
           "2026-11-21 23:14:50 +0000"
         ],
-        "size": 909200,
-        "sha256": "98f3c976d68e4efc9a5dbdcd12485a982e94b5ae392edf5a767f6357f190fb32"
+        "size": 909312,
+        "sha256": "69217311390e8a694d2eae195c4adf45c09f94386db43217b034c26c01b50114"
       }
     },
     "sonoff-powct": {
@@ -274,8 +274,8 @@
         "esphome": "2026.10.0",
         "esp_idf": "5.5.6",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "inputs_sha256": "dc594edbb05dfea319da456f7bc93aba4479c6843768366b2c1e27e2127e8665",
-        "built": "2026-12-24 18:11:51 +0000",
+        "inputs_sha256": "f94f87abfc764d6a382f8de3e3474431b3d4440fb34a9e667fa8b7e5a68878a6",
+        "built": "2026-12-24 21:42:06 +0000",
         "earlier_builds": [
           "2026-11-06 01:27:40 +0000",
           "2026-11-06 22:26:08 +0000",
@@ -283,8 +283,8 @@
           "2026-11-20 20:19:59 +0000",
           "2026-11-21 23:16:58 +0000"
         ],
-        "size": 913984,
-        "sha256": "01ba3c35c04efb527f1359afc335d4db0a3a75a6b049a3cce506333eb9666122"
+        "size": 914208,
+        "sha256": "5df729d2c4fdf2c23ac2865ef9d506377940de9249edd5314ffeff4e7338a26d"
       },
       "esphome-motor": {
         "file": "artifacts/esphome-sonoff-dualr3-motor-imprintable-2026.10.0-5.bin",
@@ -369,11 +369,11 @@
         "esphome": "2026.10.0",
         "esp_idf": "5.5.6",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "inputs_sha256": "35ddc2ad668f7d82b02531c1779ff931077711d0df16b88edc2a1e20468e071f",
-        "built": "2026-12-24 18:06:43 +0000",
+        "inputs_sha256": "735c4117b4185b3034d9eb428b4d852a6bfef5795efa67d10ba5a6dfb76cd4f1",
+        "built": "2026-12-24 21:33:25 +0000",
         "earlier_builds": [],
-        "size": 910144,
-        "sha256": "13ed01103d88ef8de86327a5ce71971b118f2887e611b81439b577288539be60"
+        "size": 910288,
+        "sha256": "46159830788c9a3b1d114492e227a7463608deeefeced9ee1cc2940096aa4909"
       }
     },
     "sonoff-th-elite-16a": {
@@ -429,11 +429,11 @@
         "esphome": "2026.10.0",
         "esp_idf": "5.5.6",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "inputs_sha256": "a6e344ec3021934334a87425605a995467752f7a6ecc79d48d5b8623070d1a55",
-        "built": "2026-12-24 18:07:34 +0000",
+        "inputs_sha256": "4debac788770f8cee85c22b31c8425cdbcfec8ed544fe5557d947f642dbf7c92",
+        "built": "2026-12-24 21:34:43 +0000",
         "earlier_builds": [],
-        "size": 906784,
-        "sha256": "534ebf6ab9fadde9c60c2c844bf8507b5c76085c8b0145667ffdce6ef7b741ad"
+        "size": 906896,
+        "sha256": "41b9d9a4923b18aaf1329329f575f6f1520adb3e35dab0d3cb08b4208e60b444"
       }
     },
     "sonoff-s26r2": {
@@ -804,22 +804,23 @@
         "sha256": "c0cb97cc691cc458bf99b783e6ac014c1e52ff22af1457e05f5a8fa3df0c8910"
       },
       "esphome": {
-        "file": "artifacts/esphome-sonoff-s61-2026.10.0-4.rbl",
+        "file": "artifacts/esphome-sonoff-s61-2026.10.0-5.rbl",
         "config": "devices/sonoff-s61/esphome.yaml",
-        "version": "2026.10.0-4",
+        "version": "2026.10.0-5",
         "esphome": "2026.10.0",
         "libretiny": "1.13.0",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "built": "2026-11-20 12:44:56 +0000",
+        "inputs_sha256": "ed9eb23c7830b3c41308599f397c1f6b88fe9cf14fede2a85e1e053144f198a4",
+        "built": "2026-12-24 21:46:29 +0000",
         "earlier_builds": [
           "2026-11-04 14:39:04 +0000",
           "2026-11-06 22:21:51 +0000",
           "2026-11-08 18:44:20 +0000",
-          "2026-11-10 15:56:18 +0000"
+          "2026-11-10 15:56:18 +0000",
+          "2026-11-20 12:44:56 +0000"
         ],
-        "size": 507920,
-        "sha256": "583ce81572f81be40882765bcdf07be0f03dbaa1f0c81dfa9f130861d05ed091",
-        "inputs_sha256": "fae17b26924eabcafad3cb73cf72202ebc5cd04e28b2a3f26666dc9b723bdcd4"
+        "size": 509584,
+        "sha256": "3a1e6ff9b06f1247d38fda8622475e1f04d38204f1b7ea7df4c8a08efcddb214"
       }
     },
     "sonoff-basic-1gs": {
@@ -918,11 +919,11 @@
         "esphome": "2026.10.0",
         "libretiny": "1.13.0",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "inputs_sha256": "0bf5a7022dc882ff2ae539ae83c81120cd4923a4a3ed0356d86b21c0365ecaf2",
-        "built": "2026-12-08 23:44:53 +0000",
+        "inputs_sha256": "22dca0e1774e2dd759eac96f9b064f22f6029c7b0866fdd9f091da3af8be3b70",
+        "built": "2026-12-24 21:51:05 +0000",
         "earlier_builds": [],
-        "size": 509456,
-        "sha256": "b8f9996cf316d0517e94ef5bc366407dc34e4c77de9c66975d888284951b4584"
+        "size": 509600,
+        "sha256": "e844000e15a8df18cf98bbba89a624a9b3b90a75abffb60523f6e483b1c7b2e0"
       }
     }
   }

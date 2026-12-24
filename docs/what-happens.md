@@ -433,6 +433,12 @@ A Dual R3 that drives a motor comes back with both outputs off, on
 either firmware, whatever they were before
 ([its motor mode](../devices/sonoff-dualr3/README.md#a-motor)).
 
+On ESPHome, what you set is written to flash as you set it, so it is kept
+through a power cut the moment after: a relay's power-on state and inching, an
+overload threshold, whether a TH Elite's contact follows, a motor's travel times
+and direction. A countdown that is running is not kept: it is gone after a power
+cut.
+
 A meter's energy totals are kept less closely:
 
 - **ESPHome** keeps them as they were up to a minute before the power went

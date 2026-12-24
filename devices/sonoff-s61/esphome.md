@@ -103,7 +103,7 @@ the `WiFi Signal` sensor, the `Relay` switch, the four energy totals and the
 each, as [the S60's page](../sonoff-s60/esphome.md#changing-it) says. This image has
 no `AUTOFLASH-IMPRINT-` placeholders.
 
-ESPHome 2026.10.0 built the current image, `artifacts/esphome-sonoff-s61-2026.10.0-4.rbl`,
+ESPHome 2026.10.0 built the current image, `artifacts/esphome-sonoff-s61-2026.10.0-5.rbl`,
 with `tools/repo/update_firmware.py esphome 2026.10.0 --device sonoff-s61`.
 
 To build it by hand, use ESPHome's own Docker image with the config alone in a

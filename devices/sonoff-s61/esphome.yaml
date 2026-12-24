@@ -26,7 +26,7 @@ esphome:
   name_add_mac_suffix: true
   project:
     name: liberator.sonoff-s61
-    version: "2026.10.0-4"
+    version: "2026.10.0-5"
   # The S61's 4 MB flash, laid out as its stock bootloader expects (LibreTiny's
   # generic BK7238 board is the SDK's 2 MB layout). The bootloader's partition
   # table: app 0x10000+0x250000 (0x11000+0x275000 with its CRC stripes),

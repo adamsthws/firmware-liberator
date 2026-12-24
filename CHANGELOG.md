@@ -585,6 +585,11 @@ check.
   the eWeLink app: set it yourself. A device already on this project's ESPHome gets
   the settings with the update the tool offers it
   ([how](docs/what-happens.md#inching-on-esphome)).
+- **On ESPHome an overload threshold is kept from the moment you set it.** In
+  3.3.0 and earlier, on the S60, S61, POW Elite and Dual R3, one lost its new value
+  if the power was cut within a minute, and came back as it was before: a relay
+  you had set to switch off at 200 W could be left at 3,500. Look at yours if that
+  may have happened, and take the update the tool offers.
 - The pages of the 4CH Pro R3 and R2, the Dual R2, and the TX 2-gang and 3-gang
   now say that inching and interlock, which keeps two relays from being on
   together, are not carried across: a relay you had switch off by itself stays
