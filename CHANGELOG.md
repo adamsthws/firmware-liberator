@@ -509,6 +509,10 @@ check.
   anything left there is not sent
   ([what is taken out](docs/readouts.md#what-is-taken-out)). Nor does the
   log of an upgrade show a code, or when a sensor was last heard.
+- A readout of a device on the iFan03's and iFan04's Sonoff firmware
+  (`PSF-BFB-GL`) has the same erased, as that firmware holds code to keep a
+  Wi-Fi name and password in clear
+  ([what is taken out](docs/readouts.md#what-is-taken-out)).
 - A readout of an ESP8266 device no longer sends the timers you made in
   eWeLink, which some versions of Sonoff's firmware leave in its memory as
   they restart themselves after a long time offline

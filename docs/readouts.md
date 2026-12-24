@@ -215,6 +215,13 @@ computer:
   None of what is kept is known to hold a code
   ([what that rests on](espressif-research.md#the-rf-bridge-433s-build)).
   The device and your backup keep them.
+- **What an iFan04's firmware keeps in clear**: on a device whose Sonoff
+  firmware is the iFan03's and iFan04's (`PSF-BFB-GL`), the same parts are
+  erased. The versions seen keep only its power-on settings and what was on
+  there, but they hold code to keep a Wi-Fi name and password beside them, and
+  not every version was seen
+  ([more](espressif-research.md#the-ifan04s-build)). It keeps no code of your
+  remote.
 - **The timers you made in eWeLink**: some versions of Sonoff's firmware for an
   ESP8266 device leave them in its memory as they restart. The part they are
   left in is erased in the copy of every ESP8266 device

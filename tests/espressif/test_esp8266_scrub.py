@@ -712,7 +712,7 @@ class RfBridgeTests(unittest.TestCase):
     def test_anything_left_where_a_code_may_be_stops_it_whatever_was_found(self):
         for shape, (at, data) in SHAPES.items():
             with self.subTest(shape), mock.patch.object(scrub, "_erased", return_value=0), \
-                    self.assertRaisesRegex(scrub.Missed, "may keep its radio codes in"):
+                    self.assertRaisesRegex(scrub.Missed, "may keep its owner's in, in clear"):
                 scrub.scrub(with_codes(scrub.scrub(self.plain, model="PSF-BRA-GL")[0], at, data), model="PSF-BRA-GL")
 
     def test_the_factory_record_and_a_kept_identity_name_the_model_where_nothing_else_does(self):
@@ -781,6 +781,43 @@ class RfBridgeTests(unittest.TestCase):
                 with self.subTest(shape):
                     out, _ = scrub.scrub(with_codes(self.plain, at, data), macs=[IDENTITY.mac], model="PSF-B01-GL")
                     self.assertEqual(out[at:at + len(data)], data)
+
+
+# The iFan04's record in clear, where its 3.5.0 and 3.6.1 were seen to keep it,
+# with the Wi-Fi name and password both hold code to put there.
+IFAN_WIFI = b'{"startup0":0,"last_sw_sta0":1,"repower_times":0,"ewSsid":"an old network","ewPwd":"its password"}\0'
+IFAN_PLACES = (0x7C00C, 0x7D00C, 0x7DC0C, 0x7E80C)
+
+
+class IfanTests(unittest.TestCase):
+    """A flash of the iFan04's model: whatever may hold a Wi-Fi name and
+    password in clear erased, as an RF bridge's radio codes are."""
+
+    def test_a_wifi_kept_in_clear_is_erased_wherever_it_is_and_however_the_model_is_told(self):
+        plain = starting(device(), user2=False)
+        named = ea_image(irom=b"PSF-BFB-GL\0\0" + b"\x11" * 0x100)
+        said = bytearray(plain)
+        for at in stores.FACTORY:
+            record = {**stores.read(plain[at:at + stores.SECTOR], KEY), "device_model": "PSF-BFB-GL"}
+            said[at:at + stores.SECTOR] = stores.written(record, KEY)
+        self.assertNotIn(b"PSF-BFB-GL", said)
+        told = {"the kind it was read out as": (plain, "PSF-BFB-GL"),
+                "an app": (with_codes(plain, esp8266_boot.layout(plain).user2, named), ""),
+                "its factory record": (bytes(said), "")}
+        for how, (flash, model) in told.items():
+            for at in IFAN_PLACES:
+                with self.subTest(how=how, at=hex(at)):
+                    out, _ = scrub.scrub(with_codes(flash, at, IFAN_WIFI), macs=[IDENTITY.mac], model=model)
+                    self.assertEqual(out[0x7A000:0x81000], b"\xff" * 0x7000)
+                    for text in (b"an old network", b"its password", b"ewPwd"):
+                        self.assertNotIn(text, out)
+                    self.assertEqual(identity_left(out), [])
+
+    def test_one_left_there_stops_the_copy(self):
+        flash = with_codes(starting(device(), user2=False), 0x7C000, IFAN_WIFI)
+        with mock.patch.object(scrub, "_erased", return_value=0), \
+                self.assertRaisesRegex(scrub.Missed, "may keep its owner's in, in clear"):
+            scrub.scrub(flash, model="PSF-BFB-GL")
 
 
 class MadeUpTests(unittest.TestCase):

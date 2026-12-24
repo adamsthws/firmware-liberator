@@ -1779,7 +1779,7 @@ keep the codes is not known, nor whether a timer's text can hold one.
 So a readout's copy of a flash of this model has no part read for codes: all
 of it is erased but boot.bin, the apps, the stores (written again), the seal's
 word, the radio's init data and the SDK's parameters, and a copy with anything
-else in it is not sent (`rf_bridge_room` in
+else in it is not sent (`clear_room` in
 [`esp8266_scrub.py`](../tools/espressif/esp8266_scrub.py)). The stores are
 written again with only the fields it knows. An app is kept only where it is no
 longer than its slot and ends in its own CRC-32, as every Sonoff app and every
@@ -1809,6 +1809,44 @@ passes what eWeLink says to a second chip on its serial line, as text
 (`AT+UPDATE=`), and what that chip says to eWeLink. What it says there, and
 what it keeps, is in
 [the L1's research](../devices/sonoff-l1/research.md#its-sonoff-firmware).
+
+### The iFan04's build
+
+Sonoff's firmware for the iFan03 and iFan04 is another build, `FWFAN-FB85`,
+which calls itself `PSF-BFB-GL`; eWeLink offers an `IFAN04` its 3.6.1.
+FlashDumps publishes it, at the commit `public_dump.COMMIT` pins, as
+`SONOFF_iFan03-iFan04_(FWFAN-FB85)_ESP8266_v3.6.1_user1.bin` and
+`..._user2.bin` (456,532 bytes each): byte for byte the two files offered to
+one whose first stage was sent in (compared 24 December 2026). It keeps its
+stores under the S20's key.
+
+What it writes where was read from its code (24 December 2026), every place
+its own code calls the SDK's erase and write, in 3.6.1 and in the 3.5.0 of a
+real iFan04-H's whole flash. That flash is public but not linked: it holds
+its device's eWeLink key.
+
+| Where | What |
+|---|---|
+| 0x78000, 0x79000 | the settings, and at 0x7A000 which of the two is live |
+| 0x7C000 to 0x7EFFF | a record in clear, written again in the next place each time it changes: each output's power-on choice, whether it was on, and a count of its starts (`startup0` to `startup4`, `last_sw_sta0` to `last_sw_sta4`, `repower_times`), as seen on that real flash and in the emulator |
+| 0x7F000 | its CA |
+| 0x80000 | [its timers](#its-timers-over-a-restart-esp8266): the 3.5.0 calls the code that writes them, as other builds' 3.5.0 do, and in 3.6.1 nothing was found that does |
+| 0xF8000 to 0xFAFFF | the chip seal and the factory record |
+| the other app slot | an update |
+
+**It keeps no code of a remote.** The second chip learns the remotes, and
+tells the ESP8266 only which button was pressed: neither version's names a
+list of remotes, as the RF Bridge 433's does (`rfList`), and nothing they
+write there comes from that chip's frames but what a press switched.
+
+**It has code to keep a Wi-Fi network there, in clear.** Both versions hold a
+function that writes a network's name and password into that record (`ewSsid`,
+`ewPwd`), which nothing in either calls. A 3.6.0, which a real one reports, was
+found published nowhere, and an update keeps what is in the record already. So
+a readout's copy of a flash of this model is treated as the RF Bridge 433's
+is: all of it erased but what is known to hold nothing of its owner's
+(`IN_CLEAR` and `clear_room` in
+[`esp8266_scrub.py`](../tools/espressif/esp8266_scrub.py)).
 
 ### The POW's build
 

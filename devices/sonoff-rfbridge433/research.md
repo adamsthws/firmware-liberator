@@ -103,7 +103,7 @@ who has a code can send it. That layout is known of 3.6.2 alone: no app of
 3.5.0, 3.6.0 or 3.6.1 was found, and the product `RFBRIDGE`'s 1.1.0 is on the
 same model. So in the copy it sends the tool does not look for codes to take
 out, but erases all that is not known to hold none
-(`rf_bridge_room` in
+(`clear_room` in
 [`esp8266_scrub.py`](../../tools/espressif/esp8266_scrub.py)):
 
 - **Kept:** boot.bin, the app in each slot, the settings and the factory
