@@ -10,12 +10,12 @@ import unittest
 from unittest import mock
 
 from tests.autoflash.test_readout import record, start_run
-from tests.espressif.test_esp8266_scrub import IDENTITY, device, identity_left
+from tests.espressif.test_esp8266_scrub import IDENTITY, RECORD, RECORD_TEXTS, device, identity_left, with_record
 from tools.autoflash import account, kinds, prompts, readout, readout_device, readout_esp8266, report_data
 from tools.autoflash.errors import Abort
 from tools.autoflash.routes import helper_steps
 from tools.autoflash.routes.esp8266 import helper, images, stock
-from tools.espressif import esp8266_boot, esp8266_scrub, esp8266_stores
+from tools.espressif import esp8266_boot, esp8266_record, esp8266_scrub, esp8266_stores
 from tools.ewelink import firmware_name
 
 S20 = kinds.SONOFF_S20
@@ -63,6 +63,8 @@ def naming(flash: bytes, user2: bool) -> bytes:
 
 # As the installer leaves it, Sonoff's firmware chosen for the next start.
 READ = naming(FLASH, user2=False)
+# The same, its Sonoff firmware keeping the earlier settings record in place of the stores.
+EARLIER = naming(with_record(esp8266_record.written(RECORD), b""), user2=False)
 
 
 class ReadoutTests(unittest.TestCase):
@@ -198,6 +200,24 @@ class ReadoutTests(unittest.TestCase):
     def test_a_reader_left_by_a_readout_stopped_part_way_is_read_through(self):
         self.run_it(self.reading(answers=True))
         self.assertEqual(self.events, ["read", "kept", "back"])
+
+    def test_one_whose_settings_are_in_the_other_form_than_its_kinds_is_not_sent_once_the_device_is_back(self):
+        patches = self.reading(flash=EARLIER)
+        with self.assertRaisesRegex(Abort, "does not expect on a Sonoff S20, so the readout was not sent. .*Update it in "
+                                    "the eWeLink app"):
+            self.run_it(patches)
+        self.assertEqual(self.events, ["sent", "found", "read", "kept", "back"])
+        readout.offer.assert_not_called()
+        sent = report_data.readout_payload("id", readout.became(self.ctx), 1.0)
+        self.assertEqual((sent["error"], sent["settings_kept"]), ("unexpected-firmware", "record"))
+
+    def test_a_kind_that_keeps_the_record_is_read_out_and_its_record_taken_out(self):
+        with mock.patch.object(kinds, "of_run", return_value=dataclasses.replace(S20, sonoff_keeps="record")):
+            self.assertEqual(self.run_it(self.reading(flash=EARLIER)), "done")
+        copy = readout.offer.call_args.args[2]["flash.bin"]
+        self.assertTrue(esp8266_record.holds(copy))
+        for text in RECORD_TEXTS:
+            self.assertNotIn(text.encode(), copy)
 
     def test_a_scrub_that_misses_anything_sends_nothing_once_the_device_is_back(self):
         with mock.patch.object(esp8266_scrub, "scrub", side_effect=esp8266_scrub.Missed("the copy still holds x")):

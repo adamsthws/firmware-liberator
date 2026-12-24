@@ -120,3 +120,15 @@ ALTER TABLE readout_reports ADD COLUMN too_old TEXT;
 -- the maintainer each kind and map first reported the day before (alerts.js).
 ALTER TABLE reports ADD COLUMN flash_size_map INTEGER;
 ALTER TABLE readout_reports ADD COLUMN flash_size_map INTEGER;
+
+-- What an ESP8266's Sonoff firmware was found to keep its Wi-Fi and identity
+-- in, where the device was turned down as that is not what its kind's does (a
+-- run's and a readout's report's "settings_kept",
+-- tools/autoflash/report_data.py settings_kept), as a column of the report:
+-- 'stores' (the encrypted ones of 3.4.0 on) or 'record' (the clear one before,
+-- docs/espressif-research.md "Sonoff's earlier record"); NULL for a device not
+-- turned down for it, or from a tool that sends no such field. The nightly job
+-- emails the maintainer each kind, version and form first reported the day
+-- before (alerts.js).
+ALTER TABLE reports ADD COLUMN settings_kept TEXT;
+ALTER TABLE readout_reports ADD COLUMN settings_kept TEXT;

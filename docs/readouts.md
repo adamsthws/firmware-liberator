@@ -70,7 +70,10 @@ that old keep your Wi-Fi and the device's identity in another form, which a
 readout does not take off a device yet, or the tool cannot tell. The tool tells you to update it in the eWeLink
 app, which keeps it paired, and to run the readout again; or, where eWeLink offers
 it no version the tool can read, that it cannot be read
-([why](espressif-research.md#sonoffs-earlier-record-esp8266)).
+([why](espressif-research.md#sonoffs-earlier-record-esp8266)). Should the
+memory read turn out to keep them in another form than that model's firmware
+does, the device goes back to its Sonoff firmware, its backup stays on your
+computer, and nothing is sent.
 
 A device listed as **Supported**, **Testers wanted** or **Readout wanted**
 ([devices](../devices/README.md)) is then read out in full. A variant of a

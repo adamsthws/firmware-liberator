@@ -152,6 +152,8 @@ const COLUMNS = (report, hash, day, held) => {
     too_old: report.too_old ?? null,
     // The size map of an ESP8266's flash turned down as not its kind's (alerts.js tells the maintainer).
     flash_size_map: report.flash_size_map ?? null,
+    // What an ESP8266's Sonoff firmware keeps its settings in, turned down as not its kind's (alerts.js tells of it).
+    settings_kept: report.settings_kept ?? null,
     quarantined: Number(held !== null),
   };
 };
@@ -167,8 +169,8 @@ const STAGES = `INSERT OR IGNORE INTO report_stages (id, stage, seconds, busy, t
 const READOUT = `INSERT OR IGNORE INTO readout_reports (id, day, tag, tool, result, error, family, device, model,
   stock_model, stock_version, whole, device_hash, os_family, os_version, os_arch, python_version, python_source, seconds,
   converted_here, quarantined, step, question, stock_check, identity_check_platform,
-  put_back_source, put_back_outcome, too_old, flash_size_map)
-  VALUES (${Array(29).fill("?").join(", ")})`;
+  put_back_source, put_back_outcome, too_old, flash_size_map, settings_kept)
+  VALUES (${Array(30).fill("?").join(", ")})`;
 // The identity check's outcomes (a report's identity_check), one row a field,
 // from its `fields` as JSON: none from a report that gave no check.
 const IDENTITY = `INSERT OR IGNORE INTO identity_checks (id, field, outcome)
@@ -225,7 +227,7 @@ export function writes(db, report, hash, day, held = null) {
       report.stock_check ?? null, report.identity_check?.platform ?? null,
       // How one left on the reader was put back (alerts.js tells the maintainer of each).
       report.put_back?.source ?? null, report.put_back?.outcome ?? null,
-      report.too_old ?? null, report.flash_size_map ?? null);
+      report.too_old ?? null, report.flash_size_map ?? null, report.settings_kept ?? null);
     const statements = [statement, ...identity(db, report)];
     return held === null ? statements : [...statements, db.prepare(HOLD).bind(report.id, day, held)];
   }

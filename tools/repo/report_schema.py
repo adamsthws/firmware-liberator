@@ -104,6 +104,10 @@ def schema() -> dict[str, Any]:
     # The size map of an ESP8266's flash turned down as it is not its kind's
     # (report_data.flash_size_map): sent from 4.0.0, null for any other.
     size_map = nullable({"type": "integer", "minimum": 0, "maximum": report_data.SIZE_MAP_MOST})
+    # What an ESP8266's Sonoff firmware keeps its settings in, where the device
+    # was turned down as that is not what its kind's does
+    # (report_data.settings_kept): sent from 4.0.0, null for any other.
+    settings_kept = nullable(words(*report_data.SETTINGS_FORMS))
     # Whether the device's identity could be rebuilt from its eWeLink account
     # record (identity_check.check): its platform, and each field's outcome
     # alone, never a value. Null where none ran.
@@ -166,7 +170,9 @@ def schema() -> dict[str, Any]:
                                          "outcome": words(*readout_beken.PUT_BACK_OUTCOMES)})),
             "too_old": too_old,
             "flash_size_map": size_map,
-        }, optional=("stopped", "stock_check", "identity_check", "put_back", "too_old", "flash_size_map")),
+            "settings_kept": settings_kept,
+        }, optional=("stopped", "stock_check", "identity_check", "put_back", "too_old", "flash_size_map",
+                     "settings_kept")),
         **record({
             **shared,
             "kind": words("run"),
@@ -262,10 +268,11 @@ def schema() -> dict[str, Any]:
                 "room": {"type": "integer", "minimum": -report_data.ROOM_MOST, "maximum": report_data.ROOM_MOST}})),
             "too_old": too_old,
             "flash_size_map": size_map,
+            "settings_kept": settings_kept,
             "stock_check": stock_check,
             "identity_check": identity,
         }, optional=("offers", "table_refused", "home_wifi", "esp8266_boot", "esp8266_tasmota", "esp8266_esphome",
-                    "too_old", "flash_size_map", "stock_check", "identity_check")),
+                    "too_old", "flash_size_map", "settings_kept", "stock_check", "identity_check")),
     }
 
 

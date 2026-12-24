@@ -273,6 +273,7 @@ class Became:
     report_id: str | None = None   # its report's, once kept to send (report_upload.send_readout)
     too_old: str = ""           # what to say of one not read for its Sonoff version alone (too_old_says)
     size_map: int | None = None   # one turned down for its flash's layout: the map found (kinds.FLASH_SIZE_MAP)
+    settings_kept: str | None = None   # one turned down for what its firmware keeps them in (kinds.SETTINGS_KEPT)
     update_offered: str | None = None   # ... and whether eWeLink offers it a newer one (kinds.UPDATES_OFFERED)
 
     @classmethod
@@ -545,10 +546,11 @@ def run(ctx: Context, device: dict[str, Any], address: str | None = None, batch:
     # Its own report, sent as it ends however it ends: one a readout.
     report_upload.begin_readout(ctx)
     started, waited = time.monotonic(), output.waited()
-    # Each readout's own check of Sonoff's firmware, putting back and flash's layout, never one before it.
+    # Each readout's own check of Sonoff's firmware, putting back, flash's layout and settings' form, never one before it.
     ctx.state.set_input(arrival.STOCK_CHECK, None)
     ctx.state.set_input(readout_beken.PUT_BACK, None)
     ctx.state.set_input(kinds.FLASH_SIZE_MAP, None)
+    ctx.state.set_input(kinds.SETTINGS_KEPT, None)
     try:
         said = run_off_the_reader(ctx, device, address, batch)
     except NothingWritten as exc:
@@ -582,6 +584,7 @@ def run(ctx: Context, device: dict[str, Any], address: str | None = None, batch:
         this.stock_check = ctx.state.input(arrival.STOCK_CHECK)
         this.put_back = ctx.state.input(readout_beken.PUT_BACK)
         this.size_map = ctx.state.input(kinds.FLASH_SIZE_MAP)
+        this.settings_kept = ctx.state.input(kinds.SETTINGS_KEPT)
         report_upload.send_readout(ctx, this, time.monotonic() - started - (output.waited() - waited))
     output.stage_end("complete")
     return "\n".join(filter(None, (said, this.too_old)))

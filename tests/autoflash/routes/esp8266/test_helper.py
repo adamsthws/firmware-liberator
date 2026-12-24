@@ -715,6 +715,53 @@ class BackupTests(Esp8266HelperTestCase):
         self.assertIsNotNone(records.find_backup(MAC))
 
 
+class OtherFormTests(Esp8266HelperTestCase):
+    """B4 on a device whose Sonoff firmware keeps its settings in the other
+    form than its kind's (Kind.sonoff_keeps)."""
+
+    def of_kind(self, keeps: str) -> None:
+        patch = mock.patch.object(kinds, "of_run", return_value=dataclasses.replace(kinds.SONOFF_S20, sonoff_keeps=keeps))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def refused(self, found: str) -> None:
+        writes = len(self.device.writes)
+        with self.assertRaisesRegex(errors.Abort, "keeps its settings in a form this tool does not expect on a Sonoff "
+                                    f"S20. Nothing has been written over it: .*{helper.OTHER_FORM_NEXT[found]}$") as raised:
+            helper.step_backup(self.ctx)
+        self.assertEqual(failures.class_of(raised.exception), "unexpected-firmware")
+        self.assertEqual(self.ctx.state.input(kinds.SETTINGS_KEPT), found)
+        self.assertLessEqual({at for at, _, _ in self.device.writes[writes:]}, set(range(RECORD_AT, images.TAIL_END)))
+        self.assertIsNone(records.find_backup(MAC), "updated, it is backed up as it is then")
+
+    def test_a_kind_that_keeps_the_stores_with_the_record_stops_and_goes_on_once_updated(self):
+        stores = bytes(self.device.flash)
+        self.device.flash[:] = earlier()
+        self.refused(esp8266_record.RECORD)
+        self.device.flash[:] = stores
+        self.assertEqual(helper.step_backup(self.ctx)["outcome"], "saved")
+        self.assertIsNone(self.ctx.state.input(kinds.SETTINGS_KEPT))
+
+    def test_a_kind_that_keeps_the_record_with_the_stores_stops(self):
+        self.of_kind(esp8266_record.RECORD)
+        self.refused(esp8266_record.STORES)
+
+    def test_one_in_its_kinds_form_is_kept(self):
+        self.of_kind(esp8266_record.RECORD)
+        self.device.flash[:] = earlier()
+        self.assertEqual(helper.step_backup(self.ctx)["outcome"], "saved")
+
+    def test_one_in_neither_form_is_kept_as_before(self):
+        for at in (*esp8266_stores.SECTORS, esp8266_record.FLAG):
+            self.device.flash[at:at + SECTOR] = b"\xff" * SECTOR
+        self.assertEqual(helper.step_backup(self.ctx)["outcome"], "saved")
+
+    def test_a_run_going_back_to_sonoffs_firmware_is_not_held_to_it(self):
+        self.ctx.state.set_input("firmware", "sonoff")
+        self.device.flash[:] = earlier()
+        self.assertEqual(helper.step_backup(self.ctx)["outcome"], "saved")
+
+
 class InstallerBackupTests(Esp8266HelperTestCase):
     """B4 on a run begun on the installer (a stopped run left it there): the
     device's Sonoff backup only ever a read of a flash whose Sonoff firmware

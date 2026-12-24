@@ -104,7 +104,7 @@
     ],
     [
       "unexpected-firmware",
-      "did not answer as a device this tool converts|Berry|did not say twice alike|did not say which slot|it is not the one this tool installs|metadata just written|redirected .* too many times|official update file for the .* is for |earlier release's, which cannot write|which the run before wrote whole"
+      "did not answer as a device this tool converts|Berry|did not say twice alike|did not say which slot|it is not the one this tool installs|metadata just written|redirected .* too many times|official update file for the .* is for |earlier release's, which cannot write|which the run before wrote whole|keeps its settings in a form this tool does not expect"
     ],
     [
       "preparation",
@@ -740,6 +740,17 @@
         ],
         "minimum": 0,
         "maximum": 15
+      },
+      "settings_kept": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "stores",
+          "record",
+          null
+        ]
       }
     },
     "required": [
@@ -1697,6 +1708,17 @@
       ],
       "minimum": 0,
       "maximum": 15
+    },
+    "settings_kept": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "stores",
+        "record",
+        null
+      ]
     },
     "stock_check": {
       "type": [

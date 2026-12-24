@@ -140,6 +140,7 @@ class Esp8266Tests(unittest.TestCase):
     def setUp(self):
         start_run(self)
         identity = esp8266_flash.IDENTITY
+        self.ctx.state.set_input("device_kind", "sonoff-s20")   # as the read notes it
         self.family = Family(self, readout_esp8266, Read(
             esp8266_flash.device(), "192.0.2.78", {"installer": "5.0.0", "chip": "esp8266"}, {}, True,
             layout="sonoff-s20"), {"deviceid": identity.deviceid}, mac=identity.mac)

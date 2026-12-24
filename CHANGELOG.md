@@ -317,6 +317,10 @@ check.
   is turned down before anything of it is read or written but the installer
   beside its Sonoff firmware, and the report says which size, as a number
   ([what the tool sends](docs/what-the-tool-sends.md)).
+- An ESP8266 device whose Sonoff firmware keeps its settings in another form
+  than its model's is turned down with nothing written over that firmware and no
+  readout sent, and the report says which form, as a word
+  ([what the tool sends](docs/what-the-tool-sends.md)).
 - The Sonoff POW Elite 20A (POWR320D) is now **Readout wanted**: the tool
   turns a conversion of it down and reads it out in full, as it does the POW
   Elite 16A, whose firmware it shares. Before, it was listed and read only as

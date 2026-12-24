@@ -445,6 +445,27 @@ python3 tools/repo/database.py "SELECT device, flash_size_map, count(*) AS repor
   WHERE flash_size_map IS NOT NULL AND tag = 'user' GROUP BY 1, 2 ORDER BY reports DESC"
 ```
 
+### Sonoff settings in another form than the kind's
+
+Sonoff's firmware on an ESP8266 keeps the Wi-Fi and the device's identity in
+encrypted stores, or up to 3.0.1 in a clear record
+([why](../docs/espressif-research.md#sonoffs-earlier-record-esp8266)), and each
+kind says which its own keeps (`sonoff_keeps` in `tools/autoflash/kinds.py`).
+Where the device's flash holds the other, a conversion stops before anything
+is written over Sonoff's firmware, and a readout is not sent (`other_form` in
+`tools/autoflash/routes/esp8266/helper.py`). The report says which was found
+(`settings_kept`, the same column in `reports` and `readout_reports`: `stores`
+or `record`); nothing for a device not turned down for it, nor from 3.3.1 or
+before. The nightly email tells of each, by kind and version, the night after
+it is first reported (`api/alerts.js`).
+
+```sh
+python3 tools/repo/database.py "SELECT device, stock_version, settings_kept, count(*) AS reports FROM (
+  SELECT device, stock_version, settings_kept, tag FROM reports
+  UNION ALL SELECT device, stock_version, settings_kept, tag FROM readout_reports)
+  WHERE settings_kept IS NOT NULL AND tag = 'user' GROUP BY 1, 2, 3 ORDER BY reports DESC"
+```
+
 ### A product model with no page
 
 Every product model seen should have a page: a kind's, or one listed in

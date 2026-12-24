@@ -454,14 +454,44 @@ def chip_mac(host: str) -> str | None:
     return hostsys.mac_of(host)
 
 
+# Why a device whose Sonoff firmware keeps its settings in the other form than
+# its kind's goes no further (other_form), and by the form found, what its
+# owner is to do.
+OTHER_FORM = "the device's Sonoff firmware keeps its settings in a form this tool does not expect on a {kind}"
+OTHER_FORM_NEXT = {
+    # A version that eWeLink's word for it did not show to be too old (Kind.too_old).
+    esp8266_record.RECORD: "update it in the eWeLink app, then run this again",
+    esp8266_record.STORES: "please open an issue with this run's log, to be told the way on",
+}
+
+
+def other_form(ctx: Context, flash: bytes) -> tuple[str, str] | None:
+    """Where Sonoff's firmware in the whole `flash` read off the device keeps
+    its settings in the other form (esp8266_record.kept) than its kind's does
+    (Kind.sonoff_keeps): why it goes no further, which nothing here was proven
+    for, and what its owner is to do; the form found kept for the report
+    (kinds.SETTINGS_KEPT). None where it is the kind's, or neither, which is
+    for what reads them to say. A conversion's backup is held to it before
+    anything is written over Sonoff's firmware (back_up_stock), and a readout
+    once the device is back on it (readout_esp8266.anonymise)."""
+    kind = kinds.of_run(ctx.state)
+    found = esp8266_record.kept(flash, identity.slot_apps(flash))
+    other = found if found != kind.sonoff_keeps else None
+    ctx.state.set_input(kinds.SETTINGS_KEPT, other)
+    return (OTHER_FORM.format(kind=kind.name), OTHER_FORM_NEXT[other]) if other else None
+
+
 def back_up_stock(ctx: Context, host: str, held: Callable[[bytes], str | None] | None = None) -> str:
     """The device's whole flash, Sonoff's firmware and all, kept before
     anything writes over it, as the Espressif route's C3 keeps it: read in
     rounds, the person asked whether to go on without one where it will not
     come (installer.read_in_rounds), and never written again once kept
     (records.save_esp8266_backup). `held`, where given: why what was read is
-    not to be kept, checked before it is ("failed" then). Returns how it
-    went, a records.BACKUP_OUTCOMES key."""
+    not to be kept, checked before it is ("failed" then). Abort, it not
+    kept, where the settings in it are not in the kind's form (other_form) -
+    updated, the device is backed up as it is then - but on a run going back
+    to Sonoff's firmware, which writes nothing over it. Returns how it went,
+    a records.BACKUP_OUTCOMES key."""
     from tools.autoflash.routes.espressif import installer   # it builds on the shared steps
     output.event("phase", phase="backup")
     output.say("Backing up the device's Sonoff firmware - about a minute...")
@@ -475,6 +505,10 @@ def back_up_stock(ctx: Context, host: str, held: Callable[[bytes], str | None] |
     if why:
         output.tell(f"    The flash read is not kept as a backup: {why}.")
         return "failed"
+    other = other_form(ctx, flash) if runs.run_firmware(ctx.state) != "sonoff" else None
+    if other:
+        raise Abort(f"{other[0]}. Nothing has been written over it: switch the device off and on to go back to it, "
+                    f"then {other[1]}")
     return keep_backup(ctx, host, flash)
 
 

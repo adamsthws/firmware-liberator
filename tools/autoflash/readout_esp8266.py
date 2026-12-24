@@ -71,6 +71,9 @@ NOT_SONOFF_NEXT = ("the device could not be set to start its Sonoff firmware nex
 ADVICE = ("Leave it switched on and run the readout again: it carries on from this tool's installer and makes sure "
           "the device starts its Sonoff firmware next. Switched off and on, it may start the installer again")
 
+# Said of a readout stopped once its backup is kept.
+KEPT = "Its backup is kept on this computer. "
+
 
 def learned_of(kind: kinds.Kind) -> firmware_name.Learned:
     """An ESP8266 device's update file has no wrapper, so no firmware name
@@ -239,8 +242,15 @@ def anonymise(ctx: Context, got: Read, taken: Taken) -> tuple[dict[str, bytes], 
     """The flash read, what is the device's and its owner's taken out
     (tools/espressif/esp8266_scrub.py) - its MAC, as its account gives it,
     too - noted in `taken`; and how many places were. The scrub is told the
-    firmware model of the kind the run read it as (read)."""
-    mac, kind = ctx.state.input("device_mac"), kinds.find(ctx.state.input("device_kind"))
+    firmware model of the kind the run read it as (read). Abort, nothing
+    sent, the device back on its Sonoff firmware by now, where that keeps its
+    settings in the other form than its kind's (helper.other_form): the report
+    says which."""
+    other = helper.other_form(ctx, got.flash)
+    if other:
+        raise Abort(f"{other[0]}, so the readout was not sent. " + (KEPT if got.backup else "")
+                    + f"{other[1][:1].upper()}{other[1][1:]}")
+    mac = ctx.state.input("device_mac")
     flash, changed = esp8266_scrub.scrub(got.flash, macs=[mac] if mac else [], taken=taken,
-                                         model=kind.stock_model if kind else "")
+                                         model=kinds.of_run(ctx.state).stock_model)
     return {"flash.bin": flash}, changed

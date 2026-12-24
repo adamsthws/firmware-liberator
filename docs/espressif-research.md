@@ -2170,7 +2170,10 @@ Sonoff firmware keeps (`sonoff_keeps` in
 to Sonoff's firmware from the device's own backup alone
 (`back_from_backup_alone`): with none on the computer, a record would have to be
 made from the identity kept, some of its bytes are not understood, and no real
-device's has been read. Found on 24 December 2026 in
+device's has been read. A device whose flash holds the other form than its
+kind's goes no further (`other_form` in
+[`helper.py`](../tools/autoflash/routes/esp8266/helper.py)), and its report
+says which. Found on 24 December 2026 in
 every build below: which each keeps is told by whether its app carries the
 stores' key and the names of their fields, and those marked "run" kept it so
 in the emulator, joining the network their record named and registering at the

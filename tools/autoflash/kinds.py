@@ -1398,6 +1398,11 @@ TOO_OLD = "too_old"
 # laid out as its kind's (routes/esp8266/helper.laid_out), a number, for its
 # report (report_data.flash_size_map).
 FLASH_SIZE_MAP = "flash_size_map"
+# Where a run keeps what an ESP8266's Sonoff firmware was found to keep its
+# settings in, where that is not what its kind's does (Kind.sonoff_keeps) and
+# the device was turned down for it (routes/esp8266/helper.other_form), for its
+# report (report_data.settings_kept).
+SETTINGS_KEPT = "settings_kept"
 
 
 def refusal_too_old(subject: str, version: str, update: bool = True) -> str:

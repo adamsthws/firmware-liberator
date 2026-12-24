@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { alert, alertLines, BOOT_LEFT, isKnownProduct, PRODUCTS_NAMED, PUT_BACK_ENDED, PUT_BACK_FROM, STORE_WARN,
-  TOO_OLD, VIA_LITE } from "../api/alerts.js";
+  SETTINGS_KEPT, TOO_OLD, VIA_LITE } from "../api/alerts.js";
 import { DOWNLOADS_STALE_NIGHTS, TOKEN_FIX } from "../api/downloads.js";
 import { LIST_JUMP, LIST_STALE_DAYS } from "../api/networks.js";
 import { OFFER_FETCH_ALERT_DAYS } from "../api/offered.js";
@@ -492,6 +492,28 @@ test("a flash turned down for its size map is told the night after it is first r
     [says("Sonoff Dual R2", 0, "1 report"), says("Sonoff S20", 4, "2 reports")]);
   await reported("2026-11-10", 4);
   assert.deepEqual(await alertLines(bindings.DB, "2026-11-11", LIMITS), [], "told once");
+});
+
+test("settings kept in another form than the kind's are told the night after it is first reported", async () => {
+  const bindings = env();
+  const day = "2026-11-09";
+  const reported = (on, settings_kept, changes = {}) => tooOldReported(bindings, on, null, { settings_kept, ...changes });
+  await reported(day, "record");
+  await reported(day, "record", { sample: REFUSED });   // a run's, counted with it
+  await reported(day, "stores", { device: "sonoff-dualr2", stock_version: "3.5.0" });
+  await reported(day, null);   // not turned down: not told
+  await reported(day, "stores", { tag: "dev" });
+  await reported(day, "stores", { held: "words no report would hold" });
+  const says = (device, version, kept, n) => `A ${device} was turned down as its Sonoff firmware, ${version}, keeps its `
+    + `settings in ${SETTINGS_KEPT[kept]} (tools/autoflash/kinds.py, sonoff_keeps), first reported on 2026-11-09: ${n}.`;
+  assert.deepEqual(await alertLines(bindings.DB, TODAY, LIMITS),
+    [says("Sonoff Dual R2", "3.5.0", "stores", "1 report"), says("Sonoff S20", "2.6.0", "record", "2 reports")]);
+  await reported("2026-11-10", "record");
+  assert.deepEqual(await alertLines(bindings.DB, "2026-11-11", LIMITS), [], "told once");
+  // Every word the report may give, worded.
+  for (const { settings_kept: { enum: words } } of [schema.properties, schema.readout.properties]) {
+    assert.deepEqual(Object.keys(SETTINGS_KEPT), words.filter((word) => word !== null));
+  }
 });
 
 let sightings = 0;

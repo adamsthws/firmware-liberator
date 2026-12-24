@@ -124,7 +124,7 @@ PATTERNS = [(name, re.compile(pattern, re.IGNORECASE)) for name, pattern in (
                             r"|did not say which slot|it is not the one this tool installs"
                             r"|metadata just written|redirected .* too many times"
                             r"|official update file for the .* is for |earlier release's, which cannot write"
-                            r"|which the run before wrote whole"),
+                            r"|which the run before wrote whole|keeps its settings in a form this tool does not expect"),
     ("preparation", r"cannot be used|could not be prepared|cannot be prepared|could not be set up for"
                     r"|the installer's build has no"
                     r"|past the installer's high link|cannot be installed on this device"

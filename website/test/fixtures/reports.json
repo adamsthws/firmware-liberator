@@ -179,7 +179,7 @@
       "firmware_name": null, "firmware_name_expected": null, "begun_on": null, "back_after_power_cycle": null,
       "home_wifi": null, "stock_check": null,
       "identity_check": null,
-      "too_old": "not-offered", "flash_size_map": null
+      "too_old": "not-offered", "flash_size_map": null, "settings_kept": "record"
     },
     {
       "format": 1, "id": "afafafafafafafaf", "proof": "1794000000:12", "tag": "user", "tool": "4.0.0", "kind": "run",
@@ -197,7 +197,7 @@
       "firmware_name": null, "firmware_name_expected": null, "begun_on": null, "back_after_power_cycle": null,
       "home_wifi": null, "stock_check": null,
       "identity_check": null,
-      "too_old": null, "flash_size_map": 4
+      "too_old": null, "flash_size_map": 4, "settings_kept": null
     }
   ],
   "invalid": [
@@ -267,6 +267,8 @@
     {"why": "a version turned down as true or false", "set": {"too_old": true}},
     {"why": "a flash's size map no header holds", "set": {"flash_size_map": 16}},
     {"why": "a flash's size map as text", "set": {"flash_size_map": "4"}},
+    {"why": "settings kept in what no word names", "set": {"settings_kept": "home-wifi"}},
+    {"why": "settings kept as true or false", "set": {"settings_kept": true}},
     {"why": "a check of Sonoff's firmware no word names", "set": {"stock_check": "sonoff answers"}},
     {"why": "a check of Sonoff's firmware as true or false", "set": {"stock_check": true}},
     {"why": "an identity check's value, not its outcome", "set": {"identity_check": {"platform": "esf",
@@ -330,7 +332,7 @@
       "os": {"family": "linux", "version": "Ubuntu 24.04.5 LTS", "arch": "x86-64"},
       "python": {"version": "3.12.3", "source": "venv"},
       "seconds": 20, "converted_here": 0, "stopped": null, "stock_check": null, "identity_check": null,
-      "put_back": null, "too_old": "offered", "flash_size_map": 4
+      "put_back": null, "too_old": "offered", "flash_size_map": 4, "settings_kept": "stores"
     }
   ],
   "readoutInvalid": [
@@ -358,6 +360,8 @@
     {"why": "a version turned down as true or false", "set": {"too_old": true}},
     {"why": "a flash's size map no header holds", "set": {"flash_size_map": 16}},
     {"why": "a flash's size map as text", "set": {"flash_size_map": "4"}},
+    {"why": "settings kept in what no word names", "set": {"settings_kept": "home-wifi"}},
+    {"why": "settings kept as true or false", "set": {"settings_kept": true}},
     {"why": "a place put back from that no word names", "set": {"put_back": {"source": "192.0.2.10", "outcome": "back"}}},
     {"why": "how a putting back ended as true or false", "set": {"put_back": {"source": "backup", "outcome": true}}},
     {"why": "a putting back that does not say how it ended", "set": {"put_back": {"source": "backup"}}},

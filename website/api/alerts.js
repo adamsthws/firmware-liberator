@@ -33,6 +33,8 @@
 // Sonoff's firmware. And each Sonoff version too old for the tool to read a
 // device was turned down on, first reported yesterday. And each size map that
 // an ESP8266's flash was turned down for, not being its kind's, first reported
+// yesterday. And each form an ESP8266's Sonoff firmware was found to keep its
+// settings in and turned down for, not being its kind's, first reported
 // yesterday. And each product
 // model the project has no page for (report-schema.json's knownProducts),
 // first counted as seen yesterday in readouts, reports, addresses' devices or
@@ -150,6 +152,7 @@ export async function alertLines(db, today, limits) {
   lines.push(...await putBackLines(db, yesterday));
   lines.push(...await tooOldLines(db, yesterday));
   lines.push(...await flashSizeMapLines(db, yesterday));
+  lines.push(...await settingsKeptLines(db, yesterday));
   lines.push(...await unlistedProductLines(db, yesterday));
   return lines;
 }
@@ -280,6 +283,33 @@ async function flashSizeMapLines(db, yesterday) {
     + `flash is laid out by size map ${row.map}, not its kind's, first reported on ${yesterday}: ${row.n} `
     + `${row.n === 1 ? "report" : "reports"}. Its owners can go no further until the kind, or one beside it, is given `
     + "that layout (tools/autoflash/routes/esp8266/images.py, LAYOUTS).");
+}
+
+// What an ESP8266's Sonoff firmware can be found to keep its settings in
+// (tools/autoflash/report_data.py SETTINGS_FORMS), as the nightly email words
+// it; a test holds it to the report's schema.
+export const SETTINGS_KEPT = {
+  "stores": "the encrypted stores of 3.4.0 on, not the earlier record its kind's does. Its owners can go no further "
+    + "until the kind takes both",
+  "record": "the earlier clear record, not the stores its kind's does. Its owners are told to update it first",
+};
+
+// Each such form, of each kind and version, that devices were turned down for
+// (a report's settings_kept, reports.js), first reported `yesterday` by
+// people's runs and readouts alone: told once.
+async function settingsKeptLines(db, yesterday) {
+  const { results } = await db.prepare(`SELECT device, stock_version AS version, settings_kept AS kept, count(*) AS n
+    FROM (SELECT device, stock_version, settings_kept, day FROM reports
+        WHERE settings_kept IS NOT NULL AND tag = 'user' AND quarantined = 0
+      UNION ALL SELECT device, stock_version, settings_kept, day FROM readout_reports
+        WHERE settings_kept IS NOT NULL AND tag = 'user' AND quarantined = 0)
+    GROUP BY device, stock_version, settings_kept
+    HAVING min(day) = ?
+    ORDER BY device, stock_version, settings_kept`).bind(yesterday).all();
+  return results.map((row) => `A ${schema.deviceNames[row.device] ?? "device of a kind not known"} was turned down as `
+    + `its Sonoff firmware, ${row.version ?? "of a version not known"}, keeps its settings in ${SETTINGS_KEPT[row.kept]} `
+    + `(tools/autoflash/kinds.py, sonoff_keeps), first reported on ${yesterday}: ${row.n} `
+    + `${row.n === 1 ? "report" : "reports"}.`);
 }
 
 // Each reason an ESP8266 run took official Tasmota through lite

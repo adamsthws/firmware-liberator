@@ -20,7 +20,7 @@ from typing import Any, TYPE_CHECKING
 from tools.autoflash import __version__, failures, hostsys, interrupt, kinds, openbeken, records, routes, runs
 from tools.autoflash import helper_protocol, prompts, report, wifi_security
 from tools.autoflash.routes import arrival
-from tools.espressif import identity_check, layouts as espressif_layouts
+from tools.espressif import esp8266_record, identity_check, layouts as espressif_layouts
 from tools.ewelink.firmware_name import A_NAME
 from tools.ewelink.get_device_key import API
 
@@ -297,6 +297,7 @@ def readout_payload(report_id: str, became: Became, seconds: float) -> dict[str,
         "put_back": put_back(became),
         "too_old": too_old(became.update_offered),
         "flash_size_map": flash_size_map(became.size_map),
+        "settings_kept": settings_kept(became.settings_kept),
     }
 
 
@@ -334,6 +335,18 @@ def flash_size_map(found: Any) -> int | None:
     is not its kind's: None for any other. A number the same on every device
     laid out so. The same for a run and a readout."""
     return found if type(found) is int and 0 <= found <= SIZE_MAP_MOST else None
+
+
+# What an ESP8266's Sonoff firmware can be found to keep its settings in.
+SETTINGS_FORMS = (esp8266_record.STORES, esp8266_record.RECORD)
+
+
+def settings_kept(found: Any) -> str | None:
+    """What an ESP8266's Sonoff firmware keeps its settings in
+    (kinds.SETTINGS_KEPT), where the device was turned down as that is not
+    what its kind's does: a word of SETTINGS_FORMS, None for any other. The
+    same for a run and a readout."""
+    return found if found in SETTINGS_FORMS else None
 
 
 def stock_check(found: Any) -> str | None:
@@ -454,6 +467,7 @@ def payload(ctx: Context, report_id: str, seconds: float, resumed: bool, ending:
         "esp8266_esphome": esp8266_esphome(state),
         "too_old": too_old(state.input(kinds.TOO_OLD)),
         "flash_size_map": flash_size_map(state.input(kinds.FLASH_SIZE_MAP)),
+        "settings_kept": settings_kept(state.input(kinds.SETTINGS_KEPT)),
         "stock_check": stock_check(state.input(arrival.STOCK_CHECK)),
         # Whether the identity in the backup C3 took could be rebuilt from the
         # account record, as outcomes alone (identity.check_backup).
