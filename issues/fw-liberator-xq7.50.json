@@ -61,11 +61,15 @@
     {
       "text": "Resumed 2026-12-24. Of the 24 kinds' checks on the final installer 23 pass; the TH16 R2's failed once and is being looked into. Then the fault suite's gate.",
       "timestamp": "2026-12-24T21:23:17Z"
+    },
+    {
+      "text": "Step F built and reviewed (four commits on the installer's branch, waiting for it to land): the identity and the Wi-Fi are read from Sonoff's earlier record where a flash keeps that; Kind.sonoff_keeps; a kind that keeps the record goes back from its own backup alone; a device whose settings are in the other form than its kind's is stopped with nothing written over Sonoff's firmware, and its report says which form. A B1 made as a scratch kind went to Tasmota and to ESPHome and back with its backup. The TH16 R2's one failure did not come again in seven tries; its cause is not known, and nothing had been sent to the device. The fault suite's gate is running. For step K: tools/ewelink/relay.py's answers() can never see a B1 back on Sonoff's firmware, as it reports only state and channel0 to channel4; asking it to keep state as reported worked.",
+      "timestamp": "2026-12-24T22:50:12Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "One new ESP8266 installer: flashes laid out for more than 1 MB, and Sonoff's earlier settings",
   "type": "feature",
-  "updated_at": "2026-12-24T21:23:17Z"
+  "updated_at": "2026-12-24T22:50:12Z"
 }
