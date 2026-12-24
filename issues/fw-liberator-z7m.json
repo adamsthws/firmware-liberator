@@ -20,11 +20,15 @@
     {
       "text": "Fixed after review, in a last review now. Found and fixed on the way, on the 20A's ESPHome since it was added: commands to the latching relay within about 430 ms of each other could leave it the other way from what it and Home Assistant said, shown in the emulator every time. One script now drives the coils, the last command always last.",
       "timestamp": "2026-12-24T02:00:47Z"
+    },
+    {
+      "text": "Last review: two more things first. An over-the-air update begun within about 0.6 s of switching the 20A's latching relay holds one coil on until the update ends (seen in the emulator; in 3.3.0 too), and the line that says the two outputs are apart is wiped from the screen as its stage ends. The POW Elite 20A's ESPHome has the same relay code and faults; it is not converted yet.",
+      "timestamp": "2026-12-24T02:12:15Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "TH Elite 20A and 16A: the dry contact follows the main relay on Tasmota and ESPHome, as on Sonoff's firmware",
   "type": "feature",
-  "updated_at": "2026-12-24T02:00:47Z"
+  "updated_at": "2026-12-24T02:12:15Z"
 }
