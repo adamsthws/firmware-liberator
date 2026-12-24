@@ -9,9 +9,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "Built (b643b22a5 on branch basic, in review). Its 3.8.1 is the S20's 3.8.2 but for its version, build time and checksums; both checks passed whole. It lands after branch pow, which turns down versions before 3.4.0 and puts back a device whose boot.bin is 1.6, as a public Basic's is.",
+      "timestamp": "2026-12-24T04:11:00Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "BASIC: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-24T03:24:23Z"
+  "updated_at": "2026-12-24T04:11:00Z"
 }
