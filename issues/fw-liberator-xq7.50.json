@@ -2,6 +2,7 @@
   "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [
+    "fw-liberator-xq7.15",
     "fw-liberator-xq7.39"
   ],
   "created": "2026-12-24T09:53:51Z",
