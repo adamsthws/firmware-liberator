@@ -1072,6 +1072,20 @@ SONOFF_4CHPROR3 = replace(SONOFF_S20, key="sonoff-4chpror3", name="Sonoff 4CH Pr
 # 4CHPROR2: that it is the 4CH Pro R2 they describe is read from its name.
 SONOFF_4CHPROR2 = replace(SONOFF_4CHPROR3, key="sonoff-4chpror2", name="Sonoff 4CH Pro R2", short="4CHPROR2",
                           product=re.compile(r"4CHPROR2"), example_product_model="4CHPROR2")
+# The 4CH R3 (devices/sonoff-4chr3/): eWeLink's product model 4CHR3, on the
+# 4CH Pro R3's firmware (PSF-B04-GL), told apart by its product model alone,
+# matched whole. Its pins are Blakadder's Sonoff 4CHR3 template's, in
+# Tasmota's TEMPLATES.md too, the 4CH Pros': buttons GPIO0, 9, 10 and 14,
+# relays GPIO12, 5, 4 and 15, LED GPIO13 (inverted), GPIO1-3 free, as an
+# owner's ESPHome config for a 4CHR3 has the buttons, relays and LED. It has no
+# radio, and no source gives it a second chip, so its template is not on the
+# 4CH Pro's module. Blakadder's is on Tasmota's Sonoff 4CH module, which no
+# code in 16.0.0 treats otherwise than Sonoff Basic (searched for
+# SONOFF_4CH); this one is on Sonoff Basic.
+SONOFF_4CHR3 = replace(SONOFF_S20, key="sonoff-4chr3", name="Sonoff 4CH R3", short="4CHR3",
+                       product=re.compile(r"4CHR3"), stock_model="PSF-B04-GL", example_product_model="4CHR3",
+                       tasmota_gpio=(32, 1, 1, 1, 226, 225, 33, 34, 224, 320, 35, 227, 0, 0),
+                       esphome_saved_entities=8)
 
 # The iFan02, a ceiling fan and light controller on an ESP8285
 # (devices/sonoff-ifan02/): eWeLink's product model IFAN02, its firmware
@@ -1205,7 +1219,8 @@ EVERY = (SONOFF_S60, SONOFF_S61, SONOFF_POW_ELITE, SONOFF_POW_ELITE_20A, SONOFF_
          SONOFF_TH10R2,
          SONOFF_BASIC,
          SONOFF_TX3C,
-         SONOFF_RF)
+         SONOFF_RF,
+         SONOFF_4CHR3)
 # Every kind the tool converts.
 READY = tuple(kind for kind in EVERY if kind.ready)
 # Being worked on: not converted yet. For the emulator, this variable has the

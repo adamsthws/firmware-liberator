@@ -429,6 +429,15 @@ check.
   or a cooler is on it, read what to do before a readout: Sonoff's auto mode
   stops while Sonoff's firmware does
   ([its page](devices/sonoff-thr316/README.md#auto-mode-stops-with-sonoffs-firmware)).
+- The Sonoff 4CH R3 (eWeLink's `4CHR3`), a four-channel switch for a DIN rail,
+  is now **Readout wanted**, read out as the S20 is, on the Dual R2's build of
+  Sonoff's firmware (`PSF-B04-GL`). Shown in the emulator with the 3.8.2
+  eWeLink offers it and with the 3.4.1 published as the 4CH Pro's, on the
+  S26R2's published flash. Its pins are Blakadder's template for the `4CHR3`.
+  Interlock and inching set in eWeLink are Sonoff's firmware's, and stop once it
+  is converted; a readout keeps both, but a relay on by inching as it starts may
+  stay on
+  ([its page](devices/sonoff-4chr3/README.md#interlock-and-inching-stop-with-sonoffs-firmware)).
 - A readout of a device on the RF Bridge 433's Sonoff firmware
   (`PSF-BRA-GL`) sends nothing known to hold a radio code its remotes and
   sensors taught it: all of the copy but its firmware, the settings the tool

@@ -1660,7 +1660,10 @@ eWeLink as `lock` and `pulses`. Set through the cloud stub as the app sets them
 - **Not both**: setting `lock` cleared the inching, and `pulses` sent with `lock`
   on was refused (error 400).
 
-Both held after a power cut. The firmware does this, so on any other firmware
+Both held after a power cut. Where it keeps them, and what a readout does to
+them, is in
+[the 4CH R3's research](../devices/sonoff-4chr3/research.md#interlock-and-inching).
+The firmware does this, so on any other firmware
 neither happens unless it is set up there.
 
 ### The MINI's build

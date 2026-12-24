@@ -110,6 +110,10 @@ What was found out about one device is kept with its files, in its
   433 MHz receiver and its button, where a remote's code is kept and what the
   3.8.1 writes in the flash, what a remote held down does to Tasmota, and its
   check in the ESP8266 emulator, on 3.8.1 and on another build's 3.4.1.
+- [Sonoff 4CH R3](../devices/sonoff-4chr3/research.md): its pins, by source,
+  its label's rating and Sonoff's guide's, what it lacks of the 4CH Pro R3's,
+  its Sonoff firmware, and its check in the ESP8266 emulator, on 3.8.2 and
+  3.4.1.
 
 The emulators most of it was found with are described in
 [emulator.md](emulator.md) and

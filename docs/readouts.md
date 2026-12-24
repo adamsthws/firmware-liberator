@@ -130,7 +130,13 @@ For a listed device, what the tool does depends on its chip:
   its Sonoff firmware next, and sets that where it would not, restarts the
   device and waits for its Sonoff firmware to answer. Where it cannot set
   that, it does not restart the device, and says what to do. This is shown
-  in the emulator. **An RF Bridge 433 passes on no code** from when the
+  in the emulator. The installer switches no relay, so there one that was on
+  stayed on throughout; what a real relay does as the device restarts is not
+  known, as the emulator keeps its pins through a restart. **Switch off a relay
+  that eWeLink's inching would switch off by itself** before you start: there it
+  stayed on past its time, with Sonoff's firmware back too
+  ([more](../devices/sonoff-4chr3/research.md#interlock-and-inching)).
+  **An RF Bridge 433 passes on no code** from when the
   installer starts until its Sonoff firmware is back online: do not count on
   an alarm, or a door, motion or smoke sensor, that reaches you through it
   while it is read out

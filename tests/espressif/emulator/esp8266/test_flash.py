@@ -616,6 +616,9 @@ class MainTests(unittest.TestCase):
         # The 4CH Pro R2's too, as no 4CHPROR2's flash is public.
         self.assertIs(flash.release(kinds.SONOFF_4CHPROR2), flash.RELEASES["PSF-B04-GL"])
         self.assertIs(flash.donor(kinds.SONOFF_4CHPROR2), flash.DONOR)
+        # The 4CH R3's too, as no 4CHR3's flash is public.
+        self.assertIs(flash.release(kinds.SONOFF_4CHR3), flash.RELEASES["PSF-B04-GL"])
+        self.assertIs(flash.donor(kinds.SONOFF_4CHR3), flash.DONOR)
 
     def test_the_minis_release_is_its_own_models(self):
         from tools.autoflash import kinds
