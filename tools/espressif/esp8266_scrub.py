@@ -12,6 +12,12 @@ where it was read there, else made an emulated device of an instance
 again for the instance's chip). Seen in the emulator
 (docs/espressif-research.md, "The chip seal (ESP8266)").
 
+Only a whole flash laid out as every kind's is scrubbed (LAYOUT, _held): where
+the SDK's parameters are goes by the size its header names, and on a larger
+flash Sonoff's firmware may keep more of its owner's above the first megabyte,
+as the POW's keeps its energy history (devices/sonoff-pow/research.md), which
+nothing here takes out.
+
 What Sonoff's 3.8.2 keeps (docs/espressif-research.md, the update path and
 the chip seal):
 
@@ -112,6 +118,10 @@ from tools.espressif import (esp8266_boot, esp8266_identity, esp8266_image, esp8
                              esp8266_stores as stores, sonoff_identity)
 
 SECTOR = stores.SECTOR
+# The one layout a flash is scrubbed in, every kind's today: what is kept where
+# is known of it alone. A second in images.LAYOUTS is not taken until what is
+# kept on it can be taken out here too.
+LAYOUT = images.LAYOUTS["esp8266-1m"]
 # The sectors Sonoff's stores are kept in (esp8266_stores), each holding a
 # record its firmware reads, or nothing. One the scrub does not write again
 # as a sound record - torn, under another key, not a record at all - is
@@ -182,6 +192,24 @@ SDK_PMK = 0x78
 SDK_SAVED = tuple(SdkNetwork(0x140 + 100 * n, 0x144 + 100 * n, 0x164 + 100 * n) for n in range(5))
 # The soft AP's password, the device's own setup network's.
 SDK_AP_PASSWORD = 0xD4
+
+
+def _held(flash: bytes) -> None:
+    """Missed unless `flash` is whole, the size its header's map names, and
+    laid out as LAYOUT: cut short, the SDK's fields would be written past its
+    end; larger, what is above LAYOUT's would be sent as read."""
+    try:
+        named = esp8266_boot.layout(flash)
+    except ValueError as exc:
+        raise Missed(f"the device's start-up code does not say how its memory is laid out ({exc}), so where it "
+                     "keeps what is yours is not known") from None
+    if named.size != len(flash):
+        raise Missed(f"the device's memory is {len(flash):,} bytes, not the {named.size:,} its start-up code says, "
+                     "so where it keeps what is yours is not known")
+    if named != LAYOUT:
+        raise Missed(f"the device's memory is laid out for {named.size:,} bytes with its second firmware at "
+                     f"0x{named.user2:x}, not as the devices this tool can anonymise are, so where it keeps what is "
+                     "yours is not known")
 
 
 def apps(flash: bytes) -> list[range]:
@@ -588,17 +616,11 @@ def whole_apps(flash: bytes, code: list[range]) -> list[range]:
     CRC-32, as every Sonoff app seen does, and the installer. A header saying
     its app is longer than it is would have what is past it kept too. One not
     whole is erased with the rest (rf_bridge_room), but Missed where it is
-    the one the device starts: the copy would not start without it. Missed
-    too where the flash is not the size its header says, which is what says
-    where the SDK's parameters, kept, are."""
-    layout = esp8266_boot.layout(flash)
-    if layout.size != len(flash):
-        raise Missed(f"the device's memory is {len(flash):,} bytes, not the {layout.size:,} its start-up code says, "
-                     "so what may hold a radio code is not known")
+    the one the device starts: the copy would not start without it."""
     whole = [app for app in code if len(app) <= STOCK_SLOT
              and esp8266_image.sealed(flash[app.start:app.stop]) == flash[app.start:app.stop]]
     if whole != code:
-        start = esp8266_boot.chosen(flash[esp8266_boot.live_params(flash):][:8], layout).start
+        start = esp8266_boot.chosen(flash[esp8266_boot.live_params(flash):][:8], LAYOUT).start
         if start not in [app.start for app in whole]:
             raise Missed(f"the app it starts, at 0x{start:x}, is not whole, so may hold a radio code")
     return whole
@@ -670,7 +692,9 @@ def scrub(flash: bytes, macs: Iterable[str] = (), values: Iterable[str] = (),
     device (its MAC and eWeLink id, as its account gives them), taken out
     and searched for too. `model`: the firmware model of the kind it was read
     out as (is_rf_bridge). What was taken out is noted in `taken`, with this
-    family's own searches. Missed where anything is left."""
+    family's own searches. Missed where anything is left, or where `flash` is
+    not one it knows (_held)."""
+    _held(flash)
     out = bytearray(flash)
     taken = Taken() if taken is None else taken
     code = taken.kept = apps(flash)

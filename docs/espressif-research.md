@@ -1786,8 +1786,9 @@ longer than its slot and ends in its own CRC-32, as every Sonoff app and every
 build of the installer to hand did (36 images, on their own and in whole
 flashes, a few of them the emulator's, whose CRC its builder makes; 23 December
 2026): one that does not is erased, or, where it is the one
-the device starts, the copy is not sent. Nor is it where the flash is not the
-size its header says, which is what says where the SDK's parameters are. What
+the device starts, the copy is not sent. Nor is any ESP8266 device's where the
+flash is not the size its header says, which is what says where the SDK's
+parameters are, or is not laid out as every kind's (`_held` there). What
 is kept could hold a code only if a version not seen writes one into it.
 
 That covers what a Tasmota it ran before kept too: its learnt keys are raw

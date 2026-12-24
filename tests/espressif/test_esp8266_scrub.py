@@ -13,7 +13,7 @@ from tests.espressif.emulator.esp8266.test_flash import APP, donor
 from tests.espressif.test_esp8266_identity import S20_SAVED_ENTITIES
 from tests.espressif.test_esp8266_image import ea_image
 from tests.espressif.test_esp8266_stores import KEY
-from tools.autoflash import anonymise, helper_protocol, names, run_record
+from tools.autoflash import anonymise, helper_protocol, kinds, names, run_record
 from tools.beken import aes
 from tools.autoflash.routes.esp8266 import images
 from tools.espressif import (esp8266_boot, esp8266_identity, esp8266_image, esp8266_scrub as scrub, esp8266_seal,
@@ -387,6 +387,55 @@ class ScrubTests(unittest.TestCase):
         without[esp8266_boot.USER1:esp8266_boot.USER1 + len(APP)] = b"\xff" * len(APP)
         with self.assertRaisesRegex(scrub.Missed, "key"):
             scrub.scrub(bytes(without))
+
+
+def on_map(flash: bytes, size_map: int) -> bytes:
+    """`flash` as it would be on a flash of size map `size_map`: the header
+    naming it, the sectors the map keeps at its end - the init data, the SDK's
+    parameters, their flag - moved there, and the rest erased."""
+    was, at = esp8266_boot.layout(flash), esp8266_boot.layout_of(size_map)
+    out = bytearray(flash[:was.init_data].ljust(at.size, b"\xff")[:at.size])
+    out[at.init_data:at.size] = flash[was.init_data:was.size]
+    out[3] = size_map << 4 | flash[3] & 0xF
+    return bytes(out)
+
+
+class LayoutTests(unittest.TestCase):
+    """Only a whole flash laid out as every kind's is scrubbed."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.flash = device()
+
+    def test_every_kinds_layout_is_the_one_scrubbed(self):
+        for kind in kinds.EVERY:
+            if kind.family == "esp8266":
+                self.assertEqual(images.LAYOUTS[kind.layout], scrub.LAYOUT, kind.key)
+
+    def test_a_larger_flash_is_refused_whole_and_cut_short(self):
+        # What Sonoff's firmware keeps above the first megabyte: nothing here takes it out.
+        whole = with_codes(on_map(self.flash, 4), 0x103000, b"an energy history")
+        with self.assertRaisesRegex(scrub.Missed, "laid out for 4,194,304 bytes"):
+            scrub.scrub(whole)
+        for size in (0x200000, 0x100000):
+            with self.subTest(size=size), self.assertRaisesRegex(
+                    scrub.Missed, f"is {size:,} bytes, not the 4,194,304 its start-up code says"):
+                scrub.scrub(whole[:size])
+
+    def test_every_other_map_is_refused_and_a_header_that_names_none(self):
+        for size_map in esp8266_boot.SIZE_MAPS:
+            flash = on_map(self.flash, size_map)
+            if esp8266_boot.layout(flash) == scrub.LAYOUT:
+                self.assertEqual(flash, self.flash)
+                continue
+            with self.subTest(size_map=size_map), self.assertRaisesRegex(scrub.Missed, "is laid out for"):
+                scrub.scrub(flash)
+        for what, header in (("no such map", b"\xe9\x03\x03\x70"), ("no boot loader", b"\xff" * 4)):
+            with self.subTest(what), self.assertRaisesRegex(scrub.Missed, "does not say how its memory is laid out"):
+                scrub.scrub(with_codes(self.flash, 0, header))
+
+    def test_a_copy_is_as_long_as_the_flash(self):
+        self.assertEqual(len(scrub.scrub(self.flash)[0]), len(self.flash))
 
 
 # The SDK's own Wi-Fi, another network than the stores': the station's, with

@@ -223,7 +223,9 @@ computer:
   damaged or cut short is erased with the setting that holds it - or,
   where that would reach past it or into what your device needs to start
   (its firmware, its chip seal, its radio's settings), the copy is not
-  sent
+  sent. Nor is that of a memory larger than the 1 MB the devices it reads
+  have, or cut short: Sonoff's firmware may keep more of yours there, which
+  the tool does not know to take out
   ([`tools/espressif/esp8266_scrub.py`](../tools/espressif/esp8266_scrub.py)
   says what is taken out, and why).
 
