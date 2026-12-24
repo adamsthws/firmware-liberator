@@ -273,11 +273,15 @@
     {
       "text": "2026-12-24: LANDED on main, caf086b9a (27 signed commits, 114a680f5..'s successors a3c64a43e to caf086b9a, on 50a4c16fc). Rebase: 4 commits changed by conflicts (check.py, flash.py, emulator_check.py, docs/emulator.md, a docstring in the Beken fault_suite.py), 23 unchanged. At the landed tip: unit 8377 OK, emulator check PASS for sonoff-s20 and sonoff-rfbridge433, leak scan clean. ESP8266 gate small (79 PASS + 7 EXPECTED-BRICK) and the checks of sonoff-mini and sonoff-th16r2 passed on the first rebased tip f32b429e3, not rerun after main's second move (RF Bridge 433).\nDone-when, as met: every scenario of the ESP8266 list has passed or ended in its expected brick, but across the proof of 2026-12-11 (cdb8cf8c4) and the reruns of what it failed, not in one run at the landed tip; and six scenarios are out of the list as NOT_YET, on fw-liberator-f41 (five: bekensim never rejoins after the access point was off, the four end-of-run checks among them) and fw-liberator-0cj (tasmota\u003esonoff:L2:corrupt-once). Each new check was shown to fail when broken, but for the attended engine's wait (it passed broken). Changes since review round 11 had no review round: the proof's fixes, the NOT_YET cells, the copied starts' times and the rebase.",
       "timestamp": "2026-12-24T00:48:25Z"
+    },
+    {
+      "text": "2026-12-24: reopened. Landing it on 2026-12-24 did not meet its done-when: six scenarios were taken off the list, and what changed after review round 11 had no review. Review round 12 (Opus 5.6) of those changes and the rebase, attached: 1 bug (two chains of one prep saving at once share one group-seal file: one fails though its start is in place, all three suites), 4 should-fix (W2's corrupt-once may spoil an answer, not the upload, so its PASS shows nothing; the end-of-run check has no fault scenario left on the ESP8266 and no tool says so; two reasons in the docs and DOUBLE_NOT_AT are wrong), 5 nits. No verdict was found weakened, no missed cut counts as done, the rebase dropped nothing. CORRECTIONS: the six are NOT_YET in the suite only, not in the coverage table as said here before; and the attended engine's wait, 'not shown to fail', is guarded by a unit test (it fails for all five starts with the wait broken); the scenario passes because the tool waits for the device itself. Next: fix round 12; fw-liberator-0cj planned beside it, then built; then fw-liberator-f41; the six go back on the list.",
+      "timestamp": "2026-12-24T12:42:48Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-24T12:42:43Z"
+  "updated_at": "2026-12-24T12:42:48Z"
 }
