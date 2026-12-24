@@ -23,6 +23,18 @@
     "family": "esp8266",
     "what": "A Wi-Fi switch with a power meter."
   },
+  "sonoff-b1": {
+    "name": "Sonoff B1",
+    "products": [
+      "B1"
+    ],
+    "firmware_models": [
+      "PSF-BLB-GL"
+    ],
+    "chip": "ESP8285",
+    "family": "esp8266",
+    "what": "A Wi-Fi LED bulb, in colour and in warm and cold white."
+  },
   "sonoff-mini-1gsp": {
     "name": "Sonoff MINI ONE PM",
     "products": [
@@ -59,6 +71,18 @@
     "chip": "ESP32-C3",
     "family": "espressif",
     "what": "The Matter version of the MINI Extreme."
+  },
+  "sonoff-zbbridge": {
+    "name": "Sonoff ZBBridge",
+    "products": [
+      "ZBBRIDGE"
+    ],
+    "firmware_models": [
+      "ZBG-AB0-GL"
+    ],
+    "chip": "ESP8266",
+    "family": "esp8266",
+    "what": "A Zigbee gateway, the Zigbee Bridge."
   },
   "sonoff-zbbridge-p": {
     "name": "Sonoff ZBBridge-P",
@@ -116,7 +140,7 @@
     "firmware_models": [
       "WTW-SNL-05"
     ],
-    "chip": "not known",
+    "chip": "Icomm-Semi SV6166F",
     "family": "none",
     "what": "A Wi-Fi LED bulb."
   },
@@ -144,8 +168,20 @@
     "family": "none",
     "what": "An outdoor security camera."
   },
-  "sonoff-dw2-wi-fi-l": {
+  "sonoff-dw2-wi-fi": {
     "name": "Sonoff DW2 Wi-Fi",
+    "products": [
+      "DW2-WI-FI"
+    ],
+    "firmware_models": [
+      "OPL-DMA-GL"
+    ],
+    "chip": "OPL1000",
+    "family": "none",
+    "what": "A battery-powered door and window sensor on Wi-Fi."
+  },
+  "sonoff-dw2-wi-fi-l": {
+    "name": "Sonoff DW2 Wi-Fi-L",
     "products": [
       "DW2-WI-FI-L"
     ],
@@ -164,7 +200,7 @@
     "firmware_models": [
       "OPL-LED-01"
     ],
-    "chip": "not known",
+    "chip": "OPL1000 or OPL1200",
     "family": "none",
     "what": "An LED light strip; ITEAD's page for the L2 (the maker of Sonoff) rates its strip IP65 (waterproof), and this model is taken to be that product by its name."
   },
@@ -176,7 +212,7 @@
     "firmware_models": [
       "CKA-DM4-GL"
     ],
-    "chip": "not known",
+    "chip": "Icomm-Semi SV6166F",
     "family": "none",
     "what": "A 5 V USB-powered Wi-Fi smart adapter."
   },
@@ -188,9 +224,9 @@
     "firmware_models": [
       "CKW-MSW-01"
     ],
-    "chip": "not known",
+    "chip": "Icomm-Semi SV6166F",
     "family": "none",
-    "what": "A device whose product model resembles the MICRO's; what it is is not known."
+    "what": "A USB smart adapter, by the name its one published flash was given."
   },
   "sonoff-snzb-01p": {
     "name": "Sonoff SNZB-01P",

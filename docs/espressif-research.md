@@ -1450,7 +1450,8 @@ region's server, `<region>-otadl.coolkit.cc` (`.cn` for China), gave both
 files tried, each first offered on a different address, so any one name serves
 any link's path.
 
-An ESP8266 device's file has no such wrapper: it starts with the chip's own
+An ESP8266 device's file has no such wrapper, but for
+[the ZBBridge's](#the-zbbridges-file-and-updater): it starts with the chip's own
 image header (`ea 04`), so nothing at its start names the firmware. The 2017
 file holds its version (`1.5.5`) as a string, but not its model, which it
 reads from the device and sends as `"model":"%s"`: one ESP8266 file can serve
@@ -1761,6 +1762,79 @@ newest offered, it still keeps
 [the earlier record](#sonoffs-earlier-record-esp8266), and it keeps an energy
 history above the first megabyte of flash. What it keeps where, and how its
 meter is read, is in [the POW's research](../devices/sonoff-pow/research.md).
+
+### The B1's build
+
+Sonoff's firmware for the B1 bulb is another build, `FWLED-LB85`, the device's
+settings naming it `PSF-BLB-GL`; eWeLink offers a B1 its 2.6.0. FlashDumps
+publishes it, at the commit `public_dump.COMMIT` pins, as
+`eWeLink_B1_(FWLED-LB85)_ESP8266_v2.6.0_user1.bin` and `..._user2.bin`
+(420,164 bytes each): byte for byte the two files offered to a B1 whose first
+stage was sent in (compared 24 December 2026). As the POW's, it is the newest
+offered and still keeps [the earlier record](#sonoffs-earlier-record-esp8266).
+
+### The ZBBridge's file and updater
+
+The first Zigbee bridge (`ZBBRIDGE`, which calls itself `ZBG-AB0-GL`) is an
+ESP8266 beside a Zigbee radio, a Silicon Labs EFR32MG21. eWeLink offers it
+1.7.0, one file of 855,152 bytes (SHA-256 `baac57deaa3e...`), which FlashDumps
+publishes, at the commit `public_dump.COMMIT` pins, as
+`SONOFF_ZBBridge_ESP8266-EFR32MG21_v1.7.0_user1.bin` and, the same bytes,
+`..._user2.bin`. What follows was read from that file and its app's code on 24
+December 2026; none of it was run, nor seen on a real one.
+
+**The file** starts, unlike other ESP8266 devices' ([above](#learning-the-firmware-name)),
+with a wrapper: an older form of the ESP32 devices', with the same 76-byte
+records, but little-endian and with no version of its own:
+
+| Offset | What |
+|---|---|
+| 0 | 2, the wrapper's version, then 2, its count of records, then two zeros |
+| 4 | the CRC-32 of those four bytes |
+| 8, 84 | the records: a name (32 bytes), a version (16), where its part starts, its length, its CRC-32, the CRC-32 of the record's 60 bytes before that, and 12 zeros |
+
+| Record | Version | Starts | Length | What it is |
+|---|---|---|---|---|
+| `ncp.bin` | 1.16 | 160 | 317,756 | the radio's firmware, a [Silicon Labs GBL file](https://github.com/SiliconLabs/gecko_sdk/blob/8a2efd2cb191cb250fd4c1e655b16b8a80be1997/platform/bootloader/parser/gbl/btl_gbl_format.h) whose header says it is encrypted (AES-CCM) and signed (ECDSA) |
+| `host.bin` | 1.7.0 | 318,172 | 537,236 | the ESP8266's app, an `ea` image ending in its own CRC-32 |
+
+Every CRC-32 in it is right. Nothing in the wrapper is a signature, and it
+names no device.
+
+**The app** says `Firmware ONLY supports ESP8266!!!` and `OS SDK ver:
+2.0.0(e271380) compiled @ Mar 30 2018`: Espressif's RTOS SDK, where the other
+ESP8266 Sonoffs read here are on the NONOS one. Its header names flash size map
+5, 2 MB as two halves of 1 MB, so user2 is at 0x101000
+(`SIZE_MAPS` in [`esp8266_boot.py`](../tools/espressif/esp8266_boot.py)), and
+its updater writes to sector 0x1 or 0x101 to match (`0x4023e0bb`). Each half
+then runs at the same address, which is why one file does for both. The app
+alone is larger than half of a 1 MB flash.
+
+**Its updater** (its task at `0x4023d4a8`) reads the file's first 8 bytes,
+goes on only if the first is 2 and the CRC-32 is right, then checks each
+record. It finds its two parts by the names `ncp.bin` and `host.bin`, and stops
+if either is not there, so a bare app, or a wrapper with the app alone, is
+turned down. It compares the radio record's version with the one the radio
+says it runs, two numbers, and fetches and sends the radio's part only where the
+file's is higher; else it goes straight to the app (`0x4023d90e`). It writes the
+app to the other half and checks its CRC-32 as read back (`0x4023d2d8`).
+
+**What it keeps.** Its app holds neither the key nor the field names of
+[the stores](#a-devices-identity-and-stores) this tool reads, nor the word that
+ends [the earlier record](#sonoffs-earlier-record-esp8266). The one store of
+its own found is 248 bytes at 0xFB000, 0xFC000 and 0xFD000, kept by the SDK's
+own call for it, two copies and a sector saying which is live, and saved as
+they are in memory, not encrypted (`0x4023c584`). That is the end of its first
+half, clear of an app in it. What of the Wi-Fi, id and key is there was not
+worked out.
+
+**So a route looks possible, but is not this tool's as it stands.** A file
+whose `ncp.bin` record has a version no higher than the radio's should leave
+the radio as it is, by that code, and carry an installer as its `host.bin`. It
+would need the wrapper, an installer built for 2 MB with user2 at 0x101000
+(the installer refuses a flash that is not 1 MB), and where the device's
+Wi-Fi and identity are kept. How versions 1.3.0 and 1.4.1, which some report,
+take a file was not seen: neither is published.
 
 ### Sonoff's earlier record (ESP8266)
 
@@ -2687,5 +2761,8 @@ ESP32 says revision 0.0. A real chip's answer has not been seen.
 - What GPIO3, the BASICR4's [temperature input](#sonoffs-ais-sdk), is wired to.
 - What a real chip's installer answers to `GET /info`
   ([what a backup logs](#what-a-backup-logs)).
+- Where a ZBBridge keeps its Wi-Fi, id and key, which boot.bin it has, and
+  whether its updater leaves the radio alone for a record of the same version,
+  as [its code reads](#the-zbbridges-file-and-updater).
 - Whether the MINI ONE PM's update is encrypted or only compressed, and so
   whether the device is [locked](#locked-devices).

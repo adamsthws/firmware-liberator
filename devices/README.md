@@ -67,10 +67,11 @@ read from a name, or "not known", and a status of **Not supported yet**.
 - **What a page holds.** What the device is, its chip (or that it is not
   known), the firmware and product models it reports, the closest route
   and the devices that report the same firmware model, and what is not known.
-  A page says only what a source or a readout shows. No flash has been read
-  from any of these devices, so every page leaves its flash contents and
-  layout, and its pins and wiring, unknown, and names its firmware only where
-  an update file eWeLink offered shows it; none is guessed.
+  A page says only what a source, a readout or an update file eWeLink offered
+  shows. No readout has read a flash from any of these devices, so a page
+  leaves its flash contents and layout, and its pins and wiring, unknown where
+  no source gives them, and names its firmware only where an update file
+  shows it; none is guessed.
 - **Where each is written down.** [`listed.json`](listed.json) holds each
   device's models, chip, route family and what it is
   ([`tools/repo/listed_devices.py`](../tools/repo/listed_devices.py) says how
@@ -111,20 +112,23 @@ read from a name, or "not known", and a status of **Not supported yet**.
 |---|---|---|
 | [Sonoff G1](sonoff-g1/README.md) | G1 | not known |
 | [Sonoff POW](sonoff-pow/README.md) | POW | ESP8266 |
+| [Sonoff B1](sonoff-b1/README.md) | B1 | ESP8285 |
 | [Sonoff MINI ONE PM](sonoff-mini-1gsp/README.md) | MINI-1GSP, MINI-1GSP-TEST | ESP32-C6 |
 | [Sonoff MINI-2GS](sonoff-mini-2gs/README.md) | MINI-2GS | ESP32-C3 |
 | [Sonoff MINI Extreme Matter](sonoff-minir4m/README.md) | MINIR4M | ESP32-C3 |
+| [Sonoff ZBBridge](sonoff-zbbridge/README.md) | ZBBRIDGE | ESP8266 |
 | [Sonoff ZBBridge-P](sonoff-zbbridge-p/README.md) | ZBBRIDGE-P | ESP32 |
 | [Sonoff ZBBridge-P R2](sonoff-zbbridge-pr2/README.md) | ZBBRIDGE-PR2 | ESP32-S3 |
 | [Sonoff B02-BL](sonoff-b02-bl/README.md) | B02-BL | BL602 |
 | [Sonoff B02-F](sonoff-b02-f/README.md) | B02-F | Icomm-Semi SV6166F |
-| [Sonoff B05-B](sonoff-b05-b/README.md) | B05-B | not known |
+| [Sonoff B05-B](sonoff-b05-b/README.md) | B05-B | Icomm-Semi SV6166F |
 | [Sonoff B05-BL](sonoff-b05-bl/README.md) | B05-BL | BL602 |
 | [Sonoff CAM B1P](sonoff-cam-b1p/README.md) | CAM-B1P | Ingenic T23N |
-| [Sonoff DW2 Wi-Fi](sonoff-dw2-wi-fi-l/README.md) | DW2-WI-FI-L | OPL1000 |
-| [Sonoff L2](sonoff-l2/README.md) | L2 | not known |
-| [Sonoff MICRO](sonoff-micro/README.md) | MICRO | not known |
-| [Sonoff MICRO CFH](sonoff-micro-cfh/README.md) | MICRO-CFH | not known |
+| [Sonoff DW2 Wi-Fi](sonoff-dw2-wi-fi/README.md) | DW2-WI-FI | OPL1000 |
+| [Sonoff DW2 Wi-Fi-L](sonoff-dw2-wi-fi-l/README.md) | DW2-WI-FI-L | OPL1000 |
+| [Sonoff L2](sonoff-l2/README.md) | L2 | OPL1000 or OPL1200 |
+| [Sonoff MICRO](sonoff-micro/README.md) | MICRO | Icomm-Semi SV6166F |
+| [Sonoff MICRO CFH](sonoff-micro-cfh/README.md) | MICRO-CFH | Icomm-Semi SV6166F |
 | [Sonoff SNZB-01P](sonoff-snzb-01p/README.md) | SNZB-01P | EFR32MG22 |
 | [Sonoff SNZB-02D](sonoff-snzb-02d/README.md) | SNZB-02D | EFR32MG22 |
 | [Sonoff SNZB-06P](sonoff-snzb-06p/README.md) | SNZB-06P | EFR32MG22 |

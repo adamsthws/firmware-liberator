@@ -50,9 +50,11 @@ You start it by pasting one line into a terminal; the front page has the line fo
 - [Sonoff 4CH](https://firmwareliberator.com/devices/sonoff-4ch): Readout wanted. A four-channel Wi-Fi switch for a DIN rail, with no 433 MHz receiver: model 4CH, taken to be the 4CH R2, not a 4CH Pro or a 4CHR3, its Sonoff firmware PSF-B04-GL, the Dual R2's; its pins are Blakadder's for the 4CH R2, the first 4CH's too. Its outputs carry mains, 10 A, 2200 W by the maker's pages for the first 4CH. Interlock and inching stop once it is converted.
 - [Sonoff G1](https://firmwareliberator.com/devices/sonoff-g1): Not supported yet. A power switch that Itead says reaches eWeLink over a GSM/GPRS network, with no Wi-Fi needed.
 - [Sonoff POW](https://firmwareliberator.com/devices/sonoff-pow): Not supported yet. A Wi-Fi switch with a power meter.
+- [Sonoff B1](https://firmwareliberator.com/devices/sonoff-b1): Not supported yet. A Wi-Fi LED bulb, in colour and in warm and cold white.
 - [Sonoff MINI ONE PM](https://firmwareliberator.com/devices/sonoff-mini-1gsp): Not supported yet. A one-channel Wi-Fi switch with Matter and a power meter, sold as the MINI ONE PM.
 - [Sonoff MINI-2GS](https://firmwareliberator.com/devices/sonoff-mini-2gs): Not supported yet. A 2-channel Wi-Fi switch with Matter, sold as the MINI DUO.
 - [Sonoff MINI Extreme Matter](https://firmwareliberator.com/devices/sonoff-minir4m): Not supported yet. The Matter version of the MINI Extreme.
+- [Sonoff ZBBridge](https://firmwareliberator.com/devices/sonoff-zbbridge): Not supported yet. A Zigbee gateway, the Zigbee Bridge.
 - [Sonoff ZBBridge-P](https://firmwareliberator.com/devices/sonoff-zbbridge-p): Not supported yet. A Zigbee gateway, the Zigbee Bridge Pro.
 - [Sonoff ZBBridge-P R2](https://firmwareliberator.com/devices/sonoff-zbbridge-pr2): Not supported yet. A Zigbee gateway, the second version of the Zigbee Bridge Pro.
 - [Sonoff B02-BL](https://firmwareliberator.com/devices/sonoff-b02-bl): Not supported yet. A Wi-Fi LED bulb.
@@ -60,10 +62,11 @@ You start it by pasting one line into a terminal; the front page has the line fo
 - [Sonoff B05-B](https://firmwareliberator.com/devices/sonoff-b05-b): Not supported yet. A Wi-Fi LED bulb.
 - [Sonoff B05-BL](https://firmwareliberator.com/devices/sonoff-b05-bl): Not supported yet. A Wi-Fi LED bulb.
 - [Sonoff CAM B1P](https://firmwareliberator.com/devices/sonoff-cam-b1p): Not supported yet. An outdoor security camera.
-- [Sonoff DW2 Wi-Fi](https://firmwareliberator.com/devices/sonoff-dw2-wi-fi-l): Not supported yet. A battery-powered door and window sensor.
+- [Sonoff DW2 Wi-Fi](https://firmwareliberator.com/devices/sonoff-dw2-wi-fi): Not supported yet. A battery-powered door and window sensor on Wi-Fi.
+- [Sonoff DW2 Wi-Fi-L](https://firmwareliberator.com/devices/sonoff-dw2-wi-fi-l): Not supported yet. A battery-powered door and window sensor.
 - [Sonoff L2](https://firmwareliberator.com/devices/sonoff-l2): Not supported yet. An LED light strip; ITEAD's page for the L2 (the maker of Sonoff) rates its strip IP65 (waterproof), and this model is taken to be that product by its name.
 - [Sonoff MICRO](https://firmwareliberator.com/devices/sonoff-micro): Not supported yet. A 5 V USB-powered Wi-Fi smart adapter.
-- [Sonoff MICRO CFH](https://firmwareliberator.com/devices/sonoff-micro-cfh): Not supported yet. A device whose product model resembles the MICRO's; what it is is not known.
+- [Sonoff MICRO CFH](https://firmwareliberator.com/devices/sonoff-micro-cfh): Not supported yet. A USB smart adapter, by the name its one published flash was given.
 - [Sonoff SNZB-01P](https://firmwareliberator.com/devices/sonoff-snzb-01p): Not supported yet. A battery-powered Zigbee wireless button.
 - [Sonoff SNZB-02D](https://firmwareliberator.com/devices/sonoff-snzb-02d): Not supported yet. A battery-powered Zigbee temperature and humidity sensor.
 - [Sonoff SNZB-06P](https://firmwareliberator.com/devices/sonoff-snzb-06p): Not supported yet. A Zigbee presence sensor.
