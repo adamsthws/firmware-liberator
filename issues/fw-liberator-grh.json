@@ -294,11 +294,15 @@
     {
       "text": "2026-12-24: fix round 13 done on grh-review12 (11 commits), all findings fixed. A second look at what proves each ESP8266 fault landed found four kinds resting on something else, fixed: faults brought from outside now compared with their step's end (MISTIMED when late); diskfull on Beken had never filled anything (limit above its largest file); crash and cancel no longer pass where the run they should end converts the device; two Ctrl-Cs must both be seen. 45 emulator scenarios on the three families pass on it. Open: the took-hold check is on the shared Beken/ESP8266 runner only, not the Espressif suite. Review round 14 of these changes next, then landing.",
       "timestamp": "2026-12-24T16:37:03Z"
+    },
+    {
+      "text": "2026-12-24: review round 14 (Opus 5.6) of grh-review12 at ee6db084b, attached: on the ESP8266 and Beken suites it found the proof of landing sound but for two small gaps. 1 bug, on the Espressif suite and on main already: its faults brought from outside are never compared with their step's end, and of 202 kept runs with such faults at D4 or D5, 59 began after the step was done, 53 of them PASS. 5 should-fix, 6 nits. Decision (orchestrator): fix round 14 takes the should-fixes, the nits and the docs' claim, and this branch lands; the Espressif suite's own landing check, with its faults brought from inside the emulator, is built next as a piece of its own, as it is not this branch's doing and D5 would be MISTIMED a third of the time without the second half. The Espressif gate's past passes at its short steps are not to be relied on for those faults till then.",
+      "timestamp": "2026-12-24T16:50:16Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-24T16:37:03Z"
+  "updated_at": "2026-12-24T16:50:16Z"
 }
