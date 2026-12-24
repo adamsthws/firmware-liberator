@@ -185,11 +185,15 @@
     {
       "text": "FLAKE 2026-12-24 | tests: the runner itself (tests/run.py) | test VM | dualr3-motor (fw-liberator-1ba) | hung with a dead worker, third time in two days (2026-12-23 ws01tpe-e, 2026-12-24 th-dry-contact)",
       "timestamp": "2026-12-24T05:54:36Z"
+    },
+    {
+      "text": "FLAKE 2026-12-24 | tests: test_esp8266_emu_sh ComputerTests.test_its_readouts_go_to_the_api_beside_the_device | test VM | rf 410f22fc4 (fw-liberator-xq7.37) | temp dir ENOTEMPTY, fifth time (fw-liberator-l0g)",
+      "timestamp": "2026-12-24T06:59:14Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-24T05:54:36Z"
+  "updated_at": "2026-12-24T06:59:14Z"
 }
