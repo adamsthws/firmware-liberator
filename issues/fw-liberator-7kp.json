@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-07T23:24:35Z",
-  "description": "`tests/run.py -j N` workers can outlive their parent and lock up for hours.\n\n## Seen (2026-12-05/06, on a test machine)\nTwice, a full unit run (`.venv/bin/python tests/run.py -j 2`, started over ssh) had its parent killed or its ssh session ended. Its multiprocessing worker (`python -c from multiprocessing.spawn import spawn_main ... --multiprocessing-fork`) and the `resource_tracker` were reparented to PID 1:\n- the worker was in state S, wchan `futex_do_wait`;\n- one lived about 16 h, another about 12 h;\n- the test tree they ran in had already been deleted.\n\nThey were found only by looking with `ps`, and stopped by exact PID.\n\nSeparately, one full run on that machine once sat about 6 min with both workers idle and could not be reproduced.\n\n## To do\n1. Find what they wait on. Use `py-spy dump --pid` if available, or add `faulthandler.register(SIGUSR1)` in the worker and send it.\n2. Make workers die with the runner. Options:\n   - Linux `prctl(PR_SET_PDEATHSIG)` through ctypes in the worker initializer;\n   - a parent-watch thread that exits when `os.getppid()` changes;\n   - the runner starting its pool in a process group of its own and ending it on any exit.\n\n   Keep it working on macOS/Windows, where the tests also run (see the OS-parity rule).\n\nDone when: killing the runner with SIGKILL, and dropping the ssh session that started it, leaves no worker or resource_tracker within a few seconds, with a test. Related: fw-liberator-5ng (no leftovers in /tmp).",
+  "description": "What is left of 'tests/run.py's workers die with their parent'. Most of it is done (8e76115d7, 2026-12-24, with the runner's own pool gone in b4c3277cb).\n\n## Done\n- A run killed outright (SIGKILL): its workers, the resource tracker and what its tests started are gone within 5 s, with a test. On Windows the workers only.\n- What the workers waited on is known: a worker of the old Pool killed while idle took the shared queue's lock with it (fw-liberator-s0w, closed).\n\n## Left\nWhen ssh drops from a run started with no terminal, nothing signals the run: it goes on until it next prints. An ordinary run ended about 25 s after the drop; one stuck in a test was gone about a minute after. Look for a small way to notice it (its standard output or its parent gone), on Linux and macOS, that does not end a run meant to go on alone (nohup, setsid, remote_tree.py's detached runs). If none is small, say so and close this.\n\n## Known, not to do here\n- With -j 1, what a test just stopped at its time limit left stays if the run is killed at that very moment.\n- A process group that ended whole, whose ID another group then took and lost its leader, would be killed with the run's own: a very narrow case, older than this work.\n\nDone when: dropping the ssh session that started a run leaves none of its processes within a few seconds, with a test, or it is decided that the present delay is good enough. Related: fw-liberator-5ng (no leftovers in /tmp).",
   "id": "fw-liberator-7kp",
   "labels": [
     "repo"
@@ -16,7 +16,7 @@
   ],
   "priority": 2,
   "status": "open",
-  "title": "tests/run.py's workers die with their parent",
+  "title": "A unit suite whose ssh connection drops ends at once, its workers with it",
   "type": "bug",
-  "updated_at": "2026-12-24T18:13:04Z"
+  "updated_at": "2026-12-24T18:29:17Z"
 }
