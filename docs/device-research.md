@@ -114,6 +114,10 @@ What was found out about one device is kept with its files, in its
   its label's rating and Sonoff's guide's, what it lacks of the 4CH Pro R3's,
   its Sonoff firmware, and its check in the ESP8266 emulator, on 3.8.2 and
   3.4.1.
+- [Sonoff 4CH](../devices/sonoff-4ch/research.md): which 4CH eWeLink's `4CH`
+  is, its pins, by source, Itead's drawing of the first one's board, its rating,
+  relays that switch by themselves with wires added to its buttons, its Sonoff
+  firmware, and its check in the ESP8266 emulator, on 3.8.2 and 3.4.1.
 
 The emulators most of it was found with are described in
 [emulator.md](emulator.md) and

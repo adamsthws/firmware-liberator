@@ -359,7 +359,8 @@ class ReadoutTests(unittest.TestCase):
                               ("MINI", kinds.SONOFF_MINI), ("TH16R2", kinds.SONOFF_TH16R2),
                               ("RFBRIDGE433", kinds.SONOFF_RFBRIDGE433), ("TH10R2", kinds.SONOFF_TH10R2),
                               ("BASIC", kinds.SONOFF_BASIC), ("TX3C", kinds.SONOFF_TX3C),
-                              ("RF", kinds.SONOFF_RF), ("4CHR3", kinds.SONOFF_4CHR3)):
+                              ("RF", kinds.SONOFF_RF), ("4CHR3", kinds.SONOFF_4CHR3),
+                              ("4CH", kinds.SONOFF_4CH)):
             with self.subTest(product):
                 self.events = []
                 start_run(self)

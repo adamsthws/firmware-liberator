@@ -61,11 +61,22 @@ Sources seen (23 December 2026), each with the revision it names:
   (at 1ccba193) takes `4CH Pro` and `4CHPROR2` as one device: four channels,
   each with its inching. It is the one source seen that names `4CHPROR2`.
 
+Itead's schematic for the first 4CH Pro was found on 24 December 2026, as
+[the Internet Archive kept it](https://web.archive.org/web/20201201045700/https://www.itead.cc/wiki/File:Sonoff_4ch_pro-Schedmatic.pdf)
+(dated 27 April 2017): its ESP8285 a module, `PSF-A85`, and an STM32F030C6 between
+it and all else, as [Nick Deacon's firmware](#its-second-chip) has the R2's:
+the case's buttons, the SYN470R, S6, K5 and K6 go to the STM32 alone, `KEY1` to
+`KEY4` from it to GPIO0, 9, 10 and 14, `PASS_RELAY1` to `PASS_RELAY4` to it from
+GPIO12, 5, 15 and 4, and the relays are the STM32's to drive. It numbers GPIO15's
+line 3 and GPIO4's 4, where the templates have them the other way; but its own
+relay names do not follow the channels' (`RELAY_K1` drives channel 2's), so that
+alone does not say which channel each is. Whether the R2's board is wired the
+same it does not show.
+
 Not read: Itead's wiki page for the 4CH Pro, which its shop's address leads
-to and which did not answer; its schematic, which Tasmota's author and Nick
-Deacon both had, and which was not found; Sonoff's product page, which
-turned the request away. The FCC's records, as fccid.io gives them, have
-none under `2APN54CHPROR2`; those for `2AE2J-4CH` (Itead, "Sonoff 4CH
+to and which did not answer; the R2's schematic, not found; Sonoff's product
+page, which turned the request away. The FCC's records, as fccid.io gives
+them, have none under `2APN54CHPROR2`; those for `2AE2J-4CH` (Itead, "Sonoff 4CH
 Pro-WiFi&RF; Smart Switch", 4 July 2017, before the R2's board) hold
 internal photos, which were not read, and a schematic that is not public.
 

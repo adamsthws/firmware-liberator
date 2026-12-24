@@ -438,6 +438,14 @@ check.
   is converted; a readout keeps both, but a relay on by inching as it starts may
   stay on
   ([its page](devices/sonoff-4chr3/README.md#interlock-and-inching-stop-with-sonoffs-firmware)).
+- The Sonoff 4CH (eWeLink's `4CH`), a four-channel switch for a DIN rail, is now
+  **Readout wanted**, read out as the 4CH R3 is, on its Sonoff firmware
+  (`PSF-B04-GL`). Shown in the emulator with the 3.8.2 eWeLink offers it and with
+  the 3.4.1 published as the 4CH Pro's, on the S26R2's published flash. It is
+  taken to be the 4CH R2, and its pins are Blakadder's template for that and the
+  first 4CH. Its page says what to keep off its outputs, and that interlock and
+  inching stop once it is converted
+  ([its page](devices/sonoff-4ch/README.md#what-to-connect)).
 - A readout of a device on the RF Bridge 433's Sonoff firmware
   (`PSF-BRA-GL`) sends nothing known to hold a radio code its remotes and
   sensors taught it: all of the copy but its firmware, the settings the tool

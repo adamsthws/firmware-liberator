@@ -193,9 +193,9 @@ class KnownByTests(unittest.TestCase):
         # The R2 is a kind of its own.
         self.assertIs(kinds.for_account("4CHPROR2", "PSF-B04-GL", among=kinds.EVERY), kinds.SONOFF_4CHPROR2)
         # The earlier 4CH Pro as SonoffLAN's list and the Homey eWeLink app
-        # name it ("4CH Pro"), the 4CH as Blakadder's template names it, the
-        # model the R3's FCC filing gives (4CHPRO-R3), and the R3's name run on.
-        for other in ("4CH Pro", "4CHPRO", "4CH", "4CHPRO-R3", "4CHPROR3X"):
+        # name it ("4CH Pro"), the model the R3's FCC filing gives (4CHPRO-R3),
+        # and the R3's name run on.
+        for other in ("4CH Pro", "4CHPRO", "4CHPRO-R3", "4CHPROR3X"):
             with self.subTest(other):
                 self.assertIsNone(kinds.for_account(other, "PSF-B04-GL", among=kinds.EVERY))
 
@@ -213,9 +213,9 @@ class KnownByTests(unittest.TestCase):
         # The R3 is a kind of its own.
         self.assertIs(kinds.for_account("4CHPROR3", "PSF-B04-GL", among=kinds.EVERY), kinds.SONOFF_4CHPROR3)
         # The first 4CH Pro as SonoffLAN's list and the Homey eWeLink app name
-        # it, the 4CH and its R2, which have no radio, and the R2's name
-        # written otherwise, cut short or run on.
-        for other in ("4CH Pro", "4CHPRO", "4CH", "4CHR2", "4CHPRO-R2", "4CHPROR", "4CHPROR2X"):
+        # it, the 4CH R2, which has no radio, and the R2's name written
+        # otherwise, cut short or run on.
+        for other in ("4CH Pro", "4CHPRO", "4CHR2", "4CHPRO-R2", "4CHPROR", "4CHPROR2X"):
             with self.subTest(other):
                 self.assertIsNone(kinds.for_account(other, "PSF-B04-GL", among=kinds.EVERY))
 
@@ -230,13 +230,14 @@ class KnownByTests(unittest.TestCase):
         self.assertTrue(kind.product_model_decides)
         self.assertNotIn(kind, kinds.READY)
         self.assertIsNone(kinds.for_account("4CHR3", "PSF-B04-GL"))
-        # The 4CH Pros are kinds of their own.
-        for product, own in (("4CHPROR2", kinds.SONOFF_4CHPROR2), ("4CHPROR3", kinds.SONOFF_4CHPROR3)):
+        # The 4CH and the 4CH Pros are kinds of their own.
+        for product, own in (("4CH", kinds.SONOFF_4CH), ("4CHPROR2", kinds.SONOFF_4CHPROR2),
+                             ("4CHPROR3", kinds.SONOFF_4CHPROR3)):
             with self.subTest(product):
                 self.assertIs(kinds.for_account(product, "PSF-B04-GL", among=kinds.EVERY), own)
-        # The earlier 4CHs, the first 4CH Pro as SonoffLAN's list names it, and
+        # The earlier 4CH R2, the first 4CH Pro as SonoffLAN's list names it, and
         # the R3's name written otherwise, cut short or run on.
-        for other in ("4CH", "4CHR2", "4CH Pro", "4CHPRO", "Sonoff 4CH", "4CH R3", "4CH-R3", "4CHR", "4CHR3X", "X4CHR3",
+        for other in ("4CHR2", "4CH Pro", "4CHPRO", "Sonoff 4CH", "4CH R3", "4CH-R3", "4CHR", "4CHR3X", "X4CHR3",
                       "CHR3", ""):
             with self.subTest(other):
                 self.assertIsNone(kinds.for_account(other, "PSF-B04-GL", among=kinds.EVERY))
@@ -250,6 +251,43 @@ class KnownByTests(unittest.TestCase):
                 self.assertFalse(kind.on_its_firmware(stock))
         self.assertTrue(kind.names_its_tasmota("Sonoff-4CHR3"))
         for name in ("Sonoff-4CH", "Sonoff-4CHPROR3", "Sonoff-4CHR3X"):
+            with self.subTest(name):
+                self.assertFalse(kind.names_its_tasmota(name))
+
+    def test_the_4ch_is_its_kind_by_its_product_model_alone(self):
+        # Its firmware calls itself PSF-B04-GL, the Dual R2's: only its product
+        # model says it is a 4CH.
+        kind = kinds.SONOFF_4CH
+        for product in ("4CH", "4ch"):
+            for stock in ("PSF-B04-GL", ""):
+                with self.subTest(product=product, stock=stock):
+                    self.assertIs(kinds.for_account(product, stock, among=kinds.EVERY), kind)
+        self.assertTrue(kind.product_model_decides)
+        self.assertNotIn(kind, kinds.READY)
+        self.assertIsNone(kinds.for_account("4CH", "PSF-B04-GL"))
+        # The other 4CHs that are kinds stay their own.
+        for product, own in (("4CHR3", kinds.SONOFF_4CHR3), ("4CHPROR2", kinds.SONOFF_4CHPROR2),
+                             ("4CHPROR3", kinds.SONOFF_4CHPROR3)):
+            with self.subTest(product):
+                self.assertIs(kinds.for_account(product, "PSF-B04-GL", among=kinds.EVERY), own)
+        # The first 4CH and the first 4CH Pro as eWeLink accounts in public
+        # logs name them, the R2 as Itead names it, and the name written
+        # otherwise, cut short or run on.
+        for other in ("4CH Pro", "4CHPRO", "Sonoff 4CH", "Sonoff 4CH Pro", "4CHR2", "4CH R2", "4CHR", "4CHX", "X4CH",
+                      "4 CH", "4C", "CH", ""):
+            with self.subTest(other):
+                self.assertIsNone(kinds.for_account(other, "PSF-B04-GL", among=kinds.EVERY))
+                self.assertIsNone(kinds.for_account(other, "", among=kinds.EVERY))
+        # On another firmware model, as the first 4CH's module names, it is this
+        # kind by its name, but not on its firmware: a readout or a conversion
+        # counts it as a device not seen.
+        self.assertTrue(kind.on_its_firmware("PSF-B04-GL"))
+        for stock in ("PSF-A04-GL", "PSF-B01-GL"):
+            with self.subTest(stock):
+                self.assertIs(kinds.for_account("4CH", stock, among=kinds.EVERY), kind)
+                self.assertFalse(kind.on_its_firmware(stock))
+        self.assertTrue(kind.names_its_tasmota("Sonoff-4CH"))
+        for name in ("Sonoff-4CHR3", "Sonoff-4CHPROR2", "Sonoff-4CHPROR3", "Sonoff 4CH Pro"):
             with self.subTest(name):
                 self.assertFalse(kind.names_its_tasmota(name))
 
@@ -535,6 +573,8 @@ class KnownByTests(unittest.TestCase):
             # Blakadder's 4CHR3 template, the 4CH Pros' pins, on Tasmota's Sonoff Basic module, as
             # it has no second chip; its ESPHome saving four relays' entities.
             (kinds.SONOFF_4CHR3, kinds.SONOFF_S20, {"tasmota_gpio", "stock_model", "esphome_saved_entities"}),
+            # The 4CH, the 4CH R3's in all but its name.
+            (kinds.SONOFF_4CH, kinds.SONOFF_4CHR3, set()),
         )
         for kind, base, own in made_from:
             with self.subTest(kind.key):
@@ -577,20 +617,24 @@ class KnownByTests(unittest.TestCase):
                                   "FLAG": 0, "BASE": 23})
         self.assertEqual(kinds.TASMOTA_4CHPRO, 23)
 
-    def test_the_4chs_template_is_the_one_tasmota_publishes_for_it(self):
-        # Blakadder's Sonoff 4CHR3 template, as Tasmota 16.0.0's TEMPLATES.md
-        # carries it, but for its name and its module, Tasmota's Sonoff 4CH (7),
-        # which Tasmota runs no code of its own for.
-        template = json.loads(kinds.SONOFF_4CHR3.tasmota_template())
-        self.assertEqual({key: value for key, value in template.items() if key != "NAME"},
-                         {"GPIO": [32, 1, 1, 1, 226, 225, 33, 34, 224, 320, 35, 227, 0, 0], "FLAG": 0,
-                          "BASE": kinds.TASMOTA_BASIC})
-        self.assertEqual(kinds.SONOFF_4CHR3.tasmota_settings(), ())
+    def test_the_4chs_templates_are_the_ones_tasmota_publishes_for_them(self):
+        # Blakadder's Sonoff 4CHR3 and Sonoff 4CH (R2) templates, as Tasmota
+        # 16.0.0's TEMPLATES.md carries them, but for their names and their
+        # module, Tasmota's Sonoff 4CH (7), which Tasmota runs no code of its
+        # own for.
+        for kind in (kinds.SONOFF_4CHR3, kinds.SONOFF_4CH):
+            with self.subTest(kind.key):
+                template = json.loads(kind.tasmota_template())
+                self.assertEqual({key: value for key, value in template.items() if key != "NAME"},
+                                 {"GPIO": [32, 1, 1, 1, 226, 225, 33, 34, 224, 320, 35, 227, 0, 0], "FLAG": 0,
+                                  "BASE": kinds.TASMOTA_BASIC})
+                self.assertEqual(kind.tasmota_settings(), ())
 
     def test_the_esphome_of_several_relays_switches_each_from_its_own_button_line(self):
         # Button n's pin toggles relay n's as it is pressed, as its template has them.
         from tools.espressif.emulator.board import BUTTON1, RELAY1, TEMPLATE_GPIOS
-        for kind, count in ((kinds.SONOFF_4CHPROR2, 4), (kinds.SONOFF_TX3C, 3), (kinds.SONOFF_4CHR3, 4)):
+        for kind, count in ((kinds.SONOFF_4CHPROR2, 4), (kinds.SONOFF_TX3C, 3), (kinds.SONOFF_4CHR3, 4),
+                            (kinds.SONOFF_4CH, 4)):
             with self.subTest(kind.key):
                 pins = dict(zip(kind.tasmota_gpio, TEMPLATE_GPIOS[kind.chip]))
                 config = (ROOT / kind.folder / "esphome.yaml").read_text(encoding="utf-8")

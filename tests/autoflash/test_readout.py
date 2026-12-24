@@ -1728,7 +1728,8 @@ class ChooseTests(unittest.TestCase):
                               ("MINI", kinds.SONOFF_MINI), ("TH16R2", kinds.SONOFF_TH16R2),
                               ("RFBRIDGE433", kinds.SONOFF_RFBRIDGE433), ("TH10R2", kinds.SONOFF_TH10R2),
                               ("BASIC", kinds.SONOFF_BASIC), ("TX3C", kinds.SONOFF_TX3C),
-                              ("RF", kinds.SONOFF_RF), ("4CHR3", kinds.SONOFF_4CHR3)):
+                              ("RF", kinds.SONOFF_RF), ("4CHR3", kinds.SONOFF_4CHR3),
+                              ("4CH", kinds.SONOFF_4CH)):
             with self.subTest(product):
                 device = record(product, kind.stock_model)
                 self.assertIs(readout.kind_of(device), kind)
@@ -1773,6 +1774,7 @@ class ChooseTests(unittest.TestCase):
         self.assertIs(readout.kind_of(record("TX3C", kind.stock_model)), kinds.SONOFF_TX3C)
         self.assertIs(readout.kind_of(record("4CHPROR3", kind.stock_model)), kinds.SONOFF_4CHPROR3)
         self.assertIs(readout.kind_of(record("4CHR3", kind.stock_model)), kinds.SONOFF_4CHR3)
+        self.assertIs(readout.kind_of(record("4CH", kind.stock_model)), kinds.SONOFF_4CH)
         self.assertIs(readout.kind_of(record("IFAN02", kind.stock_model)), kinds.SONOFF_IFAN02)
         self.assertIs(readout.kind_of(record("4CHPROR2", kind.stock_model)), kinds.SONOFF_4CHPROR2)
 

@@ -197,7 +197,8 @@
     "sonoff-basic": "Sonoff Basic",
     "sonoff-tx3c": "Sonoff TX 3-gang",
     "sonoff-rf": "Sonoff RF",
-    "sonoff-4chr3": "Sonoff 4CH R3"
+    "sonoff-4chr3": "Sonoff 4CH R3",
+    "sonoff-4ch": "Sonoff 4CH"
   },
   "convertedKinds": [
     "sonoff-s60",
@@ -253,7 +254,8 @@
       "BASIC",
       "TX3C",
       "RF",
-      "4CHR3"
+      "4CHR3",
+      "4CH"
     ],
     "names": [
       "G1",
@@ -432,6 +434,7 @@
           "sonoff-tx3c",
           "sonoff-rf",
           "sonoff-4chr3",
+          "sonoff-4ch",
           null
         ]
       },
@@ -902,6 +905,7 @@
         "sonoff-tx3c",
         "sonoff-rf",
         "sonoff-4chr3",
+        "sonoff-4ch",
         null
       ]
     },
