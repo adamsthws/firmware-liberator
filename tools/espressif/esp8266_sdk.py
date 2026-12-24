@@ -87,6 +87,7 @@ INIT_SEEN = {0x01: (0x00,), **{0x22 + n: (byte,) for n, byte in enumerate(b"\x52
 # wrote it, this, how often it has, each copy's checked length and its check.
 MAGIC, END_MAGIC = bytes.fromhex("aa55aa55"), bytes.fromhex("55aa55aa")
 CHECKED, CHECK_SEED = 0x20, 0xEF
+CHECKS = (0x14, 0x18)   # where in that sector each copy's check is
 SAVES_MOST = 0xFFFF
 
 
@@ -106,7 +107,7 @@ def _blank(data: bytes) -> bool:
     return not data.strip(b"\0\xff")
 
 
-def _check(params: bytes) -> int:
+def check(params: bytes) -> int:
     """The SDK's check of a parameter copy: its first bytes, one on another."""
     value = CHECK_SEED
     for byte in params[:CHECKED]:
@@ -190,7 +191,7 @@ def cleared(flash: bytes, taken: Taken) -> bytes:
     flag[1:4] = was[1:4] if was[1:4] == bytes(3) else b"\xff" * 3
     if was[4:8] == MAGIC:
         saves = min(int.from_bytes(was[8:12], "little"), SAVES_MOST)
-        words = (saves, CHECKED, CHECKED, *map(_check, copies))
+        words = (saves, CHECKED, CHECKED, *map(check, copies))
         flag[4:0x20] = MAGIC + b"".join(word.to_bytes(4, "little") for word in words) + END_MAGIC
     return bytes(init) + b"".join(copies) + bytes(flag)
 
@@ -241,7 +242,7 @@ def left(flash: bytes) -> list[str]:
     flag = flash[layout.flag:layout.flag + SECTOR]
     words = [int.from_bytes(flag[at:at + 4], "little") for at in range(8, 0x1C, 4)]
     written = (flag[4:8] == MAGIC and flag[0x1C:0x20] == END_MAGIC and words[0] <= SAVES_MOST
-               and words[1:3] == [CHECKED] * 2 and words[3:] == [_check(flash[at:at + SECTOR]) for at in layout.params])
+               and words[1:3] == [CHECKED] * 2 and words[3:] == [check(flash[at:at + SECTOR]) for at in layout.params])
     if flag[0] not in (0, 1, 0xFF) or flag[1:4] not in (bytes(3), b"\xff" * 3) or flag[0x20:].strip(b"\xff") or not (
             written or flag[4:0x20] == b"\xff" * 0x1C):
         found.add("what is not known beside the SDK's parameters")

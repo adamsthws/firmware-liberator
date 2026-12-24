@@ -15,7 +15,8 @@ from tests.espressif.test_esp8266_image import gen_appbin_crc
 from tests.espressif.test_esp8266_stores import KEY, app
 from tools.autoflash.routes.esp8266 import sonoff
 from tools.espressif.emulator import public_dump, rewrite_nvs
-from tools.espressif import esp8266_boot, esp8266_record as record, esp8266_seal, esp8266_stores as stores
+from tools.espressif import (esp8266_boot, esp8266_record as record, esp8266_sdk, esp8266_seal,
+                             esp8266_stores as stores)
 from tools.espressif.emulator.esp8266 import flash
 
 # A made-up donor identity (leak-scan-allow's, a maker's prefix, so its soft
@@ -477,6 +478,24 @@ class UnprobedTests(unittest.TestCase):
 
 
 class User2Tests(unittest.TestCase):
+    def test_the_sdks_check_of_the_copy_it_writes_is_right(self):
+        # Wrong, the SDK says "system param error" and leaves that copy for the other.
+        for live in (0, 1):
+            before = bytearray(on_user1(flash.built(donor(live=live), APP)))
+            at = esp8266_boot.layout(bytes(before))
+
+            def checks(data, at=at):
+                return [esp8266_sdk.check(data[copy:copy + stores.SECTOR]) for copy in at.params]
+            words = (3, esp8266_sdk.CHECKED, esp8266_sdk.CHECKED, *checks(bytes(before)))
+            before[at.flag + 4:at.flag + 0x20] = esp8266_sdk.MAGIC + struct.pack("<5I", *words) + esp8266_sdk.END_MAGIC
+            out = flash.on_user2(bytes(before), USER2_APP)
+            with self.subTest(live=live):
+                self.assertNotEqual(checks(out), checks(bytes(before)))
+                self.assertEqual(out[at.flag + 1:at.flag + 0x14], before[at.flag + 1:at.flag + 0x14])
+                self.assertEqual(list(struct.unpack("<2I", out[at.flag + 0x14:at.flag + 0x1C])), checks(out))
+                self.assertEqual(out[at.flag + 0x1C:at.flag + stores.SECTOR],
+                                 before[at.flag + 0x1C:at.flag + stores.SECTOR])
+
     def test_the_user2_app_is_in_user2_and_the_boot_parameter_names_it(self):
         for live in (0, 1):
             before = on_user1(flash.built(donor(live=live), APP))
@@ -492,6 +511,8 @@ class User2Tests(unittest.TestCase):
                                  esp8266_boot.Choice(False, at.user2, esp8266_boot.USER1))
                 self.assertEqual(out[params + 8:params + stores.SECTOR],
                                  before[esp8266_boot.live_params(before) + 8:][:stores.SECTOR - 8])
+                # Each check the SDK keeps of a copy as it was: none here.
+                self.assertEqual(out[at.flag + 1:at.flag + stores.SECTOR], before[at.flag + 1:at.flag + stores.SECTOR])
                 # user1, the stores and the stub's record of it as built.
                 self.assertEqual(out[flash.USER1:flash.USER1 + flash.SLOT_LIMIT],
                                  before[flash.USER1:flash.USER1 + flash.SLOT_LIMIT])

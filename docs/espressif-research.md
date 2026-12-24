@@ -1728,7 +1728,7 @@ starts `01 ff ff ff`, then `aa 55 aa 55` and 24 bytes more. The emulator's
 test flash built as after an update to user2 (`flash.py --user2`) writes
 the S26R2's 3.8.2 user2 file at `0x81000`, the live copy with `fd e7`
 (usr_bin 1) to the other copy, and the flag sector's first byte naming it,
-the rest as it was, user1's app left in place. boot_v1.7 then prints `jump
+its check of that copy with it, the rest as it was, user1's app left in place. boot_v1.7 then prints `jump
 to run user2 @ 81000`, and the 3.8.2 there registers at the stub and holds
 its WebSocket as user1's does (seen 9 December 2026).
 

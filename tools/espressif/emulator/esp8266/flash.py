@@ -130,8 +130,8 @@ sys.path.insert(0, str(ROOT))
 from tools.autoflash import anonymise, kinds, names, records  # noqa: E402
 from tools.autoflash.routes.esp8266 import sonoff  # noqa: E402
 from tools.espressif.emulator import public_dump, rewrite_nvs  # noqa: E402
-from tools.espressif import (esp8266_boot, esp8266_image, esp8266_record as record, esp8266_seal,  # noqa: E402
-                             esp8266_stores as stores)
+from tools.espressif import (esp8266_boot, esp8266_image, esp8266_record as record, esp8266_sdk,  # noqa: E402
+                             esp8266_seal, esp8266_stores as stores)
 
 FLASH_DUMPS = f"https://raw.githubusercontent.com/openshwprojects/FlashDumps/{public_dump.COMMIT}/IoT/ESP8266"
 OUT = records.CAPTURES / "emulation" / "esp8266" / "flash.bin"
@@ -741,7 +741,8 @@ def on_user2(flash: bytes, user2: bytes, ca_pem: bytes | None = None) -> bytes:
     user1 trust it; and the boot parameter naming user2 in normal mode
     (esp8266_boot.normal), as the SDK saves it: the live copy of its
     parameters, changed, written to the other copy, then the flag sector's
-    first byte naming that copy. user1 is left as it is, as an update
+    first byte naming that copy, and its check of it where it keeps one
+    (esp8266_sdk). user1 is left as it is, as an update
     leaves the older app there; the stores are the same either way."""
     if ca_pem is not None:
         user2 = trusting(user2, ca_pem)
@@ -753,7 +754,10 @@ def on_user2(flash: bytes, user2: bytes, ca_pem: bytes | None = None) -> bytes:
     out[at.user2:at.user2 + len(user2)] = user2
     live, other = esp8266_boot.live_params(flash), esp8266_boot.other_params(flash)
     out[other:other + stores.SECTOR] = esp8266_boot.normal(flash[live:live + stores.SECTOR], user2=True)
-    out[at.flag] = 0 if other == at.params[0] else 1
+    copy = at.params.index(other)
+    out[at.flag] = copy
+    if out[at.flag + 4:at.flag + 8] == esp8266_sdk.MAGIC:   # its check of that copy, which the change made wrong
+        out[at.flag + esp8266_sdk.CHECKS[copy]] = esp8266_sdk.check(bytes(out[other:other + stores.SECTOR]))
     return bytes(out)
 
 
