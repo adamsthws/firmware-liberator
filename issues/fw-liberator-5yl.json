@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-24T21:31:48Z",
+  "description": "Found in fw-liberator-grh. esphome\u003eopenbeken:E1@90:deviceoff-1 and U1@90:deviceoff-1 come at 90% of a short step's data and are brought from outside the emulator: in 3 of 10 kept runs the power went after the step was done. Such a run is MISTIMED, never a pass, and is run again, so it costs time and looks like a flake. The outage already lands from inside the emulator, by the watch in tools/repo/fault_points.py; the power-off can go the same way (its switch-off action), through the table of first moments the Espressif suite's landing check brings (branch espressif-landing: FIRST_MOMENT). The ESP8266 suite shares the runner, so its power-offs move too. A lost answer from the watch must put the power back on.\n\nDone when: both scenarios land in their step in 10 runs of 10, the rows' own note of when the fault took hold showing it, and the small gates of the Beken and ESP8266 suites pass with the change. After fw-liberator-grh, as it changes when that suite's faults come.",
+  "id": "fw-liberator-5yl",
+  "labels": [
+    "beken",
+    "emulator"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "The Beken suite's power-offs near a step's end land in that step every time",
+  "type": "task",
+  "updated_at": "2026-12-24T21:31:48Z"
+}
