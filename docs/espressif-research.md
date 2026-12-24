@@ -1106,7 +1106,9 @@ and going back reads the sector first whichever firmware the device left
 
 An ESP8266 Sonoff keeps its identity in its factory record (`deviceid`,
 `factory_apikey`, `device_model`, `uiid` and its MACs, about 200 bytes of
-JSON, [its stores](#the-chip-seal-esp8266)); its settings record holds the
+JSON, [its stores](#the-chip-seal-esp8266)), or up to 3.0.1 as the same
+fields but `uiid` in [the earlier record](#sonoffs-earlier-record-esp8266),
+which the tool keeps alike; its settings record holds the
 Wi-Fi, the dispatch address and the key of the account it is paired to
 (`userApikey`). On a 1 MB flash no sector outlasts both the firmwares the
 tool installs, read in Tasmota 16.0.0's source and ESPHome 2026.10.0's:
@@ -1797,9 +1799,9 @@ two files offered (compared 24 December 2026). They are the S20's 3.8.2 but for
 12 bytes of each half: the version, the time it was built, four and a half
 minutes after it, and the image's checksum and CRC-32. So what is said here of
 the S20's 3.8.2 holds of it. On 1.6.0 it keeps
-[the earlier record](#sonoffs-earlier-record-esp8266), which this tool does not
-read. A device whose firmware calls itself `ITA-GZ1-GL` is not always a Basic
-([the Basic's research](../devices/sonoff-basic/research.md#which-basic-it-is)).
+[the earlier record](#sonoffs-earlier-record-esp8266), and is to be updated in
+the eWeLink app first. A device whose firmware calls itself `ITA-GZ1-GL` is not
+always a Basic ([the Basic's research](../devices/sonoff-basic/research.md#which-basic-it-is)).
 
 One is the Sonoff RF (product model `RF`), the Basic with a 433 MHz receiver:
 its first stages show 1.6.0 and 3.5.0, and eWeLink offers it the same 3.8.1. That
@@ -2161,8 +2163,8 @@ take a file was not seen: neither is published.
 Sonoff's ESP8266 firmware has kept a device's Wi-Fi and identity in two
 ways. Up to 3.0.1, one packed record holds them **in clear**; from 3.4.0 on,
 the encrypted stores do ([`esp8266_stores.py`](../tools/espressif/esp8266_stores.py)),
-the only ones a conversion and a readout read. The installer reads the home
-Wi-Fi from either. Found on 24 December 2026 in
+and both a conversion and a readout, with their installer, read the Wi-Fi and
+the identity from whichever a flash keeps. Found on 24 December 2026 in
 every build below: which each keeps is told by whether its app carries the
 stores' key and the names of their fields, and those marked "run" kept it so
 in the emulator, joining the network their record named and registering at the

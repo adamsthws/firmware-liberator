@@ -146,9 +146,8 @@ AP_SSID = re.compile(re.escape(names.DEFAULT_NETWORK_PREFIX.encode()) + rb"([0-9
 # PSA-B01-GL and ITA-GZ1-GL (docs/espressif-research.md "The update path").
 MODEL = re.compile(rb"([A-Z]{3}-[A-Z0-9]{3}-GL)\0")
 # The earlier record's word, as the code of every Sonoff app that knows that record holds it, those that turn
-# it into the stores too; and the fields the stores keep in a factory record of their own.
+# it into the stores too.
 RECORD_WORD = struct.pack("<I", record.WORD)
-RECORD_FACTORY = ("device_model", "deviceid", "factory_apikey", "sta_mac", "sap_mac")
 # What a flash's earlier firmware kept beside its settings as it ran, in the same three sectors on either form
 # (docs/espressif-research.md, "Sonoff's earlier record").
 RUNNING = (0x7C000, 0x7D000, 0x7E000)
@@ -580,7 +579,7 @@ def held(flash: bytes, *apps: bytes) -> tuple[dict, dict]:
     earlier record's (esp8266_record.kept). ValueError where it holds neither."""
     if record.kept(flash, apps) == record.RECORD:
         settings = record.read(record.live(flash))
-        return settings, {name: settings.pop(name) for name in RECORD_FACTORY}
+        return settings, {name: settings.pop(name) for name in record.FACTORY}
     key = stores.key_of(flash, apps)
     settings, factory = (stores.read(stores.current(flash, at), key) for at in (stores.SETTINGS, stores.FACTORY))
     return settings, factory

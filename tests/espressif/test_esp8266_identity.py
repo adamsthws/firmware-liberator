@@ -2,13 +2,15 @@
 sonoff_identity's record as text in Tasmota's Rule3 or as its bytes at the
 top of ESPHome's preferences, found there by what it says it is, rebuilt
 from its eWeLink record where it has none, and written back into Sonoff's
-stores. A made-up device throughout."""
+stores; or the same fields of Sonoff's earlier record, kept and found alike.
+A made-up device throughout."""
 import struct
 import unittest
 
+from tests.espressif.test_esp8266_record import FIELDS as EARLIER, flash_of as earlier_flash
 from tests.espressif.test_esp8266_stores import KEY
 from tools.autoflash import kinds, tasmota_settings
-from tools.espressif import esp8266_identity, esp8266_image, esp8266_stores, sonoff_identity
+from tools.espressif import esp8266_identity, esp8266_image, esp8266_record, esp8266_stores, sonoff_identity
 from tools.espressif.sonoff_identity import IdentityError
 
 FACTORY = {"device_model": "PSA-B01-GL", "deviceid": "10000ab001", "factory_apikey":
@@ -184,6 +186,33 @@ class StoresTests(unittest.TestCase):
         cut = (b"\xea\x04\x00\x20" + struct.pack("<I", 0x40100004) + struct.pack("<II", 0, 4) + bytes(4)
                + b"\xe9\x01\x00\x20" + struct.pack("<I", 0x40100004))
         self.assertIsNone(esp8266_identity.from_stores(bytes(flash), cut))
+
+
+class EarlierRecordTests(unittest.TestCase):
+    # Its own network's name says another id, as nothing holds the two alike: the id is the id's field.
+    FIELDS = {**EARLIER, "sapSsid": "ITEAD-1000fedcba"}
+
+    def test_its_identity_is_the_fields_the_stores_keep_in_the_factory_record(self):
+        found = esp8266_identity.from_earlier(earlier_flash(esp8266_record.written(self.FIELDS), flag=0))
+        self.assertEqual(found.factory, {name: EARLIER[name] for name in FACTORY if name != "uiid"})
+        self.assertEqual((found.deviceid, found.model), (EARLIER["deviceid"], EARLIER["device_model"]))
+        self.assertEqual(esp8266_identity.chip_of(found), 0xABCDEF)
+
+    def test_it_is_kept_in_either_firmwares_settings_and_found_again(self):
+        # The longest each field can be, too.
+        longest = {**self.FIELDS, "device_model": "M" * 20}
+        for fields in (self.FIELDS, longest):
+            found = esp8266_identity.from_earlier(earlier_flash(second=esp8266_record.written(fields)))
+            with self.subTest(model=found.model):
+                self.assertEqual(esp8266_identity.find(esp8266_identity.esphome_settings(found, S20_SAVED_WORDS)), found)
+                self.assertEqual(esp8266_identity.find(esp8266_identity.tasmota_rule(bytes(4096), found)), found)
+
+    def test_no_record_or_one_with_no_id_is_no_identity(self):
+        self.assertIsNone(esp8266_identity.from_earlier(earlier_flash()))
+        for name in ("deviceid", "factory_apikey", "device_model"):
+            with self.subTest(name):
+                self.assertIsNone(esp8266_identity.from_earlier(
+                    earlier_flash(second=esp8266_record.written({**self.FIELDS, name: ""}))))
 
 
 if __name__ == "__main__":

@@ -24,6 +24,8 @@ SECTOR = stores.SECTOR
 # whose first byte is 0 where the first is live.
 COPIES = stores.SETTINGS
 FLAG = 0x7A000
+# Those three sectors, (at, length): all that is read of a flash to tell its record.
+SPAN = (COPIES[0], FLAG + SECTOR - COPIES[0])
 # The word that says a record is there, once the factory has written it.
 WORD_AT, WORD = 0x130, 0x17EAD000
 # The record's length on 2.6.1; it is shorter on 1.6.0, longer on 2.9.0.
@@ -38,6 +40,8 @@ NUMBERS = {"staBssidSet": (96, "<B"), "sapIpAddr": (184, "<I"), "sapNetmaskAddr"
            "sapGwAddr": (192, "<I"), "sapSsidLen": (292, "<B"), "sapChannel": (293, "<B"),
            "sapAuthMode": (296, "<I"), "sapSsidHidden": (300, "<B"), "sapMaxConn": (301, "<B"),
            "sapBeaconInterval": (302, "<H"), "distorPort": (0x168, "<I"), "distorLastIp": (0x16C, "<I")}
+# The fields the stores keep in a factory record of their own: the device's identity.
+FACTORY = ("device_model", "deviceid", "factory_apikey", "sta_mac", "sap_mac")
 # What a flash keeps its settings in (kept).
 STORES, RECORD = "stores", "record"
 

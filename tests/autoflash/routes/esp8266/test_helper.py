@@ -20,6 +20,7 @@ from tests.autoflash.routes.esp8266.test_images import LINKS, link_image
 from tests.autoflash.routes.esp8266.test_stock import MAC, Esp8266TestCase
 from tests.autoflash.test_helper_protocol import StandIn, serve
 from tests.espressif.test_esp8266_identity import FACTORY
+from tests.espressif.test_esp8266_record import FIELDS as EARLIER
 from tests.espressif.test_esp8266_stores import KEY, SETTINGS, app
 from tools.autoflash import errors, failures, helper_protocol, hostsys, kinds, output, plans, prompts, records, run_record, runs
 from tools.autoflash.routes import helper_steps
@@ -27,7 +28,7 @@ from tools.autoflash.routes.espressif import images as espressif_images, install
 from tools.autoflash.routes.esp8266 import helper, images
 from tools.autoflash.state import DONE, RunState
 from tools.beken import aes
-from tools.espressif import esp8266_boot, esp8266_stores
+from tools.espressif import esp8266_boot, esp8266_record, esp8266_stores
 
 SECTOR = plans.SECTOR
 LAYOUT, FOUR_MB = images.LAYOUTS["esp8266-1m"], images.LAYOUTS["esp8266-4m"]
@@ -971,6 +972,39 @@ def settings_with(byte: bytes, field: str) -> bytes:
     for at in esp8266_stores.SETTINGS:
         flash[at:at + SECTOR] = sector.ljust(SECTOR, b"\xff")
     return bytes(flash)
+
+
+def earlier(first_live: bool = True) -> bytes:
+    """The stand-in's flash as a Sonoff firmware up to 3.0.1 keeps it: the
+    earlier record (EARLIER) in one copy, the other erased, and no stores."""
+    flash = bytearray(Esp8266StandIn().flash)
+    for at in (*esp8266_stores.SECTORS, esp8266_record.FLAG):
+        flash[at:at + SECTOR] = b"\xff" * SECTOR
+    at = esp8266_record.COPIES[0 if first_live else 1]
+    flash[at:at + SECTOR] = esp8266_record.written(EARLIER)
+    flash[esp8266_record.FLAG] = 0 if first_live else 0xFF
+    return bytes(flash)
+
+
+class EarlierRecordTests(Esp8266HelperTestCase):
+    """Sonoff's earlier record read through the installer: the identity to keep, and the Wi-Fi."""
+
+    def test_the_identity_and_the_wifi_are_read_from_whichever_copy_is_live(self):
+        for first_live in (True, False):
+            with self.subTest(first_live=first_live):
+                self.device.flash[:] = earlier(first_live)
+                installer = helper.reach(self.ctx)
+                found, where = helper.identity_for_helper(self.ctx, installer)
+                self.assertEqual((found.deviceid, where), (EARLIER["deviceid"], "its own stores"))
+                self.assertEqual(helper.joined_wifi(self.ctx, installer, installer.info()),
+                                 (EARLIER["staSsid"], EARLIER["staPwd"]))
+
+    def test_its_wifi_is_read_from_a_backup_too_and_a_byte_not_utf8_spoils_its_own_text_alone(self):
+        self.assertEqual(helper.stock_wifi(earlier()), (EARLIER["staSsid"], EARLIER["staPwd"]))
+        flash = bytearray(earlier())
+        flash[esp8266_record.COPIES[0] + 32] = 0xE9
+        name, password = helper.stock_wifi(bytes(flash))
+        self.assertEqual((name, helper.is_text(password)), (EARLIER["staSsid"], False))
 
 
 class JoinedWifiTests(Esp8266HelperTestCase):

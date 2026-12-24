@@ -20,7 +20,7 @@ from typing import Any, Callable, TYPE_CHECKING
 from tools.autoflash import output, records
 from tools.autoflash.device import DeviceError
 from tools.autoflash.routes.espressif import identity as espressif_identity
-from tools.espressif import esp8266_boot, esp8266_identity, esp8266_seal
+from tools.espressif import esp8266_boot, esp8266_identity, esp8266_record, esp8266_seal
 from tools.espressif.sonoff_identity import Identity, IdentityError
 from tools.ewelink.get_device_key import dispatch_server
 
@@ -38,9 +38,13 @@ def slot_apps(flash: bytes) -> list[bytes]:
 
 
 def from_flash(flash: bytes) -> Identity | None:
-    """The identity in Sonoff's stores in a whole flash, read under the key
-    the app in either user slot carries; None where there is none."""
-    return esp8266_identity.from_stores(flash, *slot_apps(flash))
+    """The identity in a whole flash: in Sonoff's stores, read under the key
+    the app in either user slot carries, or in the earlier record where it
+    keeps that instead (esp8266_record.kept); None where there is none."""
+    apps = slot_apps(flash)
+    if esp8266_record.kept(flash, apps) == esp8266_record.RECORD:
+        return esp8266_identity.from_earlier(flash)
+    return esp8266_identity.from_stores(flash, *apps)
 
 
 def chips(ctx: Context, chip: int | None = None) -> frozenset[int]:

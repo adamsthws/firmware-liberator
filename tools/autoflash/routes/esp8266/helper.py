@@ -35,7 +35,7 @@ from tools.autoflash.routes.esp8266.identity import STOCK_SLOT
 from tools.autoflash.routes.espressif import identity as espressif_identity, images as espressif_images
 from tools.autoflash.routes.helper_steps import facts, found_running, said_cut_off
 from tools.autoflash.state import ATTEMPTED, DONE, PENDING
-from tools.espressif import dump_stock_flash, esp8266_boot, esp8266_image, esp8266_stores, sonoff_identity
+from tools.espressif import dump_stock_flash, esp8266_boot, esp8266_image, esp8266_record, esp8266_stores, sonoff_identity
 from tools.espressif.sonoff_identity import Identity, IdentityError
 
 if TYPE_CHECKING:
@@ -628,12 +628,16 @@ def from_wifi_sector(sector: bytes) -> tuple[str, str] | None:
 
 def stock_wifi(flash: bytes) -> tuple[str, str] | None:
     """The network Sonoff's settings name, decrypted with the key in its app
-    (esp8266_stores), from whichever user slot holds it. A byte in the
-    settings that is not UTF-8, as one public flash has, is kept in the text
-    it is in (surrogateescape), so it spoils that alone (is_text)."""
+    (esp8266_stores), from whichever user slot holds it; or its earlier
+    record's, where the flash keeps that instead (esp8266_record.kept). A
+    byte in the settings that is not UTF-8, as one public flash has, is kept
+    in the text it is in (surrogateescape), so it spoils that alone
+    (is_text)."""
+    apps = identity.slot_apps(flash)
     try:
-        settings = esp8266_stores.read_store(flash, esp8266_stores.SETTINGS, identity.slot_apps(flash),
-                                             errors="surrogateescape")
+        settings = (esp8266_record.read(esp8266_record.live(flash))
+                    if esp8266_record.kept(flash, apps) == esp8266_record.RECORD
+                    else esp8266_stores.read_store(flash, esp8266_stores.SETTINGS, apps, errors="surrogateescape"))
     except ValueError:
         return None
     if isinstance(settings, dict) and settings.get("staSsid"):
@@ -662,7 +666,7 @@ def kept_wifi(ctx: Context, helper: Helper, info: dict[str, str]) -> tuple[str, 
         backup = records.find_backup(mac) if mac else None
         if backup is not None and backup.family == "esp8266":
             found = stock_wifi((backup.directory / "flash.bin").read_bytes())
-    return found or stock_wifi(stock_parts(ctx, helper, ((esp8266_stores.SETTINGS[0], 2 * SECTOR),)))
+    return found or stock_wifi(stock_parts(ctx, helper, (esp8266_record.SPAN,)))
 
 
 # Why the person is asked for the Wi-Fi the installer is on (joined_wifi).
@@ -716,8 +720,9 @@ def identity_for_helper(ctx: Context, helper: Helper) -> tuple[Identity | None, 
     finds it: from the backup on this computer, else from the settings that
     keep it on the device (identity.in_settings) - written by a run carried
     on here, before W1 or I1 wrote them anew; one another device's, from
-    settings restored from it, left out (identity.chips) - else from Sonoff's stores,
-    read through the installer, where Sonoff's firmware is still whole."""
+    settings restored from it, left out (identity.chips) - else from Sonoff's
+    own settings (identity.from_flash), read through the installer, where
+    Sonoff's firmware is still whole."""
     found = identity.from_backup(ctx)
     if found is not None:
         return found, "its Sonoff backup on this computer"
@@ -729,7 +734,7 @@ def identity_for_helper(ctx: Context, helper: Helper) -> tuple[Identity | None, 
         raise Abort(f"the identity cannot be kept: {exc}. Nothing of the firmware has been written") from exc
     if found is not None:
         return found, "the settings that keep it on the device"
-    found = identity.from_flash(stock_parts(ctx, helper, ((esp8266_stores.FACTORY[0], 2 * SECTOR),)))
+    found = identity.from_flash(stock_parts(ctx, helper, ((esp8266_stores.FACTORY[0], 2 * SECTOR), esp8266_record.SPAN)))
     return found, "its own stores"
 
 

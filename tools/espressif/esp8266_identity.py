@@ -9,6 +9,9 @@ its key (`factory_apikey`), its model (`device_model`), its kind (`uiid`)
 and its MACs. Not the settings record at 0x78000, which holds the Wi-Fi,
 the account the device is paired to and the dispatch address: going back,
 those are the run's and the account's, as on every family (stores).
+A device whose firmware keeps the earlier record instead (esp8266_record.py)
+has the same fields there, but for its `uiid`, and is kept alike
+(from_earlier).
 
 It is kept in the record an ESP32's identity is, made and read by the same
 code (sonoff_identity.from_factory, to_record, from_record), holding the
@@ -36,12 +39,13 @@ from __future__ import annotations
 import re
 
 try:
-    from tools.espressif import esp8266_seal, esp8266_stores as stores
+    from tools.espressif import esp8266_record, esp8266_seal, esp8266_stores as stores
     from tools.espressif.sonoff_identity import (Identity, IdentityError, from_factory, to_record, to_text,
                                                  whole_records)
 except ModuleNotFoundError:  # run as a script from tools/
     import esp8266_seal  # type: ignore[no-redef]
     import esp8266_stores as stores  # type: ignore[no-redef]
+    import esp8266_record  # type: ignore[no-redef]  # after the stores', which lets it find tools/
     from sonoff_identity import (Identity, IdentityError, from_factory, to_record,  # type: ignore[no-redef]
                                  to_text, whole_records)
 
@@ -106,6 +110,18 @@ def from_stores(flash: bytes, *apps: bytes) -> Identity | None:
     say)."""
     try:
         return from_factory(stores.read_store(flash, stores.FACTORY, apps))
+    except (ValueError, IdentityError):
+        return None
+
+
+def from_earlier(flash: bytes) -> Identity | None:
+    """The identity in a flash holding Sonoff's earlier record
+    (esp8266_record): the fields the stores keep in their factory record, so
+    it is kept, and found again, as theirs is. None where the live copy is no
+    record, or lacks one the firmware needs."""
+    try:
+        fields = esp8266_record.read(esp8266_record.live(flash))
+        return from_factory({name: fields[name] for name in esp8266_record.FACTORY})
     except (ValueError, IdentityError):
         return None
 
