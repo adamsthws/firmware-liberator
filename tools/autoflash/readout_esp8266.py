@@ -45,7 +45,7 @@ from tools.autoflash.helper_protocol import Helper
 from tools.autoflash.routes import helper_steps
 from tools.autoflash.routes.esp8266 import helper, images, sonoff, stock
 from tools.autoflash.routes.espressif import installer
-from tools.espressif import esp8266_boot, esp8266_image, esp8266_scrub, esp8266_stores
+from tools.espressif import esp8266_boot, esp8266_image, esp8266_scrub
 from tools.ewelink import firmware_name
 
 if TYPE_CHECKING:
@@ -197,18 +197,15 @@ def firmware_of(flash: bytes) -> dict[str, Any]:
     """What every genuine readout of this model and firmware version shares,
     read before anything is taken out: boot.bin, by its version and its
     sector's hash with the device's own header bytes masked
-    (esp8266_boot.sector_hash), and each Sonoff app's image, an app whose
-    stores' key it carries, by its SHA-256 - not the installer's beside it,
-    nor the owner's settings, which differ from device to device."""
+    (esp8266_boot.sector_hash), and each Sonoff app's image, by its SHA-256 -
+    not the installer's beside it, nor the owner's settings, which differ from
+    device to device."""
     sector0 = flash[:esp8266_boot.SECTOR]
     apps = []
     for app in esp8266_scrub.apps(flash):
         image = flash[app.start:app.stop]
-        try:
-            esp8266_stores.find_key(image, esp8266_stores.current(flash, esp8266_stores.SETTINGS))
-        except ValueError:
-            continue
-        apps.append(hashlib.sha256(image).hexdigest())
+        if not sonoff.holds_installer(image):
+            apps.append(hashlib.sha256(image).hexdigest())
     return {"boot": {"version": esp8266_boot.boot_version(sector0), "sha256": esp8266_boot.sector_hash(sector0)},
             "apps": sorted(apps)}
 

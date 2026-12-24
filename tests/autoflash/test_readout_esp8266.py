@@ -15,7 +15,7 @@ from tools.autoflash import account, kinds, prompts, readout, readout_device, re
 from tools.autoflash.errors import Abort
 from tools.autoflash.routes import helper_steps
 from tools.autoflash.routes.esp8266 import helper, images, stock
-from tools.espressif import esp8266_boot, esp8266_scrub
+from tools.espressif import esp8266_boot, esp8266_scrub, esp8266_stores
 from tools.ewelink import firmware_name
 
 S20 = kinds.SONOFF_S20
@@ -478,6 +478,15 @@ class FirmwareTests(unittest.TestCase):
         mine, theirs = readout_esp8266.firmware_of(FLASH), readout_esp8266.firmware_of(bytes(FLASH))
         self.assertEqual(mine, theirs)
         self.assertEqual(mine["boot"]["sha256"], esp8266_boot.sector_hash(FLASH[:0x1000]))
+
+    def test_sonoffs_app_is_named_whatever_it_keeps_its_settings_in_and_the_installer_is_not(self):
+        app = esp8266_scrub.apps(FLASH)[0]
+        sonoffs = [hashlib.sha256(FLASH[app.start:app.stop]).hexdigest()]
+        self.assertEqual(readout_esp8266.firmware_of(FLASH)["apps"], sonoffs)
+        flash = bytearray(FLASH)
+        for at in esp8266_stores.SECTORS:   # no store to tell its app by, as under the earlier record
+            flash[at:at + esp8266_stores.SECTOR] = b"\xff" * esp8266_stores.SECTOR
+        self.assertEqual(readout_esp8266.firmware_of(bytes(flash))["apps"], sonoffs)
 
     def test_the_layout_is_the_installers_and_its_name_none(self):
         with mock.patch.object(images, "build"):

@@ -15,7 +15,7 @@ from tests.espressif.test_esp8266_image import ea_image
 from tests.espressif.test_esp8266_stores import FALSE_KEY, KEY, app
 from tools.autoflash import anonymise, helper_protocol, kinds, names, run_record
 from tools.beken import aes
-from tools.autoflash.routes.esp8266 import images
+from tools.autoflash.routes.esp8266 import images, sonoff
 from tools.espressif import (esp8266_boot, esp8266_identity, esp8266_image, esp8266_scrub as scrub, esp8266_seal,
                              esp8266_stores as stores, sonoff_identity)
 from tools.espressif.emulator.esp8266 import flash as emulator_flash
@@ -27,6 +27,8 @@ MAC = bytes.fromhex(IDENTITY.mac.replace(":", ""))
 SSID, PASSWORD = emulator_flash.public_dump.HOME_WIFI
 ROUTER = "12:34:56:0f:0e:0d"
 ACCOUNT = emulator_flash.account_key(IDENTITY)
+# What tells this tool's installer from Sonoff's app: its app description.
+INSTALLER = (sonoff.APP_DESC_MAGIC.ljust(sonoff.APP_DESC_PROJECT_AT, b"\0") + sonoff.HELPER_PROJECT).ljust(0x40, b"\0")
 # A stale copy of the settings, marked gone, from a network before.
 OLD_SSID, OLD_PASSWORD = "older-network", "older-made-up-password"
 FLASH_ID = emulator_flash.EMULATED_FLASH_ID
@@ -51,7 +53,7 @@ def device() -> bytes:
     stale[0] = 0
     out[0x7B000:0x7C000] = stale
     user2 = esp8266_boot.layout(bytes(out)).user2
-    helper = ea_image()
+    helper = ea_image(irom=INSTALLER)
     out[user2:user2 + len(helper)] = helper
     record = run_record.Record(kind="sonoff-s20", firmware="tasmota", chip="esp8266", flash_size=0x100000,
                                mac_sha256=run_record.mac_sha256(IDENTITY.mac), run="r", begun="b")
