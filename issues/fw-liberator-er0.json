@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fw-liberator-grh"
+  ],
   "blocks": [],
   "created": "2026-12-24T15:56:21Z",
   "description": "Follow-up from fw-liberator-grh. The Espressif and Beken fault suites fault the end-of-run check with an outage only (end:outage-*); the ESP8266 suite also switches the device itself off in it (end:deviceoff-30, on Tasmota and ESPHome). The coverage table marks the other two families' device-off there as not yet tried. Add it to both through the shared runner, landing inside the check: on a device with no meter the check is over in a fraction of a second, so a fault brought from outside can miss it (the ESP8266's is cut from inside the emulator). A run in which nobody waited for the device after the check began is NOT-FIRED, never a pass. Done when: end:deviceoff passes in the Espressif and Beken suites on a device that has the check, and both cells of the coverage table are tried.",
