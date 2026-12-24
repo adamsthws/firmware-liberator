@@ -2,6 +2,7 @@
   "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-24T12:29:34Z",
   "created": "2026-12-24T09:53:50Z",
   "description": "devices/sonoff-pow-elite-20a/esphome.yaml drives its two relay coils as the TH Elite 20A's did: ended by a delay on ESPHome's main loop, interlocked with a wait of its own. So an update begun within about half a second of a switch would hold a coil on until it ends, and commands in quick succession could leave the relay the other way from what is shown (both seen in the emulator on the TH Elite 20A; 7308bd234). Take devices/shared-esphome/latching-relay.yaml, and show both in the emulator on this kind. Done when: the check passes with the fast sequences and a coil at rest judged, and its image is rebuilt; its README's line on how often the board's pins are looked at is right.",
   "id": "fw-liberator-12t",
@@ -15,7 +16,7 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "POW Elite 20A: ESPHome's latching relay ends as it was last told, no coil left on",
   "type": "bug",
   "updated_at": "2026-12-24T12:29:34Z"
