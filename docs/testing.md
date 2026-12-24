@@ -889,8 +889,12 @@ from (`corrupted`): where a step moves more than one thing, the first (at
 One found changed only once the step was done may be the next one's:
 MISTIMED. None changed is NOT-FIRED at a step that moved data, which went by
 before the filters were on, and NO-TRAFFIC only at one that moved none and
-sent no packet long enough to change. At the critical steps too, and in a readout's
-read, the router gives the device another address once the step is done
+sent no packet long enough to change. That a fault was never tried is said
+last, of a scenario nothing else failed, in every suite
+(`fault_verdicts.untried`): a device not converted, or unable to start, is
+FAIL or BRICK, whatever became of its fault. At the critical steps too, and
+in a readout's read, the router gives the device another address once the step
+is done
 (`readdress`, as the Beken suite's: `wifi-root readdress`): the device takes
 it when it next starts, and the tool must find it there by its MAC. It is
 NOT-FIRED unless the device moved; the suite's own checks follow
@@ -985,9 +989,9 @@ serial output's last line can be a moment behind. The bootloader's
 a request or two, sooner than a cut can come. Every power cut at the
 helper's writes is held to where it landed (`fault_points.where_cut`, and
 the flash for the bootloader and the table): one that came elsewhere than
-its point is MISTIMED, and any other brick is BRICK. A cut after any other
-write is after it by its point alone, the next step's event: the next write
-may have begun in the same moment.
+its point is MISTIMED if the device was converted, and any other brick is
+BRICK. A cut after any other write is after it by its point alone, the next
+step's event: the next write may have begun in the same moment.
 
 **D5's record failing** (`D5:recordfail-once`, both routes from Sonoff's
 firmware, `--simulate-record-failure`): D5's first write of the device's
@@ -1002,10 +1006,22 @@ run's length; `END_CHECK_FAULTS` says why both): the router off once the device
 has answered the check's first ask, so the switches after it find the device
 gone. The check must wait for it to answer again (`report.answer_wait`) and
 pass: ESPHome's check, through its web API, and Tasmota's, through its
-commands, which OpenBeken's shares (the Beken suite's routes there).
+commands, which OpenBeken's shares (the Beken suite's routes there). It is
+brought from inside the emulator as the point comes, on every family's
+(`END_CHECK_ACTIONS`): the check of a device with no meter is over in 0.2 s,
+before a router switched off from outside is (seen on a BASICR4: NOT-FIRED,
+both ways). None is listed for a device whose check switches no relay: one
+with none, or that drives a motor.
 FAIL-CHECKS if it says the relay could not be checked or did not switch.
 A run back to Sonoff's firmware checks through eWeLink, waiting for the
-device to show online first, and is not faulted there.
+device to show online first, and is not faulted there. The ESP8266 suite's
+has the device itself off there too (`END_CHECK_FAMILY_FAULTS`), not tried
+on the others yet (fw-liberator-er0). A check that
+passed though no run waited for the device once it was under way (the run's
+`answered` event, after its `end-check`) was over before its fault came:
+NOT-FIRED, in every suite (`fault_verdicts.end_check_missed`). A device slow
+to answer the check's first ask is waited for before that, which counts for
+nothing.
 
 **The backup cut off part way** (`C3:outage-120` at 25 and 75%,
 `BACKUP_CUTS`), on both routes from Sonoff's firmware: the router off long
@@ -1931,7 +1947,7 @@ above):
 |---|---|
 | NOT-REACHED | the point the fault was to land at never came in its step (the step ended first), so the fault was not brought: a finding, the notes saying what it waited for |
 | MISTIMED | the fault landed elsewhere than its point, as the device's output shows: a cut in one of the helper's writes that came before or after it, or inside the bootloader's for one meant before it, say; or a packet found changed only once its step was done |
-| NOT-FIRED | the fault never happened, or came too late for what it was for (a packet to change, the step's data gone by), so converting proves nothing |
+| NOT-FIRED | the fault never happened, or came too late for what it was for (a packet to change, the step's data gone by), so converting proves nothing: given only where nothing failed |
 | NO-INTERNET | it never happened because this computer could not reach eWeLink (its name not found, its network down): a batch runs it again, not blaming the cloud |
 | NO-TRAFFIC | a packet was to be changed, in a step that moves no data, and it sent none that could be: a batch does not run it again |
 | FAIL | the device was not converted after four runs |
@@ -2208,16 +2224,16 @@ the device's serial output for bekensim's `power cut at KIND 0x...` line,
 with no clock: the cut landed where its address is in the part's and the
 run's last `phase` then is the part's own (for a write with no event of its
 own, its step begun and not done), and is MISTIMED otherwise, a cut that
-fires late included; one that never came is NOT-FIRED. The device starts
-again by itself 5 s after the cut (`[device] halted`), so the run must
-convert it within the runs a person tries, as after any `deviceoff`. A
+fires late included, if the device was converted all the same; one that never
+came is NOT-FIRED. The device starts again by itself 5 s after the cut
+(`[device] halted`), so the run must convert it within the runs a person tries, as after any `deviceoff`. A
 device that cannot start after the cut (`bricked`) has no runs after,
 wherever the cut was - its run ended as soon as that is seen, and its
 container, where the device's supervisor stops with it (an ESP8266 whose
 loader refuses its flash), taken for the device's own end, not an outside
 restart (`EmulatorStarts.ended_by_device`) - and is EXPECTED-BRICK where its
-part is in a brick window (`window_of`), BRICK anywhere else, and MISTIMED
-where the cut landed elsewhere. One in a brick window that converted passes
+part is in a brick window (`window_of`), and BRICK anywhere else, a cut that
+landed elsewhere included. One in a brick window that converted passes
 with a note that the window recovered. Any other scenario's device that
 cannot start (`bricked_now`, asked before each run and once its runs are
 done) is BRICK, whatever its fault, as the Espressif suite judges it, and
@@ -2674,9 +2690,10 @@ firmware (`routes/esp8266`'s `installer` source), and past W1 or I1 the
 firmware it went to, with no move built between Tasmota and ESPHome
 (`fault_verdicts.switch_offered`, from the routes' own tables, as for every
 family); `token-login` at B2,
-`diskfull-once` at B4, `ownnet-given` at N1, the end-of-run check's outages
+`diskfull-once` at B4, `ownnet-given` at N1, the end-of-run check faulted
 at the end of each conversion to Tasmota and to ESPHome
-(`fault_points.END_CHECK_ROUTES`), and a bad image at B2, W1, I1 and R1
+(`fault_points.END_CHECK_ROUTES`: its outages, and the device itself off for
+30 s, `deviceoff-30`), and a bad image at B2, W1, I1 and R1
 (`BAD_IMAGE_STEPS`). The steps that move no
 data are faulted as they begin (`STILL_STEPS`, and `STILL_ON` by route: W2
 on the direct route, L1 by option A); a double's second fault there comes
@@ -2804,8 +2821,8 @@ Tasmota from Sonoff's firmware in user2), and the five `STOPPED` starts, in
 which the way back writes, and the run it stopped; it then runs each
 stopped start, and each live one, back to Sonoff's firmware with no fault,
 its journal walked. Every other start is built fresh for
-each scenario, or made live as it begins. `list` has 761 scenarios, `list
-quick` 610, `list gate` 671 and `list gate small` 86, 196 of them cuts at a
+each scenario, or made live as it begins. `list` has 763 scenarios, `list
+quick` 610, `list gate` 673 and `list gate small` 87, 196 of them cuts at a
 write or after a commit (24 December 2026). Its instances are one chip
 (`AUTOFLASH_ESP8266_EMU_CHIP`, `CHIP`), so a saved device, its backup held to
 its chip, starts on any of them. `prep`

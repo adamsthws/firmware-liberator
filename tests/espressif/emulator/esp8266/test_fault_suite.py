@@ -3,6 +3,7 @@ its tables, held to the routes it runs and the plans they write by, and what
 it judges differently from the Beken suite whose runner it runs through."""
 
 import contextlib
+import dataclasses
 import hashlib
 import io
 import json
@@ -77,11 +78,24 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(fault_points.END_CHECK_ROUTES["esp8266"], ("sonoff>tasmota", "sonoff>esphome"))
         with mock.patch.object(suite, "NOT_YET", {}):
             end = [sc for sc in suite.scenarios() if sc["step"] == fault_points.END_CHECK_STEP]
-        self.assertEqual({(sc["route"], sc["arg"]) for sc in end},
-                         {(route, arg) for route in fault_points.END_CHECK_ROUTES["esp8266"] for arg in (30, 120)})
-        # Each not yet (fw-liberator-f41), so left out of the list.
-        self.assertLessEqual({sc["id"] for sc in end}, set(suite.NOT_YET))
-        self.assertFalse([sc for sc in suite.scenarios() if sc["step"] == fault_points.END_CHECK_STEP])
+        self.assertEqual({(sc["route"], sc["fault"], sc["arg"]) for sc in end},
+                         {(route, *fault) for route in fault_points.END_CHECK_ROUTES["esp8266"]
+                          for fault in (("outage", 30), ("outage", 120), ("deviceoff", 30))})
+        # The outages not yet (fw-liberator-f41), so left out of the list; the device off is in it.
+        self.assertEqual({sc["id"] for sc in end if sc["id"] in suite.NOT_YET},
+                         {sc["id"] for sc in end if sc["fault"] == "outage"})
+        listed = [sc for sc in suite.scenarios() if sc["step"] == fault_points.END_CHECK_STEP]
+        self.assertEqual({sc["id"] for sc in listed},
+                         {"sonoff>tasmota:end:deviceoff-30", "sonoff>esphome:end:deviceoff-30"})
+        self.assertLessEqual({sc["id"] for sc in listed},
+                             {sc["id"] for sc in fault_gate.gate_scenarios(suite.scenarios, wide=True)})
+
+    def test_a_kind_with_no_relay_has_no_end_of_run_check_to_fault(self):
+        """The RF Bridge 433 and the L1: their end-check event never comes, so each was NOT-REACHED, always."""
+        with mock.patch.object(suite, "STATS_DEVICE", dataclasses.replace(suite.STATS_DEVICE, has_relay=False)):
+            listed = {sc["step"] for sc in suite.scenarios()}
+        self.assertNotIn(fault_points.END_CHECK_STEP, listed)
+        self.assertIn("F4", listed)
 
     def test_a_bad_image_is_tried_where_the_device_checks_it(self):
         found = {sc["step"] for sc in suite.scenarios() if sc["fault"] == "badimage"}
@@ -147,7 +161,7 @@ class CorruptTests(unittest.TestCase):
             points = []
 
             class Device:
-                pass
+                all_events = staticmethod(list)
             Device.suite = suite
             with mock.patch.object(runner, "run_to_step", return_value=(mock.Mock(), 0.0)), \
                     mock.patch.object(runner, "at_point",
@@ -727,7 +741,7 @@ class ListsTests(unittest.TestCase):
         # Less 4 doubles at still steps with no second moment (DOUBLE_NOT_AT),
         # and F4's readdress (READDRESS_NOT_AT), and those not yet (NOT_YET:
         # three of them in a routine run).
-        self.assertEqual((len(suite.scenarios()), len(suite.scenarios(quick=True))), (761, 610))
+        self.assertEqual((len(suite.scenarios()), len(suite.scenarios(quick=True))), (763, 610))
         self.assertEqual(len([sc for sc in writes_of() if sc["arg"] == 5]), 186)
         self.assertEqual(len([sc for sc in writes_of() if sc["route"].split(">")[0] in
                               (*suite.STOPPED, *suite.LIVE)]), 47)

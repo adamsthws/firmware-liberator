@@ -104,7 +104,7 @@ again (badimage-restart): the run must restart the device itself and go on.
 
 And the network gone inside the end-of-run check, once the device has
 answered its first ask (fault_points.end_check, its END_CHECK_ROUTES): the check
-must wait for it and pass.
+must wait for it and pass; one that waited for nobody is NOT-FIRED.
 
 And a stale record of a run planted through the installer on a device on it
 (STALE_SAID), which a fresh run from a computer with no records of the device
@@ -140,7 +140,8 @@ suite-<its key>/, AUTOFLASH_BEKEN_EMU_SUITE_DIR for another folder), and each sc
 logs and the device's serial output beside it, with what a failure leaves (its
 run records, in evidence/), as the Espressif suite's; a scenario run again keeps its
 earlier attempts' beside them, numbered (logs/<scenario>.1 the first). A fault that never happened is
-NOT-FIRED, not a pass. A device converted by an image spoilt on
+NOT-FIRED, not a pass, said last so that it hides no failure
+(fault_verdicts.untried). A device converted by an image spoilt on
 its way that nothing refused is FAIL-SPOILT-FIRMWARE (a suite's
 spoilt_firmware). Each result's notes say how short of memory the computer
 was; a failure while it was starved prints "memory-starved", as the device's
@@ -680,7 +681,7 @@ def scenarios(quick: bool = False) -> list[dict]:
         if route in SAFE_MODE_ROUTES:
             found.append(dict(id=sid(route, "start", "safemode", "ten"), route=route, step="start",
                               fault="safemode", arg="ten", at=40))
-    found += fault_points.end_check_scenarios("beken", sid, quick, QUICK_OUTAGES)
+    found += fault_points.end_check_scenarios("beken", sid, quick, QUICK_OUTAGES, STATS_DEVICE.has_relay)
     found.append(dict(id=sid(OWN_BUILD_ROUTE, "start", "ownbuild", "replaced"), route=OWN_BUILD_ROUTE,
                       step="start", fault="ownbuild", arg="replaced", at=40))
     for route, steps in ELSEWHERE_STEPS.items():
@@ -1369,6 +1370,7 @@ def inject(instance: Instance, fault: str, arg, notes: dict, target: str = "", e
         # the device's access point off the air, and this computer off it too.
         address = computer_address(instance, notes)
         if not address:
+            instance.router("on")   # off already, in the end-of-run check (END_CHECK_ACTIONS)
             return
         try:
             instance.router("off")
@@ -1561,12 +1563,13 @@ def readdress(instance: Instance, notes: dict) -> None:
 FIRED_NOTE = {"fallback": "joined_own_network", "ownnet": "wifi_given", "ctrlc": "ctrlc_seen", "cancel": "ctrlc_seen"}
 
 
-def not_fired(fault: str, notes: dict) -> bool:
-    """A device converted though its fault never happened proves nothing
-    (fault_verdicts.not_fired). A bad image never spoilt is a fault that
-    never happened too: this suite notes it (`spoilt`) where it spoils one."""
-    return (fault_verdicts.not_fired(fault, None, notes, FIRED_NOTE)
-            or (fault == "badimage" and notes.get("spoilt") is False))
+def untried(instance: Instance, sc: dict, notes: dict) -> str | None:
+    """Why the scenario proves nothing of its fault (fault_verdicts.untried),
+    asked last. A bad image never spoilt is a fault that never happened too:
+    this suite notes it (`spoilt`) where it spoils one."""
+    if sc["fault"] == "badimage" and notes.get("spoilt") is False:
+        return "NOT-FIRED"
+    return fault_verdicts.untried(sc, notes, FIRED_NOTE, lambda: instance.all_events())
 
 
 def handling_verdict(sc: dict, notes: dict, ok: bool, runs: int, texts: Callable[[], list[str]]) -> str | None:
@@ -1927,7 +1930,17 @@ def judged(instance: Instance, sc: dict, outcome: dict, target: str, log: Path, 
     """The outcome of a scenario whose runs came to `outcome`, judged by what
     every scenario's end checks, its device on `target`: its runs' errors, its
     names, its end-of-run checks, its release, its screen and its handshakes;
-    what each found kept in `notes`. Its emulator is judged after (run_scenario)."""
+    what each found kept in `notes`. Its emulator is judged after
+    (run_scenario). That its fault was never tried (fault_verdicts.UNTRIED) is
+    said of a converted device only once all of these are passed, so that it
+    hides no failure; one no run converted is FAIL."""
+    nothing = (outcome["verdict"] if outcome["verdict"] in fault_verdicts.UNTRIED
+               and (target in READOUTS or converted(log)) else None)
+    if nothing:
+        outcome = dict(outcome, verdict="PASS")
+    elif (outcome["verdict"] in fault_verdicts.UNTRIED and log.exists()
+          and fault_verdicts.RUN_MARK in log.read_text(encoding="utf-8", errors="replace")):
+        outcome = dict(outcome, verdict="FAIL")   # a scenario that made no run has nothing to hide
     if outcome["verdict"] in ("PASS", "FAIL") and fault_verdicts.unexpected(
             instance.run_texts(), fault_verdicts.run_outcomes(instance.state / "work/captures", began)):
         # As the Espressif suite: a run stopped by an error the tool did not see
@@ -1988,6 +2001,8 @@ def judged(instance: Instance, sc: dict, outcome: dict, target: str, log: Path, 
         wall = fault_verdicts.handshake_wall_note(handshakes)
         if wall:
             notes["handshake_wall"] = wall
+    if nothing and outcome["verdict"] == "PASS":
+        outcome = dict(outcome, verdict=nothing)
     return outcome
 
 
@@ -2026,7 +2041,7 @@ def apply_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: 
         cut.done.set()
         cut.join(5)
     notes["cut_at"] = cut.fired
-    if cut.fired is None:
+    if cut.fired is None and converted(log):
         return dict(verdict="NOT-FIRED", runs=runs)
     return dict(verdict="PASS" if converted(log) else "FAIL", runs=runs)
 
@@ -2411,7 +2426,19 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
         marks, unless = [marks[0], *unless], []
     elif sc["fault"] == "corrupt":
         marks, unless = suite.scenario_point({**sc, "at": 0})   # as its data begins to move: what is changed is of it
-    if at_point(instance, marks, unless, run, started) != "reached":
+    if sc["step"] == END_CHECK_STEP:
+        # Brought where its point is followed, inside the emulator, then kept on (inject).
+        action = fault_points.END_CHECK_ACTIONS[sc["fault"]]
+        found = instance.in_emulator({"marks": marks, "unless": unless, "since": started, "action": action}, run)
+        point_found = found["state"]
+        if point_found == "failed" or found.get("armed") not in (None, "ok"):
+            not_applied(notes, f"{action} at the point: {found.get('armed') or found.get('error')}")
+    else:
+        point_found = at_point(instance, marks, unless, run, started)
+    if point_found == "failed":
+        # Whether it was switched off is not known, and nothing after switches it on again.
+        (instance.router if sc["fault"] == "outage" else instance.power)("on")
+    elif point_found != "reached":
         notes["not_reached"] = f"{sc['step']} at {sc['at']}: {fault_points.describe(marks)}"
     elif sc["fault"] == "readdress":
         readdress(instance, notes)
@@ -2470,13 +2497,10 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
     if sc["fault"] in ("ctrlc", "cancel"):
         notes["ctrlc_seen"] = any(CTRL_C_LOGGED in text for text in instance.run_texts())
     ok = converted(log)
-    if notes.get("not_reached") and ok:
-        return dict(verdict="NOT-REACHED", runs=runs)   # its point never came: what it waited for is noted
-    if ok and not_fired(sc["fault"], notes):
-        return dict(verdict="NOT-FIRED", runs=runs)
-    if ok and notes.get("mistimed"):
-        return dict(verdict="MISTIMED", runs=runs)
-    wrong = handling_verdict(sc, notes, ok, runs, instance.run_texts)
+    nothing = untried(instance, sc, notes) if ok else None
+    # No handling of a fault never tried to judge - but of a double's first, which was.
+    wrong = (None if nothing and sc["fault"] != "double"
+             else handling_verdict(sc, notes, ok, runs, instance.run_texts))
     if sc["fault"] == "diskfull" and not backup_held(instance):
         wrong = "FAIL-BAD-BACKUP"   # never on without the whole backup
     if elsewhere and not wrong:
@@ -2487,9 +2511,7 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
                                                  sc["step"])
     if wrong:
         return dict(verdict=wrong, runs=runs, route=route)
-    if ok and fault_verdicts.one_fault_of_two(sc["fault"], notes):
-        return dict(verdict="NOT-FIRED", runs=runs, route=route)   # only where nothing failed: a failure stands
-    return dict(verdict="PASS" if ok else "FAIL", runs=runs, route=route)
+    return dict(verdict=(nothing or "PASS") if ok else "FAIL", runs=runs, route=route)
 
 
 # -- a power cut at a flash write (a write cut) --------------------------------
@@ -2536,17 +2558,20 @@ def cut_landing(fired: dict, cut: dict, step: str) -> str | None:
 
 def write_cut_verdict(fired: bool, mistimed: str | None, done: bool, window: str | None,
                       bricked: Callable[[], bool], revive: bool, notes: dict, runs: int) -> str:
-    """A write cut's verdict: NOT-FIRED where the cut never came, MISTIMED
-    where it came elsewhere (`mistimed`, why); then `done`, the device
-    converted, is PASS - noted where its part is in a brick window (`window`)
-    as recovered, which says the window is smaller - unless a revive was
-    not (fault_verdicts.revive_problem); not converted, a device that cannot
-    start (`bricked`, asked only then) is EXPECTED-BRICK in a window and BRICK
-    anywhere else, never accepted; else FAIL, or FAIL-NOT-REVIVED."""
+    """A write cut's verdict: NOT-FIRED where the cut never came and the
+    device converted all the same (FAIL where it did not); `done`, the device
+    converted, is MISTIMED where it came elsewhere (`mistimed`, why), else
+    PASS - noted where its part is in a brick window (`window`) as recovered,
+    which says the window is smaller - unless a revive was not
+    (fault_verdicts.revive_problem); not converted, a device that cannot start
+    (`bricked`, asked only then) is EXPECTED-BRICK in a window and BRICK
+    anywhere else, a cut that came elsewhere included, never accepted; else
+    FAIL, or FAIL-NOT-REVIVED."""
     if not fired:
-        return "NOT-FIRED"
+        return "NOT-FIRED" if done else "FAIL"
     if mistimed:
         notes["mistimed"] = mistimed
+    if done and mistimed:
         return "MISTIMED"
     if done:
         if revive and (problem := fault_verdicts.revive_problem(notes, done, runs)):
@@ -2556,7 +2581,7 @@ def write_cut_verdict(fired: bool, mistimed: str | None, done: bool, window: str
         return "PASS"
     if bricked():
         notes["bricked"] = True
-        return fault_verdicts.brick_verdict(bool(window))
+        return fault_verdicts.brick_verdict(bool(window) and not mistimed)
     return (revive and fault_verdicts.revive_problem(notes, done, runs)) or "FAIL"
 
 
@@ -2742,8 +2767,6 @@ def write_cut_scenario(instance: Instance, sc: dict, target: str, log: Path, not
             end_if_bricked(instance, run, watch, bricked, notes, started)
         finish(run, instance, started)
         watch.run_ended.set()
-        if armed == "missed":
-            return dict(verdict="NOT-REACHED", runs=runs)
         if watch.fired:
             watch.settled.wait(fault_verdicts.UNSEEN_OFF + 120)   # a revive's device switched on first
         while not converted(log) and runs <= RECOVERY_RUNS and not (watch.fired and bricked()):
@@ -2760,6 +2783,8 @@ def write_cut_scenario(instance: Instance, sc: dict, target: str, log: Path, not
                                                                            log.parent / "flash.journal"))
     if watch.error is not None:
         raise watch.error
+    if armed == "missed":
+        return dict(verdict="NOT-REACHED", runs=runs)
     fired = watch.fired
     if fired:
         notes["cut"] = f"{fired['kind']} 0x{fired['address']:06x} (change #{fired['change']})"
@@ -2909,11 +2934,12 @@ def readout_scenario(instance: Instance, sc: dict, log: Path, notes: dict) -> di
             marks, unless = point(sc["step"], 0)
         if at_point(instance, marks, unless, run, started) != "reached":
             notes["not_reached"] = f"{sc['step']} at {sc['at']}: {fault_points.describe(marks)}"
-            finish(run, instance)
-            return dict(verdict="NOT-REACHED", runs=1)
-        notes["point"] = fault_points.describe(marks)
+        else:
+            notes["point"] = fault_points.describe(marks)
         end = {"event": "phase", "phase": READOUT_PHASES[sc["step"]][1]}
-        if sc["fault"] == "readdress":
+        if notes.get("not_reached"):
+            second = False   # no fault is brought, and the readout is judged all the same
+        elif sc["fault"] == "readdress":
             readdress(instance, notes)
         elif sc["fault"] == "diskfull":
             inject(instance, "diskfull", sc["arg"], notes)
@@ -2954,11 +2980,8 @@ def readout_scenario(instance: Instance, sc: dict, log: Path, notes: dict) -> di
         notes["ctrlc_seen"] = any(CTRL_C_LOGGED in text for text in instance.run_texts())
     problems = problems_now()
     notes["readout"] = problems if problems is not None else ["none kept"]
-    if not_fired(sc["fault"], notes):
-        return dict(verdict="NOT-FIRED", runs=runs)
-    if notes.get("mistimed"):
-        return dict(verdict="MISTIMED", runs=runs)
-    wrong = handling_verdict(sc, notes, problems == [], runs, instance.run_texts)
+    nothing = untried(instance, sc, notes)   # a fault never tried: no handling of it to judge
+    wrong = None if nothing else handling_verdict(sc, notes, problems == [], runs, instance.run_texts)
     if wrong:
         return dict(verdict=wrong, runs=runs)
     if problems != []:
@@ -2967,8 +2990,7 @@ def readout_scenario(instance: Instance, sc: dict, log: Path, notes: dict) -> di
         return dict(verdict=first if sent and first.startswith("FAIL-") else "FAIL-READOUT", runs=runs)
     if not sonoff_works(instance):
         return dict(verdict="FAIL-NOT-SONOFF", runs=runs)
-    # Only where nothing failed: a failure stands.
-    return dict(verdict="NOT-FIRED" if fault_verdicts.one_fault_of_two(sc["fault"], notes) else "PASS", runs=runs)
+    return dict(verdict=nothing or "PASS", runs=runs)
 
 
 def api_run(instance: Instance, log: Path, number: int, since: int, code: int, sc: dict) -> dict:
@@ -3015,13 +3037,12 @@ def readout_all_scenario(instance: Instance, sc: dict, log: Path, notes: dict) -
         marks, unless = point(sc["step"], sc["at"])
         if at_point(instance, marks, unless, run, started) != "reached":
             notes["not_reached"] = f"{sc['step']} at {sc['at']}: {fault_points.describe(marks)}"
-            finish(run, instance)
-            return dict(verdict="NOT-REACHED", runs=1)
-        notes["point"] = fault_points.describe(marks)
-        inject(instance, sc["fault"], sc["arg"], notes)
-        if sc["fault"] == "crash":
-            run.wait(timeout=60)
-            time.sleep(sc["arg"])
+        else:
+            notes["point"] = fault_points.describe(marks)
+            inject(instance, sc["fault"], sc["arg"], notes)
+            if sc["fault"] == "crash":
+                run.wait(timeout=60)
+                time.sleep(sc["arg"])
     finish(run, instance)
     judged.append(api_run(instance, log, 1, since, run.returncode, sc))
     while judged[-1]["code"] != 0 and len(judged) <= RECOVERY_RUNS:
@@ -3032,15 +3053,14 @@ def readout_all_scenario(instance: Instance, sc: dict, log: Path, notes: dict) -
         judged.append(api_run(instance, log, len(judged) + 1, since, again.returncode, sc))
     notes["runs"] = judged
     problems = [problem for one in judged for problem in one["problems"]]
-    if sc["fault"] != "none" and not_fired(sc["fault"], notes):
-        return dict(verdict="NOT-FIRED", runs=len(judged))
     if problems:
         return dict(verdict=problems[0][0], runs=len(judged))
     if judged[-1]["code"] != 0:
         return dict(verdict="FAIL-NOT-FINISHED", runs=len(judged))
     if sc["account"] == "many" and not any(one["429"] for one in judged):
-        return dict(verdict="NOT-FIRED", runs=len(judged))   # the API's limit never reached: proves nothing
-    return dict(verdict="PASS" if sonoff_works(instance) else "FAIL-NOT-SONOFF", runs=len(judged))
+        not_applied(notes, "the API's limit, never reached")   # proves nothing
+    return dict(verdict=(untried(instance, sc, notes) or "PASS") if sonoff_works(instance) else "FAIL-NOT-SONOFF",
+                runs=len(judged))
 
 
 def converted_readout(instance: Instance, log: Path, notes: dict) -> dict:

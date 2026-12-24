@@ -213,7 +213,7 @@ class EndingTests(RouteTestCase):
                 mock.patch.object(esphome, "relay", side_effect=state), \
                 mock.patch.object(esphome, "switch_relay", side_effect=switch), \
                 mock.patch.object(esphome, "meter", side_effect=meter), \
-                mock.patch.object(output, "say") as said:
+                mock.patch.object(output, "event") as self.told, mock.patch.object(output, "say") as said:
             result = report.check_esphome_hardware(self.ctx(firmware="esphome"))
         return result, relay, clock["now"], [c.args[0] for c in said.call_args_list]
 
@@ -224,6 +224,9 @@ class EndingTests(RouteTestCase):
         self.assertEqual(result["Relay"], "switches (meter confirms)")
         self.assertTrue(relay["on"], "left as it was found")
         self.assertIn(f"    The device answered again after {9 * report.ANSWER_EVERY:.0f}s.", said)
+        # Told for the fault suites too, by its place after the check's own event (fault_verdicts.end_check_missed).
+        self.assertEqual(self.told.call_args_list, [
+            mock.call("phase", phase=output.END_CHECK), mock.call("answered", seconds=9 * report.ANSWER_EVERY)])
 
     def test_an_esphome_gone_for_good_part_way_through_is_not_checked_after_one_wait(self):
         result, _, took, said = self.esphome_gone(back_after=None)

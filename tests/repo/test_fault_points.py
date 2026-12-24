@@ -414,6 +414,14 @@ class CutAtTests(unittest.TestCase):
                                         "choose": {"flash": str(Path(tmp, "none")), "flag": 0, "copies": [0, 0]}})
         self.assertTrue(said.startswith("error: "), said)
 
+    def test_a_device_is_switched_off_as_its_point_comes(self):
+        _, heard = self.control_port()
+        with tempfile.TemporaryDirectory() as tmp:
+            found = fault_points.in_emulator({"marks": [], "captures": str(Run(tmp).captures),
+                                              "stop": str(Path(tmp, "stop")), "action": "switch-off"})
+        self.assertEqual((found["state"], found["armed"]), ("reached", "ok"))
+        self.assertEqual(heard, ["power off"])
+
     def test_a_watch_with_no_action_arms_nothing(self):
         with tempfile.TemporaryDirectory() as tmp:
             run = Run(tmp)
@@ -497,9 +505,34 @@ class EndCheckTests(unittest.TestCase):
             with self.subTest(family):
                 found = fault_points.end_check_scenarios(family, sid, False, (5, 180))
                 self.assertEqual([(sc["route"], sc["fault"], sc["arg"]) for sc in found],
-                                 [(route, *fault) for route in routes for fault in fault_points.END_CHECK_FAULTS])
+                                 [(route, *fault) for route in routes for fault in fault_points.END_CHECK_FAULTS
+                                  + fault_points.END_CHECK_FAMILY_FAULTS.get(family, [])])
                 self.assertTrue(all(sc["step"] == fault_points.END_CHECK_STEP for sc in found))
                 self.assertEqual(fault_points.end_check_scenarios(family, sid, True, (5, 180)), [])
+                # A device whose check switches no relay never comes to the point.
+                self.assertEqual(fault_points.end_check_scenarios(family, sid, False, (5, 180), switches=False), [])
+                self.assertLessEqual({sc["fault"] for sc in found}, set(fault_points.END_CHECK_ACTIONS))
+
+    def test_the_router_goes_off_where_the_point_is_followed_by_the_emulators_own_way(self):
+        """From outside, the outage came once a check of 0.2 s was over, on every family's device with no meter."""
+        marks, unless = fault_points.end_check()
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp, "devices/x/runs/1")
+            run.mkdir(parents=True)
+            (run / "events.jsonl").write_text(json.dumps({"at": 1.0, "event": "phase", "phase": "end-check"}) + "\n",
+                                              encoding="utf-8")
+            spec = {"marks": marks, "unless": unless, "captures": tmp, "stop": f"{tmp}/stop", "action": "router-off"}
+            with mock.patch.object(fault_points, "control", return_value="ok") as control:
+                self.assertEqual(fault_points.in_emulator(dict(spec))["armed"], "ok")
+                control.assert_called_once_with("router off")   # a bekensim device's
+                off = Path(tmp, "off")
+                self.assertEqual(fault_points.in_emulator({**spec, "router": ["touch", str(off)]})["armed"], "ok")
+                self.assertTrue(off.exists())
+                control.assert_called_once()
+                self.assertIn("error", fault_points.in_emulator({**spec, "router": ["false"]})["armed"])
+                with mock.patch.object(fault_points.subprocess, "run",
+                                       side_effect=fault_points.subprocess.TimeoutExpired("router", 30)):
+                    self.assertIn("error", fault_points.in_emulator({**spec, "router": ["slow"]})["armed"])
 
 
 if __name__ == "__main__":

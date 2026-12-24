@@ -65,6 +65,8 @@ CTRL_C_LOGGED = "Ctrl-C pressed"
 #            by the time since the step began (moved, MovedShare)
 #   join     the person was asked to join a device's network (network); joined:
 #            this computer has; home: asked to go back to their own Wi-Fi
+#   answered the end-of-run check waited for a device gone from it, which answers
+#            again (seconds: how long it waited)
 #   wait     a wait the run explained on screen began (wait: what for, as working()
 #            is told: "stopped-step", "fetch-under-way", ...)
 #   switch   the person was asked to switch the device off and on: now, while the

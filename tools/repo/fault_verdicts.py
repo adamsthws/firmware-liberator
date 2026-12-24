@@ -29,6 +29,7 @@ from tools.autoflash.routes.esp8266 import images
 from tools.espressif.emulator import board as espressif_board
 from tools.ewelink.stub_cloud import handshake_log
 from tools.repo import emulator_cap, emulator_harness, emulator_stats, fault_points, unattended_run
+from tools.repo.fault_points import END_CHECK_STEP
 
 
 def run_outcomes(captures: Path, since: float) -> list[dict]:
@@ -1836,6 +1837,52 @@ def not_fired(fault: str, arg: object, notes: dict, fired_notes: dict) -> bool:
     return bool(notes.get("not_applied") or (note and not notes.get(note)))
 
 
+def end_check_missed(events: Iterable[dict]) -> bool:
+    """Whether a fault inside the end-of-run check (END_CHECK_STEP) missed it:
+    the check passed, yet in none of the runs (`events`, theirs, in order)
+    did it wait for the device once under way (output.END_CHECK, the moment
+    the fault comes by), as it must that finds it gone - it was over before
+    the fault came, which proves nothing. A wait before that is of a device
+    slow to answer the check's first ask (seen: 1 s)."""
+    checking = False
+    for item in events:
+        if item["event"] in ("run", "ended"):
+            checking = False
+        elif item["event"] == "phase" and item.get("phase") == output.END_CHECK:
+            checking = True
+        elif item["event"] == "answered" and checking:
+            return False
+    return True
+
+
+# What a scenario comes to that proves nothing of its fault, whatever its
+# device ended on (untried).
+UNTRIED = frozenset({"NOT-REACHED", "NOT-FIRED", "MISTIMED", "NO-TRAFFIC"})
+
+
+def untried(sc: dict, notes: dict, fired_notes: dict, events: Callable[[], Iterable[dict]]) -> str | None:
+    """Why a scenario whose device got to its end proves nothing of its fault
+    (of UNTRIED; None where it was tried), as every suite asks it last, of
+    one nothing failed, so that it hides no failure: its point never came, it
+    landed after its step, it never happened (not_fired, one_fault_of_two,
+    end_check_missed; `events` gives its runs'), or it changed no packet - done,
+    NO-TRAFFIC, only where the step moved no data and sent none that could be
+    changed: where it did move some, the fault came too late for it, by
+    timing alone, and a run again may land it."""
+    fault, arg = sc["fault"], sc["arg"]
+    if notes.get("not_reached"):
+        return "NOT-REACHED"
+    if notes.get("mistimed"):
+        return "MISTIMED"
+    if (not_fired(fault, arg, notes, fired_notes) or one_fault_of_two(fault, notes)
+            or fault == "ctrlc" and arg == "countdown" and not notes.get("countdown_pressed")
+            or sc["step"] == END_CHECK_STEP and end_check_missed(events())):
+        return "NOT-FIRED"
+    if fault == "corrupt" and not notes.get("corrupted_packets"):
+        return "NOT-FIRED" if notes.get("too_late") else "NO-TRAFFIC"
+    return None
+
+
 def handling_problem(fault: str, arg: object, notes: dict, done: bool, runs: int, readout: bool,
                      texts: Callable[[], list[str]]) -> str | None:
     """What the tool's own handling of a fault, or the network spoilt, got
@@ -1844,16 +1891,11 @@ def handling_problem(fault: str, arg: object, notes: dict, done: bool, runs: int
     runs of the tool from the fault on; `readout`, whether the route is a
     readout; `texts`, each run's words, asked for where they are needed. The
     Espressif suite judges two faults besides (badimage and deviceoff at some
-    steps): its steps have a second run's resending or reviving to check. A
-    step whose data went by with no packet of it changed had its fault too
-    late, by timing alone (NOT-FIRED, run again); only one that moved none,
-    and sent no packet that could be changed, is done (NO-TRAFFIC)."""
-    if fault == "corrupt" and not notes.get("corrupted_packets"):
-        return "NOT-FIRED" if notes.get("too_late") else "NO-TRAFFIC"
+    steps): its steps have a second run's resending or reviving to check. Not
+    asked where the fault was never tried (untried): there is no handling of
+    it to judge."""
     if fault == "ctrlc" and arg in ("once", "apart") and done and runs > 1:
         return "FAIL-STOPPED"     # one Ctrl-C, or two apart, must not stop the run
-    if fault == "ctrlc" and arg == "countdown" and not notes.get("countdown_pressed"):
-        return "NOT-FIRED"
     if (fault == "hangup" or (fault == "ctrlc" and arg == "countdown")) and runs == 1:
         return "FAIL-NOT-STOPPED"  # the window closed, or Ctrl-C at the countdown, stops it
     # The next run must say why the last one stopped, carrying it on: a

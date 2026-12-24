@@ -3,6 +3,7 @@ scenarios it lists. The names a device may go by are every suite's
 (tests/repo/test_fault_verdicts.py, NameTests)."""
 
 import contextlib
+import dataclasses
 import itertools
 import hashlib
 import json
@@ -62,6 +63,11 @@ def made_as_a_batch_makes_it(mac, kind, copy=""):
             start.write_bytes(bytes(flash))
 # A command in the emulator that answered nothing, as sh() gives it.
 ANSWERED = mock.Mock(returncode=0, stdout="", stderr="")
+
+
+def never_happened(sc, notes):
+    """Whether `sc`'s fault never happened, by the notes this suite's leave (FIRED_NOTE)."""
+    return fs.fault_verdicts.not_fired(sc["fault"], sc["arg"], notes, fs.FIRED_NOTE)
 
 
 # No SIGTERM handler for the test run itself, and no real container stopped.
@@ -3312,14 +3318,14 @@ class ScenarioTests(unittest.TestCase):
 
     def test_a_conversion_without_its_fault_proves_nothing(self):
         outage = {"fault": "outage", "arg": 60}
-        self.assertFalse(fs.not_fired(outage, {}, True))
-        self.assertTrue(fs.not_fired(outage, {"not_applied": ["x"]}, True))
+        self.assertFalse(never_happened(outage, {}))
+        self.assertTrue(never_happened(outage, {"not_applied": ["x"]}))
         cut = {"fault": "ownnet", "arg": "cut"}
-        self.assertTrue(fs.not_fired(cut, {}, True))
-        self.assertFalse(fs.not_fired(cut, {"cut_after_upload": True}, True))
+        self.assertTrue(never_happened(cut, {}))
+        self.assertFalse(never_happened(cut, {"cut_after_upload": True}))
         given = {"fault": "ownnet", "arg": "given"}
-        self.assertTrue(fs.not_fired(given, {}, True))   # the installer never joined with what it was given
-        self.assertFalse(fs.not_fired(given, {"installer_given_wifi": True}, True))
+        self.assertTrue(never_happened(given, {}))   # the installer never joined with what it was given
+        self.assertFalse(never_happened(given, {"installer_given_wifi": True}))
 
     def test_a_readdress_that_never_happened_is_not_fired(self):
         """moved_to is noted whenever the device is asked its address, and
@@ -3330,8 +3336,8 @@ class ScenarioTests(unittest.TestCase):
         for notes in ({}, {"moved_to": "192.0.2.55"}, {"moved_from": "192.0.2.50"},
                       {"moved_from": "192.0.2.55", "moved_to": "192.0.2.55"},
                       {"moved_from": "192.0.2.50", "moved_to": "192.0.2.55", "not_applied": ["x"]}):
-            self.assertTrue(fs.not_fired(sc.sc, notes, True), notes)
-        self.assertFalse(fs.not_fired(sc.sc, {"moved_from": "192.0.2.50", "moved_to": "192.0.2.55"}, True))
+            self.assertTrue(never_happened(sc.sc, notes), notes)
+        self.assertFalse(never_happened(sc.sc, {"moved_from": "192.0.2.50", "moved_to": "192.0.2.55"}))
 
     def test_wifi_given_but_never_joined_with_is_a_failure(self):
         given = {"fault": "ownnet", "arg": "given"}
@@ -3351,8 +3357,8 @@ class ScenarioTests(unittest.TestCase):
 
     def test_a_ctrl_c_the_run_never_logged_never_happened(self):
         for fault, arg in (("ctrlc", "once"), ("ctrlc", "apart"), ("cancel", "switch")):
-            self.assertTrue(fs.not_fired({"fault": fault, "arg": arg}, {"ctrl_c_logged": False}, True))
-            self.assertFalse(fs.not_fired({"fault": fault, "arg": arg}, {"ctrl_c_logged": True}, True))
+            self.assertTrue(never_happened({"fault": fault, "arg": arg}, {"ctrl_c_logged": False}))
+            self.assertFalse(never_happened({"fault": fault, "arg": arg}, {"ctrl_c_logged": True}))
 
     def test_a_ctrl_c_from_prep_in_a_saved_devices_log_is_not_this_faults(self):
         sc = self.scenario("ctrlc", "once")
@@ -3363,8 +3369,6 @@ class ScenarioTests(unittest.TestCase):
             logs[0] = (2.0, "run.log", logs[0][2] + f"[02:00:00] {fs.CTRL_C_LOGGED}\n")
             self.assertGreater(sc.ctrl_c_lines(), sc.ctrl_c_before)
 
-    def test_a_failure_stands_though_its_fault_never_happened(self):
-        self.assertFalse(fs.not_fired({"fault": "outage", "arg": 60}, {"not_applied": ["x"]}, False))
 
 
     def test_a_saved_device_is_made_with_no_api_beside_it(self):
@@ -3678,7 +3682,7 @@ class EndChecksTests(unittest.TestCase):
                 result="Converted", runs="--- a run\n", fault="deviceoff", arg=1, step="R1", release=None,
                 meter="On: 230 V, 100 W; off: 0 V, 0 W", serial="", then=None, backup=False, logged="", putback=None,
                 events=(), notes=None, now=(None, None), final=None, memory_events="oom_kill 0\n", earlier=(),
-                starts=None, cut_off=False):
+                starts=None, cut_off=False, at=40, special=None, ran=False, bricked=None):
         # The S60's emulated meter confirms the switch on every firmware,
         # Sonoff's through eWeLink included (fault_verdicts.meter_demand).
         relay = relay or "Switches (meter confirms)"
@@ -3697,7 +3701,7 @@ class EndChecksTests(unittest.TestCase):
             log = tmp / "scenario.log"
             log.write_text(runs + "    Result:   Converted\n", encoding="utf-8")
             sc = fs.Scenario(24, {"id": f"{route}:{step}:{fault}-{arg}", "route": route, "step": step,
-                                  "fault": fault, "arg": arg, "at": 40, **({"then": then} if then else {}),
+                                  "fault": fault, "arg": arg, "at": at, **({"then": then} if then else {}),
                                   **({"putback": putback} if putback else {})}, log)
             sc.state, sc.target, sc.started = tmp / "state", target, 0
             if final:
@@ -3720,8 +3724,10 @@ class EndChecksTests(unittest.TestCase):
                     mock.patch.object(fs.fault_verdicts, "name_problems", return_value=[]), \
                     mock.patch.object(sc, "dhcp_log", return_value=""), \
                     mock.patch.object(sc, "template_ok", return_value=True), \
-                    mock.patch.object(sc, "release_of", return_value=release):
-                row = sc.finish([(0, result)], None)
+                    mock.patch.object(sc, "release_of", return_value=release), \
+                    mock.patch.object(sc, "bricked", side_effect=None if bricked is not None else sc.bricked,
+                                      return_value=bricked):
+                row = sc.finish([(0, result)], special, ran)
                 self.written = [json.loads(line) for line in
                                 (tmp / "results.jsonl").read_text(encoding="utf-8").splitlines()][len(earlier):]
                 return row
@@ -3735,7 +3741,32 @@ class EndChecksTests(unittest.TestCase):
         self.assertEqual(self.verdict("True", notes={fs.fault_verdicts.SECOND_CUT: True}, **double)["verdict"],
                          "PASS")
         self.assertEqual(self.verdict("False", **double)["verdict"], "FAIL-CHECKS")
-        self.assertFalse(fs.not_fired(double, {}, True))   # judged once all else has passed
+        self.assertFalse(never_happened(double, {}))   # judged once all else has passed
+
+    def test_a_fault_never_tried_hides_no_failure(self):
+        # NOT-FIRED, MISTIMED and NO-TRAFFIC were each given first: a run that failed its checks was not said to.
+        for fault, arg, notes, said in (("outage", 60, {"not_applied": ["x"]}, "NOT-FIRED"),
+                                        ("corrupt", "once", {"corrupted_packets": 1, "mistimed": True}, "MISTIMED"),
+                                        ("corrupt", "once", {"corrupted_packets": 0, "too_late": True}, "NOT-FIRED"),
+                                        ("corrupt", "once", {"corrupted_packets": 0}, "NO-TRAFFIC")):
+            with self.subTest(fault=fault, said=said):
+                given = {"fault": fault, "arg": arg, "notes": notes}
+                self.assertEqual(self.verdict("True", **given)["verdict"], said)
+                self.assertEqual(self.verdict("False", **given)["verdict"], "FAIL-CHECKS")
+        # Not converted, whatever came of its fault: the tool's failure, never done - or a brick.
+        for given in ({"fault": "corrupt", "arg": "once"},
+                      {"fault": "corrupt", "arg": "once", "notes": {"corrupted_packets": 1, "mistimed": True}},
+                      {"special": "NOT-REACHED", "ran": True}, {"special": "NOT-FIRED"}):
+            for bricked, said in ((False, "FAIL"), (True, "BRICK")):
+                with self.subTest(given=given, bricked=bricked):
+                    self.assertEqual(self.verdict("True", result="Stopped", bricked=bricked, **given)["verdict"], said)
+        self.assertEqual(self.verdict("True", special="NOT-REACHED", ran=True)["verdict"], "NOT-REACHED")
+
+    def test_a_cut_that_bricked_the_device_is_expected_only_where_it_was_meant_to_land(self):
+        for at, said in (("inside", "EXPECTED-BRICK"), ("before", "BRICK")):
+            with self.subTest(at=at), mock.patch.object(fs.Scenario, "landed", return_value="inside"):
+                row = self.verdict("True", result="Stopped", step="D5w", at=at, bricked=True)
+                self.assertEqual((row["verdict"], row["notes"].get("mistimed", False)), (said, at == "before"))
 
     def test_a_double_whose_second_never_came_and_never_converted_is_a_failure(self):
         # One fault tried, not two - but the device never converted: that
@@ -4154,6 +4185,15 @@ class EndChecksTests(unittest.TestCase):
         self.assertEqual(row["verdict"], "FAIL-CHECKS")
         self.assertEqual(row["notes"]["checks"], "Checks passed: False; Relay: Could not be checked")
 
+    def test_an_end_of_run_check_its_fault_missed_proves_nothing(self):
+        end = dict(route="tasmota>esphome", target="esphome", step=fs.END_CHECK_STEP, fault="outage", arg=30)
+        self.assertEqual(self.verdict("True", **end)["verdict"], "NOT-FIRED")
+        check, answered = {"at": 1, "event": "phase", "phase": output.END_CHECK}, {"at": 2, "event": "answered", "seconds": 25}
+        self.assertEqual(self.verdict("True", events=[check, answered], **end)["verdict"], "PASS")
+        # Slow to answer as the check began, before the point its fault comes by.
+        self.assertEqual(self.verdict("True", events=[answered, check], **end)["verdict"], "NOT-FIRED")
+        self.assertEqual(self.verdict("False", relay="Could not be checked", **end)["verdict"], "FAIL-CHECKS")
+
     def test_a_device_with_no_backup_must_be_reported_keeping_its_own_identity(self):
         self.assertEqual(self.verdict("True", route="nobackup>sonoff")["verdict"], "FAIL-IDENTITY")
         # Not where a put-back had no identity to be had, and went back to Tasmota.
@@ -4513,7 +4553,7 @@ class ReadoutScenarioTests(unittest.TestCase):
         self.assertEqual(finish.call_args.args[1], "NOT-FIRED")
 
     def verdict(self, route="sonoff>readout", kept=(), firmware="sonoff", left=(), fault="crash", arg=1,
-                bricked=False, **notes):
+                bricked=False, special=None, **notes):
         sc = self.scenario(route=route, fault=fault, arg=arg)
         sc.target = "sonoff" if route == "sonoff>readout" else "tasmota"
         sc.memory = mock.Mock(note=mock.Mock(return_value={}))
@@ -4525,7 +4565,7 @@ class ReadoutScenarioTests(unittest.TestCase):
                 mock.patch.object(sc, "firmware_now", return_value=firmware), \
                 mock.patch.object(sc, "bricked", return_value=bricked), mock.patch.object(fs, "run_logs", return_value=[]), \
                 mock.patch.object(sc, "keep", side_effect=lambda results, verdict, left: verdict):
-            return sc.finish_readout([(0, "Readout kept, not sent")], None)
+            return sc.finish_readout([(0, "Readout kept, not sent")], special)
 
     def test_a_double_whose_second_never_came_is_not_fired_unless_the_readout_failed(self):
         # Seen: 173 of 210 doubles passed in one run, the second never
@@ -4538,6 +4578,13 @@ class ReadoutScenarioTests(unittest.TestCase):
         self.assertEqual(self.verdict(firmware="installer", **double), "FAIL-NOT-SONOFF")
         self.assertEqual(self.verdict(firmware="installer", bricked=True, **double), "BRICK")
         self.assertEqual(self.verdict(left=["firewall rule"], **double), "LEFTOVER")
+
+    def test_a_fault_never_brought_hides_no_readout_that_failed(self):
+        for given, said in (({}, "NOT-REACHED"), ({"kept": None}, "FAIL-READOUT"),
+                            ({"firmware": "installer"}, "FAIL-NOT-SONOFF"),
+                            ({"firmware": "installer", "bricked": True}, "BRICK")):
+            with self.subTest(given):
+                self.assertEqual(self.verdict(special="NOT-REACHED", **given), said)
 
     def test_a_whole_readout_kept_and_the_device_back_on_sonoff_passes(self):
         self.assertEqual(self.verdict(), "PASS")
@@ -5244,11 +5291,11 @@ class ReaddressTests(unittest.TestCase):
     def test_it_fired_only_once_the_device_moved(self):
         sc = {"fault": "readdress", "arg": "new"}
         moved = {"moved_from": "192.168.60.50", "moved_to": "192.168.60.55"}
-        self.assertFalse(fs.not_fired(sc, moved, True))
+        self.assertFalse(never_happened(sc, moved))
         # Never asked again, so still where it was; or the router never told.
-        self.assertTrue(fs.not_fired(sc, {**moved, "moved_to": "192.168.60.50"}, True))
-        self.assertTrue(fs.not_fired(sc, {"moved_from": "192.168.60.50"}, True))
-        self.assertTrue(fs.not_fired(sc, {**moved, "not_applied": ["wifi-root"]}, True))
+        self.assertTrue(never_happened(sc, {**moved, "moved_to": "192.168.60.50"}))
+        self.assertTrue(never_happened(sc, {"moved_from": "192.168.60.50"}))
+        self.assertTrue(never_happened(sc, {**moved, "not_applied": ["wifi-root"]}))
 
 
 
@@ -5456,6 +5503,44 @@ class EndCheckScenarioTests(unittest.TestCase):
                 self.assertEqual(fs.point(sc["step"], sc["at"]), fs.fault_points.end_check())
                 self.assertEqual(fs.share_classes(sc), ["own"])   # the device's own relay and meter
                 self.assertEqual(fs.kind_of(sc), "any")
+
+    def test_none_where_its_check_switches_no_relay(self):
+        for changed in ({"has_relay": False}, {}):
+            with self.subTest(changed), mock.patch.object(fs, "DEVICE", dataclasses.replace(fs.DEVICE, **changed)), \
+                    mock.patch.object(fs, "MAC", "12:34:56:ab:cd:ef"), \
+                    mock.patch.object(fs, "helper_moves", return_value=False), \
+                    mock.patch.object(fs, "drives_motor", return_value=not changed):
+                self.assertFalse([sc for sc in fs.scenarios() if sc["step"] == fs.END_CHECK_STEP])
+
+    def test_the_outage_comes_in_it_from_inside_the_emulator(self):
+        """Seen on a BASICR4, whose check is over in 0.2 s: the router off only once its run had ended."""
+        for step, action in ((fs.END_CHECK_STEP, "router-off"), ("I1", None)):
+            sc = fs.Scenario(24, {"id": "x", "route": "tasmota>esphome", "step": step, "fault": "outage", "arg": 30,
+                                  "at": 40}, "/dev/null")
+            with mock.patch.object(sc, "watch", return_value={"state": "stopped", "found": []}) as watch:
+                sc.inject(0.0, None, fs.threading.Event(), "outage", 30)
+            with self.subTest(step):
+                self.assertEqual(watch.call_args.args[4], action)
+
+    def test_the_router_is_on_again_where_the_watch_that_switched_it_off_said_nothing(self):
+        sc = fs.Scenario(24, {"id": "x", "route": "tasmota>esphome", "step": fs.END_CHECK_STEP, "fault": "outage",
+                              "arg": 30, "at": 40}, "/dev/null")
+        lost = mock.Mock(poll=lambda: 0, communicate=lambda timeout=None: ("", "killed"))
+        with mock.patch.object(fs.subprocess, "Popen", return_value=lost), \
+                mock.patch.object(sc, "ex", return_value=mock.Mock(returncode=0)) as ex:
+            self.assertFalse(sc.inject(0.0, None, fs.threading.Event(), "outage", 30))
+        self.assertIn(mock.call(fs.DEVICE_CMD, "router", "on", timeout=60), ex.call_args_list)
+        self.assertTrue(sc.notes["not_applied"])   # the harness's doing, and said so
+
+    def test_a_router_the_watch_could_not_switch_off_is_said(self):
+        sc = fs.Scenario(24, {"id": "x", "route": "tasmota>esphome", "step": fs.END_CHECK_STEP, "fault": "outage",
+                              "arg": 30, "at": 40}, "/dev/null")
+        found = {"state": "reached", "found": [], "armed": "error: timed out"}
+        with mock.patch.object(sc, "watch", return_value=found), mock.patch.object(sc, "fault") as fault, \
+                mock.patch.object(sc, "ctrl_c_lines", return_value=0):
+            sc.inject(0.0, None, fs.threading.Event(), "outage", 30)
+        fault.assert_called_once()   # which switches it off from here, and on again
+        self.assertEqual(sc.notes["not_applied"], ["router-off at the point: error: timed out"])
 
 
 class NameTests(unittest.TestCase):

@@ -33,7 +33,8 @@ for the suite to act on in time, a power cut inside a write of a few
 milliseconds, or a cut armed at a flash write that follows its mark at once -
 inside the emulator, this file run there by its own Python
 (`python3 -I - SPEC < fault_points.py`), which acts at the point itself before
-saying where it found it (in_emulator's actions: power-off, kill, cut-at).
+saying where it found it (in_emulator's actions: power-off, kill, cut-at,
+switch-off, router-off).
 It uses Python's standard library only, for that.
 """
 
@@ -45,6 +46,7 @@ import os
 import re
 import signal
 import socket
+import subprocess
 import sys
 import time
 
@@ -208,6 +210,17 @@ END_CHECK_ROUTES = {"espressif": ("tasmota>esphome", "esphome>tasmota"),
 # (quick) takes only the lengths it brings everywhere (QUICK_OUTAGES), which
 # neither is: these are a full run's.
 END_CHECK_FAULTS = [("outage", 30), ("outage", 120)]
+# And of one family alone: the device itself off for 30 s, which the check
+# must wait out too. On the ESP8266 it is what tries that wait until its
+# outages can (its suite's NOT_YET): a device that starts again joins again.
+# On the others the outages do, the device off still to come
+# (fault_coverage.NOT_YET, fw-liberator-er0).
+END_CHECK_FAMILY_FAULTS = {"esp8266": [("deviceoff", 30)]}
+# What brings each inside the emulator as the point comes (in_emulator), for
+# the suite to keep on: a check of a device with no meter is over in 0.2 s,
+# before a switch from outside comes (seen on every family's: a PASS, or
+# NOT-FIRED, the device gone only after its run had ended).
+END_CHECK_ACTIONS = {"outage": "router-off", "deviceoff": "switch-off"}
 
 
 def end_check() -> tuple[list, list]:
@@ -223,14 +236,20 @@ def end_check() -> tuple[list, list]:
     return [{"event": "phase", "phase": END_CHECK}], []
 
 
-def end_check_scenarios(family: str, sid, quick: bool, quick_outages) -> list[dict]:
+def end_check_scenarios(family: str, sid, quick: bool, quick_outages, switches: bool = True) -> list[dict]:
     """`family`'s scenarios of a fault inside the end-of-run check
-    (END_CHECK_ROUTES, END_CHECK_FAULTS), each named by its suite's `sid`;
-    `quick`, a routine run's: the outages among `quick_outages` alone."""
+    (END_CHECK_ROUTES, END_CHECK_FAULTS, END_CHECK_FAMILY_FAULTS), each named
+    by its suite's `sid`; `quick`, a routine run's: the outages among
+    `quick_outages` alone. None for a device whose check switches no relay
+    (`switches`): one with none, or that drives a motor (report.check_motor):
+    its check never comes to the point."""
+    if not switches:
+        return []
     return [dict(id=sid(route, END_CHECK_STEP, fault, arg), route=route, step=END_CHECK_STEP, fault=fault,
                  arg=arg, at=40)
-            for route in END_CHECK_ROUTES[family] for fault, arg in END_CHECK_FAULTS
-            if not (quick and fault == "outage" and arg not in quick_outages)]
+            for route in END_CHECK_ROUTES[family]
+            for fault, arg in END_CHECK_FAULTS + END_CHECK_FAMILY_FAULTS.get(family, [])
+            if not quick or fault == "outage" and arg in quick_outages]
 
 
 def find(mark: dict, streams: dict, cursors: dict):
@@ -419,23 +438,49 @@ def cut_at(spec: dict) -> str:
     armed is kept in `spec["armed_cut"]`."""
     try:
         spec["armed_cut"] = chosen_cut(spec)
+    except OSError as exc:
+        return "error: %s" % exc
+    return control("cut-at %s" % spec["armed_cut"])
+
+
+def control(command: str) -> str:
+    """`command` given to the bekensim device whose container this runs in, on
+    the control port the container's DEVICE_CONTROL_PORT names, else the one
+    its state does (CONTROL_PORT_FILE): its answer, or "error: WHY"."""
+    try:
         port = os.environ.get("DEVICE_CONTROL_PORT")
         if not port:
             with open(CONTROL_PORT_FILE, encoding="utf-8") as named:
                 port = named.read().strip()
-        with socket.create_connection(("127.0.0.1", int(port)), timeout=10) as control:
-            control.sendall(("cut-at %s\n" % spec["armed_cut"]).encode("utf-8"))
-            answer = control.makefile("r", encoding="utf-8").readline().strip()
+        with socket.create_connection(("127.0.0.1", int(port)), timeout=10) as device:
+            device.sendall(("%s\n" % command).encode("utf-8"))
+            answer = device.makefile("r", encoding="utf-8").readline().strip()
     except (OSError, ValueError) as exc:
         return "error: %s" % exc
     return answer or "error: no answer"
 
 
+def router_off(command: list | None) -> str:
+    """The home router off, for the suite to keep off: by `command` in an
+    emulator that has one for it (the Espressif emulator's), else a bekensim
+    device's, on its control port. "ok" where it is."""
+    if not command:
+        return control("router off")
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, timeout=30, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return "error: %s" % exc
+    return "ok" if done.returncode == 0 else "error: %s" % done.stderr.strip()
+
+
 def in_emulator(spec: dict) -> dict:
     """A watch inside the emulator (the module's own command line): until its
     point, the stop file `spec["stop"]` appearing, or `spec["limit"]` seconds;
-    then the action, at once: "power-off", "kill" or "cut-at" (cut_at, its
-    answer said as "armed"). No marks is a point reached at once."""
+    then the action, at once: "power-off", "kill", "cut-at" (cut_at, its
+    answer said as "armed"), "switch-off", a bekensim device's boot ended as
+    its power goes, for the suite to keep off, or "router-off" (router_off, by
+    `spec["router"]`), their answers said so too. No marks is a point
+    reached at once."""
     watch = Watch(spec["marks"], spec["captures"], spec.get("serial"), spec.get("since", 0.0),
                   spec.get("unless"), spec.get("within_run", True), spec.get("serial_from"))
     deadline = time.monotonic() + spec.get("limit", 7200)
@@ -459,6 +504,10 @@ def in_emulator(spec: dict) -> dict:
             power_off()   # SIGKILL takes a QEMU held too
         elif state == "reached" and spec.get("action") == "cut-at":
             armed = cut_at(spec)
+        elif state == "reached" and spec.get("action") == "switch-off":
+            armed = control("power off")
+        elif state == "reached" and spec.get("action") == "router-off":
+            armed = router_off(spec.get("router"))
     finally:
         if slow is not None:
             slow.end()

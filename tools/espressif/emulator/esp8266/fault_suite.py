@@ -244,7 +244,7 @@ BEKENSIM_REJOIN = ("fw-liberator-f41: in the emulator, a Tasmota or ESPHome join
                    "Wi-Fi again once the access point was off (a device restarting through the outage does)")
 NOT_YET = {
     **{f"sonoff>{firmware}:end:outage-{seconds}": BEKENSIM_REJOIN
-       for firmware in ("tasmota", "esphome") for seconds in (30, 120)},
+       for firmware in ("tasmota", "esphome") for seconds in (30, 120) if STATS_DEVICE.has_relay},
     "sonoff>tasmota:F4:outage-5": BEKENSIM_REJOIN,
     **{i: "fw-liberator-0cj: Tasmota on an ESP8266 takes an upload spoilt on its way, checking no digest of it, "
           "and eboot copies it" for i in ("tasmota>sonoff:L2:corrupt-once", "unprobed>tasmota:W2:corrupt-once")},
@@ -760,7 +760,7 @@ def scenarios(quick: bool = False) -> list[dict]:
         found += after_commit(route)
     for route in CUT_ROUTES:
         found += after_commit(route)
-    found += fault_points.end_check_scenarios(DEVICE.family, sid, quick, QUICK_OUTAGES)
+    found += fault_points.end_check_scenarios(DEVICE.family, sid, quick, QUICK_OUTAGES, STATS_DEVICE.has_relay)
     for sc in writes():
         if sc["quick"] or not quick:
             found.append({key: value for key, value in sc.items() if key not in ("quick", "sequence")})

@@ -1684,11 +1684,8 @@ class FaultsJudgedAlikeTests(unittest.TestCase):
         return fault_verdicts.handling_problem(fault, arg, notes or {}, done, runs, readout, lambda: list(texts))
 
     def test_the_handling_of_each_fault(self):
-        self.assertEqual(self.handling("corrupt", "x"), "NO-TRAFFIC")
-        self.assertIsNone(self.handling("corrupt", "x", {"corrupted_packets": 3}))
         self.assertEqual(self.handling("ctrlc", "once", runs=2), "FAIL-STOPPED")
         self.assertIsNone(self.handling("ctrlc", "once", runs=1))
-        self.assertEqual(self.handling("ctrlc", "countdown"), "NOT-FIRED")
         self.assertEqual(self.handling("ctrlc", "countdown", {"countdown_pressed": True}), "FAIL-NOT-STOPPED")
         self.assertIsNone(self.handling("ctrlc", "countdown", {"countdown_pressed": True}, runs=2))
         self.assertEqual(self.handling("hangup", "continue", readout=True), "FAIL-NOT-STOPPED")
@@ -1742,7 +1739,7 @@ class FaultsJudgedAlikeTests(unittest.TestCase):
         """What a corrupt fault notes of a step, and what the scenario comes to of it."""
         notes = {}
         fault_verdicts.note_corrupted(notes, shown, chosen, events, {"event": "done", "step": "X3"})
-        return "MISTIMED" if notes.get("mistimed") else self.handling("corrupt", "once", notes)
+        return fault_verdicts.untried({"fault": "corrupt", "arg": "once", "step": "X3"}, notes, {}, list)
 
     def test_a_packet_changed_once_the_step_was_over_never_counts(self):
         """The filters stayed on the next step's packets till the next look, and one changed there passed."""
@@ -1782,6 +1779,34 @@ printf ' action order 2: pedit action pipe\\n Sent 1500 bytes 1 pkt (dropped 0)\
         self.assertEqual(asked.count("off"), 1)
         self.assertEqual(fault_verdicts.corrupted_packets(shown), 1)
         self.assertTrue(began <= float(fault_verdicts.LOOKED.search(shown)[1]) <= time.time())
+
+    def test_a_fault_in_the_end_of_run_check_that_no_run_waited_out_missed_it(self):
+        """Seen on a device with no meter: its check over in 0.2 s, the device off once its run had ended, PASS."""
+        check, answered = {"event": "phase", "phase": output.END_CHECK}, {"event": "answered", "seconds": 25}
+        run, ended = {"event": "run"}, {"event": "ended"}
+        for name, events, missed in (
+                ("waited for in it", [run, check, answered, ended], False),
+                ("waited for in no run", [run, check, ended], True),
+                ("no run", [], True),
+                # Seen: 1 s to answer the check's first ask, before the point the fault comes by.
+                ("slow to answer before it", [run, answered, check, ended], True),
+                ("slow in the next run, before its check", [run, check, ended, run, answered, ended], True)):
+            with self.subTest(name):
+                self.assertEqual(fault_verdicts.end_check_missed(events), missed)
+        for step, said in (("end", "NOT-FIRED"), ("F4", None)):
+            self.assertEqual(fault_verdicts.untried({"fault": "outage", "arg": 30, "step": step}, {}, {},
+                                                    lambda: [run, check, ended]), said)
+
+    def test_why_a_scenario_proves_nothing(self):
+        for fault, arg, notes, said in (
+                ("outage", 30, {}, None), ("outage", 30, {"not_applied": ["x"]}, "NOT-FIRED"),
+                ("outage", 30, {"not_reached": "B2 at 40"}, "NOT-REACHED"), ("outage", 30, {"mistimed": "late"}, "MISTIMED"),
+                ("double", "outage-30", {}, "NOT-FIRED"),
+                ("double", "outage-30", {fault_verdicts.SECOND_CUT: True}, None),
+                ("ctrlc", "countdown", {}, "NOT-FIRED"), ("ctrlc", "countdown", {"countdown_pressed": True}, None),
+                ("corrupt", "once", {"corrupted_packets": 2}, None)):
+            with self.subTest(fault=fault, arg=arg, notes=notes):
+                self.assertEqual(fault_verdicts.untried({"fault": fault, "arg": arg, "step": "B2"}, notes, {}, list), said)
 
     def test_a_transfers_packets_alone_are_changed_its_own_way_and_a_still_steps_either_way(self):
         def ways(what):

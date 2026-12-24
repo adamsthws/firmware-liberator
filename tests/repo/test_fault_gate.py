@@ -156,9 +156,11 @@ class GateTests(unittest.TestCase):
             if name == "POW Elite":
                 continue
             if name == "S20":
-                # Its four are not yet (fw-liberator-f41), left out of its list.
+                # Its outages are not yet (fw-liberator-f41), left out of its list: only its device off.
+                faults = fault_points.END_CHECK_FAMILY_FAULTS["esp8266"]
                 self.assertEqual(len([i for i in esp8266.NOT_YET if f":{fault_points.END_CHECK_STEP}:" in i]), 4)
-                continue
+            else:
+                faults = fault_points.END_CHECK_FAULTS
             end = [sc for sc in scenarios(quick=False) if sc["step"] == fault_points.END_CHECK_STEP]
             self.assertTrue(end)
             with self.subTest(name):
@@ -168,7 +170,7 @@ class GateTests(unittest.TestCase):
                 # Both of its lengths, on each of its routes.
                 self.assertEqual({(sc["route"], sc["fault"], sc["arg"]) for sc in end},
                                  {(route, fault, arg) for route in {sc["route"] for sc in end}
-                                  for fault, arg in fault_points.END_CHECK_FAULTS})
+                                  for fault, arg in faults})
 
     def test_a_scenario_that_lasts_long_without_the_device_is_in_the_small_gate_of_the_suite_that_has_it(self):
         with espressif_device(kinds.SONOFF_S60):

@@ -540,6 +540,7 @@ def answer_wait(wait: Callable[[], float]) -> None:
         raise Unanswered(str(exc)) from exc
     if waited >= 1:
         output.say(f"    The device answered again after {waited:.0f}s.")
+        output.event("answered", seconds=round(waited))
 
 
 def check_hardware(ctx: Context) -> dict[str, str]:

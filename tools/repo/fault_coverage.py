@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from typing import Any, Iterable
 
+from tools.repo.fault_points import END_CHECK_STEP
 from tools.repo.suite_coverage import Cell, Suite
 
 TASMOTA = "an S61 runs no Tasmota"
@@ -44,6 +45,8 @@ NOT_EVERYWHERE: dict[str, tuple[tuple[str, ...], str]] = {
                                                   "update's (B2) - and a readout's refused reader ends it on every "
                                                   "family, the device on Sonoff's firmware; the next sends it again "
                                                   "(badimage-once)"),
+    **{f"end-check-{fault}": (("conversion",), "the end-of-run check of the relay: a readout makes none")
+       for fault in ("outage", "deviceoff")},
     "bootloop-fallback": (("conversion", "espressif"), f"Tasmota's boot loop falling back to its safeboot: {SAFEBOOT}; "
                                                        f"{FIRST_STAGE}"),
     "lostapp-factory": (("conversion", "espressif"), f"Tasmota's own safeboot: {SAFEBOOT}; {FIRST_STAGE}"),
@@ -97,6 +100,12 @@ NOT_IN: dict[str, dict[Cell, str]] = {
 # off; finding it cannot be moves it to NOT_EVERYWHERE, with why.
 NOT_YET: dict[str, tuple[Cell, ...]] = {
     "legacy": (("conversion", "beken"),),
+    # The network gone inside an ESP8266's end-of-run check: in its emulator a
+    # joined device never joins again (its suite's NOT_YET, fw-liberator-f41).
+    "end-check-outage": (("conversion", "esp8266"),),
+    # The device off inside the others' check, whose outages try its wait:
+    # fw-liberator-er0.
+    "end-check-deviceoff": (("conversion", "espressif"), ("conversion", "beken")),
     # A readout reaches the reader on its own network as a conversion does
     # (readout_espressif.find_bridge), and gives it the Wi-Fi there alike.
     "ownnet-given": (("readout", "espressif"), ("readout", "esp8266")),
@@ -135,8 +144,12 @@ NOT_YET: dict[str, tuple[Cell, ...]] = {
 def situation(scenario: dict[str, Any]) -> str:
     """What a scenario tries: its fault, and the kind of it its argument names
     where that is a word (cancel-new, none-mixed) - not a length, a release
-    (legacy's), or a fault's own length (double's outage-30)."""
+    (legacy's), or a fault's own length (double's outage-30). A fault inside
+    the end-of-run check is a situation of its own (end-check-outage): tried
+    at the steps, it says nothing of the check's wait."""
     arg = scenario["arg"]
+    if scenario.get("step") == END_CHECK_STEP:
+        return f"end-check-{scenario['fault']}"
     if not isinstance(arg, str) or arg.startswith("v"):
         return scenario["fault"]
     return f"{scenario['fault']}-{re.sub(r'-[0-9]+$', '', arg)}"

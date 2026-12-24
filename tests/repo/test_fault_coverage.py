@@ -19,6 +19,15 @@ class SituationTests(unittest.TestCase):
                          ("conversion", "espressif"))
 
 
+    def test_a_fault_inside_the_end_of_run_check_is_its_own_situation_not_the_steps(self):
+        """An outage tried at an ESP8266's steps once counted as its check's, which none was tried in."""
+        self.assertEqual(fault_coverage.situation({"fault": "outage", "arg": 30, "step": "end"}), "end-check-outage")
+        self.assertEqual(fault_coverage.situation({"fault": "outage", "arg": 30, "step": "F4"}), "outage")
+        tried = fault_coverage.tried()
+        self.assertEqual(tried["end-check-outage"], {("conversion", "espressif"), ("conversion", "beken")})
+        self.assertEqual(tried["end-check-deviceoff"], {("conversion", "esp8266")})
+
+
 class SuitesTests(unittest.TestCase):
     def test_every_familys_fault_suite_is_counted(self):
         from tools.repo import suite_coverage
