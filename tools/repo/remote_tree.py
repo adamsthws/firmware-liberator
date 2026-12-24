@@ -698,14 +698,17 @@ CA_PACK = 'cd "$1/$2" && tar -cf - ca.crt ca.key'
 # Run there in tree $1: the stub CA in $2 replaced by the one read from the input - with $3 1, only where
 # no command of the tree runs (else, its log said, CA_IN_USE) - under make_ca.py's lock, from beside it: its
 # ca.crt first removed, so that one stopped part way leaves no CA (CA_DIGEST), never a pair that is not one.
-CA_IN_USE = 4
+# The lock is waited for CA_LOCK_WAIT seconds, less than its step may take here (STEP_LIMIT), so that it never
+# goes on there once this side has given it up; the look for a command is under it.
+CA_IN_USE, CA_LOCK_WAIT = 4, 60
 CA_UNPACK = "set -eu\n" + RUNNING + r"""cd "$1"; mkdir -p "$2"; chmod 700 "$2"
+exec 9> "$2/.lock"
+flock -w """ + str(CA_LOCK_WAIT) + r""" 9 || { echo "its stub CA is in use: $1/$2/.lock is held" >&2; exit 1; }
 if [ "$3" = 1 ]; then
     for pid in "$HOME/$1.runs"/*.pid; do
         if [ -f "$pid" ] && running "${pid%.pid}"; then echo "${pid%.pid}"; exit """ + str(CA_IN_USE) + r"""; fi
     done
 fi
-exec 9> "$2/.lock"; flock 9
 rm -rf "$2"/.new.*; new=$(mktemp -d "$2/.new.XXXXXX")
 tar -C "$new" -xf - ca.crt ca.key
 rm -f "$2/ca.crt"; mv "$new/ca.key" "$2/ca.key"; mv "$new/ca.crt" "$2/ca.crt"; rmdir "$new"

@@ -1189,9 +1189,32 @@ class BackupTests(unittest.TestCase):
             time.sleep(0.5)
             self.assertIsNone(waiting.poll(), "waits for make_ca.py's lock")
             self.assertEqual(pair(), ["old ca.crt", "old ca.key"])
+            log, _ = self.started("sleep 300")   # as it waits: seen once it has the lock
+        out, err = waiting.communicate(packed, timeout=30)
+        self.assertEqual((waiting.returncode, out.decode().strip()), (remote_tree.CA_IN_USE, str(log)), err)
+        self.assertEqual(pair(), ["old ca.crt", "old ca.key"])
+        self.assertEqual(self.there(remote_tree.STOP, remote_tree.tree("t"), "5").returncode, 0)
+        waiting = unpack()
         _, err = waiting.communicate(packed, timeout=30)
         self.assertEqual(waiting.returncode, 0, err)
         self.assertEqual(pair(), ["new ca.crt", "new ca.key"], "nothing left beside them")
+
+    @NEEDS_GROUPS
+    @unittest.skipUnless(shutil.which("flock"), "needs flock")
+    def test_a_stub_ca_locked_for_longer_than_its_wait_is_left_and_said(self):
+        self.copied()
+        folder = self.home / remote_tree.tree("t") / "ca"
+        folder.mkdir()
+        self.assertLess(remote_tree.CA_LOCK_WAIT, remote_tree.STEP_LIMIT)
+        script = remote_tree.CA_UNPACK.replace(f"flock -w {remote_tree.CA_LOCK_WAIT} ", "flock -w 1 ")
+        with open(folder / ".lock", "w", encoding="utf-8") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            done = subprocess.run(["sh", "-c", script, "-", remote_tree.tree("t"), "ca", "0"], cwd=self.home,
+                                  input=b"", capture_output=True, timeout=30,
+                                  env={**os.environ, "HOME": str(self.home)})
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("is held", done.stderr.decode())
+        self.assertEqual([path.name for path in folder.iterdir()], [".lock"])
 
     @NEEDS_GROUPS
     def test_stop_given_a_log_ends_that_command_alone(self):
