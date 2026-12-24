@@ -22,11 +22,15 @@
     {
       "text": "Landed 3ba53511c. Its check passed whole, its readout on 1.3.0 and 1.0.2; full suite exit 0 on a VM. No dry contact by the sources; its page says what to do if one has a terminal for it. Left open: no real board or sensor seen; back on Sonoff's 1.3.0 the run's end is wrong, being fixed on branch ewelink-answers, which then changes its README (lines 28 to 31) and docs/cloud-stub.md's bullet on 1.3.0.",
       "timestamp": "2026-12-24T08:10:46Z"
+    },
+    {
+      "text": "The way back to Sonoff's 1.3.0 is fixed (e8c1027ce): any update a device itself sends once asked is its answer. The THR316's and TH Elite 16A's checks back pass whole.",
+      "timestamp": "2026-12-24T08:43:59Z"
     }
   ],
   "priority": 3,
   "status": "closed",
   "title": "THR316: Readout wanted, on its sibling's firmware",
   "type": "task",
-  "updated_at": "2026-12-24T08:10:46Z"
+  "updated_at": "2026-12-24T08:43:59Z"
 }
