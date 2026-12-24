@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-24T12:32:57Z",
+  "description": "Two things happen that nothing counts. (1) A Beken device left on a readout's reader is put back on Sonoff's firmware from one of several sources: this computer's backup, the offered file kept before the reader went in, eWeLink's offer now, or the public copy as the last resort; or it cannot be (62658d219, 400d76703). (2) An ESP8266 device on a Sonoff version before 3.4.0 is turned down, told to update first, or told that eWeLink offers nothing new enough (94363dced). Done when: a report says which source put a device back and how it ended, and that a device was turned down for its version, which version and whether an update is offered; each has its migration, a line in the nightly email the day after it is first seen or by count as the others have, and its docs line; and nothing in them names a person, a device or a network. Maintainer's decision 2026-12-24: go ahead.",
+  "id": "fw-liberator-z66",
+  "labels": [
+    "repo"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "Reports say how a Beken device was put back on Sonoff's firmware, and count devices turned down for an old Sonoff version",
+  "type": "feature",
+  "updated_at": "2026-12-24T12:32:57Z"
+}
