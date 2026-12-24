@@ -536,8 +536,9 @@ moment its mark comes (`cut-at`), and the end-of-run check's.
 
 A fault brought from outside takes hold a moment after its point, and a short
 step may be over by then. The Beken and ESP8266 suites take the time it took
-hold (`bring`), and one after its step's end is MISTIMED, run again: by the
-results kept, some three in ten power cuts at 90% of a Beken update
+hold (`bring`, `fault_points.Landing`), kept in its row's notes (`took_hold`,
+the epoch of each of its faults), and one after its step's end is MISTIMED, run
+again: by the results kept, some three in ten power cuts at 90% of a Beken update
 (`esphome>openbeken:E1@90`, `outdated>esphome:U1@90`), which is done half a
 second after that point. The Espressif suite does not check this yet. There a
 power cut, a kill, the end-of-run check's outage and a changed packet are

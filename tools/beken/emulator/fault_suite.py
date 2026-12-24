@@ -1375,14 +1375,13 @@ def bring(instance: Instance, fault: str, arg, notes: dict, run: subprocess.Pope
           target: str = "") -> None:
     """The fault, now (inject), in the step of `run` that the event `end`
     ends: one that took hold only once that was told, or the run had ended,
-    landed after its step, and is noted so (`mistimed`). But a second run
+    landed after its step, and is noted so (fault_points.Landing). But a second run
     (`second`) is started then, and is refused some seconds later: at a step
     shorter than that, in the next, which nothing says."""
-    took_hold: list[float] = []
-    inject(instance, fault, arg, notes, target=target, end=end, held=lambda: took_hold.append(time.time()),
+    landing = fault_points.Landing()
+    inject(instance, fault, arg, notes, target=target, end=end, held=landing,
            ended=lambda: fault_points.told(instance.last_events(), end) is not None or run.poll() is not None)
-    if took_hold and fault_points.over_by(instance.last_events(), end, took_hold[0], fault):
-        notes["mistimed"] = f"{fault} took hold only once its step was over"
+    landing.note(notes, instance.last_events(), end, fault)
 
 
 def inject(instance: Instance, fault: str, arg, notes: dict, target: str = "", end: dict | None = None,

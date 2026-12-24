@@ -4254,6 +4254,7 @@ class HandlingFaultTests(unittest.TestCase):
                     fault_suite.bring(instance, fault, arg, notes, mock.Mock(), end)
                 with self.subTest(fault=fault, ended_at=ended_at):
                     self.assertEqual("mistimed" in notes, late)
+                    self.assertAlmostEqual(notes["took_hold"][0], time.time(), delta=30)
 
     def test_a_power_cut_that_took_hold_once_its_step_was_over_is_mistimed(self):
         """Seen at E1@90, done half a second after its point: the time is taken as the device is seen off."""

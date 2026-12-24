@@ -525,6 +525,33 @@ class EndCheckTests(unittest.TestCase):
                 with self.subTest(marks=marks, events=events, at=at, fault=fault):
                     self.assertEqual(fault_points.over_by(events, marks, at, fault), over)
 
+    def test_a_fault_is_held_to_its_step_by_when_it_took_hold(self):
+        end, ended = {"event": "done", "step": "B4"}, {"event": "ended"}
+        for events, at, fault, late in (([{"at": 5.0, **end}], 4.9, "outage", False),
+                                        ([{"at": 5.0, **end}], 5.0, "outage", True),   # equal: called late, never in time
+                                        ([{"at": 5.0, **end}], 5.1, "outage", True),
+                                        ([{"at": 5.0, **end}], 5.1, "cancel", True),
+                                        ([{"at": 5.0, **ended}], 5.1, "outage", True),
+                                        ([{"at": 5.0, **ended}], 5.1, "crash", False),   # done to the run itself
+                                        ([], 5.1, "outage", False)):
+            landing, notes = fault_points.Landing(), {}
+            landing.took(at)
+            landing()   # the fault going on: the first alone counts
+            landing.note(notes, events, end, fault)
+            with self.subTest(events=events, at=at, fault=fault):
+                self.assertEqual(notes["took_hold"], [at])
+                self.assertEqual("mistimed" in notes, late)
+        fault_points.Landing().note(notes := {}, [{"at": 5.0, **end}], end, "outage")
+        self.assertEqual(notes, {})   # it says no time
+
+    def test_two_faults_of_a_scenario_are_each_held_and_one_late_is_enough(self):
+        end, notes = {"event": "done", "step": "B4"}, {}
+        for at in (4.0, 6.0):
+            landing = fault_points.Landing()
+            landing.took(at)
+            landing.note(notes, [{"at": 5.0, **end}], end, "deviceoff")
+        self.assertEqual(notes, {"took_hold": [4.0, 6.0], "mistimed": "deviceoff took hold only once its step was over"})
+
     def test_the_router_goes_off_where_the_point_is_followed_by_the_emulators_own_way(self):
         """From outside, the outage came once a check of 0.2 s was over, on every family's device with no meter."""
         marks, unless = fault_points.end_check()

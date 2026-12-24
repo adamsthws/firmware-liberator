@@ -189,6 +189,35 @@ def over_by(events: list[dict], end: dict, at: float, fault: str | None = None) 
     return over is not None and events[over].get("at", 0) <= at
 
 
+class Landing:
+    """When a fault took hold, and whether that was in the step it was brought
+    at: the one judge of it, every suite's. Called as the fault takes hold
+    (`held`, in the suites), it keeps the time, on the clock the run's events
+    are told by; the first alone, as what comes after is the fault going on."""
+
+    def __init__(self) -> None:
+        self.at: float | None = None
+
+    def __call__(self) -> None:
+        self.took(time.time())
+
+    def took(self, at: float) -> None:
+        """It took hold at the epoch's `at`."""
+        if self.at is None:
+            self.at = at
+
+    def note(self, notes: dict, events: list[dict], end: dict, fault: str | None = None) -> None:
+        """What it comes to, in a scenario's `notes`: `took_hold`, the time of
+        each of its faults, in turn; and `mistimed` where the run's `events`
+        had told `end`, the step's end, or the run's, by then (over_by).
+        Nothing for one that says no time."""
+        if self.at is None:
+            return
+        notes.setdefault("took_hold", []).append(round(self.at, 3))
+        if over_by(events, end, self.at, fault):
+            notes["mistimed"] = f"{fault} took hold only once its step was over"
+
+
 def again_mark(mark: dict, back: float) -> dict:
     """`mark`, a double's second moment at a step that moves no data (a
     suite's AGAIN_AT), told after `back`, when the first fault was over: a
