@@ -543,6 +543,9 @@ class MainTests(unittest.TestCase):
                 release = flash.release(kind)
                 self.assertEqual((release.user1.file[-9:], release.user2.file[-9:]), ("user1.bin", "user2.bin"))
                 self.assertNotEqual(release.user1.sha256, release.user2.sha256)
+                # A version the tool reads, as a device on one too old is told to update to it (Kind.too_old).
+                self.assertTrue(kind.sonoff_from)
+                self.assertFalse(kind.too_old(release.version))
         # PSF-B01-GL's, the S26R2's and its group's, the app the test flash runs with no device named.
         self.assertEqual(flash.RELEASES["PSF-B01-GL"], flash.Release("3.8.2", flash.PSF_USER1, flash.PSF_USER2))
         self.assertIs(flash.release(kinds.SONOFF_S26R2), flash.RELEASES["PSF-B01-GL"])

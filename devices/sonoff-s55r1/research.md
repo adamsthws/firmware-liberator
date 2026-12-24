@@ -166,9 +166,11 @@ put them.
   with its pins: a real one's readout, or a photo of its board, would say.
   The S55's FCC filing (`2APN5-S55`) has internal photos, not read, which
   may show the S55's board, though not that an `S55R1` has it.
-- What its 3.3.0 is, and whether the tool's installer goes into it through
-  Sonoff's updater as into 3.5.0 and 3.8.2: no app of that version is
-  published, and no S55's flash has been read.
+- What its 3.3.0 is, and which way it keeps the Wi-Fi and the identity: no app
+  of that version is published, and no S55's flash has been read. So the tool
+  turns down one on it, as any ESP8266 device
+  [on a version before 3.4.0](../../docs/espressif-research.md#sonoffs-earlier-record-esp8266),
+  and says to update it in the eWeLink app first.
 - Whether a real S55's boot.bin and flash chip are the S26R2's, and
   whether it starts the ESPHome and Tasmota the tool installs: the
   emulator has neither its ESP8285 nor its flash chip.

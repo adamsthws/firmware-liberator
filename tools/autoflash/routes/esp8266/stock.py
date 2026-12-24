@@ -23,7 +23,8 @@ if TYPE_CHECKING:
 
 def step_identify(ctx: Context) -> dict[str, Any]:
     """B1 - what the device reports of itself, through eWeLink: its model and
-    firmware, which must be the kind's, as Beken's B1 asks. Unlike Beken's,
+    firmware, which must be the kind's, as Beken's B1 asks, and not a version
+    before those this tool reads (Kind.too_old). Unlike Beken's,
     there is no official file to check first: an ESP8266 update file has no
     wrapper or table to name what it is for, and what the device's flash
     holds is read through the installer (B4)."""
@@ -39,6 +40,12 @@ def step_identify(ctx: Context) -> dict[str, Any]:
     ctx.state.set_input("device_kind", kind.key)
     ctx.state.set_input("stock_version", identity["version"])
     ctx.state.set_input("product_model", product)
+    if kind.too_old(identity["version"]):
+        try:
+            latest = account.ask_account(ctx, str(device.get("deviceid") or "")).latest
+        except Abort:
+            latest = {}   # not said: an update may help
+        raise Abort(kinds.refusal_too_old("the device", identity["version"], not kind.offered_too_old(latest)))
     prompts.section("What the device reported", quiet=True, body=[
         f"Model            {identity['model']}",
         f"Product          {product or 'not given'}",

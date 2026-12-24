@@ -238,6 +238,11 @@ check.
   its hardware addresses taken out, and is searched for each of them in
   every form before it goes: one with anything left is not sent
   ([readouts](docs/readouts.md#what-is-taken-out)).
+- An S20, or any other ESP8266 device below, on a Sonoff version before 3.4.0
+  is told to be updated in the eWeLink app first, and nothing is sent to it: a
+  version that old keeps your Wi-Fi and the device's identity where the tool
+  cannot read them to take them out
+  ([readouts](docs/readouts.md#making-a-readout)).
 - The Sonoff POW Elite 20A (POWR320D) is now **Readout wanted**: the tool
   turns a conversion of it down and reads it out in full, as it does the POW
   Elite 16A, whose firmware it shares. Before, it was listed and read only as

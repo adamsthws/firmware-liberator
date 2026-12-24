@@ -30,6 +30,9 @@ emulator on the S20's own 3.8.2, the device back online at its eWeLink stub
 Wi-Fi, the eWeLink identity and the MACs taken out of everything the
 firmware keeps them in, and the chip seal made again for a made-up MAC
 ([`tools/espressif/esp8266_scrub.py`](../../tools/espressif/esp8266_scrub.py)).
+An S20 on a Sonoff version before 3.4.0 is to be updated in the eWeLink app
+first: the tool says so, and sends it nothing
+([why](research.md#on-sonoffs-earlier-versions)).
 The installer it sends is the one published in
 [`artifacts/`](../../artifacts/README.md), checked against its hash first.
 

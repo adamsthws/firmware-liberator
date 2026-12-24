@@ -22,6 +22,25 @@ NO_ESPHOME_YET = {"sonoff-ws01tpe-e": "its pins are inferred from the Type F's: 
                                       "firmware is known"}
 
 
+class TooOldTests(unittest.TestCase):
+    """Sonoff's versions a kind is not read or converted from (Kind.sonoff_from)."""
+
+    def test_a_version_is_compared_as_numbers_a_short_one_as_if_its_last_were_0(self):
+        too_old = kinds.SONOFF_S20.too_old
+        for version in ("1.6.0", "2.10.0", "3.0.1", "3.3", "3.3.0", "3.3.99", "3"):
+            self.assertTrue(too_old(version), version)
+        for version in ("3.4", "3.4.0", "3.4.0.1", "3.10.0", "10.0.0", "4"):
+            self.assertFalse(too_old(version), version)
+
+    def test_one_that_is_not_numbers_alone_is_not_told(self):
+        for version in ("", "1.6.0-beta", "v1.6.0", "1.6."):
+            self.assertFalse(kinds.SONOFF_S20.too_old(version), version)
+
+    def test_a_kind_with_no_first_version_turns_none_down(self):
+        self.assertEqual(kinds.SONOFF_S60.sonoff_from, ())
+        self.assertFalse(kinds.SONOFF_S60.too_old("0.0.1"))
+
+
 class KnownByTests(unittest.TestCase):
     def test_an_account_device_is_known_by_its_product_model_or_its_firmware(self):
         self.assertIs(kinds.for_account("S60TPG", ""), S60)

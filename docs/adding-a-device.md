@@ -299,7 +299,10 @@ to follow: the latest commit adding one shows every file it touches.
    fan's four), `fan_speeds`, `has_relay` (with no relay its config includes
    no `relay.yaml`, and the tool knows its ESPHome by its `comment` alone) and
    `serial_radio` (a radio chip on its serial line). The test that each made-from kind changes only
-   what it must lists what it may.
+   what it must lists what it may. A device eWeLink offers no version from
+   3.4.0 on, as the POW, is not made a kind this way: the tool reads nothing
+   older (`sonoff_from`,
+   [why](espressif-research.md#sonoffs-earlier-record-esp8266)).
 2. **Its test copy.** `flash.py --device KEY` writes its model's release
    (`RELEASES`) into user1 of the S26R2's public flash, or of the one `DONORS`
    names for it: its own, or a near device's on the same build. To run an

@@ -8,7 +8,7 @@ from unittest import mock
 
 from tests.autoflash.routes.beken.test_beken import MAC, a_context
 from tests.autoflash.routes.esp8266.test_images import write_build
-from tools.autoflash import errors, kinds, records
+from tools.autoflash import errors, failures, kinds, records
 from tools.autoflash.routes import helper_steps
 from tools.autoflash.routes.esp8266 import images, stock
 from tools.autoflash.routes.espressif import images as espressif_images, installer
@@ -52,6 +52,23 @@ class FromStockTests(Esp8266TestCase):
                                   "signal_dbm": None})
         self.assertEqual([ctx.state.input(key) for key in ("device_kind", "stock_version", "product_model")],
                          [S20.key, "3.8.2", "S20"])
+
+    def test_b1_turns_down_a_sonoff_version_it_cannot_read(self):
+        ctx = self.context(device_kind=None)
+        ctx.account_devices = lambda: [{**self.DEVICE, "params": {"fwVersion": "2.6.0"}}]
+        records.remember_device(MAC, ewelink_id="1001234abc")
+        update, none = "update it in the eWeLink app, then start again$", "eWeLink offers it no version this tool converts$"
+        # Told to update it unless eWeLink says it offers it none that helps; it may not say, or not answer.
+        for latest, says in (({"offers": [{"version": "3.8.2"}]}, update), ({"offers": [{"version": "2.6.1"}]}, none),
+                             ({"offers": []}, none), ({"problem": "OSError"}, update), (errors.Abort("no"), update)):
+            asked = mock.Mock(side_effect=[latest if isinstance(latest, Exception) else mock.Mock(latest=latest)])
+            with self.subTest(latest), mock.patch.object(stock.account, "ask_account", asked), \
+                    self.assertRaisesRegex(errors.Abort, "firmware 2.6.0, which this tool does not convert yet. "
+                                                         f"Nothing was written: {says}") as raised:
+                stock.step_identify(ctx)
+            self.assertEqual(asked.call_args.args[1], "1001234abc")
+            self.assertEqual(failures.class_of(raised.exception), "unsupported-device")
+            self.assertEqual(ctx.state.input("stock_version"), "2.6.0")   # for its report
 
     def test_b1_weighs_a_weak_signal_against_the_installer_s_fetch_through_ewelink(self):
         ctx = self.context(device_kind=None)

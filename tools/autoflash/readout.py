@@ -222,6 +222,15 @@ class Batch:
     over: tuple[str, str] | None = None
 
 
+# What a device not read for its Sonoff version alone (kinds.Kind.too_old)
+# needs, said as the run ends (Became.too_old): updated, where eWeLink offers
+# it a version the tool reads; first off this tool's installer, where a
+# readout stopped part way left it there, as the eWeLink app cannot reach it.
+TOO_OLD = "Its memory was not read: Sonoff's firmware {version} is too old for this tool"
+UPDATE_FIRST = TOO_OLD + ". Update it in the eWeLink app, then run the readout again."
+OFF_THE_INSTALLER_FIRST = (TOO_OLD + ". It is on this tool's installer now: switch it off and on to start its Sonoff "
+                           "firmware, update it in the eWeLink app, then run the readout again.")
+NO_UPDATE = TOO_OLD + ", and eWeLink offers it no newer one the tool can read, so this tool cannot read this device."
 # What a device not back on its Sonoff firmware still needs, said as the run ends.
 SWITCH_OFF_AND_ON = "Switch the device off and on once more: it then starts its Sonoff firmware again."
 # ... and a Beken device whose reader still stands in for Sonoff's firmware
@@ -260,6 +269,7 @@ class Became:
     stock_check: str | None = None   # what the check of Sonoff's firmware found (arrival.still_on_sonoff)
     identity_check: dict[str, Any] | None = None   # its outcomes alone (tools/espressif/identity_check.py)
     report_id: str | None = None   # its report's, once kept to send (report_upload.send_readout)
+    too_old: str = ""           # what to say of one not read for its Sonoff version alone (too_old_says)
 
     @classmethod
     def of(cls, device: dict[str, Any], **ended: Any) -> Became:
@@ -534,6 +544,8 @@ def run(ctx: Context, device: dict[str, Any], address: str | None = None, batch:
             this.outcome = SKIPPED if batch is not None else CANCELLED
             this.detail = this.detail or str(exc)
         output.stage_end("skipped" if batch is not None else "stopped")
+        if isinstance(exc, WebsiteFull):
+            exc.said = "\n".join(filter(None, (exc.said, this.too_old)))
         raise
     except (prompts.QuitRun, KeyboardInterrupt) as exc:
         this.outcome, this.question = CANCELLED, question_word(prompts.stopped_at(exc))
@@ -542,6 +554,8 @@ def run(ctx: Context, device: dict[str, Any], address: str | None = None, batch:
     except Abort as exc:
         this.outcome, this.error = FAILED, failures.class_of(exc)
         output.stage_end("stopped")
+        if this.too_old:   # the first stage not sent, say: its owner is still to do this
+            output.tell(this.too_old)
         raise
     except BaseException:
         this.outcome = CRASHED
@@ -554,7 +568,17 @@ def run(ctx: Context, device: dict[str, Any], address: str | None = None, batch:
         this.stock_check = ctx.state.input(arrival.STOCK_CHECK)
         report_upload.send_readout(ctx, this, time.monotonic() - started - (output.waited() - waited))
     output.stage_end("complete")
-    return said
+    return "\n".join(filter(None, (said, this.too_old)))
+
+
+def too_old_says(kind: kinds.Kind, asked: account.Asked, on_installer: bool) -> str:
+    """What its owner is told of a device not read as Sonoff's version on it
+    is too old (kinds.Kind.too_old). `on_installer`: this tool's installer
+    answers there, not its Sonoff firmware."""
+    if kind.offered_too_old(asked.latest):
+        said = NO_UPDATE.format(version=asked.version)
+        return f"{said} {SWITCH_OFF_AND_ON}" if on_installer else said
+    return (OFF_THE_INSTALLER_FIRST if on_installer else UPDATE_FIRST).format(version=asked.version)
 
 
 def left_on_reader(device: dict[str, Any], ip: str) -> bool:
@@ -712,6 +736,10 @@ def _run(ctx: Context, device: dict[str, Any], address: str | None, batch: Batch
     ctx.state.set_input("stock_version", asked.version)
     ctx.state.set_input("product_model", asked.product)
     whole = not converted and whole_readout(listed, learned)
+    if whole and listed.too_old(asked.version):
+        whole = False
+        says = too_old_says(listed, asked, bool(ip) and READERS[listed.family].answers(ip))
+        ctx.readout.too_old = says if batch is None else f"{ctx.readout.name}: {says}"
     # A Beken device a readout stopped part way left on its reader is still
     # read and put back where eWeLink now offers it nothing, a file of another
     # name (`instead`) or one reads turns down: from the file kept then, or
@@ -822,6 +850,8 @@ def _run(ctx: Context, device: dict[str, Any], address: str | None, batch: Batch
             why = f"it runs {detect.NAMES[converted]} now, not Sonoff's firmware"
         elif learned is None:
             why = "its firmware name could not be learned"
+        elif ctx.readout.too_old:
+            why = f"Sonoff's firmware {asked.version} is too old for this tool, so nothing is sent to it"
         elif not whole:
             why = ("this tool has not proven a full readout safe on this device yet, so nothing is "
                    "sent to it: this readout is what it and eWeLink say, and the firmware eWeLink offers it")

@@ -37,7 +37,10 @@ So what it shows is that the tool takes a device eWeLink calls an S55R1 as
 this one, and reads it out and leaves it on Sonoff's firmware as it does
 the S20, from 3.8.2; and again with a 3.5.0 of that build, the earliest
 published, a Sonoff Touch's, in its place. No app of the 3.3.0 an S55R1
-reports is published, so none was run. No S55's whole flash is published
+reports is published, so none was run, and one on it is to be updated in the
+eWeLink app first: the tool sends nothing to a device on a version before 3.4.0,
+as it cannot tell where that keeps the Wi-Fi and the identity
+([why](../../docs/espressif-research.md#sonoffs-earlier-record-esp8266)). No S55's whole flash is published
 either: a real one's readout is the first on its boot.bin, its flash chip
 and the app it runs.
 The emulator does not show the device's hardware: its button, its relay or

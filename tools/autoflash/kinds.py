@@ -38,6 +38,7 @@ import os
 import re
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any
 
 from tools.autoflash.errors import Abort
 
@@ -253,6 +254,27 @@ class Kind:
     # (emulator_check.Device.radio_problem): Tasmota's module and the kind's
     # ESPHome each speak to that chip themselves.
     serial_radio: bool = False
+    # The first of Sonoff's versions for it that keeps its Wi-Fi and identity
+    # where this tool reads them (3.4.0, say), as numbers; one before is
+    # turned down before anything is sent to the device (too_old). () where
+    # none is known not to.
+    sonoff_from: tuple[int, ...] = ()
+
+    def too_old(self, version: str) -> bool:
+        """Whether Sonoff's `version`, as eWeLink gives it, is one before
+        sonoff_from, compared as numbers, "3.4" as 3.4.0. One that is not
+        numbers alone ("1.6.0-beta") is not told, so False."""
+        if not re.fullmatch(r"\d+(\.\d+)*", version):
+            return False
+        numbers = tuple(map(int, version.split(".")))
+        return numbers + (0,) * (len(self.sonoff_from) - len(numbers)) < self.sonoff_from
+
+    def offered_too_old(self, latest: dict[str, Any]) -> bool:
+        """Whether all eWeLink offers a device of this kind (account.Asked.
+        latest) is too_old, or it offers nothing: updated, it could still not
+        be read. False where eWeLink did not say what it offers."""
+        offers = latest.get("offers")
+        return offers is not None and all(self.too_old(str(offer.get("version") or "")) for offer in offers)
 
     @property
     def status(self) -> Status:
@@ -824,6 +846,12 @@ SONOFF_S20 = Kind(
     sensors=(),
     product_model_decides=True,
     example_product_model="S20",
+    # Every ESP8266 kind's, all made from this one. Every Sonoff build seen up
+    # to 3.0.1 keeps one record in clear at 0x78000; every one from 3.4.0 on,
+    # the encrypted stores this tool and its installer read
+    # (esp8266_stores.py). None in between is public
+    # (docs/espressif-research.md, "Sonoff's earlier record").
+    sonoff_from=(3, 4, 0),
 )
 
 # The original S26 and the S26R1, one page (devices/sonoff-s26/): the S20's
@@ -1160,6 +1188,15 @@ def refusal(subject: str, product_model: str | None, stock_model: str | None) ->
         return f"{subject} has {NO_PRODUCT_MODEL} it is. {_NOTHING_WRITTEN}"
     return (f"{subject} is {f'a {stock_model}' if stock_model else 'a device of unknown model'}, "
             f"which this tool does not convert yet. {_NOTHING_WRITTEN}")
+
+
+def refusal_too_old(subject: str, version: str, update: bool = True) -> str:
+    """The whole sentence a refusal gives for a device on a Sonoff `version`
+    its kind is not converted from (Kind.too_old). `update`: whether updating
+    it would help (Kind.offered_too_old)."""
+    return (f"{subject} runs Sonoff's firmware {version}, which this tool does not convert yet. {_NOTHING_WRITTEN}: "
+            + ("update it in the eWeLink app, then start again" if update else
+               "eWeLink offers it no version this tool converts"))
 
 
 def for_tasmota(template_name: str | None) -> Kind | None:

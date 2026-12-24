@@ -33,7 +33,10 @@ stub naming its product `MINI`; and again on that flash's own 3.6.0. So what
 it shows is that the tool takes a device eWeLink calls a MINI as this one, and
 reads it out and leaves it on Sonoff's firmware as it does the S20. Of the
 other versions real ones report, 3.3.0, 3.7.6 and 3.8.0, no app is published,
-so none was run. There it also went to Tasmota and to ESPHome and back from
+so none was run, and one on 3.3.0 is to be updated in the eWeLink app first: the
+tool sends nothing to a device on a version before 3.4.0, as it cannot tell where
+that keeps the Wi-Fi and the identity
+([why](../../docs/espressif-research.md#sonoffs-earlier-record-esp8266)). There it also went to Tasmota and to ESPHome and back from
 each, its button and its wall switch each switching its relay. The emulator
 does not show the device's hardware: its button, its relay or its LED.
 

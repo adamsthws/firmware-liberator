@@ -1812,6 +1812,14 @@ them, writes them properly.
 - Once updated to 3.8.2, the one on 2.6.0 was read out whole, the copy
   holding none of its Wi-Fi, id, keys or MAC.
 
+So the tool now sends nothing to an ESP8266 device on a version before 3.4.0
+(`sonoff_from` in [`kinds.py`](../tools/autoflash/kinds.py)), and tells its
+owner to update it first, or, where eWeLink offers it nothing from 3.4.0 on, that
+the tool cannot read it. That turns down those on 3.3.0 too. In the emulator, the same day, a readout of the ones
+on 1.6.0, 2.6.0 and 2.9.0 ended after its first stage, saying so, with no update
+command sent and the spare slot as it was; each, then updated to 3.8.2, was read
+out whole, and was back online with its own id and key.
+
 **The [chip seal](#the-chip-seal-esp8266) is not on every flash.** It is on those
 on 1.6.0, on 2.6.0 of `FWSW-01` and on 2.9.0. On the four of `FWSW-0185` on 2.6.0
 and 3.0.1 its sector is erased: those versions start without it, and so did

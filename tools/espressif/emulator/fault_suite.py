@@ -5114,6 +5114,7 @@ OFF_THE_PATH = {
     "has_relay": "the end-of-run check and the report alone (report.checks_apply)",
     "sensors": "the end-of-run check and the report alone (report.checks_apply)",
     "openbeken_revert": "a Beken device's alone",
+    "sonoff_from": "turns a device down before any step, by its Sonoff version: an ESP8266 kind's alone",
     "psram_mb": "the emulator's alone (emu.sh), for Sonoff's firmware to start",
     "adc_readings": "the emulator's alone (emu.sh), for Sonoff's firmware to start",
     "sonoff_started": "the suite's alone: where it sees Sonoff's firmware start (boots, a readout's back)",

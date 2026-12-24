@@ -216,8 +216,12 @@ reaching the readout service.
 - Whether a real MINI's boot.bin and flash chip are the Mini R2's, and
   whether it starts the ESPHome and Tasmota the tool installs: the emulator
   has neither its chip nor its flash.
-- Whether the installer goes into 3.3.0, 3.7.6 and 3.8.0, which real ones
-  report, as into 3.6.0 and 3.8.1: no app of those versions is published.
+- Whether the installer goes into 3.7.6 and 3.8.0, which real ones report, as
+  into 3.6.0 and 3.8.1: no app of those versions is published.
+- Which way 3.3.0, which real ones report too, keeps the Wi-Fi and the
+  identity: none is published. So the tool turns down one on it, as any ESP8266
+  device [on a version before 3.4.0](../../docs/espressif-research.md#sonoffs-earlier-record-esp8266),
+  and says to update it in the eWeLink app first.
 - What `swMode` and `swCtrlReverse` do, and whether a MINI can be set in
   eWeLink to Itead's pulse or following mode.
 - Whether eWeLink calls any Mini R2 `MINI`. By Blakadder's template it would

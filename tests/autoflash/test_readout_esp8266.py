@@ -2,6 +2,7 @@
 firmware as the conversion's B2 sends it, found, checked and read as N1 and
 B4 do, nothing written on the device but by Sonoff's own updater, the device
 restarted into Sonoff's firmware, and the copy anonymised before it is sent."""
+import dataclasses
 import hashlib
 import json
 import unittest
@@ -9,7 +10,7 @@ from unittest import mock
 
 from tests.autoflash.test_readout import record, start_run
 from tests.espressif.test_esp8266_scrub import IDENTITY, device, identity_left
-from tools.autoflash import account, kinds, prompts, readout, readout_device, readout_esp8266
+from tools.autoflash import account, kinds, prompts, readout, readout_device, readout_esp8266, report_data
 from tools.autoflash.errors import Abort
 from tools.autoflash.routes import helper_steps
 from tools.autoflash.routes.esp8266 import helper, images, stock
@@ -24,10 +25,16 @@ FLASH = device()
 INFO = {"name": "autoflash helper 5.0.0", "chip": "esp8266", "chip id": "0x0e8e07", "flash id": "0x1440ef",
         "bootloader": helper.BOOT_BIN, "running slot": f"user2 at 0x{LAYOUT.user2:x}"}
 PARAMS = LAYOUT.params[0]
+WANTED = readout.Wanted(True)   # the website's answer
 
 
 # Sonoff's boot.bin 1.7's boot parameter, as a real S26R2's public dump holds it.
 BOOT_V17 = bytes.fromhex("fce7ffffffffffff")
+
+
+def offering(version: str) -> dict:
+    """What eWeLink offers a device, `version`, as account.Asked has it."""
+    return {"offers": [{"version": version, "binList": []}]}
 
 
 def naming(flash: bytes, user2: bool) -> bytes:
@@ -239,6 +246,93 @@ class ReadoutTests(unittest.TestCase):
         self.assertEqual((manifest["read"], files), (False, None))
         said = " ".join(str(call.args) for call in readout_esp8266.output.say.call_args_list)
         self.assertIn(readout_esp8266.cannot(None), said)
+
+    def on_version(self, version: str, *, wanted: readout.Wanted = WANTED,
+                   batch: readout.Batch | None = None, latest: dict | None = None, answers: bool = False,
+                   unsent: Exception | None = None) -> str:
+        """What a readout of an S20 on Sonoff's `version` ends by saying,
+        eWeLink offering it `latest`; `answers`: the installer is on it;
+        `unsent`: what sending it ends with."""
+        asked = dataclasses.replace(AS_S20, version=version, latest=offering("3.8.2") if latest is None else latest)
+        for patch in (*self.reading(answers=answers),
+                      mock.patch.object(account, "ask_account", return_value=asked),
+                      mock.patch.object(readout.runs, "hold_device"),
+                      mock.patch.object(readout, "ask_wanted", return_value=wanted)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        readout.offer.side_effect = unsent
+        return readout.run(self.ctx, DEVICE, batch=batch)
+
+    def test_a_sonoff_version_too_old_to_be_read_is_sent_nothing_and_to_be_updated_first(self):
+        # 1.6.0, 2.6.0, 2.9.0 and 3.3.0, as real ones were seen on; 3.0.1, the last seen with the earlier record.
+        for version in ("1.6.0", "2.6.0", "2.9.0", "3.0.1", "3.3.0"):
+            with self.subTest(version):
+                said = self.on_version(version)
+                self.assertEqual(self.events, [])
+                prompts.require_word.assert_not_called()
+                self.assertEqual(said, "done\n" + readout.UPDATE_FIRST.format(version=version))
+                manifest, files = readout.offer.call_args.args[1:3]
+                self.assertEqual((manifest["read"], manifest["stock_version"], files), (False, version, None))
+                # What tells the project of it: the kind, its version, and that its memory was not read.
+                sent = report_data.readout_payload("id", readout.became(self.ctx), 1.0)
+                self.assertEqual((sent["device"], sent["stock_version"], sent["whole"], sent["error"]),
+                                 (S20.key, version, False, None))
+
+    def test_it_is_said_to_be_updated_first_where_the_website_needs_nothing_of_it_too(self):
+        said = self.on_version("2.6.0", wanted=readout.Wanted(False))
+        self.assertEqual(self.events, [])
+        self.assertEqual(said.splitlines()[1:], [readout.UPDATE_FIRST.format(version="2.6.0")])
+        self.assertIn("Not needed", said.splitlines()[0])
+
+    def test_among_several_devices_the_one_to_update_is_named(self):
+        said = self.on_version("2.6.0", batch=readout.Batch())
+        self.assertIn(f"{readout.describe(DEVICE)}: {readout.UPDATE_FIRST.format(version='2.6.0')}", said.splitlines())
+
+    def test_one_ewelink_offers_nothing_this_tool_reads_is_said_not_to_be_readable(self):
+        for latest in (offering("2.6.1"), {"offers": []}):
+            with self.subTest(latest):
+                said = self.on_version("2.6.0", latest=latest)
+                self.assertEqual(said, "done\n" + readout.NO_UPDATE.format(version="2.6.0"))
+                self.assertNotIn("Update it", said)
+        # What it offers not said: updating may help.
+        self.assertIn("Update it in the eWeLink app", self.on_version("2.6.0", latest={"problem": "OSError"}))
+        self.assertEqual(self.events, [])
+
+    def test_one_on_the_installer_already_is_to_be_switched_off_and_on_before_it_is_updated(self):
+        said = self.on_version("2.6.0", answers=True)
+        self.assertEqual(said, "done\n" + readout.OFF_THE_INSTALLER_FIRST.format(version="2.6.0"))
+        self.assertLess(said.index("switch it off and on"), said.index("update it in the eWeLink app"))
+        said = self.on_version("2.6.0", answers=True, latest=offering("2.6.1"))
+        self.assertTrue(said.endswith(readout.SWITCH_OFF_AND_ON))
+        self.assertNotIn("pdate it", said)
+        self.assertEqual(self.events, [])
+
+    def test_its_owner_is_told_to_update_it_where_its_first_stage_is_not_sent_too(self):
+        told = readout.UPDATE_FIRST.format(version="2.6.0")
+        unsent = readout.Unsent("no answer", self.ctx.dir / "readout.tar")
+        # As files (offer), and as links (sent_links): the website not reached, and turning it down.
+        for sends, answer in (("files", None), ("links", OSError("no answer")),
+                              ("links", [("links", [("refused", "bad path")])])):
+            with self.subTest(sends, answer=answer), \
+                    mock.patch.object(readout, "send_offers", side_effect=answer):
+                readout.output.tell.reset_mock()
+                with self.assertRaises(readout.Unsent if sends == "files" else Abort):
+                    self.on_version("2.6.0", wanted=readout.Wanted(True, send=sends), unsent=unsent)
+                self.assertEqual([call.args[0] for call in readout.output.tell.call_args_list], [told])
+
+    def test_among_several_the_one_the_website_is_full_at_is_to_be_updated_too(self):
+        with self.assertRaises(readout.WebsiteFull) as full:
+            self.on_version("2.6.0", wanted=readout.Wanted(False, "full"), batch=readout.Batch())
+        self.assertEqual(full.exception.said,
+                         f"{readout.describe(DEVICE)}: {readout.UPDATE_FIRST.format(version='2.6.0')}")
+
+    def test_a_version_with_the_stores_it_reads_or_one_it_cannot_tell_is_read_in_full(self):
+        # 3.4.0, the first with them; 3.10.0, after it as numbers, not as text; no number of a version, not told.
+        for version in ("3.4.0", "3.10.0", "1.6.0-beta"):
+            with self.subTest(version):
+                self.events = []
+                self.assertEqual(self.on_version(version), "done")
+                self.assertEqual(self.events, ["sent", "found", "read", "kept", "back"])
 
     def test_a_device_on_a_shared_firmware_is_read_in_full_as_its_own_kind(self):
         # The S26, S26R1 and SV run the S20's PSA-B01-GL, the S26R2 another
