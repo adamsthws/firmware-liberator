@@ -732,6 +732,14 @@
           "not-said",
           null
         ]
+      },
+      "flash_size_map": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 15
       }
     },
     "required": [
@@ -1681,6 +1689,14 @@
         "not-said",
         null
       ]
+    },
+    "flash_size_map": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 15
     },
     "stock_check": {
       "type": [

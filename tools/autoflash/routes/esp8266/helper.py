@@ -183,13 +183,15 @@ def laid_out(ctx: Context, helper: Helper) -> dict[str, str]:
     slots. One started by eboot cannot tell how, as nothing in the flash
     names Sonoff's layout any more, and writes nothing until it is told
     (Helper.tell_layout): told here, by the kind's. One built before it could
-    says nothing of it, and is gone on with. Abort otherwise, saying how the
+    says nothing of it, and is gone on with. Abort otherwise, the size
+    map it found kept for the report (kinds.FLASH_SIZE_MAP), saying how the
     device goes on: back to Sonoff's firmware where that starts next; an
     installer told another layout before forgets it once restarted; and one
     whose boot loader names a layout it does not serve can write nothing,
     which no restart changes. CutOff where it restarted between being told
     and being asked: the step is tried again."""
     kind, layout, info = kinds.of_run(ctx.state), layout_of(ctx), helper.info()
+    ctx.state.set_input(kinds.FLASH_SIZE_MAP, None)
     chip = facts(info)[0]
     if chip != kind.chip:
         raise Abort(f"the installer did not answer as a device this tool converts: it is on a "
@@ -211,6 +213,8 @@ def laid_out(ctx: Context, helper: Helper) -> dict[str, str]:
     if (said, info.get("flash size"), info.get(helper_protocol.PARAMETERS_LINE), links[:2]) != (
             str(layout.size_map), str(layout.size), f"0x{layout.params[0]:x}",
             [f"user1 0x{esp8266_boot.USER1:x}", f"user2 0x{layout.user2:x}"]):
+        found = re.match(r"\d+", said)
+        ctx.state.set_input(kinds.FLASH_SIZE_MAP, int(found.group()) if found else None)
         back = helper_protocol.fallback_address(info) is not None
         raise Abort(f"{NOT_LAID_OUT.format(kind=kind.name)}: the installer says size map {said}, where "
                     f"it should say {layout.size_map}. Nothing more has been written: "

@@ -179,7 +179,25 @@
       "firmware_name": null, "firmware_name_expected": null, "begun_on": null, "back_after_power_cycle": null,
       "home_wifi": null, "stock_check": null,
       "identity_check": null,
-      "too_old": "not-offered"
+      "too_old": "not-offered", "flash_size_map": null
+    },
+    {
+      "format": 1, "id": "afafafafafafafaf", "proof": "1794000000:12", "tag": "user", "tool": "4.0.0", "kind": "run",
+      "result": "failed",
+      "stopped": {"step": "N1", "error": "unexpected-layout", "text": "the device is not laid out as this tool expects a Sonoff S20 to be: the installer says size map 4, where it should say 2. Nothing more has been written", "crash_site": null, "question": null},
+      "family": "esp8266", "device": "sonoff-s20", "model": "S20", "stock_version": "3.8.2",
+      "device_hash": "f5b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1", "firmware": "tasmota",
+      "source": "sonoff", "backup": "not taken", "identity": null,
+      "os": {"family": "linux", "version": "Ubuntu 24.04", "arch": "x86-64"},
+      "python": {"version": "3.12.4", "source": "portable"}, "seconds": 30, "resumed": false, "stages": {},
+      "signal": null, "wifi_typed": false, "setup_network": false, "power_cycled": false, "checks": "not-run",
+      "meter": null, "nth_device": null, "chip": {"revision": null, "flash_id": null, "flash_mb": null},
+      "computer": {"connection": "wifi", "vpn": false, "networks": 1, "security_note": false, "firewall": "none", "admin": false},
+      "ewelink_region": "eu", "ctrl_c_carried_on": 0, "launcher": "start.sh", "install": "download",
+      "firmware_name": null, "firmware_name_expected": null, "begun_on": null, "back_after_power_cycle": null,
+      "home_wifi": null, "stock_check": null,
+      "identity_check": null,
+      "too_old": null, "flash_size_map": 4
     }
   ],
   "invalid": [
@@ -247,6 +265,8 @@
     {"why": "ESPHome's room without where from", "set": {"esp8266_esphome": {"room": 253952}}},
     {"why": "a version turned down with an answer no word names", "set": {"too_old": "2.6.0"}},
     {"why": "a version turned down as true or false", "set": {"too_old": true}},
+    {"why": "a flash's size map no header holds", "set": {"flash_size_map": 16}},
+    {"why": "a flash's size map as text", "set": {"flash_size_map": "4"}},
     {"why": "a check of Sonoff's firmware no word names", "set": {"stock_check": "sonoff answers"}},
     {"why": "a check of Sonoff's firmware as true or false", "set": {"stock_check": true}},
     {"why": "an identity check's value, not its outcome", "set": {"identity_check": {"platform": "esf",
@@ -310,7 +330,7 @@
       "os": {"family": "linux", "version": "Ubuntu 24.04.5 LTS", "arch": "x86-64"},
       "python": {"version": "3.12.3", "source": "venv"},
       "seconds": 20, "converted_here": 0, "stopped": null, "stock_check": null, "identity_check": null,
-      "put_back": null, "too_old": "offered"
+      "put_back": null, "too_old": "offered", "flash_size_map": 4
     }
   ],
   "readoutInvalid": [
@@ -336,6 +356,8 @@
       "fields": {"deviceid": "yes"}}}},
     {"why": "a version turned down with an answer no word names", "set": {"too_old": "2.6.0"}},
     {"why": "a version turned down as true or false", "set": {"too_old": true}},
+    {"why": "a flash's size map no header holds", "set": {"flash_size_map": 16}},
+    {"why": "a flash's size map as text", "set": {"flash_size_map": "4"}},
     {"why": "a place put back from that no word names", "set": {"put_back": {"source": "192.0.2.10", "outcome": "back"}}},
     {"why": "how a putting back ended as true or false", "set": {"put_back": {"source": "backup", "outcome": true}}},
     {"why": "a putting back that does not say how it ended", "set": {"put_back": {"source": "backup"}}},

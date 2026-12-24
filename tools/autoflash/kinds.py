@@ -1383,6 +1383,10 @@ def refusal(subject: str, product_model: str | None, stock_model: str | None) ->
 # keeps it for its report (report_data.too_old).
 UPDATES_OFFERED = ("offered", "not-offered", "not-said")
 TOO_OLD = "too_old"
+# Where a run keeps the size map of an ESP8266's flash turned down as it is not
+# laid out as its kind's (routes/esp8266/helper.laid_out), a number, for its
+# report (report_data.flash_size_map).
+FLASH_SIZE_MAP = "flash_size_map"
 
 
 def refusal_too_old(subject: str, version: str, update: bool = True) -> str:

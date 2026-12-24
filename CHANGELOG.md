@@ -313,6 +313,10 @@ check.
   ([readouts](docs/readouts.md#making-a-readout)). The report says whether
   eWeLink offers it a newer version the tool reads, as a word
   ([what the tool sends](docs/what-the-tool-sends.md)).
+- An ESP8266 device whose memory is laid out for another size than its model's
+  is turned down before anything of it is read or written but the installer
+  beside its Sonoff firmware, and the report says which size, as a number
+  ([what the tool sends](docs/what-the-tool-sends.md)).
 - The Sonoff POW Elite 20A (POWR320D) is now **Readout wanted**: the tool
   turns a conversion of it down and reads it out in full, as it does the POW
   Elite 16A, whose firmware it shares. Before, it was listed and read only as

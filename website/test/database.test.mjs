@@ -18,7 +18,7 @@ const WRITTEN = {
   "0004_report_details_as_columns.sql": "feb5a113fa27832bc8dcc06cf51688f568d92aec7a846a072a30e65df231f570",
   "0005_released_reports.sql": "c66629f23b60d8876128ac038d45262ac1fadf6ebd03fb5b3a8b68ba11b76b9a",
   "0006_identity_checks.sql": "b4bfd6076c75e32df4885abe56de10c7abeb3d5a922268b3fa70005f6ae26a89",
-  "0007_reports_of_4_0_0.sql": "4e826db96d48c1d36478850c1ea6e82c00ed6a8121b627a5d0e4d691d49a07b2",
+  "0007_reports_of_4_0_0.sql": "820bff02e594f3dab04a4503903ec2b1284d2afed16087592f7399b47e78280d",
 };
 
 test("the migrations are numbered one after another, from 0001", () => {
@@ -134,8 +134,9 @@ test("migration 0007 keeps every report, a run's and a readout's, with none of i
   const added = {
     reports: ["home_wifi_security", "home_wifi_chip", "home_wifi_refused", "esp8266_boot_version", "esp8266_boot_sha256",
       "esp8266_boot_plan", "esp8266_boot_reason", "esp8266_tasmota_route", "esp8266_tasmota_reason",
-      "esp8266_tasmota_room", "esp8266_esphome_route", "esp8266_esphome_room", "too_old"],
-    readout_reports: ["put_back_source", "put_back_outcome", "too_old"],
+      "esp8266_tasmota_room", "esp8266_esphome_route", "esp8266_esphome_room", "too_old",
+      "flash_size_map"],
+    readout_reports: ["put_back_source", "put_back_outcome", "too_old", "flash_size_map"],
   };
   const db = d1({ migrated: false });
   migrate(db, migrations().slice(0, 6));

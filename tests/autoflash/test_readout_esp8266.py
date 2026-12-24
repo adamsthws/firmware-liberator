@@ -179,11 +179,11 @@ class ReadoutTests(unittest.TestCase):
         # A kind the tool does not convert yet: its reader has not run on a real one.
         self.assertIn("New to this tool", warned)
 
-    def test_one_whose_flash_is_not_laid_out_as_its_kinds_is_not_read(self):
+    def test_one_whose_flash_is_not_laid_out_as_its_kinds_is_not_read_and_its_report_says_which(self):
         info = dict(INFO)
         patches = self.reading()
         patches[5] = mock.patch.object(readout_esp8266, "Helper", return_value=mock.Mock(info=lambda: info))
-        for said in ("4", "6, not served"):
+        for said, size_map in (("4", 4), ("6, not served", 6)):
             info.update({"size map": said, "flash size": "4194304", "parameters": "0x3fd000",
                          "fallback slot": "user1 at 0x1000"})
             with self.subTest(said=said), self.assertRaisesRegex(
@@ -192,6 +192,8 @@ class ReadoutTests(unittest.TestCase):
             patches = []
             self.assertEqual(self.events, ["sent", "found"])
             self.events.clear()
+            sent = report_data.readout_payload("id", readout.became(self.ctx), 1.0)
+            self.assertEqual((sent["error"], sent["flash_size_map"]), ("unexpected-layout", size_map))
 
     def test_a_reader_left_by_a_readout_stopped_part_way_is_read_through(self):
         self.run_it(self.reading(answers=True))

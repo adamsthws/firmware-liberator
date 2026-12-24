@@ -21,7 +21,7 @@ from tests.autoflash.routes.esp8266.test_stock import MAC, Esp8266TestCase
 from tests.autoflash.test_helper_protocol import StandIn, serve
 from tests.espressif.test_esp8266_identity import FACTORY
 from tests.espressif.test_esp8266_stores import KEY, SETTINGS, app
-from tools.autoflash import errors, failures, helper_protocol, hostsys, output, plans, prompts, records, run_record, runs
+from tools.autoflash import errors, failures, helper_protocol, hostsys, kinds, output, plans, prompts, records, run_record, runs
 from tools.autoflash.routes import helper_steps
 from tools.autoflash.routes.espressif import images as espressif_images, installer
 from tools.autoflash.routes.esp8266 import helper, images
@@ -311,22 +311,26 @@ class LaidOutTests(Esp8266HelperTestCase):
         helper.reach(self.ctx)
         self.assertNotIn(("POST", "/layout"), self.device.requests)
 
-    def test_one_laid_out_otherwise_stops_the_run(self):
+    def test_one_laid_out_otherwise_stops_the_run_and_its_map_is_kept_for_the_report(self):
         with mock.patch.dict(images.LAYOUTS, {"esp8266-1m": FOUR_MB}):   # the S20, were it such a kind
             self.refused("not laid out as this tool expects a Sonoff S20 to be: the installer says size map 2, where "
                          "it should say 4. Nothing more has been written: the device stays on the installer, and "
                          "neither .* nor running this again changes that. Please open an issue with this run's log")
+            self.assertEqual(self.ctx.state.input(kinds.FLASH_SIZE_MAP), 2)
             self.device.tells_fallback = True
             self.refused("switch the device off and on to go back to its Sonoff firmware$")
         helper.reach(self.ctx)
+        self.assertIsNone(self.ctx.state.input(kinds.FLASH_SIZE_MAP), "laid out as its kind's now")
         self.device.size_map = 5
         self.refused("says size map 5, not served, where it should say 2")
+        self.assertEqual(self.ctx.state.input(kinds.FLASH_SIZE_MAP), 5)
 
     def test_one_it_is_told_and_does_not_serve_stops_the_run(self):
         self.device.size_map = None
         with mock.patch.dict(images.LAYOUTS, {"esp8266-1m": FOUR_MB}):   # on a 1 MB chip
             self.refused("the installer refused it .*Nothing more has been written: the device stays on the installer. "
                          "Switch it off and on, then run this again; if it stops here again, please open an issue")
+        self.assertIsNone(self.ctx.state.input(kinds.FLASH_SIZE_MAP))
 
     def test_one_that_restarts_once_told_is_a_transfer_cut_off_never_laid_out_otherwise(self):
         self.device.size_map = None
@@ -336,6 +340,7 @@ class LaidOutTests(Esp8266HelperTestCase):
                 self.assertRaises(errors.CutOff) as stopped:
             helper.reach(self.ctx)
         self.assertEqual(failures.class_of(stopped.exception), "upload-cut")
+        self.assertIsNone(self.ctx.state.input(kinds.FLASH_SIZE_MAP))
         helper.reach(self.ctx)   # as the step tried again reaches it
         self.assertEqual(self.device.size_map, LAYOUT.size_map)
 

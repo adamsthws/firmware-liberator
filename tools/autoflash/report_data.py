@@ -296,6 +296,7 @@ def readout_payload(report_id: str, became: Became, seconds: float) -> dict[str,
         "identity_check": identity_check.valid(became.identity_check),
         "put_back": put_back(became),
         "too_old": too_old(became.update_offered),
+        "flash_size_map": flash_size_map(became.size_map),
     }
 
 
@@ -321,6 +322,18 @@ def too_old(offered: Any) -> str | None:
     of kinds.UPDATES_OFFERED: None for one not turned down for it. The version
     is the report's stock_version. The same for a run and a readout."""
     return offered if offered in kinds.UPDATES_OFFERED else None
+
+
+# The most a size map can be: half a byte of boot.bin's header.
+SIZE_MAP_MOST = 15
+
+
+def flash_size_map(found: Any) -> int | None:
+    """The size map an ESP8266's flash was found laid out by
+    (kinds.FLASH_SIZE_MAP), where the device was turned down as that
+    is not its kind's: None for any other. A number the same on every device
+    laid out so. The same for a run and a readout."""
+    return found if type(found) is int and 0 <= found <= SIZE_MAP_MOST else None
 
 
 def stock_check(found: Any) -> str | None:
@@ -440,6 +453,7 @@ def payload(ctx: Context, report_id: str, seconds: float, resumed: bool, ending:
         "esp8266_tasmota": esp8266_tasmota(state),
         "esp8266_esphome": esp8266_esphome(state),
         "too_old": too_old(state.input(kinds.TOO_OLD)),
+        "flash_size_map": flash_size_map(state.input(kinds.FLASH_SIZE_MAP)),
         "stock_check": stock_check(state.input(arrival.STOCK_CHECK)),
         # Whether the identity in the backup C3 took could be rebuilt from the
         # account record, as outcomes alone (identity.check_backup).

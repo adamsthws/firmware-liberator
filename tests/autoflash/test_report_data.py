@@ -191,6 +191,13 @@ class PayloadTests(RouteTestCase):
             data = self.payload(ctx, "failed", failure=kinds.refusal_too_old("the device", "2.6.0"))
             self.assertEqual((data["too_old"], data["stock_version"]), (sent, "2.6.0"))
 
+    def test_a_run_turned_down_for_its_flashs_layout_says_the_size_map_found(self):
+        ctx = self.ctx(device_kind="sonoff-s20")
+        self.assertIsNone(self.payload(ctx)["flash_size_map"], "not turned down for it")
+        for found, sent in ((0, 0), (4, 4), (15, 15), (16, None), (-1, None), (True, None), ("4", None)):
+            ctx.state.set_input(kinds.FLASH_SIZE_MAP, found)
+            self.assertEqual(self.payload(ctx, "failed", failure="x")["flash_size_map"], sent, found)
+
     def test_what_the_check_of_sonoffs_firmware_found_is_sent_as_its_word_and_null_where_none_ran(self):
         from tools.autoflash.routes import arrival
         ctx = self.ctx(device_kind="sonoff-s61")
@@ -514,6 +521,14 @@ class ReadoutPayloadTests(unittest.TestCase):
             self.assertEqual(sent["too_old"], word)
             self.assertEqual(report_schema.validate(schema, {**sent, "proof": "1794000000:198"}), [])
         self.assertIsNone(self.payload(update_offered="2.6.0")["too_old"])
+
+    def test_one_turned_down_for_its_flashs_layout_says_what_a_runs_does(self):
+        schema = report_schema.current()["readout"]
+        self.assertIsNone(self.payload()["flash_size_map"])
+        sent = self.payload(size_map=4)
+        self.assertEqual(sent["flash_size_map"], 4)
+        self.assertEqual(report_schema.validate(schema, {**sent, "proof": "1794000000:198"}), [])
+        self.assertIsNone(self.payload(size_map=16)["flash_size_map"])
 
     def test_how_a_device_left_on_the_reader_was_put_back_is_sent_in_words_alone(self):
         from tools.autoflash import readout_beken as beken

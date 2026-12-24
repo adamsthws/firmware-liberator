@@ -426,6 +426,25 @@ python3 tools/repo/database.py "SELECT device, stock_version, too_old, count(*) 
   WHERE too_old IS NOT NULL AND tag = 'user' GROUP BY 1, 2, 3 ORDER BY reports DESC"
 ```
 
+### A flash laid out another way than its kind's
+
+This tool's ESP8266 installer says which size map a device's flash is laid
+out by; where that is not its kind's, or is one the installer does not serve,
+a run or a readout stops there, nothing written (`laid_out` in
+`tools/autoflash/routes/esp8266/helper.py`). The report says the map it found
+(`flash_size_map`, the same column in `reports` and `readout_reports`, a
+number of `SIZE_MAPS` in `tools/espressif/esp8266_boot.py`); nothing for a
+device not turned down for it, nor from 3.3.1 or before. The nightly email
+tells of each map, by kind, the night after it is first reported
+(`api/alerts.js`).
+
+```sh
+python3 tools/repo/database.py "SELECT device, flash_size_map, count(*) AS reports FROM (
+  SELECT device, flash_size_map, tag FROM reports
+  UNION ALL SELECT device, flash_size_map, tag FROM readout_reports)
+  WHERE flash_size_map IS NOT NULL AND tag = 'user' GROUP BY 1, 2 ORDER BY reports DESC"
+```
+
 ### A product model with no page
 
 Every product model seen should have a page: a kind's, or one listed in

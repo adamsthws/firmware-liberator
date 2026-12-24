@@ -101,6 +101,9 @@ def schema() -> dict[str, Any]:
     # the tool reads (report_data.too_old): sent from 4.0.0, null for one not
     # turned down for it.
     too_old = nullable(words(*kinds.UPDATES_OFFERED))
+    # The size map of an ESP8266's flash turned down as it is not its kind's
+    # (report_data.flash_size_map): sent from 4.0.0, null for any other.
+    size_map = nullable({"type": "integer", "minimum": 0, "maximum": report_data.SIZE_MAP_MOST})
     # Whether the device's identity could be rebuilt from its eWeLink account
     # record (identity_check.check): its platform, and each field's outcome
     # alone, never a value. Null where none ran.
@@ -162,7 +165,8 @@ def schema() -> dict[str, Any]:
             "put_back": nullable(record({"source": nullable(words(*readout_beken.PUT_BACK_SOURCES)),
                                          "outcome": words(*readout_beken.PUT_BACK_OUTCOMES)})),
             "too_old": too_old,
-        }, optional=("stopped", "stock_check", "identity_check", "put_back", "too_old")),
+            "flash_size_map": size_map,
+        }, optional=("stopped", "stock_check", "identity_check", "put_back", "too_old", "flash_size_map")),
         **record({
             **shared,
             "kind": words("run"),
@@ -257,10 +261,11 @@ def schema() -> dict[str, Any]:
                 "route": nullable(words(*esp8266_esphome.ROUTES)),
                 "room": {"type": "integer", "minimum": -report_data.ROOM_MOST, "maximum": report_data.ROOM_MOST}})),
             "too_old": too_old,
+            "flash_size_map": size_map,
             "stock_check": stock_check,
             "identity_check": identity,
         }, optional=("offers", "table_refused", "home_wifi", "esp8266_boot", "esp8266_tasmota", "esp8266_esphome",
-                    "too_old", "stock_check", "identity_check")),
+                    "too_old", "flash_size_map", "stock_check", "identity_check")),
     }
 
 

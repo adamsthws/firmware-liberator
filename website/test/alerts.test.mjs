@@ -475,6 +475,25 @@ test("a Sonoff version turned down as too old is told the night after it is firs
     }
   });
 
+test("a flash turned down for its size map is told the night after it is first reported, by kind", async () => {
+  const bindings = env();
+  const day = "2026-11-09";
+  const reported = (on, flash_size_map, changes = {}) => tooOldReported(bindings, on, null, { flash_size_map, ...changes });
+  await reported(day, 4);
+  await reported(day, 4, { sample: REFUSED });   // a run's, counted with it
+  await reported(day, 0, { device: "sonoff-dualr2" });
+  await reported(day, null);   // not turned down: not told
+  await reported(day, 6, { tag: "dev" });
+  await reported(day, 6, { held: "words no report would hold" });
+  const says = (device, map, n) => `A ${device} was turned down as its flash is laid out by size map ${map}, not its `
+    + `kind's, first reported on 2026-11-09: ${n}. Its owners can go no further until the kind, or one beside it, is `
+    + "given that layout (tools/autoflash/routes/esp8266/images.py, LAYOUTS).";
+  assert.deepEqual(await alertLines(bindings.DB, TODAY, LIMITS),
+    [says("Sonoff Dual R2", 0, "1 report"), says("Sonoff S20", 4, "2 reports")]);
+  await reported("2026-11-10", 4);
+  assert.deepEqual(await alertLines(bindings.DB, "2026-11-11", LIMITS), [], "told once");
+});
+
 let sightings = 0;
 const SEEN_IN = {
   readout: (bindings, day, model, by, { review = "pending" }) => bindings.DB.db.prepare(`INSERT INTO readouts (id,

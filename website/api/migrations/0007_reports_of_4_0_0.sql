@@ -110,3 +110,13 @@ ALTER TABLE readout_reports ADD COLUMN put_back_outcome TEXT;
 -- reported the day before (alerts.js).
 ALTER TABLE reports ADD COLUMN too_old TEXT;
 ALTER TABLE readout_reports ADD COLUMN too_old TEXT;
+
+-- The size map an ESP8266's flash was found laid out by, where the device was
+-- turned down as that is not its kind's (a run's and a readout's report's
+-- "flash_size_map", tools/autoflash/report_data.py flash_size_map), as a column
+-- of the report: a number from 0 to 15, as boot.bin's header holds it
+-- (tools/espressif/esp8266_boot.py SIZE_MAPS); NULL for a device not turned
+-- down for it, or from a tool that sends no such field. The nightly job emails
+-- the maintainer each kind and map first reported the day before (alerts.js).
+ALTER TABLE reports ADD COLUMN flash_size_map INTEGER;
+ALTER TABLE readout_reports ADD COLUMN flash_size_map INTEGER;

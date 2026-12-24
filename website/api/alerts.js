@@ -31,7 +31,9 @@
 // installer's high link before every run goes that way. And yesterday's Beken
 // devices found on a stopped readout's reader, by how they were put back on
 // Sonoff's firmware. And each Sonoff version too old for the tool to read a
-// device was turned down on, first reported yesterday. And each product
+// device was turned down on, first reported yesterday. And each size map that
+// an ESP8266's flash was turned down for, not being its kind's, first reported
+// yesterday. And each product
 // model the project has no page for (report-schema.json's knownProducts),
 // first counted as seen yesterday in readouts, reports, addresses' devices or
 // devices asked of: it wants listing.
@@ -147,6 +149,7 @@ export async function alertLines(db, today, limits) {
   lines.push(...await viaLiteLines(db, yesterday));
   lines.push(...await putBackLines(db, yesterday));
   lines.push(...await tooOldLines(db, yesterday));
+  lines.push(...await flashSizeMapLines(db, yesterday));
   lines.push(...await unlistedProductLines(db, yesterday));
   return lines;
 }
@@ -258,6 +261,25 @@ async function tooOldLines(db, yesterday) {
   return results.map((row) => `Sonoff's firmware ${row.version ?? "of a version not known"} on the `
     + `${schema.deviceNames[row.device] ?? "device of a kind not known"} was turned down as too old for the tool to `
     + `read, first reported on ${yesterday}: ${row.n} ${row.n === 1 ? "report" : "reports"}. ${TOO_OLD[row.offered]}`);
+}
+
+// Each size map (tools/espressif/esp8266_boot.py SIZE_MAPS), of each kind, that
+// an ESP8266's flash was laid out by and turned down for, not being its kind's
+// (a report's flash_size_map, reports.js), first reported `yesterday` by
+// people's runs and readouts alone: told once.
+async function flashSizeMapLines(db, yesterday) {
+  const { results } = await db.prepare(`SELECT device, flash_size_map AS map, count(*) AS n
+    FROM (SELECT device, flash_size_map, day FROM reports
+        WHERE flash_size_map IS NOT NULL AND tag = 'user' AND quarantined = 0
+      UNION ALL SELECT device, flash_size_map, day FROM readout_reports
+        WHERE flash_size_map IS NOT NULL AND tag = 'user' AND quarantined = 0)
+    GROUP BY device, flash_size_map
+    HAVING min(day) = ?
+    ORDER BY device, flash_size_map`).bind(yesterday).all();
+  return results.map((row) => `A ${schema.deviceNames[row.device] ?? "device of a kind not known"} was turned down as its `
+    + `flash is laid out by size map ${row.map}, not its kind's, first reported on ${yesterday}: ${row.n} `
+    + `${row.n === 1 ? "report" : "reports"}. Its owners can go no further until the kind, or one beside it, is given `
+    + "that layout (tools/autoflash/routes/esp8266/images.py, LAYOUTS).");
 }
 
 // Each reason an ESP8266 run took official Tasmota through lite

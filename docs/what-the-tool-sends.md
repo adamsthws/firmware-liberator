@@ -43,7 +43,9 @@ stages people choose to stop at, and which devices people want supported next: s
   hash of that table and where it was read, so the project hears of it: a
   table is the same on every device of a model, so it says nothing of yours.
   If the tool turned the device down as its Sonoff firmware is too old, whether
-  eWeLink offers it a newer one that the tool reads, as a word.
+  eWeLink offers it a newer one that the tool reads, as a word. If it turned an
+  ESP8266 device down as its memory is laid out for another size than the tool
+  expects, which: a number that says nothing of yours.
 - **What your Wi-Fi asks to join**, as the tool's installer found it: its
   security as a word (`wpa2`, `wpa2/wpa3`, `wpa2-pmf`, `wpa3-only`,
   `unknown` and the like), the device's chip, and whether the run stopped
@@ -95,7 +97,8 @@ stages people choose to stop at, and which devices people want supported next: s
   public copy) and whether that worked, each as a word: it tells the project
   whether such devices get back. For a device whose Sonoff firmware is too old for
   the tool to read, also whether eWeLink offers it a newer one that the tool
-  reads, as a word. Never the readout itself, nor its reference.
+  reads, as a word. For an ESP8266 device whose memory is laid out for another
+  size than the tool expects, also which, as a number. Never the readout itself, nor its reference.
 - **Before a readout, the question whether one is wanted:** the device's
   model and the name and version of its Sonoff firmware, and the device as a
   report names it, so the website counts how many devices of each model
