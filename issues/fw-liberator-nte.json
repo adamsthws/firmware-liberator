@@ -201,11 +201,15 @@
     {
       "text": "FLAKE 2026-12-24 | tests: repo.test_emulator_stats test_runs_the_admin_view_did_not_take_are_kept_for_the_next_batch | test VM | listed (fw-liberator-xq7.49) | connection reset where a 503 is wanted; passed on the rerun and 10 of 10 alone",
       "timestamp": "2026-12-24T08:57:35Z"
+    },
+    {
+      "text": "FLAKE 2026-12-24 | scenario: Dual R3 motor check, push-buttons, the owner's-rule step | test VM, its emulator slots full | dualr3-motor (fw-liberator-1ba) | the fourth 0.3 s press missed by the emulated Tasmota; passed whole on the rerun. inputs_problem presses once, where other steps press up to three times",
+      "timestamp": "2026-12-24T09:06:34Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-24T08:57:35Z"
+  "updated_at": "2026-12-24T09:06:34Z"
 }
