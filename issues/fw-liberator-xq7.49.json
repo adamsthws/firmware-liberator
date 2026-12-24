@@ -2,6 +2,7 @@
   "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-24T08:57:34Z",
   "created": "2026-12-23T19:34:18Z",
   "description": "eWeLink product DW2-WI-FI, firmware model OPL-DMA-GL, seen on 1000.2.925 and offered 1000.2.924 (SHA-256 cdf9423b399a...), which holds the string OPL1000 A2 PATCH. The DW2-WI-FI-L (SN-OPL1000-DM-01) is listed already; whether they are one product under two names is to be found out. fw-liberator-fdr is the route its chip would need. Done when: it is in devices/listed.json with a page, or on the DW2-WI-FI-L's.",
   "id": "fw-liberator-xq7.49",
@@ -16,8 +17,8 @@
     }
   ],
   "priority": 4,
-  "status": "in_progress",
+  "status": "closed",
   "title": "DW2-WI-FI is listed: an OPL1000 device, which no route takes",
   "type": "task",
-  "updated_at": "2026-12-24T08:57:33Z"
+  "updated_at": "2026-12-24T08:57:34Z"
 }
