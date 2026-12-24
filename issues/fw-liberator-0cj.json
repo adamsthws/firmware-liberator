@@ -15,11 +15,15 @@
     {
       "text": "2026-12-24: plan attached. The way: L2's installer and W2's full build by Tasmota's own update from a URL, served by the tool with an x-MD5 header, which the core checks before eboot's copy is armed. The upload page cannot check a digest, a release build has no way to read the staged image back, and eboot's inflate checks no CRC. Decisions taken on the plan's recommendations, for the maintainer to overturn: no fallback to the unchecked upload where the device cannot reach the computer (it stops with Tasmota running); fw-liberator-tem folds in (a spoilt image at L2 and W2). Pull requests to Tasmota are prepared after this lands and opened only with the maintainer's approval. First, the plan's five trials in the emulator, before any code.",
       "timestamp": "2026-12-24T13:00:05Z"
+    },
+    {
+      "text": "2026-12-24: the maintainer puts our own improvements first; the two Tasmota fixes are queued as fw-liberator-jnx (upload page digest) and fw-liberator-18r (the expected MD5 never cleared).",
+      "timestamp": "2026-12-24T13:42:27Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "An ESP8266 Tasmota upload at L2 and W2 is refused when spoilt on its way",
   "type": "bug",
-  "updated_at": "2026-12-24T13:00:05Z"
+  "updated_at": "2026-12-24T13:42:27Z"
 }
