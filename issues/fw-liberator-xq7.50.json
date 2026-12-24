@@ -13,9 +13,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "Planned, attached. Settled by a prototype in the emulator: one build serves the 1 MB and the POW R2's 4 MB layout, putting Sonoff's firmware back on both, and reads the Wi-Fi of the earlier record (the B1's 2.6.0). Its decisions stand on their defaults: the tool tells the installer the layout where nothing in the flash names it; the version stays 5.0.0, as it is in no release; devices whose Sonoff firmware can be updated are still told to update first; a POW or B1 goes back only from its own backup until a real readout shows a real record; the energy history stays in the owner's backup. Eleven steps, two side by side at most; no step starts before the agents at work are fewer than two.",
+      "timestamp": "2026-12-24T10:21:34Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "One new ESP8266 installer: flashes laid out for more than 1 MB, and Sonoff's earlier settings",
   "type": "feature",
-  "updated_at": "2026-12-24T10:12:19Z"
+  "updated_at": "2026-12-24T10:21:34Z"
 }
