@@ -24,7 +24,8 @@ The ESP8266 difference, why each step is as it is:
   with it (or, from a backup kept before that, the one Tasmota says) before
   anything is sent, and to the chip id and flash id the installer says
   before anything is written: one made on another chip is refused
-  (seal_refusal). With no backup the seal is made for the chip and
+  (backup_refusal). One with no seal at all, as some devices leave the
+  factory, goes back where the chip id is the one the device's MAC makes. With no backup the seal is made for the chip and
   flash the installer says (flash_of).
 - **boot.bin comes back in sector 0 over eboot, once**: the second window.
   Until then eboot starts the installer at 0x1000; after it boot.bin starts
@@ -185,6 +186,22 @@ def seal_refusal(flash: bytes, chip: int, flash_id: int) -> str | None:
             "would not start here")
 
 
+def backup_refusal(ctx: Context, flash: bytes, chip: int | None, flash_id: int) -> str | None:
+    """Why the device's own backup cannot go back on the chip whose id is
+    `chip` (None where not known) and flash chip `flash_id`, or None. A backup
+    whose whole seal sector is erased was read from a device that ran Sonoff's
+    firmware with no seal (docs/espressif-research.md, "Sonoff's earlier
+    record"), so has none to hold it to: it goes back where `chip` is the one
+    the device's MAC makes. Any other is held to its seal (seal_refusal)."""
+    mac_chip = esp8266_seal.chip_id(ctx.state.require("device_mac")[0])
+    if esp8266_seal.erased(flash[esp8266_seal.AT:esp8266_seal.AT + SECTOR]):
+        if chip == mac_chip:
+            return None
+        return ("the backup holds no chip seal, and the device's chip is not known to be the one its MAC names, so "
+                "the backup cannot be held to it")
+    return seal_refusal(flash, mac_chip if chip is None else chip, flash_id)
+
+
 def kept_id(manifest: dict[str, Any], key: str) -> int | None:
     """The chip id or flash id (key "chip_id", "flash_id") B4 kept with the
     backup, as /info said it ("0x1440ef"); None where it kept none."""
@@ -301,7 +318,8 @@ def checked_before_sending(ctx: Context, said_flash_id: Callable[[], int | None]
     """The backup, held to a Sonoff firmware in a user slot, and to the
     device's chip before anything is sent, which would replace the firmware
     that can say what chip it is on: the chip id the device's MAC makes and
-    the flash id kept with the backup (seal_refusal) - or, for a backup kept
+    the flash id kept with the backup (backup_refusal; one with no seal, the
+    chip id kept with it) - or, for a backup kept
     before B4 kept it, the one the firmware says (`said_flash_id`, None
     where it says none, and the backup is refused). None where this computer
     has no backup of the device: R1 then puts together what one would have
@@ -311,8 +329,8 @@ def checked_before_sending(ctx: Context, said_flash_id: Callable[[], int | None]
         return None
     flash, manifest = kept_backup(ctx)
     stock_slot(flash)
-    chip = esp8266_seal.chip_id(ctx.state.require("device_mac")[0])
-    if kept_id(manifest, "chip_id") not in (None, chip):
+    chip = kept_id(manifest, "chip_id")
+    if chip not in (None, esp8266_seal.chip_id(ctx.state.require("device_mac")[0])):
         raise NothingWritten("the backup was taken from another chip than the one this device's MAC names, so it "
                              "is not written back. Nothing has been written")
     flash_id = kept_id(manifest, "flash_id")
@@ -323,7 +341,7 @@ def checked_before_sending(ctx: Context, said_flash_id: Callable[[], int | None]
                              "of this tool), and the firmware the device runs does not say it, so the backup cannot "
                              "be held to this device's flash before the installer replaces that firmware. Nothing "
                              "has been written")
-    why = seal_refusal(flash, chip, flash_id)
+    why = backup_refusal(ctx, flash, chip, flash_id)
     if why:
         raise NothingWritten(f"{why}. Nothing has been written")
     return flash
@@ -729,7 +747,7 @@ def back_stages(eboot: bool, running: int | None, own: tuple[int | None, int | N
 def step_sonoff_back(ctx: Context) -> dict[str, Any]:
     """R1 - the device's own Sonoff firmware back from its backup, by the
     installer, once the backup is held to the chip and flash it says
-    (seal_refusal); or, where the installer says Sonoff's firmware is whole
+    (backup_refusal); or, where the installer says Sonoff's firmware is whole
     and starts next, only a restart into it (into_whole_sonoff). What is
     written, and in what order, is back_stages', from what is read now -
     where the installer runs, under which loader, what the boot parameter
@@ -754,7 +772,7 @@ def step_sonoff_back(ctx: Context) -> dict[str, Any]:
         raise restart_written(ctx, installer, info)
     flash, source = flash_to_restore(ctx, installer, info)
     stock = stock_slot(flash)
-    why = seal_refusal(flash, *chip_of(info))
+    why = backup_refusal(ctx, flash, *chip_of(info))
     if why:
         raise Abort(f"{why}. Nothing has been written: the device stays on the installer", failure="backup")
     found = images.build(layout)

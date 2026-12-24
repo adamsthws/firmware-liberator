@@ -48,6 +48,13 @@ def binds(sector: bytes, chip: int, flash: int) -> bool:
     return word(sector) == chip ^ flash
 
 
+def erased(sector: bytes) -> bool:
+    """Whether the seal sector holds no seal: all of it erased, as on the
+    public flashes of devices that never had one. One whose word alone is
+    erased held something, so is not."""
+    return sector == b"\xff" * 0x1000
+
+
 def with_word(sector: bytes, value: int) -> bytes:
     """The seal sector `sector` holding `value` (chip id XOR flash id, or 0)
     at OFFSETS, the rest of it - the factory's filler - kept."""

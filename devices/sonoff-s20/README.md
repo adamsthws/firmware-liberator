@@ -103,7 +103,8 @@ firmware model `ITA-GZ1-GL`, which the S20's firmware also names.
   back the backup the tool took first, the device's whole flash, boot.bin
   last ([`routes/esp8266/sonoff.py`](../../tools/autoflash/routes/esp8266/sonoff.py)).
   The tool refuses a backup sealed for another chip: a seal in the flash
-  binds Sonoff's firmware to its chip. With no backup on the computer -
+  binds Sonoff's firmware to its chip. One with no seal, as some devices have
+  none, goes back on the chip the device's MAC names. With no backup on the computer -
   another computer, or a fresh copy of the tool - it puts Sonoff's firmware
   back as eWeLink offers it to the device, with the identity the device
   keeps in Tasmota's Rule3 or at the end of ESPHome's preferences - the

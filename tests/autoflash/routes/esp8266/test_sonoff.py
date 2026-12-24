@@ -487,6 +487,51 @@ class RefusalTests(SonoffBackTestCase):
                 with self.assertRaisesRegex(errors.NothingWritten, "chip seal was not made for this device's chip"):
                     sonoff.checked_before_sending(self.ctx, lambda: None)
 
+    def with_seal_sector(self, sector: bytes, **kwargs) -> bytes:
+        """The backup with `sector` where its seal is, kept as rewrite does."""
+        flash = bytearray(self.backup)
+        flash[esp8266_seal.AT:esp8266_seal.AT + SECTOR] = sector
+        self.rewrite(bytes(flash), **kwargs)
+        return bytes(flash)
+
+    def test_a_backup_with_no_seal_at_all_goes_out_only_where_its_kept_chip_id_is_the_macs(self):
+        # Its whole seal sector erased, as on public flashes of the BASICR2's build.
+        flash = self.with_seal_sector(b"\xff" * SECTOR)
+        self.assertEqual(sonoff.checked_before_sending(self.ctx, lambda: None), flash)
+        self.with_seal_sector(b"\xff" * SECTOR, drop=("chip_id",))
+        with self.assertRaisesRegex(errors.NothingWritten, "holds no chip seal, and the device's chip is not known"):
+            sonoff.checked_before_sending(self.ctx, lambda: FLASH_ID)
+        self.with_seal_sector(b"\xff" * SECTOR, chip_id=f"0x{esp8266_seal.chip_id(MAC) ^ 1:06x}")
+        with self.assertRaisesRegex(errors.NothingWritten, "taken from another chip"):
+            sonoff.checked_before_sending(self.ctx, lambda: None)
+
+    def test_a_backup_with_no_seal_at_all_is_written_back_only_on_the_macs_chip(self):
+        flash = self.with_seal_sector(b"\xff" * SECTOR)
+        self.device.chip_line = f"chip id: 0x{esp8266_seal.chip_id(MAC) ^ 1:06x}\nflash id: 0x{FLASH_ID:06x}\n"
+        before = bytes(self.device.flash)
+        with self.assertRaisesRegex(errors.Abort, "holds no chip seal"):
+            sonoff.step_sonoff_back(self.ctx)
+        self.assertEqual(bytes(self.device.flash), before)
+        # The flash chip's id is not looked at: there is no seal it was made with.
+        self.device.chip_line = f"chip id: 0x{esp8266_seal.chip_id(MAC):06x}\nflash id: 0x1440c8\n"
+        self.backup = flash
+        self.assertEqual(sonoff.step_sonoff_back(self.ctx)["from"], "backup")
+        self.assertEqual(bytes(self.device.flash[esp8266_seal.AT:esp8266_seal.AT + SECTOR]), b"\xff" * SECTOR)
+        self.assertEqual(bytes(self.device.flash[:SECTOR]), flash[:SECTOR])
+
+    def test_a_seal_erased_in_part_is_no_erased_seal(self):
+        erased_word = esp8266_seal.with_word(seal(esp8266_seal.chip_id(MAC), FLASH_ID), 0xFFFFFFFF)
+        for sector in (erased_word, bytes(SECTOR), b"\xff" * (SECTOR - 1) + b"\0"):
+            self.with_seal_sector(sector)
+            with self.assertRaisesRegex(errors.NothingWritten, "chip seal was not made for this device's chip"):
+                sonoff.checked_before_sending(self.ctx, lambda: None)
+            with self.assertRaisesRegex(errors.Abort, "chip seal was not made for this device's chip"):
+                sonoff.step_sonoff_back(self.ctx)
+
+    def test_what_is_put_together_with_no_backup_must_be_sealed(self):
+        self.assertIsNotNone(sonoff.seal_refusal(self.with_seal_sector(b"\xff" * SECTOR),
+                                                 esp8266_seal.chip_id(MAC), FLASH_ID))
+
     def test_a_backup_kept_without_its_flash_id_is_held_to_the_one_the_firmware_says(self):
         self.rewrite(self.backup, drop=("flash_id",))
         self.assertEqual(sonoff.checked_before_sending(self.ctx, lambda: FLASH_ID), self.backup)

@@ -1861,6 +1861,17 @@ the emulated chip (its OTP MAC) and bekensim's flash (`0x1440EF`), as
 `flash.py`'s `chip_sealed`. `factory?` is only the last line printed before
 the check: it checks nothing itself.
 
+**A device may have no seal**, the whole sector erased, as four public flashes
+of `FWSW-0185` ([above](#sonoffs-earlier-record-esp8266)): its Sonoff firmware
+ran so, and its backup has nothing to hold to the chip. The way back
+(`backup_refusal` in `routes/esp8266/sonoff.py`) takes such a backup where the
+chip id is the one the device's MAC makes: the id kept with the backup before
+anything is sent, the one the installer says before anything is written. A
+sector erased in part is a seal that does not match, and is turned down. Seen in
+the emulator on 24 December 2026, on the BASICR2's test copy with the sector
+erased: converted to Tasmota from 3.8.2 and back, it came back online on Sonoff's
+firmware, its button switching its relay, the sector still erased.
+
 **A readout's copy is sealed for a chip of its own.** The scrub
 (`tools/espressif/esp8266_scrub.py`) makes the seal again for the made-up MAC
 with the device's own flash chip, and gives the SDK's parameters and the

@@ -37,6 +37,12 @@ class SealTests(unittest.TestCase):
             with self.subTest(word=word):
                 self.assertIsNone(esp8266_seal.flash_id(esp8266_seal.with_word(sector, word), 0, size))
 
+    def test_a_sector_is_erased_only_where_all_of_it_is(self):
+        self.assertTrue(esp8266_seal.erased(b"\xff" * 0x1000))
+        for sector in (sealed(0xABCDEF, FLASH_ID), esp8266_seal.with_word(sealed(0xABCDEF, FLASH_ID), 0xFFFFFFFF),
+                       bytes(0x1000), b"\xff" * 0xFFF + b"\xfe", b""):
+            self.assertFalse(esp8266_seal.erased(sector))
+
     def test_one_made_anew_binds_its_chip_and_flash_its_filler_erased(self):
         sector = esp8266_seal.sealed(0xABCDEF, FLASH_ID)
         self.assertTrue(esp8266_seal.binds(sector, 0xABCDEF, FLASH_ID))
