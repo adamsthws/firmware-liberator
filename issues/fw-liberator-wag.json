@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-24T19:48:41Z",
@@ -9,8 +9,8 @@
     "esphome"
   ],
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "ESPHome: an overload threshold is lost where the power is cut within a minute of setting it",
   "type": "bug",
-  "updated_at": "2026-12-24T19:48:41Z"
+  "updated_at": "2026-12-24T19:48:57Z"
 }
