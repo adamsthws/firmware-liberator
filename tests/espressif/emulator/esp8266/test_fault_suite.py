@@ -114,7 +114,8 @@ class BadImageJudgedTests(unittest.TestCase):
                b"W (14549) autoflash_bridge: The bytes arrived as " + b"c4" * 32 + b", not " + b"30" * 32
                + b". Nothing was written.\n\nI (16582) autoflash_bridge: writing 0x2000+0x1000\n")
 
-    def verdict(self, step, serial, runs_needed=1, events=()):
+    def verdict(self, step, serial, runs_needed=1, events=None):
+        events = [{"event": "began", "step": step}] if events is None else events
         class Device:
             pass
         Device.suite = suite
@@ -142,6 +143,14 @@ class BadImageJudgedTests(unittest.TestCase):
     def test_no_refusal_since_it_started_or_another_run_needed_is_not(self):
         self.assertEqual(self.verdict("W1", b"I (16582) autoflash_bridge: writing 0x2000+0x1000\n"), "FAIL")
         self.assertEqual(self.verdict("W1", self.REFUSED, runs_needed=2), "FAIL")
+
+    def test_a_block_refused_and_never_written_again_in_its_step_is_not(self):
+        """Sent again because the runner did the whole step again, not by the write that was refused."""
+        refused = self.REFUSED[:self.REFUSED.index(b"I (16582)")]
+        self.assertEqual(self.verdict("W1", refused), "FAIL")
+        begun = {"event": "began", "step": "W1"}
+        self.assertEqual(self.verdict("W1", self.REFUSED, events=[begun, {"event": "again", "step": "W1"}, begun]),
+                         "FAIL")
 
     def test_at_b2_it_is_judged_as_the_beken_suite_judges_it(self):
         self.assertEqual(self.verdict("B2", self.REFUSED), "FAIL")

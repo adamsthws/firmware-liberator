@@ -192,9 +192,11 @@ FAULT_POINTS = {("N1", "ownnet"): [{"serial": INSTALLER_STARTS}]}
 BAD_IMAGE_STEPS = {"B2", *helper.SPOILT_WRITES}
 # The installer refusing a write whose bytes are not its SHA-256
 # (firmware/helper/core/helper_core.c's write handler): nothing of it
-# written, and the run's Helper.write sends it again at once, in the same
-# step - no "again" event, which only a step sent back to tells.
-SPOILT_REFUSED = re.compile(rb"The bytes arrived as [0-9a-f]{64}, not [0-9a-f]{64}\. Nothing was written\.")
+# written, and the run's Helper.write sends it again at once, which it then
+# writes, in the same step - no "again" event, which only a step sent back
+# to tells.
+SPOILT_REFUSED = re.compile(rb"The bytes arrived as [0-9a-f]{64}, not [0-9a-f]{64}\. Nothing was written\."
+                            rb".*?autoflash_bridge: writing 0x", re.S)
 
 
 def sent_again(instance, sc: dict, runs: int) -> bool:
@@ -202,13 +204,16 @@ def sent_again(instance, sc: dict, runs: int) -> bool:
     bad_image_scenario): at B2 as the Beken suite judges it; at the
     installer's writes (helper.SPOILT_WRITES), the installer refused the
     spoilt block in its serial output since the device was started for the
-    scenario, and the run that spoilt it converted the device itself
-    (runs == 1), so it sent the block again (seen: one refusal each at W1,
+    scenario and wrote one after, and the run that spoilt it converted the
+    device itself (runs == 1), its step begun once: sent again by the write,
+    not by the step done again (seen: one refusal each at W1,
     I1 and R1, the same address written next, converted - judged FAIL by the
     Beken rule, which looks only for an "again" event)."""
     if sc["step"] not in helper.SPOILT_WRITES:
         return runner.sent_again(instance, sc, runs)
-    return runs == 1 and bool(SPOILT_REFUSED.search(serial_since(instance, instance.serial_from)))
+    begun = [item for item in instance.all_events() if item["event"] == "began" and item.get("step") == sc["step"]]
+    return runs == 1 and len(begun) == 1 and bool(
+        SPOILT_REFUSED.search(serial_since(instance, instance.serial_from)))
 
 
 # A double's second fault comes as its step's data moves again after the

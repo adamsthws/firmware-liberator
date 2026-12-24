@@ -2706,10 +2706,11 @@ with why (`DOUBLE_NOT_AT`: L1 by option A, after an outage, only reads where
 the installer runs and keeps the record). A bad
 image at W1, I1 or R1 is refused by the installer block by block and sent
 again by the run's own write, within the step (`sent_again`: the
-installer's refusal in its serial output, and the run that spoilt it
-converting), where B2's is sent again as the Beken suite's are. A readout of a fresh device, sent to
-the API beside the emulator, is the one readout scenario; the check reads
-out a device and starts its kept copy too. Not here, each with its reason
+installer's refusal in its serial output and a write after it, the step
+begun once, and the run that spoilt it converting), where B2's is sent again
+as the Beken suite's are. A readout of a fresh device, sent to the API beside
+the emulator, is the one readout scenario; the check reads out a device and
+starts its kept copy too. Not here, each with its reason
 beside `BAD_IMAGE_STEPS` in the module, and its cell in
 `tools/repo/fault_coverage.py`: a bad image at X3, L2 and W2
 (Tasmota on an ESP8266 checks nothing of an upload's bytes, so it takes one
