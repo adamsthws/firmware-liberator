@@ -104,18 +104,29 @@ CONFIRMS, READS = "confirms the switch", "has readings"
 # (relay.once_back, docs/cloud-stub.md). An S60 reading 0 V with the relay on
 # through the stub would reopen it.
 SONOFF_METER_LEFT_OUT = frozenset({kinds.SONOFF_DUALR3.key})
+# What the check of a device whose emulator is no meter to it (meter_emulated)
+# says of its meter, on every firmware, in place of a verdict.
+METER_NOT_EMULATED = "not asked: the emulator gives this device's firmware no meter to read"
+
+
+def meter_emulated(kind: kinds.Kind) -> bool:
+    """Whether `kind`'s emulator is a meter to its firmware. The ESP8266's is
+    not: bekensim's control port has no command that feeds a serial line, which
+    a CSE7766 sends on."""
+    return kind.family != "esp8266"
 
 
 def meter_demand(kind: kinds.Kind | None, firmware: str) -> str | None:
     """What a run's check of a device of `kind` on `firmware` must find of its
     meter (CONFIRMS or READS); None for a kind with no meter, or none known,
-    or one whose meter is left out on Sonoff's firmware
-    (SONOFF_METER_LEFT_OUT).
+    or one its emulator is no meter to (meter_emulated), or whose meter is left
+    out on Sonoff's firmware (SONOFF_METER_LEFT_OUT).
 
     A Dual R3 with a BL0930 reads nothing on a real device, but the emulator
     gives it the CSE7761 its template wires, so it is held to confirming the
     switch as any other."""
-    if kind is None or not kind.has_meter or (firmware == "sonoff" and kind.key in SONOFF_METER_LEFT_OUT):
+    if (kind is None or not kind.has_meter or not meter_emulated(kind)
+            or firmware == "sonoff" and kind.key in SONOFF_METER_LEFT_OUT):
         return None
     # The POWCT's clamp is on the cable it measures, not behind its relay.
     return READS if kind.key in espressif_board.CLAMPS else CONFIRMS

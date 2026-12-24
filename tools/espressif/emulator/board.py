@@ -204,8 +204,10 @@ class Wiring:
 
     @classmethod
     def of(cls, kind: kinds.Kind) -> Wiring | None:
-        """The meter of `kind`, from its Tasmota template; None for one with none."""
-        if not kind.has_meter or kind.chip not in TEMPLATE_GPIOS:
+        """The meter of `kind`, from its Tasmota template; None for one with
+        none, or on a chip this emulator does not run (SOCS): an ESP8266's
+        template has an order here for its buttons and relays alone."""
+        if not kind.has_meter or kind.chip not in SOCS:
             return None
         pins: dict[int, int] = {}
         for gpio, code in zip(TEMPLATE_GPIOS[kind.chip], kind.tasmota_gpio):

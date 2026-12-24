@@ -3433,6 +3433,8 @@ def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
                                      cloud="stub")
             if problems:
                 return 1
+            if suite.STATS_DEVICE.has_meter and not stays and not fault_verdicts.meter_emulated(suite.STATS_DEVICE):
+                print(f"NOTE  {route}, its meter: {fault_verdicts.METER_NOT_EMULATED}", flush=True)
             # Switched off and on: on what the run left it.
             instance.starts.starting()   # its own restart, as the scenarios' are
             instance.stop()

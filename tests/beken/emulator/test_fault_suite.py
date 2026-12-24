@@ -1737,9 +1737,19 @@ class CheckTests(unittest.TestCase):
         self.assertEqual({call.kwargs["device"] for call in recorded.call_args_list}, {"sonoff-s20"})
         self.assertIn("PASS  tasmota>sonoff, its button: each press switched its relay", out.getvalue())
 
-    def fan_way(self, fan=None):
-        """The ESP8266 check's two routes of a way on a kind with a fan, its
-        suite's fan_problem finding `fan` (nothing wrong by default)."""
+    def test_a_meter_its_emulator_cannot_be_is_said_not_asked_as_its_way_passes(self):
+        # Each conversion's way: neither failed for it nor passed as if read.
+        note = f"its meter: {fault_verdicts.METER_NOT_EMULATED}"
+        status, said, _, _ = self.fan_way(has_meter=True)
+        self.assertEqual(status, 0, said)
+        self.assertEqual([line for line in said.splitlines() if "meter" in line],
+                         [f"NOTE  sonoff>tasmota, {note}", f"NOTE  tasmota>sonoff, {note}"])
+        self.assertNotIn("meter", self.fan_way()[1])
+
+    def fan_way(self, fan=None, **own):
+        """The ESP8266 check's two routes of a way on a kind with a fan, but
+        for what `own` gives its kind, its suite's fan_problem finding `fan`
+        (nothing wrong by default)."""
         import dataclasses
         import io
         import types
@@ -1752,7 +1762,7 @@ class CheckTests(unittest.TestCase):
                 mock.patch.object(fault_suite.emulator_stats, "check_run"), redirect_stdout(io.StringIO()) as out:
             suite = types.SimpleNamespace(
                 Instance=mock.Mock(return_value=device), OUT=Path(tmp),
-                STATS_DEVICE=dataclasses.replace(kinds.SONOFF_4CHPROR3, fan_speeds=((), (2,), (2, 3), (2, 4))),
+                STATS_DEVICE=dataclasses.replace(kinds.SONOFF_4CHPROR3, fan_speeds=((), (2,), (2, 3), (2, 4)), **own),
                 meter_demand=mock.Mock(return_value=None), identity_problem=mock.Mock(return_value=None),
                 board_inputs=lambda kind: {"buttons": (0,), "switches": ()},
                 inputs_problem=mock.Mock(return_value=None), FAN_FIRMWARES=("tasmota", "esphome"),

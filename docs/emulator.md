@@ -1327,6 +1327,9 @@ kind.
 
 ### Known gaps (ESP8266)
 
+- **No power meter.** Nothing sends a firmware a meter's frames or pulses, so
+  it reads nothing or 0, and the check asks nothing of the meter and says so
+  ([more](testing.md#reading-its-results-espressif)).
 - **A Linux computer only,** as the Beken emulator's.
 - **Few devices on a flash of their own.** The S26R2's public dump, or the
   one `DONORS` in `tools/espressif/emulator/esp8266/flash.py` names: the

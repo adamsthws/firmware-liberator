@@ -185,8 +185,9 @@ def offer(state: Path, release: flash.Release) -> None:
 
 
 def meter_demand(state: dict, firmware: str) -> str | None:
-    """What the end-of-run checks must find of the meter: nothing, as no
-    ESP8266 device has one yet (fault_verdicts.run_meter_demand)."""
+    """What the end-of-run checks must find of the meter
+    (fault_verdicts.run_meter_demand): nothing of an ESP8266 device's, which
+    this emulator is no meter to (fault_verdicts.meter_emulated)."""
     return fault_verdicts.run_meter_demand(state, firmware, STATS_DEVICE)
 
 

@@ -1959,6 +1959,10 @@ readings. What each kind is held to is `fault_verdicts.meter_demand`, shared
 by every suite and the final-firmware check of both chip families, back on
 Sonoff's firmware too, where the meter is read through the stub's eWeLink:
 the kinds left out there, and why, are `fault_verdicts.SONOFF_METER_LEFT_OUT`.
+The ESP8266 emulator gives a firmware no meter to read
+(`fault_verdicts.meter_emulated`), so nothing is asked of such a device's on
+any firmware, and its check says so in a `NOTE` line: a pass there says
+nothing of how a firmware reads that meter.
 On a real device none of this is a failure: with nothing plugged in, a meter
 reads 0 W.
 

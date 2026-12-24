@@ -2,6 +2,7 @@
 end-of-run checks, and the readout a readout keeps."""
 
 import contextlib
+import dataclasses
 import hashlib
 import io
 import json
@@ -124,10 +125,17 @@ class EndChecksTests(unittest.TestCase):
         self.assertEqual(fault_verdicts.checks_problem(failed, "tasmota", fault_verdicts.CONFIRMS, miss=missed),
                          "Checks passed: Fail; Relay: Did not switch")
 
+    def test_a_meter_the_emulator_cannot_be_is_asked_nothing_of_on_any_firmware(self):
+        # An ESP8266's, whichever its kind: here the S20's, given one.
+        metered = dataclasses.replace(kinds.SONOFF_S20, has_meter=True)
+        for firmware in ("tasmota", "esphome", "sonoff"):
+            self.assertIsNone(fault_verdicts.meter_demand(metered, firmware))
+        self.assertEqual({kind.family for kind in kinds.EVERY if not fault_verdicts.meter_emulated(kind)}, {"esp8266"})
+
     def test_each_kind_with_a_meter_is_held_to_it(self):
-        for kind in kinds.ALL:
+        for kind in kinds.EVERY:
             demand = fault_verdicts.meter_demand(kind, "esphome")
-            if not kind.has_meter:
+            if not kind.has_meter or not fault_verdicts.meter_emulated(kind):
                 self.assertIsNone(demand, kind.key)
             elif kind is kinds.SONOFF_POWCT:   # its clamp is not behind its relay
                 self.assertEqual(demand, fault_verdicts.READS)
