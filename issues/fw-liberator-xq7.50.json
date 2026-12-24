@@ -41,11 +41,15 @@
     {
       "text": "Step E built, not landed: the installer reads its flash's layout and is told it under eboot, reads the earlier record's Wi-Fi, and goes on past a false key (before, it raised its own network on such a Wi-Fi name; now it joins as fast as ever). S20, Dual R2, S26R2 and the installer's own three checks pass. Next: its review, step D landed, then the other 22 kinds' checks and the fault suite's gate.",
       "timestamp": "2026-12-24T17:58:13Z"
+    },
+    {
+      "text": "Step E reviewed: no request was found that writes past its bound, over its own image or the live parameters, or while the layout is not told (4,000 made-up devices, 12 requests each). To be fixed before the proofs: an installer that restarts for a moment in the middle of the way back ends the run where it should repeat the step (the tool's side); a boot.bin naming another map locks the sector that holds it, so it cannot be put right (the installer, not reachable by today's tool); and tests for what passed as a mutation. A flash whose header names more than its chip has stays refused: none is known.",
+      "timestamp": "2026-12-24T18:18:00Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "One new ESP8266 installer: flashes laid out for more than 1 MB, and Sonoff's earlier settings",
   "type": "feature",
-  "updated_at": "2026-12-24T17:58:13Z"
+  "updated_at": "2026-12-24T18:18:00Z"
 }
