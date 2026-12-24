@@ -31,11 +31,15 @@
     {
       "text": "2026-12-24: built on branch esp8266-checked-upload, 6 commits, all but the suite's own. In the emulator, an image changed on its way (one packet of it, checksum good) and one spoilt by the tool are refused at L2 and W2, sent again, and the same run converts; spoilt every time or the computer out of reach, the run stops with Tasmota running and its OtaUrl as it was. Also with a web password and on Tasmota 9.5.0; 8.1.0 turns the installer down, as it does today's upload, and the run stops safely. Open: a run stopped at L2 or W2 and begun anew at once finds a Tasmota that answers nothing for 24 s; at L2 it then says, falsely, that the device runs Sonoff's firmware. That is the tool's to fix, not the scenario's to wait out. Next: that and the suite's scenarios, with a review of the six commits beside it.",
       "timestamp": "2026-12-24T19:52:41Z"
+    },
+    {
+      "text": "2026-12-24: paused at the maintainer's word. The suite builder and the reviewer of the six commits were stopped minutes after they started; nothing of theirs is kept. Branch esp8266-checked-upload stands at 6d84ec8b5, six commits, unreviewed, not to land before the suite's scenarios and the fast restart are done. The saved starts its scenarios need are kept in a tree on a test machine.",
+      "timestamp": "2026-12-24T19:54:02Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "An ESP8266 Tasmota upload at L2 and W2 is refused when spoilt on its way",
   "type": "bug",
-  "updated_at": "2026-12-24T19:52:41Z"
+  "updated_at": "2026-12-24T19:54:02Z"
 }
