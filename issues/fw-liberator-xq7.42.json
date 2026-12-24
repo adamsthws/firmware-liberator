@@ -9,9 +9,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "Built (c8682b0cb, 61cdaf0cb, 86c850831 on branch l1, in review). Its check passed whole on 3.4.3, two mutations failed as wanted. Found with it, for every ESP8266 device: some of Sonoff's builds leave the owner's timers in clear in the flash after a long time offline; a readout's copy now has that sector erased. ESPHome gives it colour and brightness, no effects or music mode.",
+      "timestamp": "2026-12-24T09:59:04Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "L1: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-24T08:29:29Z"
+  "updated_at": "2026-12-24T09:59:04Z"
 }
