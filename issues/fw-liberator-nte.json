@@ -177,11 +177,15 @@
     {
       "text": "FLAKE 2026-12-24 | tests: test_esp8266_emu_sh ComputerTests.test_its_readouts_go_to_the_api_beside_the_device | test VM | pow e02df0bc9 (fw-liberator-xq7.15) | temp dir ENOTEMPTY, fourth time (fw-liberator-l0g)",
       "timestamp": "2026-12-24T04:10:39Z"
+    },
+    {
+      "text": "FLAKE 2026-12-24 | website test: each report is held to the schema and its own work | commit hook | dualr3-motor (fw-liberator-1ba) | failed once; another report's proof of work taken for valid by chance, it is thought",
+      "timestamp": "2026-12-24T05:54:35Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-24T04:10:39Z"
+  "updated_at": "2026-12-24T05:54:35Z"
 }
