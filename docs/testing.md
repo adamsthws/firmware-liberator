@@ -534,19 +534,25 @@ ESP8266's on its runner, follow their points from outside, but for a write
 cut's, which arms bekensim's cut there, on the device's control port, the
 moment its mark comes (`cut-at`), and the end-of-run check's.
 
-A fault brought from outside takes hold a moment after its point, and a short
-step may be over by then. The Beken and ESP8266 suites take the time it took
-hold (`bring`, `fault_points.Landing`), kept in its row's notes (`took_hold`,
-the epoch of each of its faults), and one after its step's end is MISTIMED, run
-again: by the results kept, some three in ten power cuts at 90% of a Beken update
-(`esphome>openbeken:E1@90`, `outdated>esphome:U1@90`), which is done half a
-second after that point. The Espressif suite does not check this yet. There a
-power cut, a kill, the end-of-run check's outage and a changed packet are
-shown to have landed in their step; an outage, the computer off or asleep, a
-weak network, a signal and a second run are not, so a pass of one at a short
-step may be of the step after it. In its results kept, of 202 runs with such a
-fault at D4 or D5, it began only once the step was done in at least 59, 53 of
-them passes.
+A fault takes hold a moment after its point, and a short step may be over by
+then. Every suite takes the time it took hold (`fault_points.Landing`), kept in
+its row's notes (`took_hold`, the epoch of each of its faults), and one after
+its step's end, or its run's, is MISTIMED, run again. The Beken and ESP8266
+suites do so in `bring`: by the results kept, some three in ten power cuts at
+90% of a Beken update (`esphome>openbeken:E1@90`, `outdated>esphome:U1@90`),
+which is done half a second after that point. The Espressif suite does in
+`hold` and `note_landed`, by the events of the run the fault came in: a power
+cut or a crash at one of the helper's writes is held to that write, by the
+next one's event; a second run is held by when it was refused, and one never
+refused is the tool's failure, whatever the step. A fault that never says it
+took hold is NOT-FIRED. The few not held so are named, each with what shows it
+instead, in its `NOT_HELD`: a changed packet by when it was found changed; the
+device's new address, which comes after its step by design; and what is the
+run's own option, or the device's state before the run. The kill that sets a
+scenario up (`installer>sonoff`, and Tasmota put back) is held to its own step
+too, its time the first in `took_hold`: one that came late left the device
+elsewhere than where the scenario starts, so it is MISTIMED though the fault
+under test landed.
 
 What stays timed is what a fault itself lasts - an outage of 30 s, the
 computer asleep for 10 minutes, a weak network for a minute - from its point,
@@ -1982,7 +1988,7 @@ above):
 | Verdict | Means |
 |---|---|
 | NOT-REACHED | the point the fault was to land at never came in its step (the step ended first), so the fault was not brought: a finding, the notes saying what it waited for |
-| MISTIMED | the fault landed elsewhere than its point, as the device's output shows: a cut in one of the helper's writes that came before or after it, or inside the bootloader's for one meant before it, say; or a packet found changed only once its step was done. No other fault is held to its step on this suite yet ([where a fault lands](#where-a-fault-lands)) |
+| MISTIMED | the fault landed elsewhere than its point, as the device's output shows: a cut in one of the helper's writes that came before or after it, or inside the bootloader's for one meant before it, say; or it took hold only once its step was done ([where a fault lands](#where-a-fault-lands)), a changed packet by when it was found |
 | NOT-FIRED | the fault never happened, or came too late for what it was for (a packet to change, the step's data gone by), so converting proves nothing: given only where nothing failed |
 | NO-INTERNET | it never happened because this computer could not reach eWeLink (its name not found, its network down): a batch runs it again, not blaming the cloud |
 | NO-TRAFFIC | a packet was to be changed, in a step that moves no data, and it sent none that could be: a batch does not run it again |

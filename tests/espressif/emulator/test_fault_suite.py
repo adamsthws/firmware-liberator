@@ -1595,6 +1595,140 @@ class DoubleTests(unittest.TestCase):
         self.assertEqual(faults, [("deviceoff", 1), ("deviceoff", 1)])
 
 
+class Clock:
+    """Time as it passes only where it is waited for."""
+
+    def __init__(self, now=2000.0):
+        self.now = now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+    def stop(self, ended=False):
+        """A run's `stop`, waiting by this clock."""
+        return mock.Mock(is_set=lambda: ended, wait=self.sleep)
+
+
+class HeldToItsStepTests(unittest.TestCase):
+    """Every fault is held to its step by when it took hold (hold,
+    note_landed): one that did only once its step was over is MISTIMED, never
+    a pass of the step it names."""
+
+    # What a computer in which every command does as asked says.
+    SAYS = {"pgrep": "42\n", "sh": "2000.0\n"}
+
+    def told(self, step, at, ends):
+        """A run's events, its point (fs.point) come and its step over at `ends`."""
+        def first(mark):
+            return first(mark["any"][0]) if "any" in mark else {k: v for k, v in mark.items() if k != "after"}
+        marks, _ = fs.point(step, at)
+        end = first(fs.end_mark(step))
+        return [*({"at": 1990.0, **first(mark)} for mark in marks if "event" in mark or "any" in mark),
+                {"at": 1995.0, "event": "moved", "what": "x", "percent": 40},
+                {"at": ends, **(end if step != fs.END_CHECK_STEP else {"event": "ended"})}]
+
+    def brought(self, sc, events, since=1000.0, ended=False):
+        """`sc`'s fault brought at its point, every command doing as asked,
+        and held to its step by `events`: its notes."""
+        clock = Clock()
+        scenario = fs.Scenario(24, sc, "/dev/null")
+        scenario.target, scenario.started = "tasmota", 0
+        first = ("deviceoff", 1) if (sc["fault"], sc["arg"]) == ("nohook", "cut") else (sc["fault"], sc["arg"])
+
+        def watch(marks, unless, stop, since, action=None, patterns=(), **_):
+            return {"state": "reached", "found": ["here"], "acted_at": clock.now if action else None}
+        refused = mock.Mock(returncode=0, stdout="another run is converting this device", stderr="")
+        with mock.patch.object(scenario, "watch", side_effect=watch), \
+                mock.patch.object(scenario, "when_marked", return_value=True), \
+                mock.patch.object(scenario, "address", return_value="192.0.2.50"), \
+                mock.patch.object(scenario, "current_run", return_value=f"You pressed Ctrl-C {fs.fault_verdicts.NO_ROOM}"), \
+                mock.patch.object(scenario, "offline"), mock.patch.object(fs, "sh", return_value=refused), \
+                mock.patch.object(scenario, "scenario_events", side_effect=lambda: [
+                    *events, {"at": clock.now, "event": "switch", "now": True}]), \
+                mock.patch.object(scenario, "ex", side_effect=lambda *args, **_: mock.Mock(
+                    returncode=0, stdout=self.SAYS.get(args[0], ""), stderr="")), \
+                mock.patch.object(fs.time, "time", side_effect=lambda: clock.now), \
+                mock.patch.object(fs.time, "monotonic", side_effect=lambda: clock.now), \
+                mock.patch.object(fs.time, "sleep", side_effect=clock.sleep):
+            scenario.inject(since, None, clock.stop(ended), *first)
+            scenario.note_landed()
+        return scenario.notes
+
+    def test_every_fault_listed_is_held_to_its_step_or_named_as_not_and_why(self):
+        # A fault added with neither fails here, named.
+        kinds_listed = {(sc["fault"], sc["arg"]): sc for sc in fs.scenarios()}
+        self.assertLessEqual(set(fs.NOT_HELD) - {fault for fault, _ in kinds_listed}, {"none"})
+        for (fault, arg), sc in kinds_listed.items():
+            if fault in fs.NOT_HELD and (fault, arg) != ("nohook", "cut"):
+                continue
+            step, at = sc["step"], sc["at"]
+            for ends, late in ((9000.0, False), (1999.0, True)):
+                notes = self.brought(sc, self.told(step, at, ends))
+                with self.subTest(fault=fault, arg=arg, step=step, at=at, late=late):
+                    self.assertNotIn("not_applied", notes)
+                    self.assertGreaterEqual(notes["took_hold"][0], 2000.0)
+                    self.assertEqual("mistimed" in notes, late)
+
+    def test_each_of_two_faults_is_held(self):
+        double = {"id": "x", "route": "sonoff>tasmota", "step": "S1", "fault": "double", "arg": "deviceoff-1", "at": 40}
+        blips = dict(double, fault="blips", arg=3, at=10)
+        for sc in (double, blips):
+            # The step over between the two: the second tried the next.
+            notes = self.brought(sc, self.told("S1", sc["at"], 2000.5))
+            with self.subTest(sc["fault"]):
+                self.assertEqual(len(notes["took_hold"]), 2)
+                self.assertIn("mistimed", notes)
+
+    def test_a_step_done_in_an_earlier_run_is_not_this_ones_end(self):
+        # A device saved on Tasmota keeps the run that made it, its D5 done:
+        # every fault of a move's D5 would be late.
+        sc = {"id": "x", "route": "tasmota>esphome", "step": "D5", "fault": "outage", "arg": 5, "at": "start"}
+        earlier = [{"at": 500.0, "event": "began", "step": "D5"}, {"at": 505.0, "event": "done", "step": "D5"}]
+        self.assertNotIn("mistimed", self.brought(sc, earlier + self.told("D5", "start", 9000.0)))
+        # Nor one told before the point, in the run itself.
+        gone_back = [{"at": 1500.0, "event": "done", "step": "D5"}]
+        self.assertNotIn("mistimed", self.brought(sc, gone_back + self.told("D5", "start", 9000.0)))
+
+    def test_a_fault_that_never_says_it_took_hold_was_not_applied(self):
+        sc = fs.Scenario(24, {"id": "x", "route": "sonoff>tasmota", "step": "S1", "fault": "outage", "arg": 5,
+                              "at": 40}, "/dev/null")
+        sc.hold("outage", "S1", 40, 0.0)
+        with mock.patch.object(sc, "scenario_events", return_value=[]):
+            sc.note_landed()
+        self.assertTrue(never_happened(sc.sc, sc.notes))
+        self.assertNotIn("took_hold", sc.notes)
+
+    def test_a_fault_in_a_write_of_the_helpers_is_held_to_that_write(self):
+        writing, following = {"event": "phase", "phase": "tasmota-safeboot"}, {"event": "phase", "phase": "tasmota-settings"}
+        events = [{"at": 1.0, "event": "began", "step": "S1"}, {"at": 2.0, "event": "phase", "phase": "tasmota-identity"},
+                  {"at": 3.0, **writing}, {"at": 4.0, **following}, {"at": 5.0, "event": "phase", "phase": "tasmota-table"},
+                  {"at": 6.0, "event": "done", "step": "S1"}]
+        for at, took, late in (("before", 3.5, False), ("before", 4.5, True), ("during", 3.5, False),
+                               ("during", 4.5, True), ("after", 4.5, False), ("after", 6.5, True)):
+            with self.subTest(at=at, took=took):
+                self.assertEqual(fs.fault_points.over_by(*fs.held_to(events, "S1sb", at), took), late)
+        # After the last write its point is the step's end itself: held to its run.
+        for ended, late in ((9.0, False), (6.4, True)):
+            told = [*events[:3], *events[5:], {"at": ended, "event": "ended"}]
+            self.assertEqual(fs.fault_points.over_by(*fs.held_to(told, "S1sb", "after"), 6.5), late)
+
+    def test_a_second_run_never_refused_is_the_tools_failure_not_a_fault_too_late(self):
+        sc = fs.Scenario(24, {"id": "x", "route": "sonoff>tasmota", "step": "S1", "fault": "second", "arg": "run",
+                              "at": 40}, "/dev/null")
+        sc.target, clock = "tasmota", Clock()
+        for said, took in (("another run is converting this device", 2150.0), ("Converted", 2000.0)):
+            clock.now, held = 2000.0, fs.fault_points.Landing()
+
+            def sh(*args, said=said, **_):
+                clock.sleep(150)
+                return mock.Mock(returncode=0, stdout=said, stderr="")
+            with mock.patch.object(fs, "sh", side_effect=sh), \
+                    mock.patch.object(fs.time, "time", side_effect=lambda: clock.now):
+                sc.fault("second", "run", 0, None, held=held)
+            with self.subTest(said=said):
+                self.assertEqual(held.at, took)
+
+
 class ScenarioTests(unittest.TestCase):
     def test_every_scenario_has_its_own_id(self):
         ids = [sc["id"] for sc in fs.scenarios()]
@@ -2572,8 +2706,14 @@ class ScenarioTests(unittest.TestCase):
             rule = {"kind": "ufw", "device_ip": "192.0.2.50", "ports": [8088, 8089], "detail": {"name": "autoflash"}}
             (run / "autoflash-state.json").write_text(json.dumps({"inputs": {"firewall_rules": [rule]}}),
                                                       encoding="utf-8")
+            (run / "run.log").write_text("", encoding="utf-8")
+            (run / output.EVENTS).write_text(json.dumps({"at": 9.0, "event": "done", "step": "D5"}) + "\n",
+                                             encoding="utf-8")
+            sc.hold("crash", "D5", 40, 0.0).took(9.5)
             with mock.patch.object(sc, "ex") as ran:
                 sc.elsewhere()
+            # The crash held to its step by the records that then go.
+            self.assertIn("mistimed", sc.notes)
             # The first computer's rule closed, as its own next run would.
             self.assertEqual(ran.call_args.args[:3], ("ufw", "delete", "allow"))
             self.assertEqual(sorted(sc.notes["elsewhere"]), ["12-34-56-ab-cd-ef/device.json", "12-34-56-ab-cd-ef/runs",
@@ -3410,7 +3550,7 @@ class ScenarioTests(unittest.TestCase):
             if args[0] == "cat":
                 return mock.Mock(returncode=0, stdout="device-network\n")
             return mock.Mock(returncode=1 if args[-2:] == ("join", "device-network") else 0, stdout="")
-        now = iter([0, 0, 5])
+        now = iter([0, 0, 0, 5])
         with mock.patch.object(sc, "ex", side_effect=ex), mock.patch.object(fs.time, "sleep"), \
                 mock.patch.object(fs.time, "time", side_effect=lambda: next(now, 9)):
             sc.fault("fallback", 1, 0, None)
@@ -3784,7 +3924,7 @@ class EndChecksTests(unittest.TestCase):
                 meter="On: 230 V, 100 W; off: 0 V, 0 W", serial="", then=None, backup=False, logged="", putback=None,
                 events=(), notes=None, now=(None, None), final=None, memory_events="oom_kill 0\n", earlier=(),
                 starts=None, cut_off=False, at=40, special=None, ran=False, bricked=None, asked=False,
-                left=()):
+                left=(), landings=()):
         # The S60's emulated meter confirms the switch on every firmware,
         # Sonoff's through eWeLink included (fault_verdicts.meter_demand).
         relay = relay or "Switches (meter confirms)"
@@ -3813,6 +3953,7 @@ class EndChecksTests(unittest.TestCase):
                 (run.parents[2] / "sonoff-backup").mkdir()
             sc.memory = mock.Mock(note=mock.Mock(return_value={}))
             sc.notes.update(notes or {})
+            sc.landings = list(landings)
             sc.starts = starts or containers("a")
             if cut_off:
                 sc.crew.terminated.set()
@@ -3898,6 +4039,39 @@ class EndChecksTests(unittest.TestCase):
                 mock.patch.object(fs.Scenario, "unexpected", return_value=True):
             row = self.verdict("True", result="Stopped", step="D5w", at="inside", bricked=True)
             self.assertEqual(row["verdict"], "FAIL-UNEXPECTED")
+
+    def test_a_fault_that_took_hold_once_its_step_was_over_is_no_pass(self):
+        # Seen at D5, over 0.05 s after its point: 162 passes of a fault that came in the next step, or may have.
+        events = [{"at": 100.0, "event": "began", "step": "R1"}, {"at": 110.0, "event": "done", "step": "R1"}]
+        for took, converted, said in ((109.0, "Converted", "PASS"), (111.0, "Converted", "MISTIMED"),
+                                      (111.0, "Stopped", "FAIL")):
+            held = fs.fault_points.Landing()
+            held.took(took)
+            row = self.verdict("True", fault="outage", arg=30, result=converted, events=events, bricked=False,
+                               landings=[(held, "outage", "R1", 40, 50.0)])
+            with self.subTest(took=took, result=converted):
+                self.assertEqual((row["verdict"], row["notes"]["took_hold"]), (said, [took]))
+        # One that must stop, asking, has no pass of a crash that came late either.
+        for took, said in ((109.0, "PASS"), (111.0, "MISTIMED")):
+            held = fs.fault_points.Landing()
+            held.took(took)
+            row = self.verdict("True", fault="crash", then=fs.ELSEWHERE, result="Stopped", asked=True, bricked=False,
+                               events=events, landings=[(held, "crash", "R1", 40, 50.0)])
+            with self.subTest(took=took, asked=True):
+                self.assertEqual(row["verdict"], said)
+
+    def test_the_kill_that_sets_a_scenario_up_is_held_to_its_step_too(self):
+        # Late, it left the device past where the scenario starts, whatever its own fault did then.
+        events = [{"at": 80.0, "event": "began", "step": "S1"}, {"at": 90.0, "event": "done", "step": "S1"},
+                  {"at": 100.0, "event": "began", "step": "R1"}, {"at": 110.0, "event": "done", "step": "R1"}]
+        for set_up, said in ((89.0, "PASS"), (91.0, "MISTIMED")):
+            landings = [(fs.fault_points.Landing(), "crash", "S1", 40, 50.0),
+                        (fs.fault_points.Landing(), "outage", "R1", 40, 95.0)]
+            for (held, *_), at in zip(landings, (set_up, 105.0)):
+                held.took(at)
+            row = self.verdict("True", fault="outage", arg=30, events=events, landings=landings)
+            with self.subTest(set_up=set_up):
+                self.assertEqual((row["verdict"], row["notes"]["took_hold"]), (said, [set_up, 105.0]))
 
     def test_a_cut_that_bricked_the_device_is_expected_only_where_it_was_meant_to_land(self):
         for at, said in (("inside", "EXPECTED-BRICK"), ("before", "BRICK")):
@@ -4690,9 +4864,10 @@ class ReadoutScenarioTests(unittest.TestCase):
         self.assertEqual(finish.call_args.args[1], "NOT-FIRED")
 
     def verdict(self, route="sonoff>readout", kept=(), firmware="sonoff", left=(), fault="crash", arg=1,
-                bricked=False, special=None, **notes):
+                bricked=False, special=None, landings=(), **notes):
         sc = self.scenario(route=route, fault=fault, arg=arg)
         sc.target = "sonoff" if route == "sonoff>readout" else "tasmota"
+        sc.landings = list(landings)
         sc.memory = mock.Mock(note=mock.Mock(return_value={}))
         sc.notes.update(notes)
         with mock.patch.object(sc, "leftovers", return_value=list(left)), \
@@ -4715,6 +4890,11 @@ class ReadoutScenarioTests(unittest.TestCase):
         self.assertEqual(self.verdict(firmware="installer", **double), "FAIL-NOT-SONOFF")
         self.assertEqual(self.verdict(firmware="installer", bricked=True, **double), "BRICK")
         self.assertEqual(self.verdict(left=["firewall rule"], **double), "LEFTOVER")
+
+    def test_a_fault_in_a_readout_is_held_to_its_step(self):
+        for landings, said in (((), "PASS"),
+                               ([(fs.fault_points.Landing(), "crash", "read", 40, 0.0)], "NOT-FIRED")):
+            self.assertEqual(self.verdict(landings=landings), said)
 
     def test_a_fault_never_brought_hides_no_readout_that_failed(self):
         for given, said in (({}, "NOT-REACHED"), ({"kept": None}, "FAIL-READOUT"),
@@ -4982,9 +5162,9 @@ class ReadoutAllScenarioTests(unittest.TestCase):
         self.assertIn("process.env.AUTOFLASH_LOCAL_READOUT_LIMIT",
                       (fs.REPO / "website/api/local.mjs").read_text(encoding="utf-8"))
 
-    def finish(self, judged, account="mixed", firmware="sonoff", code=0, bricked=False):
+    def finish(self, judged, account="mixed", firmware="sonoff", code=0, bricked=False, landings=()):
         sc = self.scenario(account=account)
-        sc.target = "sonoff"
+        sc.target, sc.landings = "sonoff", list(landings)
         sc.memory = mock.Mock(note=mock.Mock(return_value={}))
         with mock.patch.object(sc, "leftovers", return_value=[]), \
                 mock.patch.object(sc, "names_seen", return_value=([], [])), \
@@ -5004,6 +5184,8 @@ class ReadoutAllScenarioTests(unittest.TestCase):
         self.assertEqual(self.finish([clean], firmware="installer"), "FAIL-NOT-SONOFF")
         # A device that cannot start, whatever its runs came to.
         self.assertEqual(self.finish([clean], code=1, firmware="", bricked=True), "BRICK")
+        self.assertEqual(self.finish([clean], landings=[(fs.fault_points.Landing(), "crash", "read", 40, 0.0)]),
+                         "NOT-FIRED")   # held to its step, as every fault is
         # The many account is for the API's limit: never reached, it proves nothing.
         self.assertEqual(self.finish([clean], account="many"), "NOT-FIRED")
         self.assertEqual(self.finish([clean, {"problems": [], "429": 1}], account="many"), "PASS")

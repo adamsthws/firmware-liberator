@@ -313,6 +313,20 @@ class InEmulatorTests(unittest.TestCase):
                 slowed.end()
             self.assertTrue(settled(False), state())
 
+    def test_when_its_action_took_hold_is_said_and_never_before_it_has(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run, did = Run(tmp), Path(tmp, "did")
+            spec = {"marks": [], "captures": str(run.captures), "stop": str(Path(tmp, "stop"))}
+            slow = ["sh", "-c", f"sleep 0.2; date +%s.%N > {did}"]
+            before = time.time()
+            acted_at = fault_points.in_emulator({**spec, "action": "router-off", "router": slow})["acted_at"]
+            self.assertGreater(float(did.read_text(encoding="utf-8")), before)
+            self.assertGreaterEqual(acted_at, float(did.read_text(encoding="utf-8")))
+            self.assertIsNotNone(fault_points.in_emulator({**spec, "action": "kill"})["acted_at"])
+            # One that did not take hold, or a watch with none, says no time.
+            self.assertIsNone(fault_points.in_emulator({**spec, "action": "router-off", "router": ["false"]})["acted_at"])
+            self.assertIsNone(fault_points.in_emulator(dict(spec))["acted_at"])
+
     def test_it_stops_when_told(self):
         with tempfile.TemporaryDirectory() as tmp:
             run = Run(tmp)

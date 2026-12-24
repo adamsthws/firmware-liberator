@@ -515,8 +515,9 @@ def in_emulator(spec: dict) -> dict:
     then the action, at once: "power-off", "kill", "cut-at" (cut_at, its
     answer said as "armed"), "switch-off", a bekensim device's boot ended as
     its power goes, for the suite to keep off, or "router-off" (router_off, by
-    `spec["router"]`), their answers said so too. No marks is a point
-    reached at once."""
+    `spec["router"]`), their answers said so too. When the action took hold is
+    said as "acted_at", an epoch by the emulator's clock, the one the run's
+    events are told by; none where it did not. No marks is a point reached at once."""
     watch = Watch(spec["marks"], spec["captures"], spec.get("serial"), spec.get("since", 0.0),
                   spec.get("unless"), spec.get("within_run", True), spec.get("serial_from"))
     deadline = time.monotonic() + spec.get("limit", 7200)
@@ -535,7 +536,7 @@ def in_emulator(spec: dict) -> dict:
                     slow.step()   # the device let run a moment, then held while it is looked at
                 else:
                     time.sleep(POLL)
-        serial_at = flash_cut = armed = None
+        serial_at = flash_cut = armed = acted_at = None
         if state == "reached" and spec.get("action") == "power-off":
             power_off()   # SIGKILL takes a QEMU held too
         elif state == "reached" and spec.get("action") == "cut-at":
@@ -550,6 +551,8 @@ def in_emulator(spec: dict) -> dict:
     if state == "reached":
         if spec.get("action") == "kill":
             kill(spec.get("patterns", []))
+        if spec.get("action") and armed in (None, "ok"):
+            acted_at = time.time()
         lag = watch.lag()
         serial = spec.get("serial")
         serial_at = os.path.getsize(serial) if serial and os.path.exists(serial) else None
@@ -557,7 +560,7 @@ def in_emulator(spec: dict) -> dict:
             flash_cut = flash_region(spec["flash"], settled=True)
     return {"state": state, "found": watch.found, "serial_at_first": watch.serial_at_first,
             "serial_at": serial_at, "lag": lag, "flash_first": flash_first, "flash_cut": flash_cut, "armed": armed,
-            "armed_cut": spec.get("armed_cut")}
+            "armed_cut": spec.get("armed_cut"), "acted_at": acted_at}
 
 
 class Slowed:

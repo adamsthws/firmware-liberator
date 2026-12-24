@@ -54,12 +54,10 @@ a step that moves none (NAMED_POINTS, point; tools/repo/fault_points.py) - the
 fault; then the tool run again, as a person would - switching the device off
 and on, or joining its own network, where the run says to - until the device
 is converted, or four runs fail. A point that never came in its step is
-NOT-REACHED, and a cut in one of the helper's writes that landed elsewhere
-than its point, by the device's serial output, MISTIMED; so is a changed packet
-found only once its step was over. Any other fault brought from outside the
-emulator (an outage, the computer off, a signal) is not yet held to its step,
-as the Beken suite's `bring` holds it: at a step as short as D5 a pass may be of
-one that came in the next (docs/testing.md). Every scenario also checks that
+NOT-REACHED, and one that took hold only once its step was over MISTIMED
+(note_landed; NOT_HELD says which are not held so, and why), as is a cut in one
+of the helper's writes that landed elsewhere than its point, by the device's
+serial output, or a changed packet found only then. Every scenario also checks that
 the run left no firewall rule and no helper behind, and that the converting
 run's report says its end-of-run checks passed (FAIL-CHECKS if not:
 tools/repo/fault_verdicts.py), and that each run of this checkout's tool left
@@ -967,6 +965,18 @@ READDRESS_NOT_AT = {"U5": "U6 after it only asks Tasmota its version",
 # the step is done (its "done", or ENDS_AT), or the point never came in it
 # (NOT-REACHED). Steps, and parts of steps, that move no data are found by
 # what marks them instead (NAMED_POINTS), each after the step's start.
+# What took hold only once its step was over tried the next: every fault is
+# held to its step by when it took hold (Scenario.hold, note_landed), but these,
+# and why.
+NOT_HELD = {
+    "corrupt": "held by when its packet was found changed (fault_verdicts.note_corrupted)",
+    "readdress": "after its step by design: the device takes its new address as it next asks",
+    "nohook": "the run's own condition from its start, shown by what F4's reset said (NOHOOK_RESET)",
+    **dict.fromkeys(("badimage", "recordfail"), "the run's own option, shown by its log"),
+    **dict.fromkeys(("legacy", "lostapp", "notemplate", "bootloop", "safemode", "ownbuild"),
+                    "how the device is before the run, made so by the suite"),
+    "none": "no fault",
+}
 # The device's template taken, as Tasmota's serial output says it.
 TASMOTA_TEMPLATE_TAKEN = r'RESULT = \{"Module":\{"0":'
 NAMED_POINTS = {
@@ -1044,6 +1054,21 @@ def point(step, at):
     if step in MOVES_OR_NOT:
         return [start, {"any": [{"moved": at}, MOVES_OR_NOT[step]]}], [end]
     return [start, {"moved": at}], [end]
+
+
+def held_to(events, step, at):
+    """What a fault at `at` of `step` is held to: its run's `events` from its
+    point's own on (point), and the mark that ends it - the step's end, or for
+    one before or in a write of the helper's the next write's event too. One
+    after a write, whose point may be the step's end itself, comes before the
+    next end told, or its run's."""
+    for mark in point(step, at)[0]:
+        if ("event" in mark or "any" in mark) and (told := fault_points.told(events, mark)) is not None:
+            events = events[told + 1:]
+    end = end_mark(step)
+    if step in HELPER_WRITE_STEPS and at in HELPER_POINTS:
+        end = {"any": [{"event": "phase"}, end]}
+    return events, end
 
 
 def fault_wait(arg):
@@ -2304,6 +2329,7 @@ class Scenario:
         self.created = time.time()   # its emulator's start and any turn at eWeLink counted too
         self.state = EMU / f"state-{n}"
         self.fired = None
+        self.landings = []   # each fault brought and not yet held to its step (hold, note_landed)
         self.ctrl_c_before = 0
         # Runs that only set the scenario up, before the one its fault is in
         # (go_back_to_sonoff's conversion cut at BACK_FROM): not counted as
@@ -2548,13 +2574,44 @@ class Scenario:
         if double and not first and not self.second_now(stop, action):
             return False   # the run after's, at the scenario's point
         self.say(f"FAULT {fault} {arg} at {step}@{at}: {' then '.join(found['found'])}")
-        self.fault(fault, arg, since, headers, acted=action is not None, stop=stop)
-        self.say("FAULT done")
+        self.bring(fault, arg, since, headers, stop, step, at, action, found)
         if double and first:
-            self.second_cut(headers, stop, fault, arg, step, at)
+            self.second_cut(headers, stop, fault, arg, step, at, since)
         return True
 
-    def second_cut(self, headers, stop, fault, arg, step, at):
+    def bring(self, fault, arg, since, headers, stop, step, at, action, found):
+        """The fault, its point just `found` (watch) in the run since `since`,
+        `action` its first moment there already: held to its step by when that
+        took hold, else by when it does (fault)."""
+        held = self.hold(fault, step, at, since)
+        if found.get("acted_at"):
+            held.took(found["acted_at"])
+        self.fault(fault, arg, since, headers, acted=action is not None, stop=stop, held=held)
+        self.say("FAULT done" + (f": took hold at {time.strftime('%T', time.localtime(held.at))}"
+                                 f".{int(held.at % 1 * 1000):03d}" if held.at is not None else ""))
+
+    def hold(self, fault, step, at, since):
+        """A fault at `at` of `step`, in the run since `since`, to be held to
+        that step (note_landed): called as it takes hold. Not one of NOT_HELD."""
+        held = fault_points.Landing()
+        if fault not in NOT_HELD:
+            self.landings.append((held, fault, step, at, since))
+        return held
+
+    def note_landed(self):
+        """Each fault brought held to its step (held_to, fault_points.Landing),
+        by the events of the run it came in and those after: never by an
+        earlier run's, the saved device's own among them, which has done its
+        steps. One that never said it took hold was not applied. Before any
+        verdict, and before those runs' records go (elsewhere)."""
+        events = self.scenario_events()
+        while self.landings:
+            held, fault, step, at, since = self.landings.pop(0)
+            if held.at is None:
+                self.not_applied(f"{fault} at {step}: nothing says it took hold")
+            held.note(self.notes, *held_to([item for item in events if item.get("at", 0) >= since], step, at), fault)
+
+    def second_cut(self, headers, stop, fault, arg, step, at, since):
         """A double's second fault, in the run under way, as the Beken suite's:
         once the transfer the first landed in moves again, told after the
         first was over (fault_points.moving_again) - the device back and
@@ -2585,8 +2642,7 @@ class Scenario:
         if not self.second_now(stop, action):
             return False
         self.say(f"FAULT {fault} {arg} again at {step}: {' then '.join(found['found'])}")
-        self.fault(fault, arg, back, headers, acted=action is not None, stop=stop)
-        self.say("FAULT done")
+        self.bring(fault, arg, since, headers, stop, step, at, action, found)
         return True
 
     def second_now(self, stop, action):
@@ -2668,13 +2724,18 @@ class Scenario:
         if must and not any(hit):
             self.not_applied(f"{sig} to a run not running")
 
-    def fault(self, fault, arg, since, headers, acted=False, stop=None):
+    def fault(self, fault, arg, since, headers, acted=False, stop=None, held=None):
         """The fault, now; `acted`, its first moment come already at its point
         (watch): the device's power cut, or the tool killed. `stop`: set once
-        the run it came in has ended."""
+        the run it came in has ended. `held`: called as the fault takes hold
+        (hold), once what makes it is done."""
         p = DEVICE_CMD
+        held = held or fault_points.Landing()
         if fault == "outage":
-            self.router("off"); time.sleep(arg); self.router("on")
+            self.router("off")
+            held()
+            time.sleep(arg)
+            self.router("on")
         elif fault == "readdress":
             # The router forgets the device's address and gives it another when
             # it next asks (wifi-root readdress): .55, or .50 from there.
@@ -2694,13 +2755,21 @@ class Scenario:
         elif fault == "legacy" and not acted:
             self.signal("KILL", *HELPERS, *LEGACY_TOOLS, TOOL)
         elif fault == "cancel":
-            self.signal("INT"); time.sleep(1); self.signal("INT", must=False)
+            self.signal("INT")
+            held()
+            time.sleep(1)
+            self.signal("INT", must=False)
         elif fault == "ctrlc" and arg == "once":
             self.signal("INT")
+            held()
         elif fault == "ctrlc" and arg == "apart":
-            self.signal("INT"); time.sleep(11); self.signal("INT", must=False)
+            self.signal("INT")
+            held()
+            time.sleep(11)
+            self.signal("INT", must=False)
         elif fault == "ctrlc" and arg == "countdown":
             self.signal("INT")
+            held()
             deadline = time.time() + 900
             while time.time() < deadline:
                 text = self.current_run(since, headers) or ""
@@ -2712,11 +2781,13 @@ class Scenario:
                 time.sleep(0.5)
         elif fault == "hangup":
             self.signal("HUP")
+            held()
         elif fault == "sleep":
             # The computer asleep: everything of the run stopped, and nothing
             # of it on the network, then all back at once.
             self.offline(True)
             self.signal("STOP", TOOL, *HELPERS, "tools/repo/unattended_run.py")
+            held()
             time.sleep(arg)
             self.signal("CONT", "tools/repo/unattended_run.py", *HELPERS, TOOL, must=False)
             self.offline(False)
@@ -2724,6 +2795,7 @@ class Scenario:
             # The home network gone long enough for the device to raise its own;
             # the person joins that as soon as it appears, before being asked.
             self.router("off")
+            held()
             ends = time.time() + arg
             joined = None
             while time.time() < ends:
@@ -2743,24 +2815,36 @@ class Scenario:
             if not joined:
                 self.notes["no_own_network"] = True
         elif fault == "pcoff":
-            self.offline(True); time.sleep(arg); self.offline(False)
+            self.offline(True)
+            held()
+            time.sleep(arg)
+            self.offline(False)
         elif fault == "weak":
             self.must("tc", "qdisc", "add", "dev", "tap0", "root", "netem",
                       "delay", "150ms", "100ms", "loss", "10%")
             self.must("tc", "filter", "add", "dev", "tap0", "ingress", "pref", "6", "protocol", "ip",
                       "u32", "match", "u32", "0", "0", "action", "gact", "ok", "random", "netrand", "drop", "10")
+            held()
             time.sleep(arg)
             self.ex("tc", "filter", "del", "dev", "tap0", "ingress", "pref", "6")
             self.ex("tc", "qdisc", "del", "dev", "tap0", "root")
         elif fault == "blips":
             # Two short outages in one transfer, at 10% and 90% of its data
             # (BLIP_STEPS).
-            self.router("off"); time.sleep(arg); self.router("on")
-            what = {"what": BLIP_PLAN[self.sc["step"]]} if self.sc["step"] in BLIP_PLAN else {}
-            second = self.watch([{"moved": 90, **what}], [end_mark(self.sc["step"])], threading.Event(), time.time())
+            self.router("off")
+            held()
+            time.sleep(arg)
+            self.router("on")
+            step = self.sc["step"]
+            what = {"what": BLIP_PLAN[step]} if step in BLIP_PLAN else {}
+            second = self.watch([{"moved": 90, **what}], [end_mark(step)], stop or threading.Event(), time.time())
             if second["state"] == "reached":
                 self.say("FAULT blips: the second, at 90% of its data")
-                self.router("off"); time.sleep(arg); self.router("on")
+                held = self.hold(fault, step, self.sc["at"], since)
+                self.router("off")
+                held()
+                time.sleep(arg)
+                self.router("on")
             else:
                 self.not_applied("the second blip: the step ended before 90% of its data")
         elif fault == "lossy":
@@ -2770,7 +2854,8 @@ class Scenario:
                       "delay", "150ms", "100ms", "loss", "10%")
             self.must("tc", "filter", "add", "dev", "tap0", "ingress", "pref", "6", "protocol", "ip",
                       "u32", "match", "u32", "0", "0", "action", "gact", "ok", "random", "netrand", "drop", "10")
-            self.watch([end_mark(self.sc["step"])], [], threading.Event(), since)
+            held()
+            self.watch([end_mark(self.sc["step"])], [], stop or threading.Event(), since)
             self.ex("tc", "filter", "del", "dev", "tap0", "ingress", "pref", "6")
             self.ex("tc", "qdisc", "del", "dev", "tap0", "root")
         elif fault == "corrupt":
@@ -2796,7 +2881,11 @@ class Scenario:
             fault_verdicts.note_corrupted(self.notes, shown, chosen, self.current_events(since, headers) or [], end)
         elif fault == "second":
             # A second window, same command, while this one works; marked as
-            # the suite's (emulator_stats.mark).
+            # the suite's (emulator_stats.mark). It is refused as it reaches the
+            # lock, some seconds after it starts: held to its step by when it
+            # has been, late if anything. One not refused, by its start: that
+            # is the tool's failure, whatever the step was by the time it ended.
+            started = time.time()
             out = sh("docker", "exec", "-u", f"{os.getuid()}:{os.getgid()}", "-w", "/work",
                      "-e", "HOME=/tmp", "-e", "AUTOFLASH_EMU_SUITE",
                      "-e", f"AUTOFLASH_EMULATOR_URL=http://localhost:{8080 + self.n}",
@@ -2809,6 +2898,7 @@ class Scenario:
                      *([] if is_readout(self.sc["route"]) else ["--firmware", self.target]), timeout=200)
             said = re.sub(r"\s+", " ", re.sub(r"\x1b\[[0-9;]*m", "", out.stdout + out.stderr))
             self.notes["second_refused"] = "another run is converting this device" in said
+            held.took(time.time() if self.notes["second_refused"] else started)
             self.say("SECOND RUN: " + said[-600:])
         elif fault == "diskfull":
             pid = self.ex("pgrep", "-f", "-o", TOOL).stdout.strip()
@@ -2818,6 +2908,7 @@ class Scenario:
             limit = f"--fsize={fault_verdicts.DISKFULL_LIMIT}:"
             if self.must("prlimit", f"--pid={pid}", limit, as_tool=True).returncode:
                 return
+            held()
             self.notes["diskfull_pid"] = pid
             self.notes["disk_filled"] = fault_verdicts.until_refused(
                 lambda: self.current_run(since, headers) or "", lambda: stop is not None and stop.is_set())
@@ -2829,6 +2920,7 @@ class Scenario:
                             "/opt/venv/bin/python -c 'import os; from tools.ewelink.get_device_key import login; "
                             "login(os.environ[\"EWELINK_EMAIL\"], os.environ[\"EWELINK_PASSWORD\"], \"+44\", \"eu\"); "
                             "print(\"logged in again\")'", timeout=60)
+            held()   # signed in by then: late if anything
             self.notes["token"] = (out.stdout + out.stderr).strip()[-200:]
         elif fault == "ownnet" and arg == "given":
             # The home network gone until the run, on the installer's own
@@ -2838,6 +2930,7 @@ class Scenario:
                              args=(since, GIVEN_JOINED,
                                    lambda: self.notes.__setitem__("installer_given_wifi", True))).start()
             self.router("off")
+            held()
             self.say("FAULT: the home network gone until the installer is given the Wi-Fi on its own")
             giving = self.when_marked(since, GIVING_WIFI, lambda: None, limit=900)
             self.router("on")
@@ -2854,9 +2947,13 @@ class Scenario:
                           "restart": (WRITES_BEGIN[self.target] + RESTARTS.get(self.target, []),
                                       self.cut_run)}[arg]
             threading.Thread(target=self.when_marked, args=(since, marks, act), daemon=True).start()
-            self.fault("fallback", 150, since, headers)
+            self.fault("fallback", 150, since, headers, stop=stop, held=held)
         elif fault == "seven" and arg == "times":
-            self.must(DEVICE_CMD, "cycle", "7", timeout=300)
+            # Held to its step by when the first of the seven began, as the
+            # emulator says just before it.
+            out = self.must("sh", "-c", f"date +%s.%N; exec {DEVICE_CMD} cycle 7", timeout=300)
+            if out.returncode == 0:
+                held.took(float(out.stdout.split()[0]))
             self.notes["seven_times"] = True
         elif fault == "nohook":
             pass  # the run's own condition (run_tool): there is nothing to do to it
@@ -3199,6 +3296,7 @@ class Scenario:
         took, taken away, as on another computer: kept first beside the
         scenario's log (fault_verdicts.go_elsewhere). The runs after
         are judged from here (elsewhere_problem)."""
+        self.note_landed()   # by the records that go
         taken = fault_verdicts.go_elsewhere(fault_verdicts.records_under(self.state / "work"),
                                             Path(self.log).parent / "first-computer",
                                             close=lambda command: self.ex(*command))
@@ -3724,6 +3822,7 @@ class Scenario:
         left = self.leftovers()
         bad_names = self.name_problems(self.target)
         self.notes["memory"] = self.memory.note()
+        self.note_landed()
         self.notes["runs"] = judged
         problems = [problem for run in judged for problem in run["problems"]]
         self.notes["firmware"] = self.firmware_now(wait=120)
@@ -3836,6 +3935,7 @@ class Scenario:
         left = self.leftovers()
         bad_names = self.name_problems(self.target)
         self.notes["memory"] = self.memory.note()
+        self.note_landed()
         converted = self.sc["route"] != "sonoff>readout"
         if not converted:
             problems = self.readout_kept()
@@ -4065,6 +4165,7 @@ class Scenario:
         ours = re.sub(r"\s+", " ", "".join(self.ours(p, t) for m, p, t in run_logs(self.state)
                                            if m >= self.started))
         self.note_ctrl_c()
+        self.note_landed()
         if fault == "readdress":
             self.notes["moved_to"] = self.address()
         if fault == "ownbuild" and converted:
