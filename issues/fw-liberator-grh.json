@@ -269,11 +269,15 @@
     {
       "text": "2026-12-23: a run for the RF bridge (fw-liberator-xq7.16) stopped this suite's emulator autoflash-esp8266-emu-81 at 22:46:13, so its prep of tasmota2 failed: not a flake. remote_tree.py run --family takes only beken or espressif, so for an ESP8266 run it gave out an instance in use.",
       "timestamp": "2026-12-23T23:06:51Z"
+    },
+    {
+      "text": "2026-12-24: LANDED on main, caf086b9a (27 signed commits, 114a680f5..'s successors a3c64a43e to caf086b9a, on 50a4c16fc). Rebase: 4 commits changed by conflicts (check.py, flash.py, emulator_check.py, docs/emulator.md, a docstring in the Beken fault_suite.py), 23 unchanged. At the landed tip: unit 8377 OK, emulator check PASS for sonoff-s20 and sonoff-rfbridge433, leak scan clean. ESP8266 gate small (79 PASS + 7 EXPECTED-BRICK) and the checks of sonoff-mini and sonoff-th16r2 passed on the first rebased tip f32b429e3, not rerun after main's second move (RF Bridge 433).\nDone-when, as met: every scenario of the ESP8266 list has passed or ended in its expected brick, but across the proof of 2026-12-11 (cdb8cf8c4) and the reruns of what it failed, not in one run at the landed tip; and six scenarios are out of the list as NOT_YET, on fw-liberator-f41 (five: bekensim never rejoins after the access point was off, the four end-of-run checks among them) and fw-liberator-0cj (tasmota\u003esonoff:L2:corrupt-once). Each new check was shown to fail when broken, but for the attended engine's wait (it passed broken). Changes since review round 11 had no review round: the proof's fixes, the NOT_YET cells, the copied starts' times and the rebase.",
+      "timestamp": "2026-12-24T00:48:25Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-23T23:06:51Z"
+  "updated_at": "2026-12-24T00:48:25Z"
 }
