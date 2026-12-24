@@ -29,11 +29,15 @@
     {
       "text": "Step C landed: ecf904da4. The emulator's flash builder makes a flash that keeps the earlier record, for the POW's 2.6.1 and the B1's 2.6.0 (esp8266-emu.sh flash --model PSC-B01-GL or PSF-BLB-GL); both came online with the record's id, key and model. For step E: the B1 is the steady device for the record's checks, as the POW restarts on a 1 MB flash; to spoil the word, change both copies (0x78130 and 0x79130); if the new installer's code holds the word, knows_record is true of it. For step F: knows_record in flash.py tells an offered app with no key. For steps I and J: the POW needs its 2 MB chip, and 11.34 and 0 written at 0x7C000 before its power is tested.",
       "timestamp": "2026-12-24T14:35:33Z"
+    },
+    {
+      "text": "Step G landed: ef411a943, 05323b88a, 3d13c1e0c. The identity's room in an ESP8266's ESPHome is counted in words and held to ESPHome's source; readings sent as text are read; a meter the emulator cannot be is said in a NOTE, not judged. No present ESPHome build changes.",
+      "timestamp": "2026-12-24T15:31:43Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "One new ESP8266 installer: flashes laid out for more than 1 MB, and Sonoff's earlier settings",
   "type": "feature",
-  "updated_at": "2026-12-24T14:35:33Z"
+  "updated_at": "2026-12-24T15:31:43Z"
 }
