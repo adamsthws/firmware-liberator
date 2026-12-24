@@ -7,6 +7,7 @@ Espressif's to say (routes/espressif/source.py).
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import time
 from collections.abc import Iterator
@@ -18,6 +19,7 @@ from tools.autoflash.errors import Abort, NothingWritten
 from tools.autoflash.routes.beken import source as beken_source
 from tools.autoflash.routes.espressif import source as espressif_source
 from tools.autoflash.state import RunState
+from tools.checks.waits import wait_until
 
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
@@ -83,6 +85,10 @@ def find_current_firmware(ctx: Context) -> str:
             # the device the run is for, and that one says nothing of it.
             raise Abort(f"nothing answers at {given}: check the device is switched on and on your Wi-Fi, "
                         f"then try again{installer_seen_instead(ctx)}")
+        if running is None:
+            refuse_silent(ctx, hostsys.normalise_mac(str(mac)), given)
+        elif running == "sonoff":
+            ctx.seen_on_sonoff = True
         if running in ("tasmota", "esphome", "midway", "installer", "untemplated", "esphome-update"):
             adopt_device(ctx, detect.Found(given, running, mac))
             if mover or running == "esphome-update":
@@ -125,6 +131,10 @@ def find_current_firmware(ctx: Context) -> str:
             while not open_ones(found) and time.monotonic() - started < RESTART_GRACE:
                 time.sleep(5)
                 found = search()
+        if not open_ones(found):
+            # A neighbour's, locked, is no answer of the device waited for.
+            found = wait_out_blocked(ctx, lambda: [device for device in search() if device.firmware not in unlock.LOCKED
+                                                   or device.mac and hostsys.normalise_mac(device.mac) in known]) or found
     # A Tasmota or an OpenBeken with a web password, or an ESPHome with a web
     # login, says whether it is a device this tool converts only once given
     # it: offered, and it asked for if chosen, when someone can type it.
@@ -145,10 +155,10 @@ def find_current_firmware(ctx: Context) -> str:
         locked = []
     if not found and not locked:
         on_its_network = installer_on_its_network(ctx)
-        if not on_its_network:
+        if on_its_network is None and not told_on_sonoff(ctx):
+            refuse_silent(ctx, named)
             refuse_gone(ctx)
         return on_its_network or "sonoff"
-    stock = "A device still on Sonoff's firmware (it is set up in the eWeLink app)"
     if prompts.UNATTENDED and len(found) == 1:
         chosen = found[0]
         prompts.answered_unattended(CHOOSE, chosen.describe())
@@ -157,9 +167,10 @@ def find_current_firmware(ctx: Context) -> str:
         output.transient_begin()
         choice = prompts.ask_choice(CHOOSE,
                             [found_device.describe()[0].upper() + found_device.describe()[1:]
-                             for found_device in offered] + [stock])
+                             for found_device in offered] + [ON_SONOFF])
         output.transient_end()
         if choice == len(offered):
+            ctx.on_sonoff_as_said = True
             return "sonoff"
         chosen = offered[choice]
         if chosen.firmware in unlock.LOCKED:
@@ -291,10 +302,259 @@ def identify_once_restarted(ctx: Context, host: str) -> str | None:
     while running is None and time.monotonic() - started < RESTART_GRACE:
         time.sleep(5)
         running = unlock.identify(ctx, host)
+    if running is None and mac:
+        running = wait_out_blocked(ctx, lambda: unlock.identify(ctx, host), hostsys.normalise_mac(mac))
     return running
 
 
 RESTART_GRACE = 45.0
+
+
+# -- a device that does not answer ------------------------------------------------
+# What this computer's record of its last run of the device says of one that
+# answers as nothing known. Sonoff's firmware may answer nothing here, so a
+# device was once taken to run it whenever none answered: a Tasmota still
+# waiting for the rest of an update cut off was said to run Sonoff's firmware
+# already (seen in the emulator, L2 stopped and the tool run again at once).
+
+
+def last_word(ctx: Context, mac: str | None = None) -> tuple[str, RunState] | None:
+    """latest_run, but None where that is a readout's, whose device runs
+    Sonoff's firmware or its reader."""
+    from tools.autoflash import readout
+    last = latest_run(ctx, mac)
+    return None if last and last[1].input(readout.STATE_KEY) else last
+
+
+def latest_run(ctx: Context, mac: str | None = None) -> tuple[str, RunState] | None:
+    """The latest run by this computer, but this one, that says where it left
+    its device, and that device's MAC: of the device `mac`, or of any it
+    knows. One that wrote nothing says so only where it found its device on
+    a firmware itself, or in eWeLink (A1), or is a readout's; a run that got
+    nowhere is passed over, and one whose record cannot be read, or is of a
+    firmware or a route this release has not. None where there is none."""
+    from tools.autoflash import readout, routes
+    known = {mac} if mac else known_macs()
+    for directory in reversed(runs.run_directories() if known else []):
+        of = records.mac_of_run(directory)
+        if of not in known or directory.resolve() == ctx.dir.resolve():
+            continue
+        try:
+            state = RunState.open(directory)
+            routes.steps_of(state)
+            routes.FIRMWARES[runs.run_firmware(state)]
+        except (OSError, ValueError, KeyError):
+            continue
+        if state.input(readout.STATE_KEY) or runs.run_source(state) != "sonoff" or state.is_done("A1") \
+                or not runs.wrote_nothing(state, routes.family_of(state).DESTRUCTIVE_STEPS):
+            return of, state
+    return None
+
+
+def left_on(state: RunState) -> str | None:
+    """Where the run `state` left its device, in words that follow "left it",
+    where that is not Sonoff's firmware for certain; None where Sonoff's may
+    run there. The step that decides is the one that writes the run's
+    firmware: the last through the installer, or on a move without it the
+    first that writes. Before it is done, a device from Sonoff's firmware
+    may start that again, and once it is begun, one going back to Sonoff's
+    may have started it."""
+    from tools.autoflash import routes
+    family, firmware, source = routes.family_of(state), routes.recorded_firmware(state), runs.run_source(state)
+    steps = routes.steps_of(state)
+    if firmware and (not steps or routes.finished(state)):
+        return None if firmware == "sonoff" else f"on {detect.NAMES[firmware]}"
+    writes = ([step for step, _, handler in steps if handler in family.OWN_NETWORK_STEPS][-1:]
+              or [step for step, _, _ in steps if step in family.DESTRUCTIVE_STEPS][:1])
+    if firmware == "sonoff" and not runs.wrote_nothing(state, writes):
+        return None
+    if source in ("sonoff", "installer") and not (firmware != "sonoff" and writes and state.is_done(writes[0])):
+        return None
+    return (f"part way through a conversion to {routes.FIRMWARES[firmware]}" if firmware
+            else f"on {detect.NAMES.get(source, detect.NAMES['midway'])}")
+
+
+def saw_sonoff(state: RunState) -> bool:
+    """Whether the run `state` saw its device on Sonoff's firmware last: put
+    back there, to its last step; read out and back ("read"); or found on it
+    (A1), and nothing written."""
+    from tools.autoflash import readout, routes
+    if state.input(readout.STATE_KEY):
+        return state.input(readout.STATE_KEY) == "read"
+    if runs.run_firmware(state) == "sonoff":
+        return bool(routes.steps_of(state)) and routes.finished(state)
+    return (runs.run_source(state) == "sonoff" and state.is_done("A1")
+            and runs.wrote_nothing(state, routes.family_of(state).DESTRUCTIVE_STEPS))
+
+
+# Between looks at a device known to be blocked: few, as one asked several
+# times a second crashed in the emulator.
+BLOCKED_LOOK_EVERY = 10.0
+
+
+def wait_out_blocked(ctx: Context, look: Callable[[], T | None], mac: str | None = None) -> T | None:
+    """What `look` finds once the device this computer's last run left
+    blocked answers again; None at once where it left none so. Only its
+    family knows what blocks its devices, and for how long at most
+    (blocked_for, of a run's record): the ESP8266's, whose Tasmota waits
+    for the rest of an update cut off (own_update.py), and answers
+    nothing meanwhile. The others' answer again within RESTART_GRACE, so
+    have none. Given up sooner where the device is gone from the network
+    for RESTART_GRACE."""
+    from tools.autoflash import routes
+    last = last_word(ctx, mac or named_mac(ctx))
+    blocked_for = getattr(routes.family_of(last[1]), "blocked_for", None) if last else None
+    within = blocked_for(last[1]) if blocked_for else 0.0
+    if within <= 0:
+        return None
+    started = there = time.monotonic()
+    with output.working("Waiting for the device, still held by the last run's cut-off update...", wait="blocked-device"):
+        while (now := time.monotonic()) - started < within and now - there < RESTART_GRACE:
+            time.sleep(BLOCKED_LOOK_EVERY)
+            found = look()
+            if found:
+                output.say(f"    It answered after {time.monotonic() - started:.0f}s.")
+                return found
+            if on_the_network(last[0]):
+                there = time.monotonic()
+    return None
+
+
+# Where the device a run is for does not answer, and was not left on Sonoff's firmware (refuse_silent).
+LEFT_SILENT = "{device}, does not answer, and this computer's last run of it left it {left}"
+SILENT = ("{known}. Nothing has been done: leave it switched on for a few minutes, then run this again. If it still "
+          "does not answer, switch it off and on, and run this again once it is back on your Wi-Fi{other}")
+ANOTHER = "; to convert another device, still on Sonoff's firmware, give its address with --device-ip"
+# The same, of a run back to Sonoff's firmware that names no device.
+ANOTHER_BACK = "; if this run is for another device, name that one with --device-mac"
+ON_SONOFF = "A device still on Sonoff's firmware (it is set up in the eWeLink app)"
+
+
+@dataclasses.dataclass
+class SignIn:
+    """eWeLink signed in to where Sonoff's firmware answering can be told no
+    other way (arrival.sonoff_answers), once: what is `known` of the device
+    is said before anything is asked. With nobody there, and no sign-in
+    given or the one given refused, eWeLink is not asked. `took`: how long
+    signing in was, which a wait for the device leaves out (clock)."""
+    ctx: Context
+    known: str
+    took: float = 0.0
+    signed_in: bool | None = None
+
+    def __call__(self) -> bool:
+        from tools.autoflash.routes import arrival
+        if self.signed_in is None:
+            self.signed_in = not prompts.UNATTENDED or self.ctx.signs_in_unasked()
+            if self.signed_in:
+                output.tell(f"    {self.known[0].upper()}{self.known[1:]}. Asking eWeLink whether it runs Sonoff's "
+                            "firmware.")
+                began = arrival.own_time()
+                try:
+                    self.ctx.account_devices()
+                except prompts.NoOneToAnswer:   # the password given refused, and nobody to type another
+                    self.signed_in = False
+                self.took = arrival.own_time() - began
+        return self.signed_in
+
+    def clock(self) -> float:
+        from tools.autoflash.routes import arrival
+        return arrival.own_time() - self.took
+
+
+def told_on_sonoff(ctx: Context) -> bool:
+    """Whether the person said the run is for a device on Sonoff's firmware (CHOOSE)."""
+    return bool(vars(ctx).get("on_sonoff_as_said"))
+
+
+def refuse_silent(ctx: Context, mac: str | None = None, host: str | None = None) -> None:
+    """Abort, nothing done, where nothing answers and the run is for a
+    device this computer's last run of it left on another firmware than
+    Sonoff's (left_on), never then taken for one on Sonoff's: the run names
+    it (`mac`, at `host` where it was given that), or is to go back to
+    Sonoff's firmware, which only such a device can; or that run left it
+    part way and it is on the network, and nobody is there to say the run is
+    for another - someone who is, is asked (CHOOSE). Not where Sonoff's
+    firmware does answer there, put back by other means: eWeLink, which may
+    have to be signed in to for that, is asked only once what is known is
+    said, and the person has said which device the run is for."""
+    from tools.autoflash import routes
+    from tools.autoflash.routes import arrival   # it builds on the account, which builds on the routes
+    last = last_word(ctx, mac)
+    left = left_on(last[1]) if last else None
+    if left is None:
+        return
+    mac, state = last[0], last[1]
+    at = host or on_the_network(mac)
+    sure = bool(host or named_mac(ctx)) or ctx.firmware_given == "sonoff"
+    if not sure and not (at and not routes.finished(state)):
+        return
+    known = LEFT_SILENT.format(device=described(ctx, mac), left=left)
+    if not sure and not prompts.UNATTENDED:
+        if at and arrival.sonoff_answers(ctx, at, lambda: False):
+            ctx.seen_on_sonoff = True
+            return
+        output.transient_begin()
+        choice = prompts.ask_choice(CHOOSE, [f"{known[0].upper()}{known[1:]}", ON_SONOFF])
+        output.transient_end()
+        if choice == 1:
+            ctx.on_sonoff_as_said = True
+            return
+    if at and arrival.sonoff_answers(ctx, at, SignIn(ctx, known)):
+        ctx.seen_on_sonoff = True
+        return
+    raise Abort(SILENT.format(known=known, other="" if host or named_mac(ctx) else ANOTHER_BACK if sure else ANOTHER))
+
+
+# Asked for Sonoff's firmware, and no device seen to run it, or anything else (check_on_sonoff).
+NONE_TO_PUT_BACK = ("{where} answers as a device this tool converted, so there is none to take back to Sonoff's "
+                    "firmware. One still on Sonoff's firmware needs nothing done. If yours runs other firmware, check "
+                    "it is switched on and on your Wi-Fi, then run this again{address}")
+NOT_SEEN_BACK = "{device}, was not seen on Sonoff's firmware, which this computer's last run of it was putting back"
+NOT_BACK_YET = ("{known}. Nothing has been done: switch it off and on, check the eWeLink app shows it online, then run "
+                "this again")
+
+
+def check_on_sonoff(ctx: Context) -> None:
+    """Returns where the device a run to Sonoff's firmware is for is known to
+    run it already: the person said so, or this run saw it there
+    (seen_on_sonoff); this computer's last run of it did (saw_sonoff); or it
+    answers as it (arrival.sonoff_answers), waited for where that run stopped
+    as it was put back. Else Abort, saying what is known: that none answered
+    says nothing of what a device runs."""
+    from tools.autoflash.routes import arrival
+    if told_on_sonoff(ctx) or vars(ctx).get("seen_on_sonoff"):
+        return
+    host = ctx.state.input("device_ip")
+    seen = hostsys.mac_of(host) if host else None
+    mac = hostsys.normalise_mac(seen) if seen else named_mac(ctx)
+    last = None if host and not mac else latest_run(ctx, mac)
+    if last and saw_sonoff(last[1]):
+        last = None   # that run's device's alone: one that names none may be for another, left elsewhere
+        for other in [] if mac else sorted(known_macs()):
+            refuse_silent(ctx, other)
+            run = latest_run(ctx, other)
+            if run and runs.run_firmware(run[1]) == "sonoff" and not saw_sonoff(run[1]) and not left_on(run[1]):
+                last = run
+        if last is None:
+            return
+    going_back = bool(last) and runs.run_firmware(last[1]) == "sonoff"
+    of = last[0] if last else mac
+    sign_in = SignIn(ctx, NOT_SEEN_BACK.format(device=described(ctx, of)) if going_back else
+                     f"what {f'{described(ctx, of)},' if of else f'the device at {host}'} runs is not known")
+
+    def answers(_waited: float) -> bool | None:
+        at = host or (on_the_network(of) if of else None)
+        return True if at and arrival.sonoff_answers(ctx, at, sign_in) else None
+    with output.working("Checking whether the device runs Sonoff's firmware..."):
+        if wait_until(answers, arrival.SONOFF_WAIT if going_back else 0.0, arrival.SONOFF_LOOK_EVERY,
+                      clock=sign_in.clock):
+            return
+    if going_back:
+        raise Abort(NOT_BACK_YET.format(known=sign_in.known) + ("" if host or named_mac(ctx) else ANOTHER_BACK))
+    raise Abort(NONE_TO_PUT_BACK.format(where=f"nothing at {host}" if host else "nothing on your network",
+                                        address="" if host else ", or give its address with --device-ip"))
+
 
 # Where a run finds this tool's installer (the bridge) running and it is no
 # conversion's to carry on: a readout's, whose bridge is the same program, or
@@ -466,6 +726,7 @@ def installer_on_its_network(ctx: Context) -> str | None:
         # Named, that device alone is offered: never another whose network shares its name.
         mac = ask_which_installer(network, {named: devices[named]} if named else devices)
         if mac is None:
+            ctx.on_sonoff_as_said = True
             ctx.state.set_input(CHOSEN, None)
             return None
     if left[mac] == "readout":
@@ -610,7 +871,7 @@ def ask_which_installer(network: str, devices: dict[str, str]) -> str | None:
     choice = prompts.ask_choice(CHOOSE, [
         *(f"{device[0].upper()}{device[1:]}, on this tool's installer, up on its own network {network}"
           for device in devices.values()),
-        "A device still on Sonoff's firmware (it is set up in the eWeLink app)"])
+        ON_SONOFF])
     output.transient_end()
     return list(devices)[choice] if choice < len(devices) else None
 
@@ -625,6 +886,7 @@ def installer_back(ctx: Context, host: str, left_by: str) -> str:
                "firmware.")
     if not installer.restart_into_sonoff(ctx, host):
         raise Abort(INSTALLER_LEFT.format(who=left_by))
+    ctx.seen_on_sonoff = True
     output.event("phase", phase="back-done")
     output.say("    It is back on its Sonoff firmware.")
     return "sonoff"

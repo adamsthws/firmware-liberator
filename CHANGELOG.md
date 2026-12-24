@@ -1105,6 +1105,20 @@ check.
   another in its place, nor goes on as if the device were on Sonoff's firmware.
 - An ESP8266 taken from Sonoff's firmware to Tasmota no longer keeps the Sonoff
   identity of another device, where its Tasmota held one.
+- A device that does not answer is no longer taken for one on Sonoff's
+  firmware where this computer's last run of it left it on another: asked to
+  go back to Sonoff's, the tool said it "already runs" it, and there was
+  nothing to convert. It now says so only of a device it has seen on Sonoff's
+  firmware, by its last run of it or now, and waits up to four minutes for
+  one that was on its way back. For any other it stops, nothing done, saying
+  where the last run left the device and what to do. Of several devices, a
+  run that names none stops for any left on other firmware, though the last
+  run took another back to Sonoff's. A Tasmota left waiting
+  for the rest of an update, on an ESP8266, is waited for until it answers.
+  A run to other firmware goes on with a device on Sonoff's, as before,
+  unless the one not answering is part way and still on your network: then
+  you are asked which it is for, and an unattended run stops. What is known
+  of the device is said before your eWeLink sign-in is asked for.
 
 ## 3.3.0
 

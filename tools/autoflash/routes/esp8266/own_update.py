@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import datetime as dt
 import hashlib
 import re
 import secrets
@@ -49,6 +50,7 @@ from tools.ewelink import ota_push
 
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
+    from tools.autoflash.state import RunState
 
 T = TypeVar("T")
 
@@ -300,6 +302,22 @@ def put_back(ctx: Context) -> bool:
                     "Tasmota was built with.")
     forget_url(ctx)
     return True
+
+
+def blocked_for(state: RunState) -> float:
+    """How much longer, in seconds, the Tasmota the run `state` left may
+    answer nothing, waiting for the rest of an update that run was stopped
+    in (BLOCKED_WITHIN, from when it stopped): for a run begun anew at once
+    (source.wait_out_blocked). 0 where it left none so: it was told to
+    update only between KEPT_URL's being kept and its being put back or
+    dropped."""
+    if state.input(KEPT_URL) is None:
+        return 0.0
+    try:
+        stopped = dt.datetime.fromisoformat(state.data["updated_utc"]).timestamp()
+    except (KeyError, TypeError, ValueError):
+        return 0.0
+    return max(0.0, min(BLOCKED_WITHIN, BLOCKED_WITHIN - (time.time() - stopped)))
 
 
 def boots(ctx: Context) -> tuple[int | None, int | None]:

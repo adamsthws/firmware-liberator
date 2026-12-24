@@ -338,18 +338,22 @@ def answering(ctx: Context, device_id: str) -> tuple[list[dict[str, Any]] | None
         return devices, online, online and ewelink_relay.answers(account=ctx.ewelink, device_id=device_id) is True
 
 
-def sonoff_answers(ctx: Context, host: str) -> bool:
+def sonoff_answers(ctx: Context, host: str, sign_in: Callable[[], bool] | None = None) -> bool:
     """Whether Sonoff's own firmware answers at `host`, for certain: by
     eWeLink's LAN port, which it need not open (LAN Control off in the app) -
     else, answering as nothing this tool knows, by the device at that hardware
     address answering through eWeLink, as no other firmware it runs can. For a
-    wait that must not take a device starting another firmware for Sonoff's."""
+    wait that must not take a device starting another firmware for Sonoff's.
+    `sign_in`: called where eWeLink is to be asked and is not signed in to
+    yet, and False where it is not to be: only the LAN port then says."""
     running = unlock.identify(ctx, host)
     if running is not None:
         return running == "sonoff"
     seen = hostsys.mac_of(host)
     wanted = ctx.state.input("device_mac")
     if not seen or (wanted and hostsys.normalise_mac(seen) != wanted):
+        return False
+    if sign_in is not None and getattr(ctx.ewelink, "held", None) is None and not sign_in():
         return False
     device_id = account.device_id(ctx, hostsys.normalise_mac(seen))
     return bool(device_id) and answering(ctx, device_id)[2]

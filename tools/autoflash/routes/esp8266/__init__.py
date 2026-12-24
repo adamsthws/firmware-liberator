@@ -57,6 +57,7 @@ from tools.autoflash.routes import helper_steps
 from tools.autoflash.errors import NothingWritten
 from tools.autoflash.helper_protocol import Helper, HelperError, Refused, fallback_address
 from tools.autoflash.routes.esp8266 import esphome, helper, identity, sonoff, stock, tasmota
+from tools.autoflash.routes.esp8266.own_update import blocked_for  # noqa: F401 - source.wait_out_blocked's
 from tools.autoflash.routes.espressif import arrived, images as espressif_images
 from tools.espressif.sonoff_identity import IdentityError
 

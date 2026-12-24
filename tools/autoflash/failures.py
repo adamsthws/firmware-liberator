@@ -102,7 +102,7 @@ PATTERNS = [(name, re.compile(pattern, re.IGNORECASE)) for name, pattern in (
                      r"|is not on your Wi-Fi"
                      r"|neither rejoined|did not come back after its settings were reset"
                      r"|did not say which Wi-Fi network|but the firmware to come would join"
-                     r"|has not shown the device online again"),
+                     r"|has not shown the device online again|was not seen on Sonoff's firmware"),
     ("settings-lost", r"lost its settings|did not keep its template"),
     ("unexpected-layout", r"not laid out as this tool expects|partition table|memory could not be read"
                           r"|laid out as no Tasmota this tool moves from|did not say how its memory is laid out"
@@ -129,8 +129,8 @@ PATTERNS = [(name, re.compile(pattern, re.IGNORECASE)) for name, pattern in (
                     r"|the installer's build has no"
                     r"|past the installer's high link|cannot be installed on this device"
                     r"|the ESPHome image ends past|has no known place on|ESPHome cannot be written"),
-    ("device-not-found", r"nothing answers at|could not tell which device"),
-    ("device-no-answer", r"did not answer within|did not restart within|did not answer\b"
+    ("device-not-found", r"nothing answers at|answers as a device this tool converted|could not tell which device"),
+    ("device-no-answer", r"did not answer within|did not restart within|did not answer\b|does not answer, and"
                          r"|does not answer on your network"),
 )]
 

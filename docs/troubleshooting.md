@@ -492,6 +492,25 @@ A stage stopped part way (Ctrl-C, say) keeps the device busy for up to a
 minute, until it gives up. Run again straight away and the tool waits for it,
 then carries on.
 
+**"... does not answer, and this computer's last run of it left it ..."**
+
+Nothing answers as your device, and by this computer's record its last run left
+it on other firmware than Sonoff's, or part way there, so the tool does not take
+it for a device on Sonoff's firmware. Leave it switched on for a few minutes and
+run the tool again: a device stopped in the middle of an update answers nothing
+until it gives that up. If it still does not answer, switch it off and on. To
+convert another device that is still on Sonoff's firmware, give its address with
+`--device-ip`. Asked to go back to Sonoff's firmware, the tool stops here for any
+device it left on other firmware, unless you name the one you mean with
+`--device-mac`.
+
+**"... was not seen on Sonoff's firmware, which this computer's last run of it
+was putting back"**
+
+The last run stopped as Sonoff's firmware went back on, and the device has not
+answered as it since. Switch the device off and on, check the eWeLink app shows
+it online, then run the tool again.
+
 ## Slots and restarts
 
 **A step says it was interrupted**

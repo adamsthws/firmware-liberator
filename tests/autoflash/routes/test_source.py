@@ -2,6 +2,8 @@
 (tools/autoflash/routes/source.py): found by address or by a search of the
 network, waited for if it may be restarting, and unlocked if it asks."""
 import contextlib
+import datetime
+import os
 import shutil
 import tempfile
 import time
@@ -13,7 +15,8 @@ from unittest import mock
 from tools.autoflash import readout
 from tools.autoflash import detect, device, errors, esphome, failures, hostsys, kinds, names, output, records, prompts, routes, runs
 from tools.autoflash import unlock
-from tools.autoflash.routes import source
+from tools.autoflash.routes import arrival, source
+from tools.autoflash.routes.esp8266 import own_update
 from tools.autoflash.routes.espressif import source as espressif_source
 from tools.autoflash.state import RunState
 
@@ -1512,6 +1515,463 @@ class EsphomeSafeModeTests(unittest.TestCase):
             with self.subTest(earlier=earlier), self.assertRaises(errors.Abort) as stopped:
                 self.running(earlier, answers=("esphome-update",), by_address=True, kind=S61)
             self.assertIn("only ESPHome's update service", str(stopped.exception))
+
+
+class SilentDeviceCase(unittest.TestCase):
+    """A device nothing answers at, and this computer's runs of it, whichever
+    chip family's it is, with the network and the clock stood in for."""
+
+    MAC, HOST = "12:34:56:ab:cd:ef", "192.0.2.137"
+    OTHER = "12:34:56:ab:01:02"
+    # For each family, a kind of it; a firmware it runs besides Sonoff's, the first step that writes on the way
+    # back from it, the one that writes Sonoff's firmware and the last; the step that writes that firmware on the
+    # way there from Sonoff's.
+    FAMILIES = {"esp8266": (kinds.SONOFF_S20, "tasmota", "L2", "R1", "R2", "W1"),
+                "espressif": (kinds.SONOFF_S60, "esphome", "X3", "R1", "R2", "I1"),
+                "beken": (kinds.SONOFF_S61, "openbeken", "O2", "O2", "K3", "N3")}
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.clock = 50000.0
+        self.here = True   # the device answers a ping
+        self.answers = []   # what each look at the network finds, in turn; nothing once past them
+        self.sonoffs = False   # Sonoff's firmware answers there
+        self.asked, self.events = [], []
+        self.looks, self.answer, self.now = 0, 0, 0.0
+
+        def sleep(seconds):
+            self.clock += seconds
+
+        def search(*_args, **_named):
+            self.looks += 1
+            return self.answers.pop(0) if self.answers else []
+
+        @contextlib.contextmanager
+        def working(text, wait=None):
+            self.events.append(wait)
+            yield
+
+        def neighbours():
+            return {self.HOST: self.MAC} if self.here else {}
+        for patch in (mock.patch.object(records, "CAPTURES", self.root),
+                      mock.patch.object(records, "DEVICES", self.root / "devices"),
+                      mock.patch.object(output, "say"), mock.patch.object(output, "working", working),
+                      mock.patch.object(output, "transient_begin"), mock.patch.object(output, "transient_end"),
+                      mock.patch.object(prompts, "UNATTENDED", True),
+                      mock.patch.object(prompts, "find_ssid", return_value=None),
+                      mock.patch.object(prompts, "ask_choice", side_effect=lambda question, options: (
+                          self.asked.append((question, options)), self.answer)[1]),
+                      mock.patch.object(time, "sleep", side_effect=sleep),
+                      mock.patch.object(time, "monotonic", side_effect=lambda: self.clock),
+                      mock.patch.object(own_update.time, "time", side_effect=lambda: self.now + self.clock - 50000.0),
+                      mock.patch.object(arrival, "own_time", side_effect=lambda: self.clock),
+                      mock.patch.object(hostsys, "local_ip_towards", return_value="192.0.2.110"),
+                      mock.patch.object(hostsys, "neighbour_table", side_effect=neighbours),
+                      mock.patch.object(hostsys, "ping_ok", side_effect=lambda host: self.here),
+                      mock.patch.object(detect, "converted_devices", side_effect=search),
+                      mock.patch.object(unlock, "identify", return_value=None),
+                      mock.patch.object(arrival, "sonoff_answers", side_effect=lambda ctx, host, sign_in=None: self.sonoffs),
+                      mock.patch.object(source, "adopt_device")):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def run_of(self, kind, source_, firmware, done=(), begun=(), mac=MAC, **inputs):
+        directory = self.root / "devices" / mac.replace(":", "-") / records.RUNS / f"run-{len(list(self.root.rglob('run-*')))}"
+        state = RunState.open(directory)
+        for key, value in {"device_kind": kind.key, "source": source_, "firmware": firmware, "device_ip": self.HOST,
+                           "device_mac": mac, **inputs}.items():
+            state.set_input(key, value)
+        for step in done:
+            state.mark(step, "done")
+        for step in begun:
+            state.mark(step, "attempted")
+        order = 1000 + len(list(self.root.rglob("autoflash-state.json")))
+        os.utime(directory / "autoflash-state.json", (order, order))   # the order they were made in
+        self.now = datetime.datetime.fromisoformat(state.data["updated_utc"]).timestamp()
+        return state
+
+    def settle(self, given="sonoff", named=None, host=None):
+        """How a run asked for `given` settles its route: what it runs, or the words it stopped with."""
+        directory = self.root / "here"
+        shutil.rmtree(directory, ignore_errors=True)   # a run of its own, each
+        self.ctx = SimpleNamespace(dir=directory, state=RunState.open(directory), firmware_given=given,
+                                   esphome_firmware=None, replace_own_build=False, web_password=None,
+                                   esphome_login=None, device_mac_given=named)
+        if host:
+            self.ctx.state.set_input("device_ip", host)
+        try:
+            return routes.settle_route(self.ctx, defer=True)[1]
+        except errors.Finished as said:
+            return said
+        except errors.Abort as said:
+            return str(said)
+
+    def left(self, family):
+        """A run back to Sonoff's firmware stopped as it sent its first image."""
+        kind, runs_, first, *_ = self.FAMILIES[family]
+        return self.run_of(kind, runs_, "sonoff", begun=[first] if family != "beken" else [])
+
+
+class SilentDeviceTests(SilentDeviceCase):
+    """One this computer's last run of it left on another firmware than
+    Sonoff's: never taken to run Sonoff's, waited for where that run left it
+    blocked, and else said truly."""
+
+    def test_stopped_on_its_way_back_it_is_never_said_to_run_sonoffs_firmware(self):
+        # Seen in the emulator (tasmota>sonoff:L2:cancel-new): "The device
+        # already runs Sonoff's own firmware: there is nothing to convert".
+        for family in self.FAMILIES:
+            with self.subTest(family=family):
+                shutil.rmtree(self.root / "devices", ignore_errors=True)
+                self.left(family)
+                said = self.settle()
+                self.assertRegex(said, f"MAC {self.MAC}, does not answer, and this computer's last run of it left it "
+                                       "part way through a conversion to Sonoff. Nothing has been done.*switch it off and on")
+                self.assertNotIn("already runs", said)
+                self.assertNotIn("there is nothing to convert", said)   # the suites take it for converted by this
+                self.assertEqual(failures.classify(said), "device-no-answer")
+
+    def test_a_device_left_converted_is_not_either(self):
+        for family, (kind, firmware, *_rest) in self.FAMILIES.items():
+            with self.subTest(family=family):
+                shutil.rmtree(self.root / "devices", ignore_errors=True)
+                steps = [step for step, _, _ in routes.steps_for(firmware, "sonoff", routes.FAMILIES[family])]
+                self.run_of(kind, "sonoff", firmware, done=steps)
+                self.here = False   # switched off, say
+                self.assertRegex(self.settle(), f"left it on {detect.NAMES[firmware]}\\. Nothing has been done")
+
+    def test_once_sonoffs_firmware_may_be_there_it_is_looked_for_and_only_then_said(self):
+        for family, (kind, firmware, first, writes, last, _) in self.FAMILIES.items():
+            for answers in (True, False):
+                with self.subTest(family=family, answers=answers):
+                    shutil.rmtree(self.root / "devices", ignore_errors=True)
+                    self.run_of(kind, firmware, "sonoff", done={first, writes}, begun=[last])
+                    self.sonoffs, before = answers, self.clock
+                    said = self.settle()
+                    if answers:
+                        self.assertIsInstance(said, routes.NothingToDo)
+                        self.assertIn("already runs Sonoff's own firmware", str(said))
+                    else:
+                        self.assertRegex(said, "was not seen on Sonoff's firmware.*switch it off and on")
+                        self.assertGreaterEqual(self.clock - before, arrival.SONOFF_WAIT)
+                        self.assertEqual(failures.classify(said), "network-join")
+
+    def test_what_this_run_saw_of_it_is_not_asked_again(self):
+        # Seen: an installer a readout left restarted into Sonoff's firmware, "It is back on its Sonoff
+        # firmware", then a stop, as "nothing on your network answers as a device this tool converted".
+        from tools.autoflash.routes.espressif import installer
+        for family, (kind, *_rest) in self.FAMILIES.items():
+            for given in (False, True):   # found by the search, or at the address given
+                with self.subTest(family=family, given=given):
+                    shutil.rmtree(self.root / "devices", ignore_errors=True)
+                    self.run_of(kind, None, None, **{readout.STATE_KEY: "sent"})
+                    self.answers = [[detect.Found(self.HOST, "installer", self.MAC, "the installer")]]
+                    with mock.patch.object(installer, "restart_into_sonoff", return_value=True), \
+                            mock.patch.object(source, "installer_routes", return_value=mock.Mock(
+                                record_on=lambda ctx, host: None)), \
+                            mock.patch.object(hostsys, "mac_of", return_value=self.MAC), \
+                            mock.patch.object(unlock, "identify", return_value="installer"):
+                        said = self.settle(host=self.HOST if given else None)
+                    self.assertIsInstance(said, routes.NothingToDo)
+                    self.assertIn("already runs Sonoff's own firmware", str(said))
+
+    def test_sonoffs_firmware_answering_at_the_address_given_is_enough(self):
+        with mock.patch.object(hostsys, "mac_of", return_value=self.MAC), \
+                mock.patch.object(unlock, "identify", return_value="sonoff"):
+            self.assertIsInstance(self.settle(host=self.HOST), routes.NothingToDo)
+        arrival.sonoff_answers.assert_not_called()
+
+    def test_the_persons_own_word_is_enough(self):
+        with mock.patch.object(prompts, "UNATTENDED", False):
+            self.answers = [[detect.Found("192.0.2.99", "tasmota", self.OTHER, "tasmota-ABCDEF", "sonoff-s20")]]
+            self.answer = 1
+            self.assertIsInstance(self.settle(), routes.NothingToDo)
+
+    def test_what_the_last_run_saw_of_it_is_taken_at_its_word(self):
+        for family, (kind, firmware, *_rest) in self.FAMILIES.items():
+            for what, seen, run in (
+                    ("read out and back", True, dict(source_=None, firmware=None, **{readout.STATE_KEY: "read"})),
+                    ("its reader sent", False, dict(source_=None, firmware=None, **{readout.STATE_KEY: "sent"})),
+                    ("found on it, nothing written", True, dict(source_="sonoff", firmware=firmware, done=["A1"])),
+                    ("sent the installer", False, dict(source_="sonoff", firmware=firmware, done=["A1"],
+                                                       begun=["B2" if family != "espressif" else "C2"]))):
+                with self.subTest(family=family, what=what):
+                    shutil.rmtree(self.root / "devices", ignore_errors=True)
+                    self.run_of(kind, **run)
+                    self.here = False
+                    said = self.settle()
+                    if seen:
+                        self.assertIsInstance(said, routes.NothingToDo)
+                    else:
+                        self.assertRegex(said, "^nothing on your network answers as")
+
+    def test_a_run_that_saw_it_back_there_is_taken_at_its_word(self):
+        for family, (kind, firmware, first, writes, last, _) in self.FAMILIES.items():
+            with self.subTest(family=family):
+                shutil.rmtree(self.root / "devices", ignore_errors=True)
+                self.run_of(kind, firmware, "sonoff", done={first, writes, last})
+                self.here = False
+                self.assertIsInstance(self.settle(), routes.NothingToDo)
+
+    def test_of_two_taken_back_in_turn_the_second_is_not_said_to_run_sonoffs_too(self):
+        # Seen on another device alone, by the last run of all: the run, which names none, may be for this one.
+        for family, (kind, firmware, first, writes, last, _) in self.FAMILIES.items():
+            steps = [step for step, _, _ in routes.steps_for(firmware, "sonoff", routes.FAMILIES[family])]
+            for what, run, said in (
+                    ("converted", dict(source_="sonoff", firmware=firmware, done=steps), "does not answer.*left it on"),
+                    ("part way", dict(source_=firmware, firmware="sonoff", begun=[first]), "does not answer.*part way"
+                     if first != writes else "was not seen on Sonoff's firmware"),
+                    ("going back", dict(source_=firmware, firmware="sonoff", done=[first, writes], begun=[last]),
+                     "was not seen on Sonoff's firmware")):
+                with self.subTest(family=family, what=what):
+                    shutil.rmtree(self.root / "devices", ignore_errors=True)
+                    self.sonoffs = False
+                    self.run_of(kind, **run)
+                    self.run_of(kind, firmware, "sonoff", done={first, writes, last}, mac=self.OTHER)
+                    self.assertRegex(self.settle(), f"MAC {self.MAC}, {said}.*for another device, name that one with "
+                                                    "--device-mac$")
+                    # The other named, or this one seen on Sonoff's firmware now: said of a device seen there.
+                    self.assertIsInstance(self.settle(named=self.OTHER), routes.NothingToDo)
+                    self.sonoffs = True
+                    self.assertIsInstance(self.settle(), routes.NothingToDo)
+
+    def test_an_odd_record_is_passed_over(self):
+        for family, (kind, firmware, *_rest) in self.FAMILIES.items():
+            for what, run in (("a firmware not known", dict(source_="sonoff", firmware="another")),
+                              ("on it already", dict(source_="another", firmware="another")),
+                              ("no such route", dict(source_="sonoff", firmware="sonoff")),
+                              ("a start not known", dict(source_="another", firmware="sonoff"))):
+                for given in ("sonoff", firmware):
+                    with self.subTest(family=family, what=what, given=given), \
+                            mock.patch.object(source, "installer_on_its_network", return_value=None):
+                        shutil.rmtree(self.root / "devices", ignore_errors=True)
+                        self.left(family)
+                        self.run_of(kind, begun=["C2", "B2"], **run)
+                        self.settle(given=given)   # no error
+
+    def test_with_no_run_of_it_here_none_seen_is_not_said_to_run_sonoffs(self):
+        said = self.settle()
+        self.assertRegex(said, "^nothing on your network answers as a device this tool converted.*--device-ip$")
+        self.assertEqual(failures.classify(said), "device-not-found")
+
+    def test_where_it_was_left_by_the_runs_of_each_family(self):
+        for family, (kind, firmware, _first, writes, _last, installs) in self.FAMILIES.items():
+            for what, state, off in (
+                    ("sent the installer alone", self.run_of(kind, "sonoff", firmware, begun=[installs]), False),
+                    ("the new firmware written", self.run_of(kind, "sonoff", firmware, done=[installs]), True),
+                    ("nothing done yet, from it", self.run_of(kind, firmware, "sonoff"), True),
+                    ("its firmware not chosen", self.run_of(kind, firmware, None), True),
+                    ("Sonoff's being written", self.run_of(kind, firmware, "sonoff", begun=[writes]), False),
+                    ("on the installer, Sonoff's not begun", self.run_of(kind, "installer", "sonoff"), False)):
+                with self.subTest(family=family, what=what):
+                    self.assertEqual(source.left_on(state) is not None, off)
+
+    def test_one_an_earlier_release_finished_from_part_way_was_left_converted(self):
+        for family, start, last in (("espressif", "midway", "I2"), ("beken", "interim", "K1")):
+            kind, firmware, *_ = self.FAMILIES[family]
+            with self.subTest(family=family):
+                shutil.rmtree(self.root / "devices", ignore_errors=True)
+                self.run_of(kind, start, firmware, done=[last])
+                self.assertRegex(self.settle(), f"left it on {detect.NAMES[firmware]}\\. Nothing has been done")
+                self.assertEqual(self.settle(given=firmware), "sonoff")   # for a device on Sonoff's: this one is done
+
+    def blocked(self, kept="http://192.0.2.9/mine.bin.gz"):
+        return self.run_of(kinds.SONOFF_S20, "tasmota", "sonoff", begun=["L2"],
+                           **{own_update.KEPT_URL: kept})
+
+    def test_one_left_blocked_is_waited_for_and_found(self):
+        self.blocked(kept="")   # its update address empty, as a build's own may be
+        tasmota = detect.Found(self.HOST, "tasmota", self.MAC, "tasmota-ABCDEF", "sonoff-s20")
+        self.answers = [[]] * 40 + [[tasmota]]
+        self.settle(given=None)
+        self.assertEqual(source.adopt_device.call_args.args[1], tasmota)
+        self.assertGreater(self.clock - 50000.0, source.RESTART_GRACE)
+        self.assertIn("blocked-device", self.events)
+
+    def test_the_wait_ends(self):
+        self.blocked()
+        self.assertIn("does not answer", self.settle())
+        waited = self.clock - 50000.0
+        self.assertGreater(waited, own_update.BLOCKED_WITHIN - 30)
+        self.assertLess(waited, own_update.BLOCKED_WITHIN + 60)
+        self.assertLess(self.looks, own_update.BLOCKED_WITHIN / 5)   # few: one asked too often crashed
+        # Counted from when that run stopped: begun long after, it is not waited for.
+        self.now += 2 * own_update.BLOCKED_WITHIN
+        self.clock, self.events = 50000.0, []
+        self.settle()
+        self.assertNotIn("blocked-device", self.events)
+
+    def test_one_gone_from_the_network_is_not_waited_for_as_long(self):
+        self.blocked()
+        self.here = False
+        self.assertIn("does not answer", self.settle())
+        self.assertLess(self.clock - 50000.0, 3 * source.RESTART_GRACE)
+
+    def test_one_not_left_blocked_is_waited_for_no_longer_than_a_restart(self):
+        for family in self.FAMILIES:
+            with self.subTest(family=family):
+                shutil.rmtree(self.root / "devices", ignore_errors=True)
+                self.left(family)
+                self.clock, self.events = 50000.0, []
+                self.settle()
+                self.assertNotIn("blocked-device", self.events)
+                self.assertLess(self.clock - 50000.0, source.RESTART_GRACE + 10)
+
+    def test_a_neighbours_locked_tasmota_does_not_end_the_wait(self):
+        self.blocked()
+        neighbour = detect.Found("192.0.2.99", "locked", self.OTHER)
+        self.answers = [[neighbour]] * 200
+        self.settle()
+        self.assertGreater(self.clock - 50000.0, own_update.BLOCKED_WITHIN - 30)
+
+    def test_to_another_firmware_unattended_it_stops_saying_how_to_convert_another(self):
+        self.left("esp8266")
+        self.assertRegex(self.settle(given="tasmota"), "does not answer.*to convert another device.*--device-ip$")
+
+    def test_off_the_network_or_done_with_a_run_for_another_goes_on(self):
+        self.left("esp8266")
+        self.here = False
+        self.assertEqual(self.settle(given="tasmota"), "sonoff")
+        self.assertRegex(self.settle(given="tasmota", named=self.MAC), "does not answer")   # named, it is that one
+        self.here = True
+        kind, firmware, *_ = self.FAMILIES["esp8266"]
+        self.run_of(kind, "sonoff", firmware, done=[step for step, _, _ in routes.steps_for(
+            firmware, "sonoff", routes.FAMILIES["esp8266"])])
+        arrival.sonoff_answers.reset_mock()
+        self.assertEqual(self.settle(given="tasmota"), "sonoff")
+        arrival.sonoff_answers.assert_not_called()   # which may ask for eWeLink's sign-in
+
+    def test_someone_there_is_asked_which_device_it_is_for(self):
+        self.left("esp8266")
+        with mock.patch.object(prompts, "UNATTENDED", False):
+            self.answer = 1
+            self.assertEqual(self.settle(given="tasmota"), "sonoff")
+            (question, options), = self.asked
+            self.assertEqual(question, source.CHOOSE)
+            self.assertIn(self.MAC, options[0])
+            self.assertIn("does not answer", options[0])
+            self.answer = 0
+            self.assertIn("does not answer", self.settle(given="tasmota"))
+
+    def test_put_back_by_other_means_sonoffs_firmware_seen_there_is_believed(self):
+        self.left("esp8266")
+        self.sonoffs = True
+        self.assertIn("already runs Sonoff's own firmware", str(self.settle()))
+        self.assertTrue(self.ctx.seen_on_sonoff)
+        arrival.sonoff_answers.assert_called_once()   # what refuse_silent saw is not asked again
+        self.assertEqual(self.settle(given="tasmota", named=self.MAC), "sonoff")
+
+    def test_given_by_its_address_the_same(self):
+        self.blocked()
+        with mock.patch.object(hostsys, "mac_of", return_value=self.MAC), \
+                mock.patch.object(detect, "answers_as_tasmota", return_value=False), \
+                mock.patch.object(detect, "identify", return_value=None):
+            for given in ("sonoff", "tasmota"):
+                self.clock, self.events = 50000.0, []
+                with mock.patch.object(RunState, "input", autospec=True, side_effect=(
+                        lambda state, key, default=None: self.HOST if key == "device_ip"
+                        else state.data["inputs"].get(key, default))):
+                    self.assertRegex(self.settle(given=given), "does not answer, and this computer's last run")
+                self.assertIn("blocked-device", self.events)
+
+    def test_a_readout_since_says_nothing_of_it(self):
+        self.left("esp8266")
+        self.run_of(kinds.SONOFF_S20, None, None, **{readout.STATE_KEY: "read"})
+        self.assertIsNone(source.last_word(SimpleNamespace(dir=self.root / "here")))
+
+    def test_a_run_that_got_nowhere_is_passed_over(self):
+        self.left("esp8266")
+        self.run_of(kinds.SONOFF_S20, "sonoff", "tasmota")   # taken for Sonoff's, and stopped before eWeLink said
+        self.assertIn("does not answer", self.settle())
+
+class SignInAskedLastTests(SilentDeviceCase):
+    """What is known of a silent device is said before eWeLink is signed in
+    to for it, and with nobody there and no sign-in to use, eWeLink is not
+    asked: the run was stopped for the password it wanted, the reason lost."""
+
+    real_sonoff_answers = staticmethod(arrival.sonoff_answers)
+
+    def setUp(self):
+        super().setUp()
+        self.order = []   # what was said, asked and signed in to, as it came
+        self.unasked, self.held, self.takes, self.refused = False, None, 0.0, False
+        for patch in (mock.patch.object(arrival, "sonoff_answers", side_effect=lambda ctx, host, sign_in=None: (
+                          self.real_sonoff_answers(self.dress(ctx), host, sign_in))),
+                      mock.patch.object(hostsys, "mac_of", return_value=self.MAC),
+                      mock.patch.object(arrival.ewelink_relay, "answers", side_effect=lambda **_: self.sonoffs),
+                      mock.patch.object(output, "tell", side_effect=lambda text: self.order.append(("told", text)))):
+            patch.start()
+            self.addCleanup(patch.stop)
+        ask = prompts.ask_choice.side_effect
+        prompts.ask_choice.side_effect = lambda question, options: (self.order.append(("asked", question)),
+                                                                    ask(question, options))[1]
+
+    def dress(self, ctx):
+        """`ctx`, able to sign in to eWeLink."""
+        def devices():
+            if self.held is None:
+                self.order.append(("signed in", None))
+                self.clock += self.takes
+                if self.refused:
+                    raise prompts.NoOneToAnswer("made-up: the password")
+                self.held = "a session"
+            return [{"deviceid": "1000abcdef", "online": self.sonoffs, "params": {"staMac": self.MAC}}]
+        ctx.ewelink = SimpleNamespace(held=self.held)
+        ctx.account_devices, ctx.signs_in_unasked = devices, lambda: self.unasked
+        return ctx
+
+    def going_back(self):
+        kind, firmware, first, writes, last, _ = self.FAMILIES["esp8266"]
+        self.run_of(kind, firmware, "sonoff", done={first, writes}, begun=[last])
+
+    def test_unattended_with_no_sign_in_the_true_reason_is_the_stop(self):
+        self.left("esp8266")
+        for given in ("sonoff", "tasmota"):
+            self.assertRegex(self.settle(given=given), "does not answer, and this computer's last run")
+        self.going_back()
+        self.assertRegex(self.settle(), "was not seen on Sonoff's firmware")
+        self.assertEqual(self.order, [])
+
+    def test_unattended_a_password_eWeLink_refuses_does_not_hide_it(self):
+        self.left("esp8266")
+        self.unasked = self.refused = True
+        self.assertRegex(self.settle(), "does not answer, and this computer's last run")
+        self.assertEqual([what for what, _ in self.order], ["told", "signed in"])
+
+    def test_it_is_said_first_attended_or_not(self):
+        for unattended in (True, False):
+            for left, known in ((lambda: self.left("esp8266"), "does not answer, and this computer's last run"),
+                                (self.going_back, "was not seen on Sonoff's firmware")):
+                with self.subTest(unattended=unattended, known=known), \
+                        mock.patch.object(prompts, "UNATTENDED", unattended):
+                    shutil.rmtree(self.root / "devices", ignore_errors=True)
+                    left()
+                    self.held, self.unasked, self.sonoffs = None, unattended, True
+                    self.order.clear()
+                    self.assertIsInstance(self.settle(), routes.NothingToDo)
+                    (first, text), (then, _) = self.order   # signed in to once
+                    self.assertEqual((first, then), ("told", "signed in"))
+                    self.assertIn(known, text)
+
+    def test_attended_which_device_it_is_for_is_asked_before_the_sign_in(self):
+        self.left("esp8266")
+        with mock.patch.object(prompts, "UNATTENDED", False):
+            self.answer = 1
+            self.assertEqual(self.settle(given="tasmota"), "sonoff")
+            self.assertEqual(self.order, [("asked", source.CHOOSE)])
+            self.answer, self.order[:] = 0, []
+            self.assertIn("does not answer", self.settle(given="tasmota"))
+            self.assertEqual([what for what, _ in self.order], ["asked", "told", "signed in"])
+
+    def test_the_time_a_sign_in_takes_is_not_the_devices(self):
+        self.going_back()
+        self.takes = 2 * arrival.SONOFF_WAIT
+        with mock.patch.object(prompts, "UNATTENDED", False):
+            before = self.clock
+            self.assertRegex(self.settle(), "was not seen on Sonoff's firmware")
+        self.assertGreaterEqual(self.clock - before, self.takes + arrival.SONOFF_WAIT)
 
 
 if __name__ == "__main__":

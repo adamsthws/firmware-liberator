@@ -358,6 +358,22 @@ class GivenPasswordTests(unittest.TestCase):
         with mock.patch.object(prompts, "ask_secret", return_value="typed"):
             self.assertEqual(context.Context.ewelink_env(ctx)["EWELINK_PASSWORD"], "typed")
 
+    def test_whether_ewelink_can_be_signed_in_to_with_nothing_asked(self):
+        for held, given_email, given, typed, email, unasked in (
+                (None, None, None, None, None, False),
+                (None, None, "pw", None, None, False),   # for which account is still a question
+                (None, "me@example.com", None, None, None, False),
+                (None, "me@example.com", "pw", None, None, True),
+                (None, None, "pw", None, "me@example.com", True),
+                (None, "me@example.com", "pw", None, "other@example.com", False),   # given for another
+                (None, None, None, "pw", "me@example.com", True),
+                (("eu", {}), None, None, None, None, True)):
+            with self.subTest(held=held, given_email=given_email, given=given, typed=typed, email=email):
+                ctx = SimpleNamespace(state=SimpleNamespace(input={"email": email}.get), _given_email=given_email,
+                                      _given_ewelink_password=given, _ewelink_password=typed,
+                                      ewelink=SimpleNamespace(held=held))
+                self.assertIs(context.Context.signs_in_unasked(ctx), unasked)
+
 
 if __name__ == "__main__":
     unittest.main()

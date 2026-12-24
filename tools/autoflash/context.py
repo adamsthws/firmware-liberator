@@ -270,6 +270,13 @@ class Context:
             output.transient_end()
         return {**os.environ, "EWELINK_PASSWORD": self._ewelink_password}
 
+    def signs_in_unasked(self) -> bool:
+        """Whether eWeLink can be asked with nothing asked of the person:
+        signed in to already, or its account and password given or typed."""
+        email = self.state.input("email") or self._given_email
+        given = self._given_ewelink_password if self._given_email in (None, email) else None
+        return self.ewelink.held is not None or bool(email and (self._ewelink_password or given))
+
     def helper_env(self) -> dict[str, str]:
         """What a helper tool that signs in to eWeLink is run with: the
         password (ewelink_env), and this run's sign-in, which the helper uses

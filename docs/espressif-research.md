@@ -2880,7 +2880,10 @@ emulator, shapes the rest:
 - **Cut part way, it waits.** It answers nothing for 24 s by its own clock,
   8 s three times over, as if it were off; 6 to 8 minutes in the emulator,
   whose clock runs slow meanwhile. A restart asked for at once went
-  unanswered, so the run waits until it answers.
+  unanswered, so the run waits until it answers. So does a run begun anew
+  after one stopped there, which finds nothing that answers
+  (`source.wait_out_blocked`): by the last run's record it knows what the
+  device ran, and does not take it for one on Sonoff's firmware.
 - **It gives up on an address nobody is at** after 94 s, and on a port
   nothing listens on after 22 s.
 - **An earlier Tasmota is no different, but for one that takes no installer

@@ -20,7 +20,9 @@ the device's own backup; where it does, sonoff_without_backup(ctx, source)
 says what it can use instead once chosen, or None), RESUME_CHECK, what a resumed run checks first (or None),
 and published_version(kind, firmware), the release of this tool's own build
 of `firmware` it installs, if any, which a device on an earlier release of it
-is offered as an update (routes/update.py).
+is offered as an update (routes/update.py). A family whose devices can be
+left answering nothing by a run stopped part way has blocked_for(state) too
+(source.wait_out_blocked).
 """
 
 from __future__ import annotations
@@ -463,6 +465,7 @@ def settle_route(ctx: Context, defer: bool = False) -> tuple[str | None, str]:
             running = "outdated"
     if running == "sonoff":
         if given == "sonoff":
+            source.check_on_sonoff(ctx)
             nothing_to_convert(ctx, "sonoff")
         ctx.state.set_input("source", "sonoff")
         return None, "sonoff"
