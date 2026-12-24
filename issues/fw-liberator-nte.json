@@ -181,11 +181,15 @@
     {
       "text": "FLAKE 2026-12-24 | website test: each report is held to the schema and its own work | commit hook | dualr3-motor (fw-liberator-1ba) | failed once; another report's proof of work taken for valid by chance, it is thought",
       "timestamp": "2026-12-24T05:54:35Z"
+    },
+    {
+      "text": "FLAKE 2026-12-24 | tests: the runner itself (tests/run.py) | test VM | dualr3-motor (fw-liberator-1ba) | hung with a dead worker, third time in two days (2026-12-23 ws01tpe-e, 2026-12-24 th-dry-contact)",
+      "timestamp": "2026-12-24T05:54:36Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-24T05:54:35Z"
+  "updated_at": "2026-12-24T05:54:36Z"
 }
