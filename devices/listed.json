@@ -23,6 +23,18 @@
     "family": "esp8266",
     "what": "A Wi-Fi switch with a power meter."
   },
+  "sonoff-powr2": {
+    "name": "Sonoff POW R2",
+    "products": [
+      "POWR2"
+    ],
+    "firmware_models": [
+      "PSC-B67-GL"
+    ],
+    "chip": "ESP8266",
+    "family": "esp8266",
+    "what": "A Wi-Fi switch with a power meter, the second version of the POW."
+  },
   "sonoff-b1": {
     "name": "Sonoff B1",
     "products": [

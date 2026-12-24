@@ -1808,6 +1808,30 @@ newest offered, it still keeps
 history above the first megabyte of flash. What it keeps where, and how its
 meter is read, is in [the POW's research](../devices/sonoff-pow/research.md).
 
+### The POW R2's build
+
+Sonoff's firmware for the POW R2 is another build again, `FWSW-01P76`, the
+device's settings naming it `PSC-B67-GL`; eWeLink offers a `POWR2` its 3.7.1.
+FlashDumps publishes it, at the commit `public_dump.COMMIT` pins, as
+`SONOFF_POW-R2_(FWSW-01P76)_ESP8266_v3.7.1_user1.bin` and `..._user2.bin`
+(458,148 bytes each): byte for byte the two files offered to a POW R2 whose
+first stage was sent in (compared 24 December 2026). Unlike the first POW's, it
+keeps the stores this tool reads.
+
+A public flash on its 3.5.0 names size map 4, 4 MB, the only one read here that
+does: user2 is where the 1 MB devices' is, but the SDK's parameters, Sonoff's
+start-up choice among them, are at 0x3FD000. This tool's
+installer goes by its own 1 MB instead, so it started on a 4 MB copy in the
+emulator but could not choose Sonoff's firmware again. Above the first megabyte
+3.7.1 keeps records, taken to be its energy history. It also keeps a
+calibration for its meter in the flash. All of it, and what a route would take,
+is in [the POW R2's research](../devices/sonoff-powr2/research.md).
+
+The POWR3's 1.2.1 (`FWSW_01P76OYO`, `PSF-P76-R3`) and a 3.6.4 of
+`FWSW_01P761MB85` (`PSF-B67-GL`), both at that commit too, have the same
+factory commands for a meter's calibration (`AT+C76...`). Nothing more of them
+was read.
+
 ### The B1's build
 
 Sonoff's firmware for the B1 bulb is another build, `FWLED-LB85`, the device's
@@ -2023,6 +2047,9 @@ MAC.
   times, a restart about 250 million instructions in, with the SDK's
   exception frame (`exccause 4`, reason 3, a soft watchdog reset) naming that
   loop.
+- **The POW R2's 3.7.1 checks it at start too**: with a seal made for another
+  flash chip's id, it started three times over and never reached its Wi-Fi
+  (seen 24 December 2026).
 - **The S26R2's 3.8.2 checks it only later**, on one path, and starts either
   way; Sonoff's 3.5.1 on the S26R2's dump has the same check.
 

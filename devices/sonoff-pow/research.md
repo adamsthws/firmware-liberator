@@ -46,7 +46,8 @@ On a 2 MB one it stayed online for the 3.5 minutes watched. So a real POW
 on 2.6.1 has a flash chip larger than 1 MB (inferred), though Itead's
 schematic names a `25Q80`, a 1 MB part. Every ESP8266 device this tool knows
 has 1 MB, and its installer is built for that. Which size the POW's boot
-header names is not known; the POW R2's public flash names a 4 MB map.
+header names is not known; [the POW R2's public flash](../sonoff-powr2/research.md#its-flash)
+names a 4 MB map.
 
 ## Its board
 
@@ -107,7 +108,8 @@ found after, are laid out as that record was.)
 
 - A real POW's flash: its size, the size its boot header names, its boot.bin,
   and whether `A` and `B` differ from 11.34 and 0.
-- Whether a flash naming a larger map is laid out as the tool expects.
+- Whether its flash is laid out as the POW R2's, on which the tool's installer
+  [could not put Sonoff's firmware back](../sonoff-powr2/research.md#in-the-emulator).
 - What an HLW8012's real pulses read as on each firmware: the emulator was
   given a few a second, not a board's hundreds for the voltage.
 - Versions of `FWSW-01P` before 2.6.1: people name

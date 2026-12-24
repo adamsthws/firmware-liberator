@@ -50,6 +50,7 @@ You start it by pasting one line into a terminal; the front page has the line fo
 - [Sonoff 4CH](https://firmwareliberator.com/devices/sonoff-4ch): Readout wanted. A four-channel Wi-Fi switch for a DIN rail, with no 433 MHz receiver: model 4CH, taken to be the 4CH R2, not a 4CH Pro or a 4CHR3, its Sonoff firmware PSF-B04-GL, the Dual R2's; its pins are Blakadder's for the 4CH R2, the first 4CH's too. Its outputs carry mains, 10 A, 2200 W by the maker's pages for the first 4CH. Interlock and inching stop once it is converted.
 - [Sonoff G1](https://firmwareliberator.com/devices/sonoff-g1): Not supported yet. A power switch that Itead says reaches eWeLink over a GSM/GPRS network, with no Wi-Fi needed.
 - [Sonoff POW](https://firmwareliberator.com/devices/sonoff-pow): Not supported yet. A Wi-Fi switch with a power meter.
+- [Sonoff POW R2](https://firmwareliberator.com/devices/sonoff-powr2): Not supported yet. A Wi-Fi switch with a power meter, the second version of the POW.
 - [Sonoff B1](https://firmwareliberator.com/devices/sonoff-b1): Not supported yet. A Wi-Fi LED bulb, in colour and in warm and cold white.
 - [Sonoff MINI ONE PM](https://firmwareliberator.com/devices/sonoff-mini-1gsp): Not supported yet. A one-channel Wi-Fi switch with Matter and a power meter, sold as the MINI ONE PM.
 - [Sonoff MINI-2GS](https://firmwareliberator.com/devices/sonoff-mini-2gs): Not supported yet. A 2-channel Wi-Fi switch with Matter, sold as the MINI DUO.
