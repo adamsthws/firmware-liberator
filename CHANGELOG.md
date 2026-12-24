@@ -93,6 +93,15 @@ check.
   Sonoff's own firmware and the Tasmota template do. Before, switching it on
   pulsed the pin that turns it off, and the other way round
   ([why](devices/sonoff-th-elite/README.md#which-relay-sonoffs-firmware-drives)).
+- On the TH Elite 20A, two faults of this project's ESPHome with the main
+  relay are fixed. An update of the firmware begun within about half a second
+  of switching the relay left one of its coils on until the update ended, which
+  can overheat the device. And switched over and back within about half a
+  second, as by a fast automation or quick presses of its button, the relay
+  could be left the other way from what is shown: on while shown off. Each
+  switch is now one short pulse, 75 ms as in Sonoff's firmware, over before
+  anything else can begin. If yours is on an earlier ESPHome of this project's,
+  update it, and leave the relay as it is for a few seconds before you do.
 - On the TH Elite 20A and 16A, the dry contact now follows the main relay on
   Tasmota and on this project's ESPHome, as it does on Sonoff's firmware, so
   what is wired to it is switched after a conversion as before it: by the

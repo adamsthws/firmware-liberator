@@ -63,6 +63,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -871,6 +872,10 @@ PRESSES = 3
 # How long each press of a double press is held, and let go before the second
 # (s): Tasmota's two within its DOUBLE_CLICK_WINDOW, 500 ms.
 DOUBLE_PRESS = 0.2
+# When a latching relay is switched, over, and back (s): each left ESPHome's
+# relay the other way, or its coil undriven, while a pulse was half a second
+# and ended by a timer of its own (3.3.0's devices/sonoff-th-elite/esphome.yaml).
+QUICK = ((0.0, 0.2, 0.25), (0.0, 0.3, 0.43))
 
 
 class ContactDevice(Device):
@@ -907,12 +912,15 @@ class ContactDevice(Device):
     def wrong(self, relay: bool, contact: bool) -> str | None:
         """What is not as it should be now: the relay as the firmware says it
         and, where it has a pin of its own, on it; the contact on its pin; and
-        a latching relay's two coils never both on since the start."""
+        a latching relay's two coils never both on since the start, nor
+        either now: a pulse under way is over by the next look (become)."""
         history = self.outputs()
         if not history:
             return "the pins could not be read"
         if self.coils and any(all(pins >> coil & 1 for coil in self.coils) for pins in history):
             return "both of the latching relay's coils were on together"
+        if any(history[-1] >> coil & 1 for coil in self.coils):
+            return "a coil of the latching relay was left on"
         state = {True: "on", False: "off", None: "not read"}
         said, pin = self.relay(1), None if self.relay_pin is None else bool(history[-1] >> self.relay_pin & 1)
         found = bool(history[-1] >> self.contact & 1)
@@ -922,6 +930,41 @@ class ContactDevice(Device):
             return None
         return f"the relay {state[said]}{'' if pin is None else f' (its pin {state[pin]})'} and the contact " \
                f"{state[found]}, not {state[relay]} and {state[contact]}"
+
+    def switch_fast(self, states: list[bool], times: tuple[float, ...]) -> None:
+        """The relay switched to each of `states` in turn on ESPHome, at
+        `times`, down one connection: one for each comes too late."""
+        self.note(f"the relay asked {', '.join('on' if on else 'off' for on in states)} at {times} s")
+        host, port = self.address.split(":")
+        with socket.create_connection((host, int(port)), timeout=10) as conn:
+            conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            began = time.monotonic()
+            for at, on in zip(times, states):
+                time.sleep(max(0.0, began + at - time.monotonic()))
+                conn.sendall(f"POST /switch/Relay/turn_{'on' if on else 'off'} HTTP/1.1\r\nHost: {host}\r\n"
+                             "Content-Length: 0\r\n\r\n".encode("ascii"))
+            time.sleep(BETWEEN_PRESSES)
+
+    def fast_problem(self) -> str | None:
+        """What is wrong with where a latching relay ends, switched fast
+        (QUICK): the coil driven last must be the last command's, and the
+        contact as it says. Both ways round."""
+        for times, on in ((times, on) for times in QUICK for on in (True, False)):
+            self.switch("relay", not on)
+            found = self.become("the relay switched over the network", not on, not on)
+            if found:
+                return found
+            time.sleep(BETWEEN_PRESSES)   # its pulse done
+            since = len(self.outputs())
+            self.switch_fast([on, not on, on], times)
+            what = f"the relay switched {'on, off and on' if on else 'off, on and off'} within {times[-1]} s"
+            pulses = [pins for pins in self.outputs()[since:] if any(pins >> coil & 1 for coil in self.coils)]
+            if not pulses or not pulses[-1] >> self.coils[0 if on else 1] & 1:
+                return f"{what}: the coil driven last was {'the other one' if pulses else 'not seen'}"
+            found = self.become(what, on, on)
+            if found:
+                return found
+        return None
 
     def become(self, what: str, relay: bool, contact: bool, within: float = SHOWS_WITHIN) -> str | None:
         """What is wrong `within` seconds after `what`, and still so
@@ -965,7 +1008,7 @@ class ContactDevice(Device):
         press, which on Tasmota toggles it, and switched by itself. Then
         separated: the relay leaves it, and it the relay, a power cut keeps
         them separated and the contact starts as the firmware has it; then
-        following again."""
+        following again; and last, on ESPHome, a latching relay switched fast."""
         def cut(what: str, relay: bool, contact: bool) -> str | None:
             # What was just switched is saved within a second (SaveData 1).
             time.sleep(BETWEEN_PRESSES)
@@ -1049,6 +1092,9 @@ class ContactDevice(Device):
         for on in (False, True):
             self.switch("relay", on)
             found = found or self.become("following again, the relay switched", on, on)
+        # Tasmota's own pulse is Tasmota's to prove.
+        if not found and self.coils and self.firmware == "esphome":
+            found = self.fast_problem()
         return found
 
 

@@ -976,8 +976,7 @@ class SiblingTests(unittest.TestCase):
         # Sonoff's firmware pulses GPIO22 for on and GPIO19 for off, and sets
         # GPIO21 to the relay's state (devices/sonoff-th-elite/README.md).
         twenty = (ROOT / kinds.SONOFF_TH_ELITE.folder / "esphome.yaml").read_text(encoding="utf-8")
-        self.assertRegex(twenty, r"(?m)^    id: relay_on_pin\n    internal: true\n    pin: GPIO22\n")
-        self.assertRegex(twenty, r"(?m)^    id: relay_off_pin\n    internal: true\n    pin: GPIO19\n")
+        self.assertRegex(twenty, r"(?m)^  latching_relay: .*vars: \{relay: relay, on_pin: GPIO22, off_pin: GPIO19\}\}$")
         sixteen = (ROOT / kinds.SONOFF_TH_ELITE_16A.folder / "esphome.yaml").read_text(encoding="utf-8")
         self.assertRegex(sixteen, r"(?m)^  - id: relay\n    platform: gpio\n    name: \"Relay\"\n    pin: GPIO21\n")
         code = "\n".join(line.split("#", 1)[0] for line in sixteen.splitlines())

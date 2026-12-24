@@ -1,0 +1,39 @@
+# A latching relay's two coils, one that a pulse turns it on with and one that
+# turns it off, each driven by a pin of its own: ${relay}_pulse pulses the one
+# asked for, as Sonoff's own firmware does. A device's config includes this
+# once for such a relay, whose template switch runs the script as it is turned
+# on and off, naming in vars:
+#
+#   relay    the relay switch's id
+#   on_pin   the pin of the coil that turns it on
+#   off_pin  the pin of the coil that turns it off
+#
+# A coil left on, or both on together, overheats the device. So a pulse is
+# begun and ended in one call, which ESPHome's loop waits for: nothing else of
+# ESPHome's runs meanwhile, neither the next command, whose pulse then follows
+# in its turn, nor an update, which holds the loop until it is done and would
+# hold with it a pulse to be ended by a delay. Only a crash can come between:
+# both pins are put low as the device starts again.
+
+output:
+  - platform: gpio
+    id: ${relay}_on_coil
+    pin: ${on_pin}
+  - platform: gpio
+    id: ${relay}_off_coil
+    pin: ${off_pin}
+
+script:
+  - id: ${relay}_pulse
+    parameters:
+      turn_on: bool
+    then:
+      - lambda: |-
+          id(${relay}_on_coil).turn_off();
+          id(${relay}_off_coil).turn_off();
+          auto *coil = turn_on ? id(${relay}_on_coil) : id(${relay}_off_coil);
+          coil->turn_on();
+          // In ms: the longest Sonoff's firmware has (75 in its TH Elite 1.3.0,
+          // 30 in 1.0.2); Tasmota's is 40. ESPHome's log may say this took long.
+          delay(75);
+          coil->turn_off();

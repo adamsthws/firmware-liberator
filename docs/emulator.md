@@ -602,7 +602,10 @@ each cut so that only following puts them right; and go back to it once the
 contact is switched by itself or the button pressed twice, both presses in one
 `docker exec`, which Tasmota's console must say it took for a double press.
 Then, separated by the firmware's own setting, neither moves the other, and
-after a power cut the contact is off on ESPHome and as it was on Tasmota. The
+after a power cut the contact is off on ESPHome and as it was on Tasmota.
+Neither coil of the 20A's latching relay may stay on once it is switched, nor
+both ever be on. Last, on ESPHome, it is switched over and back faster than
+half a second (`QUICK`), and the coil driven last must be the last command's. The
 pins are the chip's own, each change of those driven high kept by the board,
 since the device started, in its `outputs` file
 (`docker exec autoflash-emu-N cat /run/autoflash-emu/outputs`): seconds, then

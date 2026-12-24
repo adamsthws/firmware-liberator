@@ -1301,24 +1301,37 @@ class FollowedContact:
     relay's two coils driven together; "alone", the contact switched by itself
     stays so, by a double press of Tasmota's button too; "single", a double
     press Tasmota takes for two; "lost", a separated contact that starts the
-    other way from how its firmware has it."""
+    other way from how its firmware has it; "overtaken", a latching relay whose
+    coil driven last is not its last command's, switched as fast as QUICK's
+    second; "held", one whose coil stays on once it is switched on. `latching`
+    is the 20A's relay, on GPIO22 and GPIO19."""
 
-    def __init__(self, firmware, fault=""):
+    def __init__(self, firmware, fault="", latching=False):
         self.firmware, self.fault = firmware, fault
+        self.latching, self.pulses = latching or fault in ("coils", "held"), []
         self.on, self.contact, self.following = False, False, True
         self.device = check.ContactDevice("127.0.0.1:8081", firmware, lambda text: None,
-                                          {"off": 19, "on": 22, "3": 4} if fault == "coils" else {"1": 21, "2": 4},
+                                          {"off": 19, "on": 22, "3": 4} if self.latching else {"1": 21, "2": 4},
                                           self.outputs)
         self.device.relay = lambda n: self.on
         self.device.answers = lambda within=None: True
         self.device.switch = self.switch
+        self.device.switch_fast = self.switch_fast
         self.device.tasmota, self.doubles = lambda command: {}, 0
         self.device.get = lambda path: "".join(f"00:00:0{n}.000 BTN: Button1 multi-press 2\n"
                                                for n in range(self.doubles))
 
     def outputs(self):
         coils = 1 << 19 | 1 << 22 if self.fault == "coils" else 0
-        return [coils, self.on << 21 | self.contact << 4]
+        held = (self.fault == "held" and self.on) << 22
+        return [coils, *self.pulses, held | (not self.latching and self.on) << 21 | self.contact << 4]
+
+    def switch_fast(self, states, times):
+        for on in states:
+            self.switch("relay", on)
+            self.pulses += [1 << (22 if on else 19), 0]
+        if self.fault == "overtaken" and times == check.QUICK[1]:
+            self.pulses.append(1 << (19 if on else 22))
 
     def follow(self):
         if self.following and self.fault != "apart":
@@ -1391,6 +1404,18 @@ class ContactCheckTests(unittest.TestCase):
         self.assertIn("separated, after a power cut: ", FollowedContact("tasmota", "forgets").problem())
         self.assertIn("separated, after a power cut its button pressed: ",
                       FollowedContact("esphome", "forgets").problem())
+
+    def test_a_latching_relay_switched_fast_must_end_on_its_last_commands_coil(self):
+        self.assertIsNone(FollowedContact("esphome", latching=True).problem())
+        self.assertIn("switched on, off and on within 0.43 s: the coil driven last was the other one",
+                      FollowedContact("esphome", "overtaken", latching=True).problem())
+        self.assertIsNone(FollowedContact("tasmota", "overtaken", latching=True).problem())
+
+    def test_a_latching_relays_coil_left_on_fails(self):
+        for firmware in ("tasmota", "esphome"):
+            with self.subTest(firmware):
+                self.assertIn("its button pressed: a coil of the latching relay was left on",
+                              FollowedContact(firmware, "held").problem())
 
     def test_a_double_press_must_be_one_to_tasmota_and_leave_the_contact_as_the_relay(self):
         self.assertIn("was never a double press", FollowedContact("tasmota", "single").problem())

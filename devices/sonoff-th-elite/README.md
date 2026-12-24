@@ -64,9 +64,12 @@ on every switch, with no pin read to tell them apart:
 - **Off**: GPIO21 low; GPIO19 high, then low again; GPIO4 low; GPIO16 high.
 
 The pulse ends on a one-shot timer, `timerFor20ASw`: of 30 FreeRTOS ticks in
-1.0.2, 75 in 1.3.0. At start-up the firmware does the same from the state it
-kept. Each board has
-only its own relay fitted, so the other's pins drive nothing.
+1.0.2, 75 in 1.3.0. A tick is a millisecond: in the emulator, its pins read
+every 2 ms (24 December 2026), eleven pulses on each lasted 28 to 39 ms on
+1.0.2, but for two longer, and 73 to 97 ms on 1.3.0. This project's ESPHome
+pulses for 75 ms, and Tasmota for 40 unless you set `SetOption45`. At start-up
+the firmware does the same from the state it kept. Each board has only its own
+relay fitted, so the other's pins drive nothing.
 
 GPIO4, the dry contact, is on whenever the main relay is on and off whenever it
 is off. The firmware sets it in the same few instructions, and nowhere else:
@@ -120,6 +123,10 @@ wired to its NC and COM terminals is on while the main relay is off.
 It still shows a switch of its own, `Power2` on Tasmota and `Dry contact` on
 ESPHome. Switched there while it follows, it goes back to the main relay's
 state: at once on ESPHome, and on Tasmota within a tenth of a second.
+
+The contact moves just after the main relay: on the TH Elite 20A's ESPHome as
+the pulse that switches the relay ends, 75 ms after it began, while the relay's
+LED changes as it begins; on Tasmota within a tenth of a second of the pulse.
 
 **Pressing the button twice** no longer switches auto mode, which stops with
 Sonoff's firmware ([more](#auto-mode-stops-with-sonoffs-firmware)):

@@ -38,6 +38,7 @@ SHARED_ONLY = {
     "wifi-bk72xx.yaml": (r'ef40_read\("wifi-', r"struct Ef40"),
     "relay.yaml": (r"power-on state", r"restore_mode: RESTORE_", r"name: \"?Countdown"),
     "fan.yaml": (r"restore_mode: NO_RESTORE", r"_saved\)\.state"),
+    "latching-relay.yaml": (r"_on_coil",),
     "dry-contact.yaml": (r'name: "Dry contact', r"id: dry_contact"),
     "energy-totals.yaml": (r'name: "(Daily|Monthly|Yearly|Total) energy', r"energy_\w+_wh\) \+=", r'name: "Energy'),
     "power-reading.yaml": (r"id: power_reading",),
@@ -195,6 +196,35 @@ class DryContactTests(unittest.TestCase):
         def priority(name):
             return int(re.search(r"- priority: (\d+)", (SHARED / name).read_text(encoding="utf-8")).group(1))
         self.assertGreater(priority("dry-contact.yaml"), priority("relay.yaml"))
+
+
+class LatchingRelayTests(unittest.TestCase):
+    INCLUDE = "  latching_relay: !include {{file: ../shared-esphome/latching-relay.yaml, " \
+              "vars: {{relay: relay, on_pin: GPIO{on}, off_pin: GPIO{off}}}}}\n"
+
+    def test_the_th_elite_20as_is_pulsed_by_it_on_its_templates_pins_and_by_nothing_else(self):
+        from tools.espressif.emulator import board
+        config = configs()[kinds.SONOFF_TH_ELITE.key]
+        pins = board.relay_pins(kinds.SONOFF_TH_ELITE)
+        self.assertEqual(config.count(self.INCLUDE.format(**{name: pins[name] for name in ("on", "off")})), 1)
+        relay = item(config, "relay")
+        for way, on in (("on", "true"), ("off", "false")):
+            self.assertIn(f"- script.execute: {{id: relay_pulse, turn_on: {on}}}\n", actions(relay, f"turn_{way}_action"))
+            self.assertNotRegex(section(config, "switch") + section(config, "output"), rf"GPIO{pins[way]}\b")
+
+    def test_a_pulse_is_begun_and_ended_in_one_call(self):
+        # Ended by a delay action, on ESPHome's loop, one an update came
+        # between was held until the update ended: a coil on for minutes.
+        shared = (SHARED / "latching-relay.yaml").read_text(encoding="utf-8")
+        code = [line.strip() for line in section(shared, "script").split("- lambda: |-\n")[1].splitlines()
+                if not line.strip().startswith("//")]
+        self.assertEqual(code, ["id(${relay}_on_coil).turn_off();", "id(${relay}_off_coil).turn_off();",
+                                "auto *coil = turn_on ? id(${relay}_on_coil) : id(${relay}_off_coil);",
+                                "coil->turn_on();", "delay(75);", "coil->turn_off();"])
+        self.assertNotIn("- delay:", shared)
+        page = (ROOT / kinds.SONOFF_TH_ELITE.folder / "README.md").read_text(encoding="utf-8")
+        self.assertIn("pulses for 75 ms, ", page)
+        self.assertIn("ends, 75 ms after it began", page)
 
 
 class RelayTests(unittest.TestCase):

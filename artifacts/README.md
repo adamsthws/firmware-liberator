@@ -29,7 +29,7 @@ is rebuilt and named. Earlier files are in `git log --all -- artifacts/`.
 | `esphome-sonoff-pow-elite-20a-imprintable-2026.10.0-1.bin` | ESPHome for the POW Elite 20A, the same way | `4dc2b4a6190066275fbedc0d25746c284331fafa6d491053da8ebb171fe3fe91` |
 | `esphome-sonoff-powr316-imprintable-2026.10.0-1.bin` | ESPHome for the POWR316, the same way | `4ae3b78e5669422a5cc3931ac42b2dcef9b91cbd4a4dfd137935559116b82a2e` |
 | `esphome-sonoff-powct-imprintable-2026.10.0-5.bin` | ESPHome for the POW Ring (POWCT), the same way | `561bb066b6c9bd6eb3415b67076753722a0f3f7a1d64974be2c613e13fec6cad` |
-| `esphome-sonoff-th-elite-imprintable-2026.10.0-5.bin` | ESPHome for the TH Elite, the same way | `e48d29884001ab4c62e750b488fa6aa46806e4d6b7f5bd0c30267d473a22592b` |
+| `esphome-sonoff-th-elite-imprintable-2026.10.0-5.bin` | ESPHome for the TH Elite, the same way | `d8a8f05a8b38c9db356acfc0617b10ec6c06e506cf17ceca002ef40fa9e5677f` |
 | `esphome-sonoff-th-elite-16a-imprintable-2026.10.0-1.bin` | ESPHome for the TH Elite 16A, the same way | `74266339fcf61d425665c46159972b737923b7bbd29edb672497171cfb3368ac` |
 | `esphome-sonoff-dualr3-imprintable-2026.10.0-4.bin` | ESPHome for the Dual R3, the same way | `bbb99356be084f6a7e93f55aa2e92cd71c942f1f8ac8fbb4cd8b7ffa101dc5bb` |
 | `esphome-sonoff-basicr4-imprintable-2026.10.0-1.bin` | ESPHome for the BASICR4, the same way | `b960159948d24dc4fb28dbe75ddb9a739af64ec2fc9c14ba53412f7f5e8249cd` |

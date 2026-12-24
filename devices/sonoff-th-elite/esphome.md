@@ -10,9 +10,12 @@ memory only.
 It shows on its display, and reports, the temperature and humidity of a Sonoff
 THS01 on its socket. It switches the main relay from its button and over the
 network, and the dry contact with it, as Sonoff's firmware does. The main relay
-latches: each of its two pins is pulsed for half a second, interlocked with the
-other. Its state cannot be read back, so what is shown is what it was last
-told.
+latches: a short pulse on one of its two pins turns it on, and one on the other
+off, never both at once
+([`latching-relay.yaml`](../shared-esphome/latching-relay.yaml)). Each command's
+pulse is over before the next command, or an update, can begin, so the last
+pulse is for what it was last told. Its state cannot be read back, so that is
+what is shown.
 
 The main relay is off after a first start, and otherwise as last told before a
 power cut, unless you set its power-on state to `On` or `Off`. Its
