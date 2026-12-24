@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-24T18:29:18Z",
+  "description": "The limit on emulators at once (tools/repo/emulator_cap.py) counts cores alone, so a machine with many cores and little memory lets in as many as its cores. A test machine with 8 cores, 4 GB and no swap ran out of memory on 2026-12-23 and twice on 2026-12-24, with several sessions' runs on it, and other sessions' processes were killed.\n\nWhat was measured on 2026-12-24, containers at work, one look: an ESP8266 emulator about 40 MB and its computer 50; a Beken one about 70; an ESP32 one 170 to 205 and its API 14. A unit suite's worker takes up to about 750 MB. So the two kills of 2026-12-24 came from unit suites far more than from emulators, and the runner now holds its workers to the free memory (21c6fa7a1). What filled the machine on 2026-12-23 was not recorded. This issue is the smaller part that is left.\n\nTo do: measure each family's peak through whole conversions, not one look (fw-liberator-qaq asks it for the ESP32), the computer beside the device included; let the limit wait for room when the memory available, less what is already let in and not yet used, would not hold one more; the same for all three families and every session, as the core count is. Keep it as simple as that: no figure for one machine in the code.\n\nDone when: on a machine short of memory the next emulator waits, saying so, with a test, and one with memory enough runs as many as now.",
+  "id": "fw-liberator-9s2",
+  "labels": [
+    "emulator",
+    "repo"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "The emulator limit counts memory as well as cores",
+  "type": "feature",
+  "updated_at": "2026-12-24T18:29:18Z"
+}
