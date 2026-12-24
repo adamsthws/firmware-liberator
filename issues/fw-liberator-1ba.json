@@ -32,11 +32,15 @@
     {
       "text": "The narrow review: the rule and the tool's stop are sound. One fault left: a Tasmota whose three rule sets are all its owner's was given SetOption0 0 without the rule, which hides a motor left running and keeps it from being stopped. Being fixed: that option only with the rule.",
       "timestamp": "2026-12-24T07:57:25Z"
+    },
+    {
+      "text": "Landed fb1e03daa, 41244320b, 402ca3961, 92dbecefe, 7b496f66a and 4cefa0a3d, after four reviews. ESPHome 2026.10.0-5 and Tasmota's rule: the last command wins, every turn waits half a second, an update or a restart stops the motor, on the pins in the emulator. Full suite 8569 tests, exit 0, on a VM. Left, said on its page: Tasmota over MQTT misses a command within half a second of a turn's start unless all go through Backlog; a press in the second before a restart can start the motor; three rule sets of the owner's leave no room for the rule; nothing tried on a real motor.",
+      "timestamp": "2026-12-24T09:06:33Z"
     }
   ],
   "priority": 0,
   "status": "in_progress",
   "title": "Dual R3 motor ESPHome: open, close, open in quick succession runs the motor the wrong way",
   "type": "bug",
-  "updated_at": "2026-12-24T07:57:25Z"
+  "updated_at": "2026-12-24T09:06:33Z"
 }
