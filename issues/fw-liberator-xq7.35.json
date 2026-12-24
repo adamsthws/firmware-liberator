@@ -13,11 +13,15 @@
     {
       "text": "2026-12-23: the update file eWeLink offers an L2 (OPL-LED-01 1000.2.1050, SHA-256 88ccd2c36283cf5db7c25ad509dc0041312ec342eda7286e1eceebcc8017af22) holds the string OPL1000 A2 PATCH: an Opulinks OPL1000, as the DW2 Wi-Fi's, which no route takes. Left: the page and listed.json.",
       "timestamp": "2026-12-23T19:29:15Z"
+    },
+    {
+      "text": "Landed a82459303: an Opulinks chip, OPL1000 or OPL1200. Correction: the string OPL1000 A2 PATCH does not settle it, as an OPL1200 device's firmware holds it too. No route takes either.",
+      "timestamp": "2026-12-24T08:57:33Z"
     }
   ],
   "priority": 4,
   "status": "in_progress",
   "title": "L2: whether the L2 strip's OPL-LED-01 is an Opulinks chip, which no route takes",
   "type": "research",
-  "updated_at": "2026-12-24T08:29:30Z"
+  "updated_at": "2026-12-24T08:57:33Z"
 }
