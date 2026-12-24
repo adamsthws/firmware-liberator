@@ -9,6 +9,12 @@
     "emulator",
     "repo"
   ],
+  "comments": [
+    {
+      "text": "Related: fw-liberator-qaq.",
+      "timestamp": "2026-12-24T18:29:18Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "The emulator limit counts memory as well as cores",
