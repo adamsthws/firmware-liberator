@@ -26,7 +26,7 @@ import sys
 import threading
 import time
 import urllib.parse
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
@@ -43,6 +43,29 @@ from tools.ewelink.websocket_minimal import WebSocket, WebSocketError  # noqa: E
 # the next one (seconds).
 PIECE = 16 * 1024
 SEND_STALL = 60.0
+# How an ESP8266's own HTTP update says which device asks (Arduino's
+# ESP8266HTTPUpdate): its station MAC address.
+MAC_HEADER = "x-ESP8266-STA-MAC"
+
+
+@dataclass
+class Request:
+    """One request of the device's, as FirmwareServer answered it: the path
+    asked for, the status, and of a file sent, its `size`, how much of it was
+    `sent`, whether the device then closed the connection itself (`closed`,
+    looked for by a server that serves `once` only), and whether it is over
+    (`ended`)."""
+    path: str
+    status: int = 0
+    size: int = 0
+    sent: int = 0
+    closed: bool = False
+    ended: threading.Event = field(default_factory=threading.Event)
+
+    @property
+    def whole(self) -> bool:
+        """Whether all of the file was sent."""
+        return self.sent == self.size > 0
 
 
 class FirmwareHandler(http.server.BaseHTTPRequestHandler):
@@ -63,18 +86,30 @@ class FirmwareHandler(http.server.BaseHTTPRequestHandler):
         self.server.say(f"  [{self.client_address[0]}] {fmt % args}")
 
     def _empty_response(self, status: int) -> None:
+        self.asked.status = status
         self.send_response(status)
         self.send_header("Content-Length", "0")
         self.send_header("Connection", "close")
         self.end_headers()
 
     def do_GET(self):
+        path = urllib.parse.urlsplit(self.path).path
+        self.asked = Request(path)
         if self.client_address[0] != self.server.device_ip:
             self._empty_response(403)
             return
         self.server.last_asked = time.monotonic()
-        path = urllib.parse.urlsplit(self.path).path
-        if path.lstrip("/") not in self.server.names:
+        self.server.requests.append(self.asked)
+        try:
+            self._answer(path)
+        finally:
+            self.asked.ended.set()
+
+    def _answer(self, path: str) -> None:
+        if not self.server.is_for(self.headers.get(MAC_HEADER)):
+            self._empty_response(403)
+            return
+        if not self.server.offers(path.lstrip("/")):
             self._empty_response(404)
             return
 
@@ -86,6 +121,7 @@ class FirmwareHandler(http.server.BaseHTTPRequestHandler):
             try:
                 lo, hi = parse_single_range(range_hdr, total)
             except ValueError:
+                self.asked.status = 416
                 self.send_response(416)
                 self.send_header("Content-Range", f"bytes */{total}")
                 self.send_header("Content-Length", "0")
@@ -103,17 +139,35 @@ class FirmwareHandler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/octet-stream")
         self.send_header("Content-Length", str(len(chunk)))
         self.send_header("Accept-Ranges", "bytes")
+        for name, value in self.server.headers.items():
+            self.send_header(name, value)
+        if self.server.once:
+            self.send_header("Connection", "close")
+            # Little kept waiting on this computer, so what is counted as
+            # sent has all but reached the device.
+            self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, PIECE)
+        self.asked.status, self.asked.size = 206 if range_hdr else 200, len(chunk)
         self.end_headers()
         # Sent a piece at a time, each counted once it is out, so a download
         # cut off part way says how far it got. A device may pause between
         # pieces to write its flash: longer than the idle limit (timeout).
-        self.connection.settimeout(SEND_STALL)
+        self.connection.settimeout(self.server.stall)
+        self.server.moved(0, len(chunk))
         for start in range(0, len(chunk), PIECE):
             piece = chunk[start:start + PIECE]
+            if self.server.once and self.server.stopped:
+                raise ConnectionAbortedError("the server was stopped part way through it")
             self.wfile.write(piece)
+            self.asked.sent += len(piece)
+            self.server.moved(self.asked.sent, len(chunk))
             self.server.bytes_served += len(piece)
             self.server.served(fw).append((lo + start, lo + start + len(piece) - 1))
             self.server.last_asked = time.monotonic()
+        if self.server.once:
+            # The device closes the connection once it has read it all and
+            # judged it; one gone meanwhile never does, and the wait ends in
+            # an error (FirmwareServer.handle_error).
+            self.asked.closed = not self.connection.recv(1)
         self.connection.settimeout(self.timeout)
         if self.server.live:
             unique, total = self.server.fetched()
@@ -132,8 +186,28 @@ class FirmwareServer(http.server.ThreadingHTTPServer):
     block_on_close = False
 
     def __init__(self, addr, firmware: bytes | Mapping[str, bytes], device_ip: str, say: Callable[[str], None] = print,
-                 names: tuple[str, ...] = ("user1.bin", "user2.bin"), live: bool | None = None):
+                 names: tuple[str, ...] = ("user1.bin", "user2.bin"), live: bool | None = None, *,
+                 headers: Mapping[str, str] | None = None, mac: str | None = None, once: bool = False,
+                 stall: float = SEND_STALL, moved: Callable[[int, int], None] = lambda _sent, _size: None):
+        """`headers`: sent with each file besides its own. `mac`: the
+        device's, for one that says its own as it asks (MAC_HEADER), another
+        being refused. `once`: a file is sent to the first request for one
+        alone, any after it answered 404, the device's closing of the
+        connection is waited for (Request.closed), and a transfer under way
+        as the server is stopped is cut off there: a run stopped part way
+        would otherwise see it installed. `stall`: how long the
+        device may take over each piece, and over closing it. `moved`: told
+        how much of a file has gone, and its size, as it begins (0) and
+        after each piece."""
         super().__init__(addr, FirmwareHandler)
+        self.headers = dict(headers or {})
+        self.mac = mac
+        self.once = once
+        self.stall = stall
+        self.moved = moved
+        self.stopped = False
+        self._unserved = threading.Semaphore(1)   # with `once`: the one serving there is
+        self.requests: list[Request] = []   # the device's, in the order they came
         # The file served under each name: `firmware` under each of `names`
         # (the stock updater's by default), or a file per name (files_of).
         self.files = files_of(firmware, names)
@@ -157,6 +231,21 @@ class FirmwareServer(http.server.ThreadingHTTPServer):
         # downloads, say - is expected, and it asks again for what it lacks.
         error = sys.exc_info()[1]
         self.say(f"  [{client_address[0]}] request dropped: {type(error).__name__}: {error}")
+
+    def shutdown(self) -> None:
+        self.stopped = True
+        super().shutdown()
+
+    def is_for(self, mac: str | None) -> bool:
+        """Whether a request that says it is from the hardware address `mac`
+        is the device's: one that says none, or where the device's is not
+        known, is told by its address alone."""
+        return mac is None or self.mac is None or mac.strip().lower() == self.mac.lower()
+
+    def offers(self, name: str) -> bool:
+        """Whether `name` is sent to the request asking for it now: with
+        `once`, to the first alone."""
+        return name in self.names and (not self.once or self._unserved.acquire(blocking=False))
 
     def end_progress(self) -> None:
         if self.progress_shown:

@@ -2,6 +2,7 @@
 
 import functools
 import hashlib
+import http.client
 import io
 import socket
 import struct
@@ -100,6 +101,115 @@ class DroppedRequestTests(unittest.TestCase):
         self.assertEqual(screen.getvalue(), "")
         self.assertEqual(len(said), 1)
         self.assertRegex(said[0], r"^  \[127\.0\.0\.1\] request dropped: ConnectionResetError")
+
+
+class OwnUpdateServerTests(unittest.TestCase):
+    """What a device's own update from a URL is served with
+    (routes/esp8266/own_update.py): headers of its own, to that device alone,
+    once, each request kept with how it went."""
+
+    NAME = "autoflash/token/image.bin"
+    MAC = "12:34:56:ab:cd:ef"
+    IMAGE = bytes(range(256)) * 512   # over several pieces
+
+    def serve(self, image=IMAGE, **options):
+        self.said = []
+        server = ota_push.FirmwareServer(("127.0.0.1", 0), image, "127.0.0.1", say=self.said.append, live=False,
+                                         names=(self.NAME,), **options)
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        return server
+
+    def ask(self, server, path=f"/{NAME}", **headers):
+        """The status, headers and body of an HTTP/1.0 request, as an
+        ESP8266's update makes it, closed once read."""
+        with socket.create_connection(("127.0.0.1", server.server_address[1]), timeout=5) as client:
+            lines = "".join(f"{name.replace('_', '-')}: {value}\r\n" for name, value in headers.items())
+            client.sendall(f"GET {path} HTTP/1.0\r\n{lines}\r\n".encode())
+            reply = http.client.HTTPResponse(client)
+            reply.begin()
+            return reply.status, reply.headers, reply.read()
+
+    def over(self, server):
+        for request in server.requests:
+            self.assertTrue(request.ended.wait(5))
+        return [(r.path, r.status, r.sent, r.size, r.closed) for r in server.requests]
+
+    def test_its_headers_go_with_the_file_whose_path_holds_folders(self):
+        status, headers, body = self.ask(self.serve(headers={"x-MD5": "0" * 32}))
+        self.assertEqual((status, headers["x-MD5"], body), (200, "0" * 32, self.IMAGE))
+
+    def test_served_once_a_second_request_is_not_found_and_each_is_kept(self):
+        server = self.serve(once=True)
+        self.assertEqual(self.ask(server)[2], self.IMAGE)
+        self.assertEqual(self.ask(server)[0], 404)
+        self.assertEqual(self.ask(server, f"/{self.NAME}.gz")[0], 404)
+        size = len(self.IMAGE)
+        self.assertEqual(self.over(server), [(f"/{self.NAME}", 200, size, size, True), (f"/{self.NAME}", 404, 0, 0, False),
+                                             (f"/{self.NAME}.gz", 404, 0, 0, False)])
+        self.assertEqual([r.whole for r in server.requests], [True, False, False])
+
+    def test_what_has_gone_is_told_as_it_begins_and_after_each_piece(self):
+        told = []
+        server = self.serve(once=True, moved=lambda sent, size: told.append((sent, size)))
+        self.ask(server)
+        self.over(server)
+        size = len(self.IMAGE)
+        self.assertEqual(told, [(min(sent, size), size) for sent in range(0, size + ota_push.PIECE, ota_push.PIECE)])
+
+    def test_a_request_not_found_does_not_use_up_the_one_serving(self):
+        server = self.serve(once=True)
+        self.assertEqual(self.ask(server, "/another")[0], 404)
+        self.assertEqual(self.ask(server)[0], 200)
+
+    def test_without_once_it_is_served_each_time_as_the_stock_updater_asks(self):
+        server = self.serve()
+        self.assertEqual([self.ask(server)[0] for _ in range(2)], [200, 200])
+
+    def test_one_that_says_another_hardware_address_is_refused(self):
+        server = self.serve(once=True, mac=self.MAC)
+        self.assertEqual(self.ask(server, x_ESP8266_STA_MAC="12:34:56:00:00:01")[::2], (403, b""))
+        # The device's own, however written, is still to be served.
+        self.assertEqual(self.ask(server, x_ESP8266_STA_MAC=self.MAC.upper())[0], 200)
+        self.assertEqual([status for _, status, *_ in self.over(server)], [403, 200])
+
+    def test_one_that_says_no_hardware_address_is_told_by_its_address_alone(self):
+        self.assertEqual(self.ask(self.serve(mac=self.MAC))[0], 200)
+
+    def test_a_download_cut_part_way_is_kept_as_not_whole(self):
+        server = self.serve(bytes(4 * 1024 * 1024), once=True)
+        with socket.create_connection(("127.0.0.1", server.server_address[1]), timeout=5) as client:
+            client.sendall(f"GET /{self.NAME} HTTP/1.0\r\n\r\n".encode())
+            client.recv(1024)
+            client.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+        (_, status, sent, size, closed), = self.over(server)
+        self.assertEqual((status, size, closed), (200, 4 * 1024 * 1024, False))
+        self.assertLess(sent, size)
+        self.assertFalse(server.requests[0].whole)
+
+    def test_a_server_stopped_part_way_cuts_the_transfer_there(self):
+        # Seen in the emulator: Ctrl-C part way through, the run ending over
+        # some seconds more, and the image went whole and was installed.
+        size = 4 * 1024 * 1024
+        server = self.serve(bytes(size), once=True)
+        with socket.create_connection(("127.0.0.1", server.server_address[1]), timeout=5) as client:
+            client.sendall(f"GET /{self.NAME} HTTP/1.0\r\n\r\n".encode())
+            got = len(client.recv(1024))
+            server.shutdown()
+            while piece := client.recv(65536):
+                got += len(piece)
+        self.assertLess(got, size)
+        self.assertFalse(self.over(server)[0][-1])
+        self.assertFalse(server.requests[0].whole)
+
+    def test_one_that_never_closes_is_waited_for_no_longer_than_the_stall(self):
+        # Its power cut as the last of it arrived: sent whole, never closed.
+        server = self.serve(b"x" * 64, once=True, stall=0.2)
+        with socket.create_connection(("127.0.0.1", server.server_address[1]), timeout=5) as client:
+            client.sendall(f"GET /{self.NAME} HTTP/1.0\r\n\r\n".encode())
+            client.recv(1024)
+            self.assertEqual(self.over(server), [(f"/{self.NAME}", 200, 64, 64, False)])
 
 
 class FilePerNameTests(unittest.TestCase):
