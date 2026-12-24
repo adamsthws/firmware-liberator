@@ -155,6 +155,10 @@ back. The tool kept the file eWeLink offered before it sent the program, and
 uses that if eWeLink no longer offers one named for the device's own
 firmware: another is never put on it. It keeps the file under the device's
 hardware address, so where it cannot tell that, it has only eWeLink's offer.
+Where that second readout is not wanted, or cannot be made, the tool still
+puts Sonoff's firmware back. Where it cannot, or you stop it or do not go
+ahead at its question, the device is still on the program, and the tool says
+what to do.
 As another device's firmware could leave yours unable to start, the tool first
 makes sure the device on the program is the one in your eWeLink account that
 it is reading out: it reads the hardware address from the device's own memory,

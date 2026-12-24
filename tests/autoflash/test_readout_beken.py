@@ -74,17 +74,16 @@ class KeptOfferedTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        for patch in (mock.patch.object(rb.records, "DEVICES", Path(folder.name)),
-                      mock.patch.object(rb.openbeken, "is_readout", return_value=True)):
-            patch.start()
-            self.addCleanup(patch.stop)
+        patch = mock.patch.object(rb.records, "DEVICES", Path(folder.name))
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def fota(self, app=None, name=None):
         return fota_wrap.wrap(rbl.pack(app or s61_app(), name="app", version="1.0.2"),
                               name=name or self.KIND.wrapper_model, version="1.0.2")
 
     def left(self):
-        return rb.left_with(self.KIND, "192.0.2.60", self.MAC)
+        return rb.saved_stock(self.MAC, self.KIND)
 
     def test_a_device_left_on_the_reader_has_the_file_kept_then(self):
         self.assertIsNone(self.left())
@@ -93,9 +92,7 @@ class KeptOfferedTests(unittest.TestCase):
         found = self.left()
         self.assertEqual((found.rbl, found.version, found.layout, found.file),
                          (fota_wrap.unwrap(file)[0][2], "1.0.2", layouts.BEKEN_4M, file))
-        self.assertIsNone(rb.left_with(self.KIND, "192.0.2.60", None))
-        rb.openbeken.is_readout.return_value = False   # on Sonoff's firmware: only eWeLink's offer will do
-        self.assertIsNone(self.left())
+        self.assertIsNone(rb.saved_stock(None, self.KIND))
 
     def test_it_is_checked_as_the_offer_is(self):
         whole = self.fota()
@@ -300,6 +297,44 @@ class RoundTripTests(unittest.TestCase):
                         self.round_trip()
                     self.assertIsNone(self.ctx.state.input(rb.STATE_KEY), "the device still on Sonoff's firmware")
                 sent.assert_not_called()
+
+    def test_no_room_for_the_backup_does_not_keep_sonoffs_firmware_off_the_device(self):
+        with mock.patch.object(rb.prompts, "warning_box"), \
+                mock.patch.object(rb.prompts, "require_word", return_value=True), \
+                mock.patch.object(rb, "deliver_readout"), \
+                mock.patch.object(rb, "wait_for_openbeken", return_value="192.0.2.60"), \
+                mock.patch.object(rb.openbeken, "info", return_value={}), \
+                mock.patch.object(rb, "read_whole_flash", return_value=b"\xff" * rb.WHOLE_FLASH), \
+                mock.patch.object(rb.records, "save_beken_backup", side_effect=OSError(28, "No space left on device")), \
+                mock.patch.object(rb, "revert_to_sonoff") as back, \
+                mock.patch.object(rb, "wait_for_sonoff", return_value=True):
+            got, _ = self.round_trip()
+        self.assertIsNone(got.backup)
+        back.assert_called_once()
+        self.assertIn("could not be kept as a backup", rb.output.tell.call_args.args[0])
+
+    def test_a_device_found_on_the_reader_as_the_readout_began_is_sent_nothing_though_a_look_misses_it(self):
+        self.ctx.state.set_input(rb.STATE_KEY, rb.LEFT)   # openbeken.is_readout says no, as one look may
+        with mock.patch.object(rb.prompts, "warning_box"), \
+                mock.patch.object(rb.prompts, "require_word", return_value=True), \
+                mock.patch.object(rb, "deliver_readout") as sent, \
+                mock.patch.object(rb.openbeken, "info", return_value={}), \
+                mock.patch.object(rb, "read_whole_flash", return_value=b"\xff" * rb.WHOLE_FLASH), \
+                mock.patch.object(rb.records, "save_beken_backup", return_value=(None, False)), \
+                mock.patch.object(rb, "revert_to_sonoff"), mock.patch.object(rb, "wait_for_sonoff", return_value=True):
+            self.round_trip()
+        sent.assert_not_called()
+
+    def test_sonoffs_firmware_not_fetched_whole_says_the_device_is_still_on_the_reader(self):
+        # And is a failure, not a device passed by, as NothingWritten would have it.
+        for raised in (rb.NothingWritten("the device asked for nothing", failure="device-no-answer"),
+                       rb.StoppedPartWay("the delivery stopped part way")):
+            with self.subTest(type(raised)), mock.patch.object(rb.onward, "serve_to_device", side_effect=raised), \
+                    self.assertRaises(rb.Abort) as stopped:
+                rb.revert_to_sonoff(self.ctx, "192.0.2.60", self.found)
+            self.assertNotIsInstance(stopped.exception, rb.NothingWritten)
+            self.assertEqual(stopped.exception.failure, raised.failure)
+            self.assertIn(rb.STILL_ON_READOUT, str(stopped.exception))
 
     def test_the_wait_for_sonoff_looks_for_the_reader_where_it_answered(self):
         # Found at another address than the device had (a new lease), or there
@@ -688,6 +723,18 @@ class PutBackTests(unittest.TestCase):
         rb.images.against_stub.return_value = True
         self.left_alone("still on the readout firmware")
         rb.public_copies.fetch.assert_not_called()
+
+    def test_a_kind_told_already_is_enough_for_the_public_copy_with_ewelink_out_of_reach(self):
+        copy = self.file(self.S61, "1.1.0")
+        rb.public_copies.fetch.side_effect = None
+        rb.public_copies.fetch.return_value = copy.data
+        self.ctx.account_devices.side_effect = lambda: None
+        self.ask.side_effect = rb.Abort("eWeLink could not be reached")
+        self.assertIn("1.1.0 is back on the device. Then.", rb.put_back(self.ctx, "192.0.2.60", self.S61, " Then."))
+        self.assertEqual(rb.revert_to_sonoff.call_args.args[2].file, copy.data)
+        rb.revert_to_sonoff.reset_mock()
+        self.left_alone("could not be asked for it")   # not told: this computer's record is not enough
+        rb.public_copies.fetch.assert_called_once()
 
     def test_no_public_copy_is_taken_where_the_kind_is_not_certain(self):
         # Not in the account, whatever this computer's record says of it.

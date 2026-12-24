@@ -29,12 +29,14 @@ T = TypeVar("T")
 # What the run's record keeps, so a readout is never offered back as a conversion to finish:
 # how far it got - "started", "sent" once an Espressif device has its reader, "read" once
 # the device is back on Sonoff's firmware - and REPLACED while a Beken device's reader
-# stands in place of Sonoff's firmware.
+# stands in place of Sonoff's firmware; LEFT where a readout stopped part way left that
+# reader on the device, until this one has its go-ahead (readout.run_off_the_reader).
 STATE_KEY = "readout"
 REPLACED = "replaced"
+LEFT = "left"
 # The values of STATE_KEY from which a device may be left on this tool's firmware:
 # an Espressif device's reader sent, a Beken device's in place of Sonoff's.
-WROTE = ("sent", REPLACED)
+WROTE = ("sent", LEFT, REPLACED)
 # Said by every family's readout when eWeLink has not shown the device online
 # again in the time waited.
 NOT_ONLINE_YET = "If the eWeLink app doesn't show it yet, switch it off and on once more."

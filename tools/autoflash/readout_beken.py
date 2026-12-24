@@ -37,7 +37,7 @@ from tools.autoflash import (failures, firewall, hostsys, kinds, openbeken, outp
 from tools.autoflash.anonymise import Taken
 from tools.autoflash.device import Gone
 from tools.autoflash.errors import Abort, Locked, NothingWritten, StoppedPartWay
-from tools.autoflash.readout_device import REPLACED, STATE_KEY, Read
+from tools.autoflash.readout_device import LEFT, REPLACED, STATE_KEY, Read
 from tools.autoflash.routes import arrival, helper_steps, public_copies
 from tools.autoflash.routes.beken import images, onward
 from tools.autoflash.runs import ROOT
@@ -60,10 +60,10 @@ SONOFF_LOOK_EVERY = 10.0
 REVERT_URL_NAME = onward.IMAGE_NAME   # firmware.rbl
 
 
-# What a readout must download of the firmware eWeLink offers (readout.Reader):
-# every file, the website's held ones too, as Sonoff's firmware is put back
-# from it.
-FETCHES_OFFERED = True
+# The reader stands in place of Sonoff's firmware (readout.Reader): put back
+# from the file eWeLink offers, so a readout downloads every one, the
+# website's held ones too; and no end of a readout may leave one on a device.
+STANDS_IN = True
 
 
 def learned_of(kind) -> None:
@@ -138,15 +138,6 @@ def kept_offered(mac: str | None, kind: kinds.Kind | None) -> Stock | None:
     data = records.offered_kept(mac) if mac else None
     names = {each.wrapper_model for each in ([kind] if kind else kinds.EVERY) if each.family == "beken"}
     return stock_from_offered([offered_firmware.Offered("user1.bin", "", data)], names) if data else None
-
-
-def left_with(kind: kinds.Kind, host: str, mac: str | None) -> Stock | None:
-    """Sonoff's firmware to put back on a device of `kind` that a readout
-    stopped part way left on its reader at `host`, for where eWeLink's offer
-    will not do: from the file kept then, named for `kind`'s firmware as an
-    offer must be (readout.whole_readout). None on a device not on the reader."""
-    found = kept_offered(mac, kind)
-    return found if found is not None and answers(host) else None
 
 
 # A device on the reader that is not, or not known to be, the account's device
@@ -309,7 +300,8 @@ def read_whole_flash(ctx: Context, host: str) -> bytes:
 def revert_to_sonoff(ctx: Context, host: str, found: Stock) -> None:
     """Have OpenBeken fetch the device's own Sonoff firmware back into the
     stock download slot - its AutoflashRevertToStock checks the slot first -
-    and the bootloader applies it on the restart that follows."""
+    and the bootloader applies it on the restart that follows. Abort where it
+    did not get the whole of it, saying it is still on the reader."""
     output.event("phase", phase="back")
     output.say("Putting the device's Sonoff firmware back...")
 
@@ -317,11 +309,13 @@ def revert_to_sonoff(ctx: Context, host: str, found: Stock) -> None:
         try:
             openbeken.command(host, f"AutoflashRevertToStock {url}")
         except openbeken.CommandError as exc:
-            raise Abort(f"the readout firmware would not fetch Sonoff's firmware back: {exc}. Its data is "
-                        "read; run the readout again to put Sonoff's firmware back") from exc
+            raise Abort(f"the readout firmware would not fetch Sonoff's firmware back: {exc}") from exc
 
-    onward.serve_to_device(ctx, found.rbl, f"Sonoff's firmware {found.version}", fetch,
-                         unstick=lambda: restart.restart_openbeken(host))
+    try:
+        onward.serve_to_device(ctx, found.rbl, f"Sonoff's firmware {found.version}", fetch,
+                               unstick=lambda: restart.restart_openbeken(host))
+    except Abort as exc:
+        raise Abort(f"{exc}. {STILL_ON_READOUT}", failure=failures.class_of(exc)) from exc
 
 
 # The readout firmware answering this long after it was told to put Sonoff's
@@ -329,8 +323,8 @@ def revert_to_sonoff(ctx: Context, host: str, found: Stock) -> None:
 # never restarted, or the bootloader turned Sonoff's image down and started
 # it again. Fetching the image and restarting take well under this.
 READOUT_GONE_BY = 60.0
-STILL_ON_READOUT = ("The readout firmware is still on the device: Sonoff's firmware was not installed. Its "
-                    "data is read; run the readout again to put Sonoff's firmware back.")
+STILL_ON_READOUT = ("The readout firmware is still on the device: Sonoff's firmware was not installed. Run the "
+                    "readout again to put Sonoff's firmware back.")
 
 
 def wait_for_sonoff(ctx: Context, device_id: str, wait: float = SONOFF_WAIT, host: str | None = None) -> bool:
@@ -387,12 +381,12 @@ def read(ctx: Context, found: Stock, name: str, version: str, device: dict[str, 
     device_ip = ctx.state.require("device_ip")[0]
     # Kept under the MAC the device itself has, not a Wi-Fi extender's answering for it.
     mac = readout_device.record_mac(device) or ctx.state.input("device_mac")
-    on_reader = openbeken.is_readout(device_ip)
+    on_reader = ctx.state.input(STATE_KEY) == LEFT or openbeken.is_readout(device_ip)
     if on_reader:
         whose(device_ip, device)
     if mac and found.file:
         # Before the reader replaces Sonoff's firmware: a read cut off leaves
-        # no backup, and eWeLink may offer nothing by the next run (left_with).
+        # no backup, and eWeLink may offer nothing by the next run (saved_stock).
         try:
             records.keep_offered(mac, found.file)
         except OSError as exc:
@@ -416,9 +410,14 @@ def read(ctx: Context, found: Stock, name: str, version: str, device: dict[str, 
         whose(host, device, sent=True)
     info = openbeken.info(host) or {}
     flash = read_whole_flash(ctx, host)
-    directory, saved = (records.save_beken_backup(mac, flash[records.BEKEN_REGION[0]:], found.rbl, version,
-                                                  file_version=found.version, kind="a device being added")
-                        if mac else (None, False))
+    backup = None
+    try:
+        backup = readout_device.kept(*(
+            records.save_beken_backup(mac, flash[records.BEKEN_REGION[0]:], found.rbl, version,
+                                      file_version=found.version, kind="a device being added")
+            if mac else (None, False)))
+    except OSError as exc:   # the disk full, say: the device is on the reader, and goes back all the same
+        output.tell(f"    The memory read could not be kept as a backup: {exc}.")
     # What every genuine readout of it shares: its table, and the Sonoff
     # firmware it was put back on (the offered file's, by its hash). No
     # table_sha256, as an Espressif readout gives: a Beken table is held in
@@ -428,7 +427,7 @@ def read(ctx: Context, found: Stock, name: str, version: str, device: dict[str, 
     return Read(flash, host, {"openbeken": str(info.get("build") or ""), "chipset": str(info.get("chipset") or "")},
                 {"layout": found.layout.key, "stock_version": found.version,
                  "stock_sha256": hashlib.sha256(found.rbl).hexdigest()}, None, layout=found.layout.key,
-                backup=readout_device.kept(directory, saved))
+                backup=backup)
 
 
 def restore(ctx: Context, found: Stock, got: Read, device: dict[str, Any]) -> bool:
@@ -475,12 +474,13 @@ NOT_ASKED = ("the device is still on the readout firmware: none of its Sonoff fi
              "eWeLink could not be asked for it ({why}). Run the readout again later")
 
 
-def put_back(ctx: Context, host: str) -> str:
+def put_back(ctx: Context, host: str, kind: kinds.Kind | None = None, then: str = "") -> str:
     """A device a readout stopped part way left on the readout firmware, at
     `host`: its Sonoff firmware put back - as the readout kept it
     (saved_stock), else fetched (fetched_stock) - and what the run ends by
-    saying. Abort if neither is to be had. Each is held to the firmware name
-    of the device's kind.
+    saying, `then` after it once it is back. Abort if neither is to be had.
+    Each is held to the firmware name of the device's kind: `kind`, where the
+    caller knows it, having told which device this is (whose).
 
     Which device it is, is told by its MAC alone (readout_device.own_mac,
     same_device), never by its address: what this computer kept of that MAC,
@@ -488,30 +488,31 @@ def put_back(ctx: Context, host: str) -> str:
     nothing is fetched, as nothing would tell another device's firmware."""
     output.say("The device is on the readout firmware, left by a readout stopped part way: "
                "putting its Sonoff firmware back.")
-    mac = readout_device.own_mac(host) or ctx.state.input("device_mac") or hostsys.mac_of(host)
+    told = kind
+    mac = ((told and ctx.state.input("device_mac")) or readout_device.own_mac(host) or ctx.state.input("device_mac")
+           or hostsys.mac_of(host))
     record = records.read_device(mac) if mac else {}
-    kind = beken_kind(str(record.get("model") or "") or None)
+    kind = told or beken_kind(str(record.get("model") or "") or None)
     device_id = str(record.get("ewelink_id") or "")
     found = saved_stock(mac, kind)
     if found is None or not device_id:
         listed = ctx.account_devices()
         device = next((each for each in listed or [] if readout_device.same_device(each, mac)), {})
         device_id = str(device.get("deviceid") or "") or device_id
-        named = beken_kind(str(device.get("productModel") or "") or None,
-                           str((device.get("extra") or {}).get("model") or "") or None)
+        named = told or beken_kind(str(device.get("productModel") or "") or None,
+                                   str((device.get("extra") or {}).get("model") or "") or None)
         if found is None and named not in (None, kind):
             found = saved_stock(mac, named)   # this computer's record named another kind, or none
-        if found is None and listed is None:
+        if found is None and listed is None and told is None:
             raise Abort(NOT_ASKED.format(why="it could not be reached"), failure="ewelink-unreachable")
         if found is None:
-            found = fetched_stock(ctx, device_id if device else "", named)
+            found = fetched_stock(ctx, device_id if device or told else "", named)
     revert_to_sonoff(ctx, host, found)
     # Written: a Ctrl-C from here on ends by saying so (readout.stopped_by_ctrl_c).
     ctx.state.set_input(STATE_KEY, "read")
     if device_id and wait_for_sonoff(ctx, device_id, host=host):
-        return (f"Sonoff's firmware {found.version} is back on the device. To send in its readout, "
-                "run the readout again.")
-    if openbeken.is_readout(host):
+        return f"Sonoff's firmware {found.version} is back on the device.{then}"
+    if ctx.state.input(STATE_KEY) == REPLACED or openbeken.is_readout(host):
         ctx.state.set_input(STATE_KEY, REPLACED)
         return STILL_ON_READOUT
     return (f"Sonoff's firmware {found.version} was put back on the device, but eWeLink has not shown it online "

@@ -46,9 +46,9 @@ if TYPE_CHECKING:
 
 # The chips the bridge runs on, as a firmware name says them (firmware_name.chip_of).
 BRIDGE_CHIPS = {"ESP32C3": chips.ESP32C3, "ESP32D0WD": chips.ESP32}
-# What a readout must download of the firmware eWeLink offers (readout.Reader):
-# nothing, as Sonoff's firmware stays where it is.
-FETCHES_OFFERED = False
+# The reader sits beside Sonoff's firmware (readout.Reader): nothing eWeLink
+# offers is needed to go back, only the device switched off and on.
+STANDS_IN = False
 
 
 def learned_of(kind: kinds.Kind) -> firmware_name.Learned:
@@ -68,12 +68,6 @@ def cannot(learned: firmware_name.Learned) -> str:
     """Why a device of a kind read in full, but for which reads finds
     nothing, is not read."""
     return f"there is no bridge for its chip ({learned.chip or 'not named'}) yet"
-
-
-def left_with(kind: kinds.Kind, host: str, mac: str | None) -> None:
-    """None: Sonoff's firmware is still in its own slot beside the reader, so
-    nothing eWeLink offers is needed to go back (readout_beken.left_with)."""
-    return None
 
 
 def answers(host: str) -> bool:

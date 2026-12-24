@@ -51,9 +51,9 @@ from tools.ewelink import firmware_name
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
 
-# What a readout must download of the firmware eWeLink offers (readout.Reader):
-# nothing, as Sonoff's firmware stays where it is.
-FETCHES_OFFERED = False
+# The reader sits beside Sonoff's firmware (readout.Reader): nothing eWeLink
+# offers is needed to go back, only the device switched off and on.
+STANDS_IN = False
 # The chip an ESP8266 device's firmware name would say, had it one.
 CHIP = "ESP8266"
 # Why the device is not restarted at the end, where its Sonoff firmware
@@ -99,12 +99,6 @@ def cannot(learned: firmware_name.Learned) -> str:
     nothing, is not read: the published installer could not be used (the
     log says why: a file missing, or not the one firmware.json pins)."""
     return "this tool's installer for its chip (ESP8266) could not be used"
-
-
-def left_with(kind: kinds.Kind, host: str, mac: str | None) -> None:
-    """None: Sonoff's firmware is still in its own slot beside the reader, so
-    nothing eWeLink offers is needed to go back (readout_beken.left_with)."""
-    return None
 
 
 def answers(host: str) -> bool:

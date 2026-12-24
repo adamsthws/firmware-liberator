@@ -387,7 +387,8 @@ def settle_route(ctx: Context, defer: bool = False) -> tuple[str | None, str]:
         # A readout stopped part way left a device of no kind on its readout
         # firmware: whatever was asked for, its Sonoff firmware goes back.
         from tools.autoflash import readout_beken
-        raise NothingToDo(readout_beken.put_back(ctx, ctx.state.require("device_ip")[0]))
+        raise NothingToDo(readout_beken.put_back(ctx, ctx.state.require("device_ip")[0],
+                                                 then=" To send in its readout, run the readout again."))
     updating = running
     if running != "sonoff":
         # Found converted, so identified (source.adopt_device): an update of

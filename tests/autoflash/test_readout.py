@@ -116,9 +116,11 @@ class StoppedByCtrlCTests(unittest.TestCase):
         return readout.stopped_by_ctrl_c(SimpleNamespace(state=state))
 
     def test_a_beken_device_on_its_reader_is_put_back_by_the_readout_run_again(self):
-        said = self.said(readout.REPLACED)
-        self.assertIn("Run the readout again", said)
-        self.assertNotIn("switch it off and on", said)
+        for reached in (readout.REPLACED, readout.LEFT):
+            with self.subTest(reached):
+                said = self.said(reached)
+                self.assertIn("Run the readout again", said)
+                self.assertNotIn("switch it off and on", said)
 
     def test_one_given_sonoffs_firmware_back_is_said_to_have_been(self):
         said = self.said("read")
@@ -145,6 +147,7 @@ class StillToDoTests(unittest.TestCase):
         self.assertEqual(self.to_do("read", True), "")
         self.assertEqual(self.to_do("read", False), readout.SWITCH_OFF_AND_ON)
         self.assertEqual(self.to_do(readout.REPLACED, False), readout.RUN_AGAIN)
+
 
 
 class PackageTests(unittest.TestCase):
@@ -564,7 +567,7 @@ class LocateTests(unittest.TestCase):
             for call in ("learned_of", "reads", "cannot", "answers", "read", "restore", "anonymise"):
                 with self.subTest(family, call=call):
                     self.assertTrue(callable(getattr(reader, call)))
-            self.assertIsInstance(reader.FETCHES_OFFERED, bool)
+            self.assertIsInstance(reader.STANDS_IN, bool)
 
     def test_an_espressif_device_is_found_by_its_hardware_address_with_no_lan_control(self):
         device = {**DEVICE, "params": {"staMac": "12:34:56:AB:CD:EF"}}
@@ -620,6 +623,7 @@ def readout_world(enter, asked: account.Asked | None = None):
                   # On Sonoff's firmware, not a readout's reading program left on it.
                   mock.patch.object(readout_espressif.installer, "bridge_answers", return_value=False),
                   mock.patch.object(openbeken, "is_readout", return_value=False),
+                  mock.patch.object(openbeken, "is_openbeken", return_value=False),
                   mock.patch.object(account, "already_converting", return_value=None),
                   mock.patch.object(hostsys, "mac_of", return_value="12:34:56:ab:cd:ef"),
                   mock.patch.object(account, "ask_account", return_value=asked),
@@ -951,6 +955,7 @@ class RunTests(unittest.TestCase):
                         mock.patch.object(account, "already_converting") as checked, \
                         mock.patch.object(account, "ask_account", return_value=asked) as ask, \
                         mock.patch.object(readout, "read_in_full", return_value=({}, True)), \
+                        mock.patch.object(readout_beken, "put_back", return_value="Back."), \
                         mock.patch.object(readout, "offer", return_value="done"):
                     readout.run(self.ctx, {**record(product, kind.stock_model),
                                            "params": {"staMac": "12:34:56:ab:cd:ef"}})
@@ -1005,12 +1010,15 @@ class RunTests(unittest.TestCase):
             for left in (kept, None):
                 with self.subTest(name=name, in_offer=in_offer is not None, left=left is not None), asked, \
                         self.asked_as("S61STPF", s61.stock_model), \
-                        mock.patch.object(readout_beken, "left_with", return_value=left) as looked, \
+                        mock.patch.object(openbeken, "is_readout", return_value=True), \
+                        mock.patch.object(readout_beken, "put_back", return_value="Back."), \
+                        mock.patch.object(readout_beken, "saved_stock", return_value=left) as looked, \
                         mock.patch.object(readout_beken, "stock_from_offered", return_value=in_offer), \
                         mock.patch.object(readout, "read_in_full", return_value=({}, True)) as read, \
                         mock.patch.object(readout, "offer", return_value="done"):
-                    readout.run(self.ctx, record("S61STPF", s61.stock_model))
-                    looked.assert_called_once_with(s61, "192.0.2.77", "12:34:56:ab:cd:ef")
+                    readout.run(self.ctx, {**record("S61STPF", s61.stock_model),
+                                           "params": {"staMac": "12:34:56:ab:cd:ef"}})
+                    looked.assert_called_once_with("12:34:56:ab:cd:ef", s61)
                     if left is None and used is kept:
                         read.assert_not_called()   # as before: only what eWeLink says is kept
                     else:
@@ -1776,6 +1784,348 @@ class ChooseTests(unittest.TestCase):
         self.assertEqual(readout.ask_wanted.call_args.args[:4], ("S60TPG", s60.stock_model, "1.2.0", "whole"))
         read.assert_not_called()
         self.assertEqual((said, ended(self.ctx)[-1][1]), ("", readout.UNNEEDED))
+
+class OffTheReaderTests(unittest.TestCase):
+    """A Beken device a readout stopped part way left on its reader, which
+    stands in place of Sonoff's firmware: however its next readout ends,
+    Sonoff's firmware is put back first, or its owner told it was not."""
+
+    BACK = "Sonoff's firmware 1.0.2 is back on the device."
+
+    def setUp(self):
+        from tools.autoflash import kinds
+        self.s61 = kinds.SONOFF_S61
+        start_run(self)
+        self.device = self.an_s61("Hall light", "12:34:56:ab:cd:ef", "1000abcdef")
+        self.on_reader = {"192.0.2.77"}
+        self.asked = account.Asked("1.0.2", self.s61.stock_model, "S61STPF", [], {}, "1000abcdef")
+        self.back = mock.Mock(side_effect=self.put_back)
+        macs = {address: mac for mac, address in self.at.items()}
+        for patch in (mock.patch.object(openbeken, "is_readout", side_effect=lambda host: host in self.on_reader),
+                      mock.patch.object(hostsys, "mac_of", side_effect=macs.get),
+                      mock.patch.object(readout_device, "own_mac", side_effect=macs.get),
+                      mock.patch.object(readout_beken, "put_back", self.back),
+                      mock.patch.object(readout_beken, "saved_stock", return_value=None),
+                      mock.patch.object(readout_beken, "stock_from_offered", return_value=None),
+                      mock.patch.object(account, "ask_account", side_effect=lambda ctx, deviceid: self.asked),
+                      mock.patch.object(readout, "found_by_mac", side_effect=lambda mac, look_for=0: self.at.get(mac)),
+                      mock.patch.object(runs, "hold_device"),
+                      mock.patch.object(readout, "offer", return_value=""),
+                      learned(self.s61.wrapper_model, "BK7238")):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    at = {"12:34:56:ab:cd:ef": "192.0.2.77", "12:34:56:ab:cd:01": "192.0.2.78"}
+
+    def an_s61(self, name, mac, deviceid):
+        return {**record("S61STPF", self.s61.stock_model), "name": name, "deviceid": deviceid,
+                "params": {**DEVICE["params"], "staMac": mac}}
+
+    def put_back(self, ctx, host, kind):
+        self.on_reader.discard(host)
+        return self.BACK
+
+    def readout(self, **given):
+        return readout.run(self.ctx, self.device, **given)
+
+    def state(self):
+        return self.ctx.state.input(readout.STATE_KEY)
+
+    def test_one_the_website_does_not_want_is_put_back_and_said_with_why(self):
+        for why, outcome in (("limit", readout.WEBSITE_FULL), ("full", readout.WEBSITE_FULL),
+                             ("store-full", readout.WEBSITE_FULL), ("enough", readout.UNNEEDED),
+                             ("held", readout.UNNEEDED)):
+            with self.subTest(why):
+                self.on_reader, readout.ask_wanted.return_value = {"192.0.2.77"}, readout.Wanted(False, why)
+                self.back.reset_mock()
+                said = self.readout().splitlines()
+                self.back.assert_called_once_with(self.ctx, "192.0.2.77", self.s61)
+                self.assertEqual((len(said), said[1]), (2, self.BACK))
+                self.assertNotIn("run the readout again", " ".join(said))
+                self.assertEqual((ended(self.ctx)[-1][1], self.state()), (outcome, "read"))
+                self.assertEqual(self.stages[-4:], ["4 Fetching the eWeLink firmware", "complete",
+                                                    "5 Restoring Sonoff's firmware", "complete"])
+
+    def test_one_on_sonoffs_firmware_ends_as_it_did(self):
+        self.on_reader = set()
+        readout.ask_wanted.return_value = readout.Wanted(False, "limit")
+        self.assertEqual(self.readout().splitlines(), [readout.LIMIT_TODAY[0].upper() + readout.LIMIT_TODAY[1:]])
+        self.back.assert_not_called()
+        self.assertFalse([stage for stage in self.stages if "Restoring" in stage])
+
+    def test_ewelink_not_answering_fails_the_readout_with_the_device_put_back(self):
+        with mock.patch.object(account, "ask_account", side_effect=errors.Abort("the eWeLink query failed: HTTP 500")), \
+                self.assertRaises(errors.Abort) as stopped:
+            self.readout()
+        self.assertEqual(str(stopped.exception), f"the eWeLink query failed: HTTP 500. {self.BACK}")
+        self.assertEqual((ended(self.ctx)[-1][1], self.state()), (readout.FAILED, "read"))
+        self.assertEqual(readout.readouts(self.ctx)[-1].step, "probe", "where it failed, not where it was put right")
+        self.assertEqual(self.stages[-4:], ["3 Probing the device", "stopped", "4 Restoring Sonoff's firmware",
+                                            "complete"])
+
+    def test_an_error_nobody_foresaw_goes_on_up_with_the_device_put_back(self):
+        readout.ask_wanted.side_effect = KeyError("x")
+        with self.assertRaises(KeyError):
+            self.readout()
+        self.back.assert_called_once()
+        self.assertIn(mock.call(self.BACK), output.tell.mock_calls)
+
+    def test_an_error_as_it_is_put_back_never_hides_the_first(self):
+        # Each logged and chained; Ctrl-C there goes on up as itself.
+        first = KeyError("first")
+        readout.ask_wanted.side_effect = first
+        for second in (KeyError("second"), KeyboardInterrupt()):
+            with self.subTest(type(second).__name__):
+                self.on_reader, self.back.side_effect = {"192.0.2.77"}, second
+                output.log_only.reset_mock()
+                with self.assertRaises(type(second)) as stopped:
+                    self.readout()
+                self.assertIs(stopped.exception, second)
+                self.assertIs(second.__cause__, first)
+                self.assertIn("KeyError: 'first'", str(output.log_only.mock_calls))
+
+    def test_ewelink_not_answering_with_nothing_kept_is_said_once(self):
+        why = "the eWeLink query failed: HTTP 500"
+        self.back.side_effect = errors.Abort(readout_beken.NOT_ASKED.format(why=why), failure="ewelink-account")
+        with mock.patch.object(account, "ask_account", side_effect=errors.Abort(why)), \
+                self.assertRaises(errors.Abort) as stopped:
+            self.readout()
+        self.assertEqual(str(stopped.exception), readout_beken.NOT_ASKED.format(why=why))
+        self.assertEqual(str(stopped.exception).count(". "), 1)   # what is wrong, and what to do
+
+    def test_an_error_nobody_foresaw_past_the_go_ahead_says_what_puts_it_back(self):
+        readout_beken.stock_from_offered.return_value = object()
+
+        def crash(ctx, *_args, **_kwargs):
+            ctx.state.set_input(readout.STATE_KEY, readout.REPLACED)
+            raise KeyError("x")
+        with mock.patch.object(readout, "read_in_full", side_effect=crash), self.assertRaises(KeyError):
+            self.readout()
+        self.assertIn(mock.call(readout.RUN_AGAIN), output.tell.mock_calls)
+
+    def test_another_device_on_a_reader_there_is_never_given_this_ones_firmware(self):
+        # The account's S61 at an address where a Basic Gen5's reader answers.
+        self.on_reader = {"192.0.2.78"}
+        readout.ask_wanted.return_value = readout.Wanted(False, "limit")
+        with self.assertRaisesRegex(errors.Abort, "is not 'Hall light'.*Nothing was put on it"):
+            self.readout(address="192.0.2.78")
+        self.back.assert_not_called()
+        records.remember_device.assert_not_called()
+
+    def test_one_another_run_holds_is_not_put_back_under_it(self):
+        with mock.patch.object(runs, "file_device", side_effect=errors.Abort("another run is converting this device")), \
+                self.assertRaisesRegex(errors.Abort, "^another run is converting this device$"):
+            self.readout()
+        self.back.assert_not_called()
+
+    def test_with_no_sonoff_firmware_to_be_had_it_fails_saying_so_never_complete(self):
+        # Nothing offered, nothing kept: its first stage is still sent.
+        self.back.side_effect = errors.Abort(readout_beken.NONE_TO_PUT_BACK)
+        with self.assertRaisesRegex(errors.Abort, "is on the readout firmware.* Read it out again on the computer"):
+            self.readout()
+        readout.offer.assert_called_once()
+        self.assertEqual((ended(self.ctx)[-1][1], self.state()), (readout.FAILED, readout.LEFT))
+        self.assertEqual(readout.readouts(self.ctx)[-1].error, "backup")
+
+    def test_a_reader_that_started_again_fails_it_too(self):
+        def refused(ctx, host, kind):
+            ctx.state.set_input(readout.STATE_KEY, readout.REPLACED)
+            return readout_beken.STILL_ON_READOUT
+        self.back.side_effect = refused
+        readout.ask_wanted.return_value = readout.Wanted(False, "enough")
+        with self.assertRaisesRegex(errors.Abort, "^The readout firmware is still on the device"):
+            self.readout()
+
+    def test_a_backups_copy_is_enough_to_read_it_out_with(self):
+        kept = object()
+        readout_beken.saved_stock.return_value = kept
+
+        def read(ctx, reader, manifest, found, *_args, **_kwargs):
+            self.assertIs(found, kept)
+            ctx.state.set_input(readout.STATE_KEY, "read")
+            return {}, True
+        with mock.patch.object(readout, "read_in_full", side_effect=read):
+            self.assertEqual(self.readout(), "")
+        self.back.assert_not_called()
+
+    def test_one_declined_is_left_there_and_said_to_be(self):
+        readout_beken.stock_from_offered.return_value = object()
+        with mock.patch.object(readout, "read_in_full", side_effect=prompts.Declined("q")), \
+                self.assertRaises(prompts.Declined):
+            self.readout()
+        self.assertIn(mock.call(readout.STILL_ON_READER), output.tell.mock_calls)
+        with mock.patch.object(readout, "read_in_full", side_effect=errors.NothingWritten("skipped as asked")):
+            said = readout.run_all(self.ctx, [self.device])
+        self.assertEqual(said, f"'Hall light' (S61STPF): {readout.STILL_ON_READER}")
+        self.back.assert_not_called()
+
+    def test_a_read_begun_is_its_own_to_put_back(self):
+        # Past the go-ahead, its own words say what to do (readout_beken.read).
+        readout_beken.stock_from_offered.return_value = object()
+
+        def cut_off(ctx, *_args, **_kwargs):
+            ctx.state.set_input(readout.STATE_KEY, readout.REPLACED)
+            raise errors.Abort("the connection was lost")
+        with mock.patch.object(readout, "read_in_full", side_effect=cut_off), \
+                self.assertRaisesRegex(errors.Abort, "^the connection was lost$"):
+            self.readout()
+        self.back.assert_not_called()
+
+    def test_a_kind_no_longer_read_out_or_named_otherwise_is_not_read_but_put_back(self):
+        # Each condition on reading it with the firmware kept (_run's `left`).
+        from tools.autoflash import kinds
+        readout_beken.saved_stock.return_value = object()
+        for why, patch in (
+                ("not listed by eWeLink's answer", mock.patch.object(
+                    self, "asked", account.Asked("1.0.2", "SN-NEW-01", "NEWTHING", [], {}, "1000abcdef"))),
+                ("a status that reads nothing out", mock.patch.object(readout, "whole_readout", return_value=False))):
+            self.on_reader = {"192.0.2.77"}
+            self.back.reset_mock()
+            with self.subTest(why), patch, mock.patch.object(readout, "read_in_full") as read:
+                if why.startswith("a status"):
+                    with mock.patch.dict(kinds.STATUSES, {self.s61.key: kinds.Status.NOT_SUPPORTED}):
+                        self.readout(address="192.0.2.77")
+                    self.back.assert_not_called()   # not looked at on the network at all
+                else:
+                    self.assertEqual(self.readout(), self.BACK)
+                read.assert_not_called()
+        # And one on Sonoff's firmware is never read with what is kept.
+        self.on_reader = set()
+        with mock.patch.object(readout, "read_in_full") as read:
+            self.readout()
+        read.assert_not_called()
+
+    def test_a_look_that_misses_the_reader_is_not_taken_for_a_converted_device(self):
+        looks = iter([False, True])
+        openbeken.is_openbeken.return_value = True
+        readout.ask_wanted.return_value = readout.Wanted(False, "enough")
+        with mock.patch.object(openbeken, "is_readout", side_effect=lambda host: next(looks)), \
+                mock.patch.object(account, "already_converting",
+                                  side_effect=account.NotOnSonoff("openbeken", "it runs OpenBeken")):
+            self.assertIn(self.BACK, self.readout())
+
+    def several(self, *answers):
+        """The S61, on the reader, after or before other devices: what run_all
+        says, each device asked of the website given its answer."""
+        readout.ask_wanted.side_effect = answers
+        self.other = self.an_s61("Barn", "12:34:56:ab:cd:01", "1000000005")
+        self.on_reader = {"192.0.2.78"}
+
+        def where(ctx, device):
+            return self.at[device["params"]["staMac"]]
+        return mock.patch.object(readout, "locate", side_effect=where)
+
+    def test_one_never_come_to_is_put_back_as_the_website_ends_the_readouts(self):
+        with self.several(readout.Wanted(False, "limit")):
+            said = readout.run_all(self.ctx, [self.device, self.other])
+        self.back.assert_called_once_with(self.ctx, "192.0.2.78", self.s61)
+        self.assertEqual(said, f"'Barn' (S61STPF): {self.BACK}")
+        self.assertEqual(self.stages[-2:], ["3 Restoring Sonoff's firmware", "complete"])
+        self.assertEqual(readout.ask_wanted.call_count, 1)
+        self.assertEqual(ended(self.ctx), [("'Hall light' (S61STPF)", readout.WEBSITE_FULL, readout.LIMIT_TODAY),
+                                           ("'Barn' (S61STPF)", readout.WEBSITE_FULL, readout.LIMIT_TODAY)])
+
+    def test_the_one_the_website_ends_them_at_is_said_too(self):
+        with self.several(readout.Wanted(False, "limit")):
+            said = readout.run_all(self.ctx, [self.other, self.device])
+        self.assertEqual(said, f"'Barn' (S61STPF): {self.BACK}")
+        self.assertEqual(self.stages[-1], "complete")   # put back, not skipped as its readout was
+
+    def test_one_never_come_to_is_put_back_where_another_fails(self):
+        readout_beken.stock_from_offered.return_value = object()
+        with self.several(readout.Wanted(True)), \
+                mock.patch.object(readout, "read_in_full", side_effect=errors.Abort("the read was cut off")), \
+                self.assertRaises(errors.Abort) as stopped:
+            readout.run_all(self.ctx, [self.device, self.other])
+        self.assertEqual(str(stopped.exception).splitlines(), [
+            "'Hall light' (S61STPF): the read was cut off", f"'Barn' (S61STPF): {self.BACK}",
+            "Not read out yet: 'Barn' (S61STPF)."])
+
+    def test_one_never_come_to_is_put_back_where_another_ends_in_any_error(self):
+        readout_beken.stock_from_offered.return_value = object()
+        for error in (OSError("the network is down"), ValueError("bad"), KeyError("x")):
+            with self.subTest(type(error).__name__), self.several(readout.Wanted(True)), \
+                    mock.patch.object(readout, "read_in_full", side_effect=error), \
+                    self.assertRaises(type(error)) as stopped:
+                self.back.reset_mock()
+                output.tell.reset_mock()
+                readout.run_all(self.ctx, [self.device, self.other])
+            self.assertIs(stopped.exception, error)
+            self.back.assert_called_once_with(self.ctx, "192.0.2.78", self.s61)
+            self.assertIn(mock.call(f"'Barn' (S61STPF): {self.BACK}"), output.tell.mock_calls)
+
+    def test_one_never_come_to_is_only_said_to_be_on_it_after_ctrl_c(self):
+        readout_beken.stock_from_offered.return_value = object()
+        with self.several(readout.Wanted(True)), \
+                mock.patch.object(readout, "read_in_full", side_effect=KeyboardInterrupt), \
+                self.assertRaises(KeyboardInterrupt):
+            readout.run_all(self.ctx, [self.device, self.other])
+        self.back.assert_not_called()
+        self.assertIn(mock.call(f"'Barn' (S61STPF): {readout.STILL_ON_READER}"), output.tell.mock_calls)
+
+    def test_ctrl_c_as_one_is_put_back_says_the_next_is_on_it_and_what_was_to_be_said_of_the_first(self):
+        self.back.side_effect = KeyboardInterrupt
+        readout_beken.stock_from_offered.return_value = object()
+        shed = self.an_s61("Shed", "12:34:56:ab:cd:01", "1000000005")
+        barn = self.an_s61("Barn", "12:34:56:ab:cd:02", "1000000006")
+        self.at = {**self.at, "12:34:56:ab:cd:02": "192.0.2.79"}
+        for ends in ("limit", OSError("the network is down")):
+            answers = [readout.Wanted(True), readout.Wanted(False, ends) if ends == "limit" else ends]
+            readout.locate.side_effect = lambda ctx, device: self.at[device["params"]["staMac"]]
+            readout.ask_wanted.side_effect = answers
+            output.tell.reset_mock()
+            self.on_reader = {"192.0.2.78", "192.0.2.79"}
+            with self.subTest(ends), mock.patch.object(readout, "read_in_full", return_value=({}, True)), \
+                    mock.patch.object(readout, "offer", return_value="Said of the first."), \
+                    self.assertRaises(KeyboardInterrupt):
+                readout.run_all(self.ctx, [self.device, {**self.device, "name": "Loft"}, shed, barn])
+            told = [call.args[0] for call in output.tell.mock_calls]
+            self.assertIn("Said of the first.", told)
+            self.assertEqual(told[-1], f"'Barn' (S61STPF): {readout.STILL_ON_READER}")
+
+    def test_an_error_as_one_is_put_back_leaves_the_next_to_be(self):
+        self.back.side_effect = [KeyError("x"), self.BACK]
+        shed = self.an_s61("Shed", "12:34:56:ab:cd:ef", "1000000006")
+        with self.several(readout.Wanted(False, "limit")):
+            self.on_reader = {"192.0.2.77", "192.0.2.78"}
+            first = {**DEVICE, "name": "Porch"}
+            said = readout.run_all(self.ctx, [first, self.other, shed])
+        self.assertEqual(said.splitlines(), [
+            f"'Barn' (S61STPF): something unexpected went wrong. {readout.RUN_AGAIN}",
+            f"'Shed' (S61STPF): {self.BACK}"])
+
+    def test_one_no_longer_on_it_adds_no_line_and_the_look_for_it_is_shown(self):
+        looks = []
+        with self.several(readout.Wanted(False, "limit")), \
+                mock.patch.object(readout, "put_back_alone", side_effect=["", "Back."]):
+            self.assertEqual(readout.run_all(self.ctx, [{**DEVICE, "name": "Porch"}, self.device, self.other]), "Back.")
+        with mock.patch.object(output, "working", side_effect=lambda text: looks.append(text) or contextlib.nullcontext()):
+            readout.on_reader_at(self.device)
+        self.assertRegex(looks[0], "'Hall light'.*readout firmware")
+
+    def test_one_that_cannot_be_put_back_is_said_and_the_rest_still_are(self):
+        self.back.side_effect = errors.Abort("the delivery stopped part way")
+        with self.several(readout.Wanted(False, "limit")):
+            said = readout.run_all(self.ctx, [self.device, self.other])
+        self.assertEqual(said, "'Barn' (S61STPF): the delivery stopped part way")
+        self.assertEqual(ended(self.ctx)[-1][1], readout.FAILED)
+
+    def test_one_never_come_to_as_the_person_quits_is_said_to_be_on_it_and_not_touched(self):
+        readout_beken.stock_from_offered.return_value = object()
+        with self.several(readout.Wanted(True)), \
+                mock.patch.object(readout, "read_in_full", side_effect=prompts.Declined("q")):
+            said = readout.run_all(self.ctx, [self.device, self.other])
+        self.assertEqual(said, f"'Barn' (S61STPF): {readout.STILL_ON_READER}")
+        self.back.assert_not_called()
+
+    def test_only_a_kind_such_a_reader_goes_on_is_looked_for(self):
+        from tools.autoflash import kinds
+        s60 = {**record("S60TPG", kinds.SONOFF_S60.stock_model), "params": {"staMac": "12:34:56:ab:cd:ef"}}
+        for device in (s60, DEVICE, {**self.device, "params": {}}):
+            self.assertIsNone(readout.on_reader_at(device))
+        readout.found_by_mac.assert_not_called()
+        self.assertEqual(readout.on_reader_at(self.device), "192.0.2.77")
+
 
 class RunAllTests(unittest.TestCase):
     """Every device the tool does not convert, read out in one go, each sent on its own."""

@@ -43,13 +43,13 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Iterable, Protocol, TYPE_CHECKING
 
-from tools.autoflash import __version__, account, anonymise, detect, hostsys, kinds, output, records, prompts, runs
-from tools.autoflash import errors, failures, firewall, proof_of_work, readout_beken, readout_esp8266, readout_espressif
+from tools.autoflash import __version__, account, anonymise, detect, hostsys, kinds, openbeken, output, records, prompts
+from tools.autoflash import errors, failures, firewall, proof_of_work, readout_beken, readout_esp8266, readout_espressif, runs
 from tools.autoflash import report
 # What every family's reader shares, named here too, as the rest of the tool
 # and its tests know them.
 from tools.autoflash.readout_device import (  # noqa: F401
-    FETCHED_NONE, NOT_ONLINE_YET, REPLACED, STATE_KEY, STOPPED_PART_WAY, WROTE, Read, answering_ids, describe,
+    FETCHED_NONE, LEFT, NOT_ONLINE_YET, REPLACED, STATE_KEY, STOPPED_PART_WAY, WROTE, Read, answering_ids, describe,
     device_at, own_mac, record_mac)
 from tools.autoflash import report_upload, signup
 from tools.autoflash.errors import Abort, Finished, NothingWritten
@@ -155,7 +155,7 @@ def stopped_by_ctrl_c(ctx: Context) -> str:
     starts again; a Beken device's stands in its place, and only the readout
     run again (readout_beken.read_out) - or a conversion (readout_beken.put_back)
     - puts Sonoff's firmware back."""
-    if ctx.state.input(STATE_KEY) == REPLACED:
+    if ctx.state.input(STATE_KEY) in (LEFT, REPLACED):
         return "Stopped with Ctrl-C. Run the readout again: it puts Sonoff's firmware back."
     if ctx.state.input(STATE_KEY) == "read":
         return ("Stopped with Ctrl-C. Sonoff's firmware was put back on the device: if the eWeLink app doesn't show "
@@ -196,7 +196,9 @@ def tell_failed(ctx: Context, exc: BaseException) -> None:
 
 class WebsiteFull(NothingWritten):
     """The website has taken all the readouts it can, today or until its store
-    has room: a readout of every device ends there, the rest not read."""
+    has room: a readout of every device ends there, the rest not read. `said`:
+    what the run is still to say of the device it came at (run_off_the_reader)."""
+    said = ""
 
 
 @dataclass(frozen=True)
@@ -214,7 +216,10 @@ class Wanted:
 
 @dataclass(frozen=True)
 class Batch:
-    """A readout of one device among several in one run (run_all)."""
+    """A readout of one device among several in one run (run_all). `over`:
+    the readouts ended before it, as (how it is reported, why), and only a
+    reader left on it is still to be put back (put_back_alone)."""
+    over: tuple[str, str] | None = None
 
 
 # What a device not back on its Sonoff firmware still needs, said as the run ends.
@@ -222,6 +227,9 @@ SWITCH_OFF_AND_ON = "Switch the device off and on once more: it then starts its 
 # ... and a Beken device whose reader still stands in for Sonoff's firmware
 # (REPLACED), which switched off and on starts the reader again.
 RUN_AGAIN = "Run the readout again: it puts Sonoff's firmware back on the device."
+# ... and one left on it whose readout the person did not go ahead with.
+STILL_ON_READER = ("The device is still on the readout firmware, in place of Sonoff's. Run the readout again, and go "
+                   "ahead when it asks: it puts Sonoff's firmware back.")
 
 
 def still_to_do(ctx: Context, back: bool) -> str:
@@ -385,9 +393,14 @@ class Reader(Protocol):
     readout_beken), each the same calls, so a readout treats the families
     alike (read_in_full). Where they differ, each says why beside it."""
 
-    # Whether a whole readout downloads every file eWeLink offers, held by the
-    # website or not: a Beken device's puts Sonoff's firmware back from it.
-    FETCHES_OFFERED: bool
+    # Whether its reader stands in place of Sonoff's firmware until that is put
+    # back, as a Beken device's does: a whole readout then downloads every file
+    # eWeLink offers, held by the website or not, to put it back from, and one
+    # left on a device is put back however its next readout ends
+    # (run_off_the_reader). Such a reader has saved_stock and put_back too
+    # (readout_beken). The others' sit beside Sonoff's firmware, which starts
+    # again as the device is switched off and on.
+    STANDS_IN: bool
 
     def learned_of(self, kind: kinds.Kind) -> firmware_name.Learned | None:
         """The firmware name a listed kind's own firmware has, where eWeLink's
@@ -400,11 +413,6 @@ class Reader(Protocol):
 
     def cannot(self, learned: firmware_name.Learned) -> str:
         """Why it cannot, where reads gave None."""
-
-    def left_with(self, kind: kinds.Kind, host: str, mac: str | None) -> Any:
-        """What reads would give, kept on this computer by a readout stopped
-        part way that left its reader on the device at `host`; None where
-        there is none, or none is needed."""
 
     def answers(self, host: str) -> bool:
         """Whether the reader a readout stopped part way left answers at `host`."""
@@ -442,16 +450,16 @@ LOOK_FOR = 30.0
 LOOK_AGAIN = 5.0
 
 
-def found_by_mac(mac: str) -> str | None:
+def found_by_mac(mac: str, look_for: float = LOOK_FOR) -> str | None:
     """Where the hardware address `mac` is on this computer's networks, looked
-    for again every LOOK_AGAIN seconds until LOOK_FOR is up."""
+    for again every LOOK_AGAIN seconds until `look_for` is up."""
     networks = sorted(hostsys.lan_networks())
     if not networks:
         return None
     started = time.monotonic()
     while True:
         found = hostsys.find_by_mac(mac, networks)
-        if found or time.monotonic() - started >= LOOK_FOR:
+        if found or time.monotonic() - started >= look_for:
             return found
         time.sleep(LOOK_AGAIN)
 
@@ -518,7 +526,7 @@ def run(ctx: Context, device: dict[str, Any], address: str | None = None, batch:
     # Each readout's own check of Sonoff's firmware, never one before it.
     ctx.state.set_input(arrival.STOCK_CHECK, None)
     try:
-        said = _run(ctx, device, address, batch)
+        said = run_off_the_reader(ctx, device, address, batch)
     except NothingWritten as exc:
         if this.outcome == NOT_READ:
             # One of several passed by at its question; one alone not
@@ -551,9 +559,79 @@ def run(ctx: Context, device: dict[str, Any], address: str | None = None, batch:
 
 def left_on_reader(device: dict[str, Any], ip: str) -> bool:
     """Whether a readout stopped part way left on `device`, at `ip`, a reader
-    that stands in place of Sonoff's firmware (Reader.FETCHES_OFFERED)."""
+    that stands in place of Sonoff's firmware (Reader.STANDS_IN). Asked again
+    where an OpenBeken answers: the reader is one, and may have missed a look."""
     kind = kind_of(device)
-    return kind is not None and READERS[kind.family].FETCHES_OFFERED and READERS[kind.family].answers(ip)
+    if kind is None or not READERS[kind.family].STANDS_IN:
+        return False
+    reader = READERS[kind.family]
+    return reader.answers(ip) or (openbeken.is_openbeken(ip) and reader.answers(ip))
+
+
+def run_off_the_reader(ctx: Context, device: dict[str, Any], address: str | None, batch: Batch | None) -> str:
+    """_run, and the one place its every end passes: a device found on a reader
+    that stands in place of Sonoff's firmware (LEFT), and not read out after
+    all - the website turning it down, eWeLink not answering, no Sonoff
+    firmware to read it out with, anything else - has its Sonoff firmware put
+    back, and the run says so. Abort where it could not be: its owner is told
+    it is still on the reader, and what to do. Only a person who says no at
+    its question, or stops the run, leaves it there, and is told that.
+
+    From the go-ahead on, the read itself puts it back, or says how
+    (Reader.read, Reader.restore)."""
+    global _under_way
+    stopped: Exception | None = None
+    said = ""
+    try:
+        said = _run(ctx, device, address, batch)
+    except errors.Locked:
+        raise   # asked for, and the readout done again
+    except Exception as exc:   # noqa: BLE001 - raised again below, once the device is put back
+        stopped = exc
+    except prompts.QuitRun:
+        if batch is None and ctx.state.input(STATE_KEY) == LEFT:
+            output.tell(STILL_ON_READER)   # one of several: run_all says it
+        raise
+    if ctx.state.input(STATE_KEY) != LEFT or type(stopped) is NothingWritten:   # the latter: passed by as asked
+        if stopped is not None:
+            if ctx.state.input(STATE_KEY) == REPLACED and not isinstance(stopped, Abort):
+                output.tell(RUN_AGAIN)   # an error the read has no words for
+            raise stopped
+        return said
+    if stopped is not None:
+        # Kept in the log whatever the putting back comes to.
+        output.log_only(f"    The readout stopped: {type(stopped).__name__}: {stopped}")
+    stage = _under_way
+    output.stage_end("complete" if stopped is None or isinstance(stopped, WebsiteFull) else "stopped")
+    begin("restore")
+    problem, back = None, ""
+    try:
+        kind = kind_of(device)
+        back = READERS[kind.family].put_back(ctx, ctx.state.require("device_ip")[0], kind)
+    except (Abort, OSError, ValueError) as exc:
+        problem, back = exc, str(exc)
+    except BaseException as exc:
+        if stopped is not None:
+            raise exc from stopped
+        raise
+    if problem is None and ctx.state.input(STATE_KEY) != REPLACED:   # REPLACED: the reader started again
+        ctx.state.set_input(STATE_KEY, "read")
+        output.stage_end("complete")   # done, however the readout did
+        _under_way = stage   # where a readout that failed did
+    elif stopped is None or isinstance(stopped, Abort):
+        # Why it stopped, once: eWeLink's failure may be what kept it from being put back too.
+        first = f"{str(stopped).rstrip('.')}. " if stopped is not None and str(stopped) not in back else ""
+        raise Abort(f"{first}{back[:1].upper() if first else back[:1]}{back[1:]}",
+                    failure=failures.class_of(problem) if problem else "not-taken") from (problem or stopped)
+    if isinstance(stopped, WebsiteFull):
+        stopped.said = f"{describe(device)}: {back}"
+    elif isinstance(stopped, Abort):
+        raise Abort(f"{str(stopped).rstrip('.')}. {back}", failure=failures.class_of(stopped)) from stopped
+    elif stopped is not None:
+        output.tell(back)
+    if stopped is not None:
+        raise stopped
+    return "\n".join(line for line in (said, back if batch is None else f"{describe(device)}: {back}") if line)
 
 
 def _run(ctx: Context, device: dict[str, Any], address: str | None, batch: Batch | None) -> str:
@@ -585,7 +663,8 @@ def _run(ctx: Context, device: dict[str, Any], address: str | None, batch: Batch
     # One on a reader that stands in place of Sonoff's firmware is known to be
     # this device before anything is put on it, or this computer's record of it
     # is written, which may be what tells (readout_beken.whose).
-    own = readout_beken.whose(ip, device) if ip and left_on_reader(device, ip) else None
+    on_reader = bool(ip) and left_on_reader(device, ip)
+    own = readout_beken.whose(ip, device) if on_reader else None
     mac = own or (hostsys.mac_of(looked_at) if looked_at else None) or (device.get("params") or {}).get("staMac")
     if mac and records.MAC_RE.match(hostsys.normalise_mac(mac)):
         mac = hostsys.normalise_mac(mac)
@@ -607,7 +686,12 @@ def _run(ctx: Context, device: dict[str, Any], address: str | None, batch: Batch
     # converted by this tool or by hand - has none of Sonoff's left to read,
     # but eWeLink's record of it and the firmware eWeLink offers it are still
     # its first stage.
-    converted = runs_now(device, ip) if ip else None
+    converted = runs_now(device, ip) if ip and not on_reader else None
+    if on_reader:
+        ctx.state.set_input(STATE_KEY, LEFT)   # once this run holds the device: another may be reading it
+    if batch is not None and batch.over:
+        ctx.readout.outcome, ctx.readout.detail = batch.over
+        return ""
     if first_only or converted:
         asked = ask_first_stage(ctx, device)
     else:
@@ -630,13 +714,14 @@ def _run(ctx: Context, device: dict[str, Any], address: str | None, batch: Batch
     whole = not converted and whole_readout(listed, learned)
     # A Beken device a readout stopped part way left on its reader is still
     # read and put back where eWeLink now offers it nothing, a file of another
-    # name (`instead`) or one reads turns down: from the file kept then.
-    left = (READERS[listed.family].left_with(listed, ip, ctx.readout.mac)
-            if ip and not converted and listed is not None and listed.status.reads_out else None)
+    # name (`instead`) or one reads turns down: from the file kept then, or
+    # its backup's.
+    left = (READERS[listed.family].saved_stock(ctx.readout.mac, listed)
+            if ctx.state.input(STATE_KEY) == LEFT and listed is not None and listed.status.reads_out else None)
     instead = left is not None and not whole
     if instead:
         name = listed.wrapper_model
-        learned, whole = firmware_name.Learned(name, firmware_name.chip_of(name), "the file an earlier readout kept"), True
+        learned, whole = firmware_name.Learned(name, firmware_name.chip_of(name), "the file kept on this computer"), True
     # Logged, as a conversion's is (account.py): the chooser named the device.
     prompts.section("What the device reported", [
         f"Model            {asked.model or 'not given'}",
@@ -677,10 +762,10 @@ def _run(ctx: Context, device: dict[str, Any], address: str | None, batch: Batch
     # The firmware eWeLink offers it as well: often another version than the
     # one it runs, so two to test against. Nothing is sent to the device for it.
     # Those the website holds already are left out - but by a reader that
-    # needs them (Reader.FETCHES_OFFERED: a Beken device's puts Sonoff's own back).
+    # needs them (Reader.STANDS_IN: a Beken device's puts Sonoff's own back).
     # The reader is its kind's: only a listed kind is read in full (whole_readout).
     reader = READERS[listed.family] if whole else None
-    fetches = bool(reader and reader.FETCHES_OFFERED)
+    fetches = bool(reader and reader.STANDS_IN)
     # Where the website takes links, it is sent each file's link in place of
     # the file, which it fetches itself: a first stage to /offers
     # (sent_links), a whole readout in its manifest. Only links of the shape
@@ -724,7 +809,7 @@ def _run(ctx: Context, device: dict[str, Any], address: str | None, batch: Batch
         manifest["cloud"] = CLOUD
     found = reader.reads(learned, updates) if reader and not instead else None
     if found is None and left is not None:
-        output.log_only("    Sonoff's firmware to put back: the file kept as the reader was sent, not eWeLink's")
+        output.log_only("    Sonoff's firmware to put back: the file kept on this computer, not eWeLink's")
         found = left
     if found is not None:
         begin("read")
@@ -1373,9 +1458,24 @@ def run_all(ctx: Context, devices: list[dict[str, Any]]) -> str:
     sends nothing to the device, done first so they are in before any full
     readout asks to go ahead; a full one still asks, s there passes the device
     by, and q quits, as everywhere. One that fails part way stops the rest, as
-    it may need seeing to."""
+    it may need seeing to. However it ends before the last, one of the rest
+    that a readout stopped part way left on its reader is put back
+    (put_back_alone), or, the person having quit, said to be on it."""
+    todo: list[str] = []
+    try:
+        read_out_each(ctx, devices, todo)
+    except BaseException as exc:
+        if not isinstance(exc, Abort):   # one says them itself
+            for line in todo:
+                output.tell(line)
+        raise
+    return "\n".join(todo)
+
+
+def read_out_each(ctx: Context, devices: list[dict[str, Any]], todo: list[str]) -> None:
+    """run_all's readouts, one after another, what the run is to end by saying
+    added to `todo` as it goes."""
     ordered = sorted(devices, key=reads_out)
-    todo = []
     account_only = copy.deepcopy(ctx.state.data["inputs"])
     for number, device in enumerate(ordered, 1):
         output.tell(f"Reading out {describe(device)} ({number} of {len(ordered)})...")
@@ -1386,27 +1486,98 @@ def run_all(ctx: Context, devices: list[dict[str, Any]]) -> str:
         except prompts.QuitRun:
             became_of(ctx, device).detail = "stopped as asked"
             readouts(ctx).extend(Became.of(other, detail="stopped as asked") for other in left)
+            if ctx.state.input(STATE_KEY) == LEFT:
+                todo.append(f"{describe(device)}: {STILL_ON_READER}")
+            todo += still_on_reader(left)
             break
+        except KeyboardInterrupt:
+            todo += still_on_reader(left)
+            raise
         except WebsiteFull as exc:
             became_of(ctx, device).outcome = WEBSITE_FULL
-            readouts(ctx).extend(Became.of(other, outcome=WEBSITE_FULL, detail=str(exc)) for other in left)
+            todo += [exc.said] if exc.said else []
+            for other in put_back_rest(ctx, left, account_only, (WEBSITE_FULL, str(exc)), todo):
+                readouts(ctx).append(Became.of(other, outcome=WEBSITE_FULL, detail=str(exc)))
             break
         except NothingWritten as exc:
             this = became_of(ctx, device)
             this.detail = this.detail or str(exc)
+            if ctx.state.input(STATE_KEY) == LEFT:
+                todo.append(f"{describe(device)}: {STILL_ON_READER}")
         except errors.Locked:
             raise   # the device wants a secret: asked for, or the run stops saying how to give it
         except Abort as exc:
             if reads_out(device):
                 # One that fails part way stops the rest: it may need seeing to.
+                put_back_rest(ctx, left, account_only, (NOT_READ, "not read out"), todo)
                 raise Abort("\n".join([f"{describe(device)}: {exc}", *todo,
                                         *([f"Not read out yet: {', '.join(map(describe, left))}."]
                                           if left else [])])) from exc
             became_of(ctx, device).detail = str(exc)
+        except Exception:   # an error with no words of its own for what is left
+            put_back_rest(ctx, left, account_only, (NOT_READ, "not read out"), todo)
+            raise
         else:
             if said:
                 todo.append(said)
-    return "\n".join(todo)
+
+
+def put_back_rest(ctx: Context, left: list[dict[str, Any]], inputs: dict[str, Any], over: tuple[str, str],
+                  todo: list[str]) -> list[dict[str, Any]]:
+    """Each of `left`, never come to, put back where it is on its reader
+    (put_back_alone), what the run is to say of it added to `todo`; those
+    that were not on one. Stopped with Ctrl-C, the ones after are only said."""
+    others = []
+    for number, other in enumerate(left, 1):
+        try:
+            said = put_back_alone(ctx, other, inputs, over)
+        except KeyboardInterrupt:
+            todo += still_on_reader(left[number:])
+            raise
+        if said is None:
+            others.append(other)
+        elif said:
+            todo.append(said)
+    return others
+
+
+def still_on_reader(devices: list[dict[str, Any]]) -> list[str]:
+    """What the run ends by saying of each of `devices` that a readout stopped
+    part way left on its reader, the person having stopped the run: only
+    said, nothing sent, and each looked for once (on_reader_at)."""
+    return [f"{describe(device)}: {STILL_ON_READER}" for device in devices if on_reader_at(device, 0.0)]
+
+
+def on_reader_at(device: dict[str, Any], look_for: float = LOOK_FOR) -> str | None:
+    """Where `device` answers on a reader a readout stopped part way left in
+    place of Sonoff's firmware (left_on_reader), looked for by its hardware
+    address for `look_for` seconds; None where it does not, or could not be.
+    Nothing is looked for but a kind such a reader goes on."""
+    kind, mac = kind_of(device), record_mac(device)
+    if kind is None or not kind.status.reads_out or not READERS[kind.family].STANDS_IN or mac is None:
+        return None
+    with output.working(f"Checking that {describe(device)} is not still on the readout firmware..."):
+        address = found_by_mac(mac, look_for)
+        return address if address and left_on_reader(device, address) else None
+
+
+def put_back_alone(ctx: Context, device: dict[str, Any], inputs: dict[str, Any], over: tuple[str, str]) -> str | None:
+    """`device`, never come to as the readouts of several ended (`over`: how
+    and why), put back on Sonoff's firmware where a readout stopped part way
+    left it on its reader: what the run ends by saying of it ("" for
+    nothing), or None where it is not on one."""
+    address = on_reader_at(device)
+    if address is None:
+        return None
+    output.tell(f"Putting {describe(device)} back on its Sonoff firmware...")
+    as_before(ctx, inputs)
+    try:
+        return run(ctx, device, address, Batch(over))
+    except (Abort, OSError, ValueError) as exc:
+        return f"{describe(device)}: {exc}"
+    except Exception as exc:   # noqa: BLE001 - so the rest are still put back
+        output.log_only(f"    Putting it back: {type(exc).__name__}: {exc}")
+        return f"{describe(device)}: something unexpected went wrong. {RUN_AGAIN}"
 
 
 def as_before(ctx: Context, inputs: dict[str, Any]) -> None:

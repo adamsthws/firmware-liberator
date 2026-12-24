@@ -72,6 +72,13 @@ check.
   address, and could be given its firmware, which may have left it unable to
   start. Where neither your computer nor eWeLink has the device's firmware,
   the public copy of it is now used.
+- A Beken device left on a readout's reader gets its Sonoff firmware back
+  however its next readout ends, a readout of every device among them: where
+  the website takes no more that day, has enough of the device already, or
+  eWeLink does not answer. Before, the readout ended there and said nothing of
+  the device, still on the reader. Where no Sonoff firmware for it can be had,
+  the readout now fails and says what to do; stopped, or not gone ahead with,
+  it says how to go back.
 - Back on Sonoff's firmware, a device that drops its connection to eWeLink
   part way through the relay check is waited for and its meter read again
   once it is back, and a reading it sent as it dropped is kept, rather than
