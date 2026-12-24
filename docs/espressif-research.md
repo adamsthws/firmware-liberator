@@ -2212,6 +2212,31 @@ finding the key in the app. A device not yet paired has a network in
 `staSsid` but no `distorHost`, and starts in SmartConfig; given a dispatch
 address, it joins its network and dials it.
 
+**A key that is none.** The key is found by trying each 32 bytes of the app's
+data on a store. Until 24 December 2026 the tool took the first under which the
+store's first block starts `{"`, which is 16 bits, so one try in 65,536 passes
+by chance; and that block holds the first four letters of the Wi-Fi's name, so
+which names it goes wrong for differs from app to app. Tried on the update files
+and whole flashes FlashDumps publishes:
+
+- **In an app that has no key**: with the settings of the S26R2's public flash,
+  one and the same 32 bytes were taken for the key in the B1's 2.6.0, the Dual's
+  1.2.0, a 2.7.0 (`FWTRX-TA`) and a 3.0.1 (`PSA-B11-GL`).
+- **Before the key in an app that has it**: 330 to 540 different runs of 32
+  bytes come before it in each model's app the tool knows. Of 1,500
+  network names put into the S26R2's 3.8.2's settings, 15 found a wrong key first. On such a network the tool could not read the Wi-Fi or the
+  identity off the device, and a readout's copy had its stores erased, as
+  records that do not read, with nothing in them known to be searched for
+  (tried on the S26R2's and the BASICR2's public flashes, their identity made
+  up).
+
+`esp8266_stores.find_key` now takes a key only where the whole store decrypts to
+a JSON object under it: none is found in those four, and every app that has the
+key gives the one it gave. **The installer's own search**
+([`stock_esp8266.c`](../firmware/helper/esp8266/main/stock_esp8266.c)) still
+goes by the first block: with such a wrong key put before the right one, its
+host test finds no Wi-Fi, so on such a network it raises its own open network.
+
 **Settings that are not all UTF-8.** A real device's public flash has a byte in
 its settings that is not. The tool reads the Wi-Fi from such settings all the
 same (`stock_wifi` in

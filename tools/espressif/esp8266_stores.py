@@ -98,14 +98,27 @@ def data_segments(app: bytes) -> list[bytes]:
 
 def find_key(app: bytes, sector: bytes) -> bytes:
     """The key the app keeps its stores under, checked against a record of
-    them: its first block decrypts to the start of a JSON object."""
-    first = _body(sector)[:aes.BLOCK]
+    them: the whole of it decrypts to a JSON object. Its first block alone
+    does not tell: 32 bytes of an app's data that are no key begin it right
+    now and then, before the key or where there is none
+    (docs/espressif-research.md, "A key that is none")."""
+    body = _body(sector)
     for segment in data_segments(app):
         for at in range(0, len(segment) - KEY_SIZE + 1, 4):
             key = segment[at:at + KEY_SIZE]
-            if aes.decrypt_block(aes.expand_key(key), first).startswith(b'{"'):
+            if aes.decrypt_block(aes.expand_key(key), body[:aes.BLOCK]).startswith(b'{"') and _is_json(body, key):
                 return key
     raise ValueError("the app holds no key its stores decrypt under")
+
+
+def _is_json(body: bytes, key: bytes) -> bool:
+    """Whether a record's body is a JSON object under `key`, bytes in it that
+    are not UTF-8, or are control characters, let be: a device's own can hold
+    them (docs/espressif-research.md, "Settings that are not all UTF-8")."""
+    try:
+        return isinstance(json.loads(aes.cbc_decrypt(key, IV, body).decode("utf-8", "replace"), strict=False), dict)
+    except (ValueError, RecursionError):
+        return False
 
 
 def key_of(flash: bytes, apps: Iterable[bytes], stores: Iterable[tuple[int, int]] = (SETTINGS, FACTORY)) -> bytes:

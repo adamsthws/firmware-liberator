@@ -12,7 +12,7 @@ from unittest import mock
 from tests.espressif.emulator.esp8266.test_flash import APP, donor
 from tests.espressif.test_esp8266_identity import S20_SAVED_ENTITIES
 from tests.espressif.test_esp8266_image import ea_image
-from tests.espressif.test_esp8266_stores import KEY
+from tests.espressif.test_esp8266_stores import FALSE_KEY, KEY, app
 from tools.autoflash import anonymise, helper_protocol, kinds, names, run_record
 from tools.beken import aes
 from tools.autoflash.routes.esp8266 import images
@@ -149,6 +149,15 @@ class ScrubTests(unittest.TestCase):
         self.assertEqual(settings["timers"], [{"name": "l000 0000000000"}])   # a field not known: made up
         self.assertEqual(settings["counter"], 40000)   # a number not known: made up, still a number
         self.assertEqual(settings["sapPwd"], scrub.SETUP_PASSWORD)
+
+    def test_an_app_with_what_is_no_key_before_its_key_leaves_nothing_either(self):
+        # Read under FALSE_KEY, no store would be, nor what is in it searched for.
+        flash = bytearray(self.before)
+        image = app(before=FALSE_KEY) + b"new app " * 100
+        flash[esp8266_boot.USER1:esp8266_boot.USER1 + len(image)] = image
+        out, _ = scrub.scrub(with_app(bytes(flash), esp8266_boot.USER1), macs=[IDENTITY.mac])
+        self.assertEqual(identity_left(out), [])
+        self.assertEqual(stores.read(stores.current(out, stores.SETTINGS), KEY)["staSsid"], "*" * len(SSID))
 
     def test_a_stale_record_is_erased_and_the_helpers_tail_cleared(self):
         self.assertEqual(self.after[0x7B000:0x7C000], b"\xff" * 0x1000)
