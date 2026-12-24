@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-24T17:24:02Z",
+  "description": "The S61's Sonoff firmware keeps a pulse in its outlet\u0026conf setting (docs/beken-research.md, the app store table), which is all that is known. No Beken kind's inching is read (kinds.Kind.inching), so an owner who set it in the eWeLink app very probably loses it on conversion, and nothing says so. Done when: its form and what it does are seen in the Beken emulator for each kind the tool converts, and it is carried to OpenBeken and ESPHome, or the pages say it is not.",
+  "id": "fw-liberator-o97",
+  "labels": [
+    "beken"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "Beken devices: whether a conversion drops inching, and carrying it to OpenBeken and ESPHome",
+  "type": "research",
+  "updated_at": "2026-12-24T17:24:02Z"
+}
