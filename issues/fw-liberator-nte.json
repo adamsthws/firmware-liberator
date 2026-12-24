@@ -209,11 +209,15 @@
     {
       "text": "FLAKE 2026-12-24 | tests: test_esp8266_emu_sh ComputerTests.test_its_readouts_go_to_the_api_beside_the_device | test VM | powr2 26ad82b0b (fw-liberator-xq7.39) | temp dir ENOTEMPTY, sixth time (fw-liberator-l0g)",
       "timestamp": "2026-12-24T10:12:19Z"
+    },
+    {
+      "text": "FLAKE 2026-12-24 | emulator: ESP8266 (bekensim), a gzipped ESPHome update | test VM | ifan04 (fw-liberator-xq7.40) | stopped in eboot's copy, 'unsupported ESP8266 ROM service at 0x40000020', then the device looped at e:3; the same update worked the second time. The flash is kept",
+      "timestamp": "2026-12-24T11:15:23Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-24T10:12:19Z"
+  "updated_at": "2026-12-24T11:15:23Z"
 }
