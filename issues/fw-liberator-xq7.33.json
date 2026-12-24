@@ -9,9 +9,15 @@
     "ewelink"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "Landed a82459303: taken to be the MICRO's chip, from the name and place of the one public flash named for a Micro-CFH, whose app is the MICRO's 3.7.1 but for 12 bytes.",
+      "timestamp": "2026-12-24T08:57:32Z"
+    }
+  ],
   "priority": 4,
   "status": "open",
   "title": "MICRO-CFH: what the device eWeLink calls MICRO-CFH (CKW-MSW-01) is",
   "type": "research",
-  "updated_at": "2026-12-10T11:41:22Z"
+  "updated_at": "2026-12-24T08:57:32Z"
 }
