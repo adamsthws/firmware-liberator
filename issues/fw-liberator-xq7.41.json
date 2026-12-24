@@ -19,11 +19,15 @@
     {
       "text": "Listed (a82459303): eWeLink offers it nothing after 2.6.0, whose earlier record the tool does not read. The rest waits on that, as the POW's does.",
       "timestamp": "2026-12-24T08:57:34Z"
+    },
+    {
+      "text": "For its plan: relay.py's answers() asks for readings and then for sledOnline, neither of which the B1's 2.6.0 answers, so the tool cannot tell that a real one is back on Sonoff's firmware: the readout waited two minutes and then asked for a power cycle, and R2 went on waiting. Asking it to keep state as it reported it worked in the emulator. A kind made from the S20's needs both sonoff_keeps='record' and sonoff_from=().",
+      "timestamp": "2026-12-24T22:50:12Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "B1: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-24T10:12:19Z"
+  "updated_at": "2026-12-24T22:50:12Z"
 }
