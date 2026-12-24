@@ -1948,8 +1948,9 @@ def run_scenario(instance: Instance, sc: dict) -> dict:
         outcome = dict(verdict=fault_verdicts.brick_verdict(False))
     else:
         # A device its fault left unable to start, whatever the fault, as the Espressif suite judges
-        # it: never done. A write cut judges its own (write_cut_verdict: EXPECTED-BRICK in a window).
-        if (not sc.get("part") and outcome["verdict"] not in ("PASS", "BRICK", "EXPECTED-BRICK")
+        # it: never done. A write cut that came judges its own (write_cut_verdict: EXPECTED-BRICK in a
+        # window); one that never came cut nothing.
+        if (not (sc.get("part") and notes.get("cut")) and outcome["verdict"] not in ("PASS", "BRICK", "EXPECTED-BRICK")
                 and bricked_now(instance)):
             notes["bricked"] = True
             outcome = dict(outcome, verdict=fault_verdicts.brick_verdict(False))
@@ -1999,10 +2000,11 @@ def judged(instance: Instance, sc: dict, outcome: dict, target: str, log: Path, 
     elif (outcome["verdict"] in fault_verdicts.UNTRIED and log.exists()
           and fault_verdicts.RUN_MARK in log.read_text(encoding="utf-8", errors="replace")):
         outcome = dict(outcome, verdict="FAIL")   # a scenario that made no run has nothing to hide
-    if outcome["verdict"] in ("PASS", "FAIL") and fault_verdicts.unexpected(
+    if outcome["verdict"].startswith(("PASS", "FAIL", "EXPECTED-BRICK")) and fault_verdicts.unexpected(
             instance.run_texts(), fault_verdicts.run_outcomes(instance.state / "work/captures", began)):
         # As the Espressif suite: a run stopped by an error the tool did not see
         # coming is a bug, whatever the fault, though the next run converts.
+        # Said before what else its scenario found wrong.
         outcome = dict(outcome, verdict="FAIL-UNEXPECTED")
     suite = suite_of(instance)
     release = (suite.release_of(instance, target) if outcome["verdict"] == "PASS" and target in suite.BUILT_HERE

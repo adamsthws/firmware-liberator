@@ -999,9 +999,11 @@ safeboot already, its safeboot and settings written again
 (`plans.tasmota_under_helper`, cut at each write: `PUT_BACK_WRITES`). Carried on from another computer, a BASICR4's move
 to Sonoff's firmware must stop, asking (`elsewhere_end`): its identity is in
 its backup on the first computer alone, and no firmware is switched for the
-person. A move from ESPHome cut before R1 is the exception, as the tool's
-`sonoff.put_back` has it: ESPHome is still whole beside the installer, and
-the run must restart into it.
+person. It is judged as a converted device is - by whether the device starts,
+its runs, what they left and whether its fault was tried - and one that did
+not ask is FAIL-NOT-ASKED. A move from ESPHome cut before R1 is the
+exception, as the tool's `sonoff.put_back` has it: ESPHome is still whole
+beside the installer, and the run must restart into it.
 
 A cut inside the bootloader's few sectors, or inside Tasmota's table's one
 sector, is a moment no order of writes can make safe: there the cut during
@@ -1981,10 +1983,10 @@ above):
 | NO-INTERNET | it never happened because this computer could not reach eWeLink (its name not found, its network down): a batch runs it again, not blaming the cloud |
 | NO-TRAFFIC | a packet was to be changed, in a step that moves no data, and it sent none that could be: a batch does not run it again |
 | FAIL | the device was not converted after four runs |
-| BRICK | not converted, and its serial output ends as a device that cannot start does |
+| BRICK | not converted, and its serial output ends as a device that cannot start does: said before any other verdict on the tool, whatever its runs came to |
 | EXPECTED-BRICK | a BRICK from a power cut its flash shows landed inside the bootloader's or the partition table's write (`@inside`): the moment no order of writes can make safe, and a device then unable to start is right; a batch takes it as done, as a pass |
 | NEEDS-JOIN | not converted, the run asking for the device's own network to be joined: right only where the device really is on it, so each is looked at |
-| FAIL-UNEXPECTED | a run stopped with "something unexpected went wrong", or whose own outcome classes its stop a crash: an error the tool did not foresee and so a bug whatever the fault, even if the next run converts the device |
+| FAIL-UNEXPECTED | a run stopped with "something unexpected went wrong", or whose own outcome classes its stop a crash: an error the tool did not foresee and so a bug whatever the fault, even if the next run converts the device, and whatever else the scenario came to, an EXPECTED-BRICK too: only BRICK is said before it |
 | FAIL-CHECKS | the converting run's report says its end-of-run checks failed (below) |
 | BAD-TEMPLATE | a device converted to Tasmota lacks its template, so switches nothing |
 | BAD-NAME | the device went by a name it never should ([made from its MAC](device-names.md)), at home or as a network of its own; where a run went through the installer and the device was shown to run it, as the run recorded its route (`fault_verdicts.reached_installer`, asked alike in both families' suites), never asked DHCP under the installer's interim name; or did not end under its converted name (or under none); what was wrong is kept with the result, and every name it had |
@@ -2266,7 +2268,8 @@ part is in a brick window (`window_of`), and BRICK anywhere else, a cut that
 landed elsewhere included. One in a brick window that converted passes
 with a note that the window recovered. Any other scenario's device that
 cannot start (`bricked_now`, asked before each run and once its runs are
-done) is BRICK, whatever its fault, as the Espressif suite judges it, and
+done), and that of a write cut that never came, is BRICK, whatever its fault,
+as the Espressif suite judges it, and
 has no runs after; its container gone with it is its own end as well. Each run's waits, for the cut and
 for the device bricked, end at its RUN_LIMIT, the run then ended. A cut kept off (`deviceoff-600`) is a
 revive: the device switched off as the cut comes, inside the supervisor's
@@ -2591,7 +2594,7 @@ for the installer, above), and none of these applies:
 | FAIL-SCREEN | as on the Espressif suite, each run recorded through `tools/repo/unattended_run.py` |
 | FAIL-NOT-LATEST | a device converted to OpenBeken or ESPHome, updated from an earlier release's or not, does not run your checkout's release of it |
 | FAIL-SPOILT-FIRMWARE | a device converted to Tasmota on an ESP8266 does not hold the pinned Tasmota byte for byte (`spoilt_firmware`): its own update checks none of an upload's bytes |
-| FAIL-UNEXPECTED | as on the Espressif suite: a run stopped by an error the tool did not see coming, even if the next run converts the device - by its words, or by the run's own outcome classing its stop a crash (`tools/repo/fault_verdicts.py`, both suites') |
+| FAIL-UNEXPECTED | as on the Espressif suite: a run stopped by an error the tool did not see coming, even if the next run converts the device, and whatever else the scenario came to, an EXPECTED-BRICK too: only BRICK is said before it - by its words, or by the run's own outcome classing its stop a crash (`tools/repo/fault_verdicts.py`, both suites') |
 | NOT-REACHED, NOT-FIRED | as on the Espressif suite |
 | MISTIMED | the fault took hold only once its step was done (`bring`: the device seen off, the router or computer off, the signal given), or a packet was found changed only then; or in safe mode, ESPHome started as itself again before the run came (it lasts five minutes) |
 | NOT-READY | the emulated device could not be started for the scenario |

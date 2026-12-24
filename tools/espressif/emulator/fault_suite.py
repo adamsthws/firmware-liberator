@@ -3077,8 +3077,8 @@ class Scenario:
                 results.append((self.run_tool(self.target, [], firmware=False), None))
                 results[-1] = (results[-1][0], self.screen_result())
                 last = Path(self.log).read_text(encoding="utf-8", errors="replace").split("--- ")[-1]
-                return self.finish(results, "PASS" if ONLY_THERE.search(last) and UNATTENDED_STOP in last
-                                   else "FAIL-NOT-ASKED")
+                asked = bool(ONLY_THERE.search(last)) and UNATTENDED_STOP in last
+                return self.finish(results, None if asked else "FAIL-NOT-ASKED", asked=asked)
             # Carried on by its record: given no firmware, it ends where elsewhere_end says.
             return self.again(results, elsewhere_end(sc), [], firmware=False)
         target = OTHER.get(self.target, self.target) if (fault, arg) == ("cancel", "switch") else self.target
@@ -3718,14 +3718,16 @@ class Scenario:
         self.notes["firmware"] = self.firmware_now(wait=120)
         nothing = special   # its fault never brought: said last, so it hides no failure
         if not special or special in fault_verdicts.UNTRIED:
-            if self.unexpected():
+            if self.notes["firmware"] != "sonoff" and self.bricked():
+                special = "BRICK"
+            elif self.unexpected():
                 special = "FAIL-UNEXPECTED"
             elif problems:
                 special = problems[0][0]
             elif results[-1][0] != 0:
                 special = "FAIL-NOT-FINISHED"
             elif self.notes["firmware"] != "sonoff":
-                special = "BRICK" if self.bricked() else "FAIL-NOT-SONOFF"
+                special = "FAIL-NOT-SONOFF"
             elif bad_names:
                 special = "BAD-NAME"
                 self.notes["bad_names"] = bad_names
@@ -3817,7 +3819,8 @@ class Scenario:
 
     def finish_readout(self, results, special):
         """A readout scenario's verdict: a whole readout kept and the device on
-        working Sonoff firmware, or for one of a converted device, the device as it was."""
+        working Sonoff firmware, or for one of a converted device, the device as it
+        was. `special`, a verdict come to before: as finish."""
         self.ended = True
         left = self.leftovers()
         bad_names = self.name_problems(self.target)
@@ -3832,16 +3835,18 @@ class Scenario:
             self.notes["moved_to"] = self.address()
         # Never tried: said last, so it hides no failure, and nothing of its handling judged.
         nothing = special if special in fault_verdicts.UNTRIED else self.untried(results)
-        if not special or nothing == special:
+        if self.notes.get("firmware") != "sonoff" and self.bricked():
+            special = "BRICK"
+        elif self.unexpected():
+            special = "FAIL-UNEXPECTED"
+        elif not special or nothing == special:
             special = None
-            if self.unexpected():
-                special = "FAIL-UNEXPECTED"
-            elif not converted and self.notes["readout"]:
+            if not converted and self.notes["readout"]:
                 # No whole readout kept; or sent, the API's verdict (api_problems).
                 first = self.notes["readout"][0].split(":")[0]
                 special = first if self.to_api() and first.startswith("FAIL-") else "FAIL-READOUT"
             elif not converted and self.notes["firmware"] != "sonoff":
-                special = "BRICK" if self.bricked() else "FAIL-NOT-SONOFF"
+                special = "FAIL-NOT-SONOFF"
             elif not converted and not nothing and (problem := self.handling_problem(results, True)):
                 special = problem
             elif bad_names:
@@ -4029,14 +4034,19 @@ class Scenario:
         self.notes["memory"] = self.memory.note()
         return self.keep(None, fault_verdicts.lost_verdict(lost, self.notes), [])
 
-    def finish(self, results, special, ran=False):
-        """The scenario judged and kept. `special`, a verdict come to before:
-        it stands, but one of a fault never tried, which is never said of a
-        device its last run did not convert, and, where the conversion `ran`
-        all the same, only of one nothing else failed."""
+    def finish(self, results, special, ran=False, asked=False):
+        """The scenario judged and kept, by its device, its runs and where its
+        fault landed: no pass is given before. `special`, what a scenario
+        failed of or that its fault was never tried, come to before: said
+        only of a device that can start, whose runs met no error the tool did
+        not foresee; and a fault never tried, never of a device its last run
+        did not convert, and, where the conversion `ran` all the same, only of
+        one nothing else failed. `asked`: its last run stopped, asking, as it
+        must (asks_instead), its end as a conversion is any other's."""
         self.ended = True
         sc = self.sc
         converted = fault_verdicts.converted(results[-1][1])
+        done = converted or asked
         fault, arg = sc["fault"], sc["arg"]
         left = self.leftovers()
         bad_names = self.name_problems(getattr(self, "target_final", self.target))
@@ -4096,11 +4106,21 @@ class Scenario:
         elif fault == "nohook" and not NOHOOK_RESET.search(
                 re.sub(r"\s+", " ", "".join(t for _, _, t in run_logs(self.state)))):
             nothing = nothing or "NOT-FIRED"  # F4 took the name and template at the save after all
-        if never and not converted:
+        # Looked at once: the device restarting over and over writes on. Cut
+        # inside the bootloader's or the table's write, as its flash shows: no
+        # order of writes makes that safe. One meant to land elsewhere is no
+        # brick to expect.
+        brick = (fault_verdicts.brick_verdict(landed == "inside" == sc["at"])
+                 if not converted and self.bricked() else None)
+        if brick == "BRICK":
+            special = brick   # before all else, whatever its runs said
+        elif never and not converted:
             # Its run failed with no fault to blame: said as that, unless this computer was offline.
             offline = no_internet("NOT-FIRED", [r for _, r in results]) == "NO-INTERNET"
             special = "NO-INTERNET" if offline else "FAIL-UNEXPECTED" if self.unexpected() else None
-        elif not special or ran:
+        elif special and not ran:
+            special = "FAIL-UNEXPECTED" if self.unexpected() else special
+        else:
             special = None
             if self.unexpected():
                 # A run stopped by an error the tool did not see coming - a bug,
@@ -4116,9 +4136,9 @@ class Scenario:
                     "That may have been the network - trying again" in t
                     for m, _, t in run_logs(self.state) if m >= self.started)):
                 special = "FAIL-RETRIED"  # the phase did not ride it out by itself
-            elif not (converted and nothing) and (problem := self.handling_problem(results, converted)):
+            elif not (done and nothing) and (problem := self.handling_problem(results, done)):
                 special = problem
-            elif sc.get("then") == ELSEWHERE and not nothing and (elsewhere := fault_verdicts.elsewhere_problem(
+            elif sc.get("then") == ELSEWHERE and not (asked or nothing) and (elsewhere := fault_verdicts.elsewhere_problem(
                     # The screens since, and the runs' own logs: every run here is one since.
                     Path(self.log).read_bytes()[self.elsewhere_from:].decode("utf-8", "replace")
                     + "".join(text for _, _, text in run_logs(self.state)),
@@ -4167,24 +4187,18 @@ class Scenario:
                 # one at the end (docs/device-names.md).
                 special = "BAD-NAME"
                 self.notes["bad_names"] = bad_names
-            elif converted and self.screen_problems():
+            elif done and self.screen_problems():
                 special = "FAIL-SCREEN"  # a stage's output left behind once it moved on
-            elif left and converted:
+            elif left and done:
                 special = "LEFTOVER"
-            elif converted:
+            elif done:
                 special = nothing
         # Every setup network can be joined (lcgamboa/qemu #15,
         # and the bridge's open since 4.4.3): none is beyond the emulator.
-        # Looked at once: the device restarting over and over writes on.
-        bricked = not converted and self.bricked()
-        verdict = special or ("PASS" if converted else
-                              # Cut inside the bootloader's or the table's write, as
-                              # its flash shows: no order of writes makes that safe.
-                              # One meant to land elsewhere is no brick to expect.
-                              fault_verdicts.brick_verdict(landed == "inside" == sc["at"]) if bricked else
-                              # Asked for the device's own network to be joined: right only
-                              # where the device really is on it - each is looked at.
-                              "NEEDS-JOIN" if self.notes.get("needs_join") else "FAIL")
+        verdict = special or brick or ("PASS" if done else
+                                       # Asked for the device's own network to be joined: right only
+                                       # where the device really is on it - each is looked at.
+                                       "NEEDS-JOIN" if self.notes.get("needs_join") else "FAIL")
         return self.keep(results, no_internet(verdict, [r for _, r in results]), left)
 
     def untried(self, results):
@@ -4214,9 +4228,9 @@ class Scenario:
         return None
 
     def bricked(self):
-        """Whether the device's serial output ends as a device that cannot start does."""
-        uart = self.state / "logs/uart.log"
-        tail = uart.read_text(errors="replace")[-20000:] if uart.exists() else ""
+        """Whether the device's serial output ends as a device that cannot start
+        does: this scenario's alone, as the log holds the ones before it too."""
+        tail = self.serial_text()[-20000:]
         return ("invalid header" in tail or "No bootable app" in tail or "ets_main.c" in tail
                 # The bootloader finding no table (a cut inside the table's write).
                 or "Failed to verify partition table" in tail or bootloader_never_ran(tail))

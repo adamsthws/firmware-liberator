@@ -4756,6 +4756,32 @@ class OtherSuiteTests(unittest.TestCase):
         self.assertEqual(passed["verdict"], "PASS")
         suite.bricked.assert_not_called()   # a converted device is not asked
 
+    def test_a_device_bricked_though_its_write_cut_never_came_is_a_brick(self):
+        # Judged by its write cut alone, which had none to judge: a plain FAIL.
+        with tempfile.TemporaryDirectory() as tmp:
+            suite, instance = self.judging(tmp)
+            suite.bricked.return_value = True
+            sc = dict(suite.scenarios()[0], part="table")
+            for said, cut, verdict in (("NOT-REACHED", None, "BRICK"), ("FAIL", None, "BRICK"),
+                                       ("EXPECTED-BRICK", "erase 0x0", "EXPECTED-BRICK"), ("FAIL", "erase 0x0", "FAIL")):
+                def body(instance, sc, target, log, notes, said=said, cut=cut):
+                    notes.update({"cut": cut} if cut else {})
+                    return {"verdict": said, "runs": 4}
+                with self.subTest(said=said, cut=cut), \
+                        mock.patch.object(fault_suite, "write_cut_scenario", side_effect=body):
+                    self.assertEqual(self.run_judged(instance, sc, None)["verdict"], verdict)
+
+    def test_a_run_stopped_by_an_error_not_foreseen_is_said_whatever_its_scenario_found_wrong(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            suite, instance = self.judging(tmp)
+            with mock.patch.object(fault_suite.fault_verdicts, "unexpected", return_value=True):
+                for ended, verdict in (("FAIL-EXIT", "FAIL-UNEXPECTED"), ("FAIL-DISTURBED", "FAIL-UNEXPECTED"),
+                                       ("EXPECTED-BRICK", "FAIL-UNEXPECTED"), ("BRICK", "BRICK")):
+                    with self.subTest(ended=ended):
+                        row = self.run_judged(instance, suite.scenarios()[0],
+                                              lambda *_, ended=ended: {"verdict": ended, "runs": 1})
+                        self.assertEqual(row["verdict"], verdict)
+
     def test_its_command_line_is_its_own(self):
         with tempfile.TemporaryDirectory() as tmp:
             suite = self.made_up(tmp)
