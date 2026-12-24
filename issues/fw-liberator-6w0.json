@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-24T12:29:35Z",
@@ -9,8 +9,8 @@
     "emulator"
   ],
   "priority": 3,
-  "status": "open",
+  "status": "in_progress",
   "title": "Emulator check: a button press is made and let go in one docker exec",
   "type": "bug",
-  "updated_at": "2026-12-24T12:29:35Z"
+  "updated_at": "2026-12-24T21:23:17Z"
 }
