@@ -25,11 +25,15 @@
     {
       "text": "Step A landed: 91d48ab20, d0d6a52f6, 44c4c0d0e. The tool and the emulator's flash builder know a second layout, esp8266-4m (size map 4), which no kind names yet; every present kind's test flash is byte for byte what it was. A chip seal is read as whole on a flash chip larger than its layout. For step E: installer_mac takes the layout from /info's flash size, which will not be the layout's under eboot until it is told; update_firmware.py checks a build against the 1 MB layout only. For the POW R2: the test that each kind's layout is one the scrub takes fails until step D is in, and its ESPHome stays built for 1 MB.",
       "timestamp": "2026-12-24T13:50:29Z"
+    },
+    {
+      "text": "Step C landed: ecf904da4. The emulator's flash builder makes a flash that keeps the earlier record, for the POW's 2.6.1 and the B1's 2.6.0 (esp8266-emu.sh flash --model PSC-B01-GL or PSF-BLB-GL); both came online with the record's id, key and model. For step E: the B1 is the steady device for the record's checks, as the POW restarts on a 1 MB flash; to spoil the word, change both copies (0x78130 and 0x79130); if the new installer's code holds the word, knows_record is true of it. For step F: knows_record in flash.py tells an offered app with no key. For steps I and J: the POW needs its 2 MB chip, and 11.34 and 0 written at 0x7C000 before its power is tested.",
+      "timestamp": "2026-12-24T14:35:33Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "One new ESP8266 installer: flashes laid out for more than 1 MB, and Sonoff's earlier settings",
   "type": "feature",
-  "updated_at": "2026-12-24T13:50:29Z"
+  "updated_at": "2026-12-24T14:35:33Z"
 }
