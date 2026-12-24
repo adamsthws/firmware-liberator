@@ -175,10 +175,17 @@ def told(events: list[dict], mark: dict) -> int | None:
     return next((at for at, item in enumerate(events) if any(matches(each, item) for each in marks)), None)
 
 
-def over_by(events: list[dict], end: dict, at: float) -> bool:
+# The faults done to the run itself, which may end it before the time they
+# took hold is taken; none is applied to a run that had ended.
+OF_THE_RUN = frozenset({"crash", "cancel", "ctrlc", "hangup"})
+
+
+def over_by(events: list[dict], end: dict, at: float, fault: str | None = None) -> bool:
     """Whether a run's `events` told `end`, its step's end, by the epoch's
-    `at`: what a fault did then, it did after its step."""
-    over = told(events, end)
+    `at`, or the run's own (but for a `fault` OF_THE_RUN): what a fault did
+    then, it did after its step."""
+    ends = end.get("any", [end])
+    over = told(events, {"any": ends if fault in OF_THE_RUN else [*ends, {"event": "ended"}]})
     return over is not None and events[over].get("at", 0) <= at
 
 

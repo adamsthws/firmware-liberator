@@ -141,11 +141,12 @@ logs and the device's serial output beside it, with what a failure leaves (its
 run records, in evidence/), as the Espressif suite's; a scenario run again keeps its
 earlier attempts' beside them, numbered (logs/<scenario>.1 the first). A fault that never happened is
 NOT-FIRED, not a pass, said last so that it hides no failure
-(fault_verdicts.untried). A device converted by an image spoilt on
-its way that nothing refused is FAIL-SPOILT-FIRMWARE (a suite's
-spoilt_firmware). Each result's notes say how short of memory the computer
-was; a failure while it was starved prints "memory-starved", as the device's
-connections can then fail with nothing wrong.
+(fault_verdicts.untried), and one that came only once its step was over
+MISTIMED (bring). A device converted by an image spoilt on its way that nothing
+refused is FAIL-SPOILT-FIRMWARE (a suite's spoilt_firmware). Each result's
+notes say how short of memory the computer was; a failure while it was starved
+prints "memory-starved", as the device's connections can then fail with nothing
+wrong.
 
 This runner runs another emulator's fault suite too, whose devices run on
 bekensim: a module of the same names (suite_of lists them), its scenarios,
@@ -487,7 +488,6 @@ TOKEN_STEPS = {"B2"}
 # Where the backup is written (B4), and the disk fills as it is: the run must
 # never go on without all of it (diskfull, FAIL-BAD-BACKUP).
 DISKFULL = ("sonoff>openbeken", "B4")
-DISKFULL_LIMIT = 1_000_000   # bytes a file may grow to while it lasts, for a minute
 RUN_LIMIT = 1500       # seconds one run of the tool may take
 # How long a watch inside the device's container (Instance.in_emulator) may
 # take past its own limit to say where it found its point, before its docker
@@ -1150,8 +1150,9 @@ def at_point(instance: Instance, marks: list, unless: list, run: subprocess.Pope
     """Until the run and the device reach `marks` (fault_points.Watch) from the
     epoch's `since`: "reached", or "missed" where `unless` comes first, or the
     run ends or takes too long (its suite's RUN_LIMIT unless `limit`). Followed
-    here, through the newest run's events, as nothing in a Beken step is over
-    in less than a look takes."""
+    here, through the newest run's events. A step may yet be over before a
+    fault brought from here takes hold, which bring says (seen: at 90% of a
+    Beken update, done half a second later, three power cuts in ten)."""
     watch = fault_points.Watch(marks, None, str(instance.state / "serial.log"), since=since, unless=unless,
                                events_of=instance.last_events)
     deadline = time.monotonic() + (suite_of(instance).RUN_LIMIT if limit is None else limit)
@@ -1198,8 +1199,9 @@ def must(notes: dict, *docker: str, timeout: float = emulator_harness.DOCKER_TIM
 SWITCHED_OFF = b"[device] switched off"
 
 
-def cut_power(instance: Instance, seconds: float, wait: float = 30) -> bool:
-    """The device off for `seconds`, and on again; False if it never went off."""
+def cut_power(instance: Instance, seconds: float, wait: float = 30, held: Callable[[], object] = lambda: None) -> bool:
+    """The device off for `seconds`, and on again; False if it never went off.
+    `held`: called once it is off."""
     serial = instance.state / "serial.log"
     try:
         offset = serial.stat().st_size
@@ -1215,6 +1217,8 @@ def cut_power(instance: Instance, seconds: float, wait: float = 30) -> bool:
                 went_off = SWITCHED_OFF in output.read()
         except OSError:
             pass
+    if went_off:
+        held()
     time.sleep(seconds)
     instance.power("on")
     return went_off
@@ -1319,10 +1323,11 @@ def second_run(instance: Instance, target: str, notes: dict) -> None:
     notes["second_said"] = said[-300:]
 
 
-def countdown(instance: Instance, notes: dict) -> None:
+def countdown(instance: Instance, notes: dict, held: Callable[[], object] = lambda: None) -> None:
     """Ctrl-C, then Ctrl-C again as the run counts down to carrying on:
-    it must stop at once."""
+    it must stop at once. `held`: called once the first is given."""
     signal_tool(instance, "INT", notes)
+    held()
     deadline = time.monotonic() + 900
     while time.monotonic() < deadline:
         if "You pressed Ctrl-C" in instance.last_log():
@@ -1333,15 +1338,17 @@ def countdown(instance: Instance, notes: dict) -> None:
         time.sleep(0.5)
 
 
-def fill_disk(instance: Instance, notes: dict) -> None:
-    """The run's files held to DISKFULL_LIMIT bytes for a minute, as a disk
-    filling: as your user, whose soft limit it is, so it can be lifted."""
+def fill_disk(instance: Instance, notes: dict, held: Callable[[], object] = lambda: None) -> None:
+    """The run's files held to DISKFULL_LIMIT bytes, as a disk filling, until
+    the run says one did not fit (fault_verdicts.until_refused): as your user,
+    whose soft limit it is, so it can be lifted. `held`: called once they are."""
     pid = emulator_harness.answered("exec", instance.computer, "pgrep", "-o", "-f", TOOL).stdout.strip()
-    if not pid or as_you(instance, "prlimit", f"--pid={pid}", f"--fsize={DISKFULL_LIMIT}:").returncode:
+    if not pid or as_you(instance, "prlimit", f"--pid={pid}", f"--fsize={fault_verdicts.DISKFULL_LIMIT}:").returncode:
         not_applied(notes, "the run's file size limited")
         return
     notes["diskfull_pid"] = pid
-    time.sleep(60)
+    held()
+    fault_verdicts.until_refused(instance.last_log, lambda: not running(instance.computer))
     as_you(instance, "prlimit", f"--pid={pid}", "--fsize=unlimited:")
 
 
@@ -1357,13 +1364,29 @@ def sign_in_again(instance: Instance, notes: dict) -> None:
         not_applied(notes, "the sign-in beside the run")
 
 
+def bring(instance: Instance, fault: str, arg, notes: dict, run: subprocess.Popen, end: dict,
+          target: str = "") -> None:
+    """The fault, now (inject), in the step of `run` that the event `end`
+    ends: one that took hold only once that was told, or the run had ended,
+    landed after its step, and is noted so (`mistimed`). But a second run
+    (`second`) is started then, and is refused some seconds later: at a step
+    shorter than that, in the next, which nothing says."""
+    took_hold: list[float] = []
+    inject(instance, fault, arg, notes, target=target, end=end, held=lambda: took_hold.append(time.time()),
+           ended=lambda: fault_points.told(instance.last_events(), end) is not None or run.poll() is not None)
+    if took_hold and fault_points.over_by(instance.last_events(), end, took_hold[0], fault):
+        notes["mistimed"] = f"{fault} took hold only once its step was over"
+
+
 def inject(instance: Instance, fault: str, arg, notes: dict, target: str = "", end: dict | None = None,
-           ended: Callable[[], bool] = lambda: False) -> None:
+           ended: Callable[[], bool] = lambda: False, held: Callable[[], object] = lambda: None) -> None:
     """The fault, now: `target`, what the run is to (for a second run beside
     it); `end`, the event its step ends with, and `ended`, whether it is over
-    (a changed packet waits for one until then)."""
+    (a changed packet waits for one until then); `held`, called as the fault
+    takes hold (bring) - one that says so itself (a changed packet, a
+    readdress) but by what it notes."""
     if fault == "deviceoff":
-        if not cut_power(instance, arg):
+        if not cut_power(instance, arg, held=held):
             not_applied(notes, "the device switched off")
     elif fault == "outage":
         # The network gone, as the Espressif suite's outage is, the router off:
@@ -1377,6 +1400,7 @@ def inject(instance: Instance, fault: str, arg, notes: dict, target: str = "", e
         except subprocess.CalledProcessError:
             not_applied(notes, "the router switched off")
         must(notes, "network", "disconnect", instance.network, instance.computer)
+        held()
         time.sleep(arg)
         try:
             instance.router("on")
@@ -1390,6 +1414,7 @@ def inject(instance: Instance, fault: str, arg, notes: dict, target: str = "", e
         if not address:
             return
         must(notes, "network", "disconnect", instance.network, instance.computer)
+        held()
         if fault == "sleep":
             must(notes, "pause", instance.computer)
         time.sleep(arg)
@@ -1399,32 +1424,39 @@ def inject(instance: Instance, fault: str, arg, notes: dict, target: str = "", e
     elif fault == "weak":
         if as_root(instance, WEAK_ON).returncode:
             not_applied(notes, "the weak network")
+        held()
         time.sleep(arg)
         as_root(instance, WEAK_OFF)
     elif fault == "corrupt":
         corrupt(instance, notes, end or {"event": "ended"}, ended)
     elif fault == "cancel":
         signal_tool(instance, "INT", notes)
+        held()
         time.sleep(1)
         signal_tool(instance, "INT", notes, required=False)
     elif fault == "ctrlc" and arg == "apart":
         signal_tool(instance, "INT", notes)
+        held()
         time.sleep(APART)
         signal_tool(instance, "INT", notes, required=False)
     elif fault == "ctrlc" and arg == "countdown":
-        countdown(instance, notes)
+        countdown(instance, notes, held)
     elif fault == "hangup":
         signal_tool(instance, "HUP", notes)
+        held()
     elif fault == "second":
+        held()   # refused only while the first run works (handling_problem)
         second_run(instance, target, notes)
     elif fault == "diskfull":
-        fill_disk(instance, notes)
+        fill_disk(instance, notes, held)
     elif fault == "token":
         sign_in_again(instance, notes)
+        held()
     elif fault == "fallback":
         # The router alone off, long enough for ESPHome to raise its own network.
         try:
             instance.router("off")
+            held()
             time.sleep(arg)
             instance.router("on")
         except subprocess.CalledProcessError:
@@ -1435,6 +1467,7 @@ def inject(instance: Instance, fault: str, arg, notes: dict, target: str = "", e
         # the installer joins with the details given.
         try:
             instance.router("off")
+            held()
             deadline = time.monotonic() + OWNNET_WAIT
             while time.monotonic() < deadline and not happened(instance, "phase", phase="give-wifi"):
                 time.sleep(STEP_POLL)
@@ -1444,11 +1477,13 @@ def inject(instance: Instance, fault: str, arg, notes: dict, target: str = "", e
             not_applied(notes, "the router switched off and on")
     elif fault == "crash":
         must(notes, "kill", instance.computer)
+        held()
     elif fault == "ctrlc":
         # To the tool itself, as every other Ctrl-C here: the computer's own
         # process, its shell (computer.sh), waits for the tool's connections
         # to close, and passes on no Ctrl-C a terminal already gave the tool.
         signal_tool(instance, "INT", notes)
+        held()
 
 
 class DeviceBricked(Exception):
@@ -1560,16 +1595,32 @@ def readdress(instance: Instance, notes: dict) -> None:
 
 
 # The note each fault leaves once it has happened (fault_verdicts.not_fired).
-FIRED_NOTE = {"fallback": "joined_own_network", "ownnet": "wifi_given", "ctrlc": "ctrlc_seen", "cancel": "ctrlc_seen"}
+FIRED_NOTE = {"fallback": "joined_own_network", "ownnet": "wifi_given", "ctrlc": "ctrlc_seen", "cancel": "ctrlc_seen",
+              "diskfull": "disk_filled"}
+# The words each fault leaves in the log of a run it reached, by its note:
+# the Ctrl-C, and a file the filled disk had no room for.
+SAID_IN_RUN = {"ctrlc_seen": CTRL_C_LOGGED, "disk_filled": fault_verdicts.NO_ROOM}
 
 
-def untried(instance: Instance, sc: dict, notes: dict) -> str | None:
+def note_said(instance: Instance, sc: dict, notes: dict) -> None:
+    """Whether the runs say the fault reached them, each time it came (two
+    Ctrl-C apart), noted for those that say so (SAID_IN_RUN); and that the
+    last obeyed neither Ctrl-C of two."""
+    note = FIRED_NOTE.get(sc["fault"])
+    if note in SAID_IN_RUN:
+        texts = instance.run_texts()
+        said = sum(text.count(SAID_IN_RUN[note]) for text in texts)
+        notes[note] = said >= (2 if sc["arg"] == "apart" else 1)
+        fault_verdicts.note_ctrl_c_ignored(sc["fault"], notes, fault_verdicts.last_run(texts[-1] if texts else ""))
+
+
+def untried(instance: Instance, sc: dict, notes: dict, runs: int) -> str | None:
     """Why the scenario proves nothing of its fault (fault_verdicts.untried),
     asked last. A bad image never spoilt is a fault that never happened too:
     this suite notes it (`spoilt`) where it spoils one."""
     if sc["fault"] == "badimage" and notes.get("spoilt") is False:
         return "NOT-FIRED"
-    return fault_verdicts.untried(sc, notes, FIRED_NOTE, lambda: instance.all_events())
+    return fault_verdicts.untried(sc, notes, FIRED_NOTE, lambda: instance.all_events(), runs)
 
 
 def handling_verdict(sc: dict, notes: dict, ok: bool, runs: int, texts: Callable[[], list[str]]) -> str | None:
@@ -2256,7 +2307,7 @@ def second_cut(instance: Instance, run: subprocess.Popen, sc: dict, notes: dict,
         # Not once the run has ended (seen: its computer gone, the fault not applied).
         return False
     notes[fault_verdicts.SECOND_CUT] = True
-    inject(instance, *fault_verdicts.doubled(sc["arg"]), notes)
+    bring(instance, *fault_verdicts.doubled(sc["arg"]), notes, run, ends)
     return True
 
 
@@ -2446,8 +2497,7 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
         notes["point"] = fault_points.describe(marks)
         fault, arg = fault_verdicts.doubled(sc["arg"]) if sc["fault"] == "double" else (sc["fault"], sc["arg"])
         cut_at = time.time()
-        inject(instance, fault, arg, notes, target=target, end=end,
-               ended=lambda: happened(instance, **end) or run.poll() is not None)
+        bring(instance, fault, arg, notes, run, end, target=target)
         if fault == "crash":
             run.wait(timeout=60)
             time.sleep(arg)
@@ -2484,7 +2534,7 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
         if second and at_point(instance, *suite.scenario_point(sc), run, again_since) == "reached":
             # The second fault, as the tool sends the step again.
             notes[fault_verdicts.SECOND_CUT], second = True, False
-            inject(instance, *fault_verdicts.doubled(sc["arg"]), notes)
+            bring(instance, *fault_verdicts.doubled(sc["arg"]), notes, run, end)
         finish(run, instance)
         runs += 1
         # A switch to the other firmware part way is refused, the run saying to
@@ -2494,10 +2544,9 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
             notes["switch_refused"] = True
     if sc["fault"] == "readdress":
         notes["moved_to"] = instance.lease()
-    if sc["fault"] in ("ctrlc", "cancel"):
-        notes["ctrlc_seen"] = any(CTRL_C_LOGGED in text for text in instance.run_texts())
+    note_said(instance, sc, notes)
     ok = converted(log)
-    nothing = untried(instance, sc, notes) if ok else None
+    nothing = untried(instance, sc, notes, runs) if ok else None
     # No handling of a fault never tried to judge - but of a double's first, which was.
     wrong = (None if nothing and sc["fault"] != "double"
              else handling_verdict(sc, notes, ok, runs, instance.run_texts))
@@ -2946,8 +2995,7 @@ def readout_scenario(instance: Instance, sc: dict, log: Path, notes: dict) -> di
         else:
             fault, arg = fault_verdicts.doubled(sc["arg"]) if second else (sc["fault"], sc["arg"])
             cut_at = time.time()
-            inject(instance, fault, arg, notes, target="readout", end=end,
-                   ended=lambda: happened(instance, **end) or run.poll() is not None)
+            bring(instance, fault, arg, notes, run, end, target="readout")
             if fault == "crash":
                 run.wait(timeout=60)
                 time.sleep(arg)
@@ -2971,16 +3019,16 @@ def readout_scenario(instance: Instance, sc: dict, log: Path, notes: dict) -> di
                                                       again_since) == "reached":
             # A double's second fault: as the next readout reads again.
             notes[fault_verdicts.SECOND_CUT], second = True, False
-            inject(instance, *fault_verdicts.doubled(sc["arg"]), notes)
+            bring(instance, *fault_verdicts.doubled(sc["arg"]), notes, run,
+                  {"event": "phase", "phase": READOUT_PHASES["read"][1]})
         finish(run, instance)
         runs += 1
     if sc["fault"] == "readdress":
         notes["moved_to"] = instance.lease()
-    if sc["fault"] in ("ctrlc", "cancel"):
-        notes["ctrlc_seen"] = any(CTRL_C_LOGGED in text for text in instance.run_texts())
+    note_said(instance, sc, notes)
     problems = problems_now()
     notes["readout"] = problems if problems is not None else ["none kept"]
-    nothing = untried(instance, sc, notes)   # a fault never tried: no handling of it to judge
+    nothing = untried(instance, sc, notes, runs)   # a fault never tried: no handling of it to judge
     wrong = None if nothing else handling_verdict(sc, notes, problems == [], runs, instance.run_texts)
     if wrong:
         return dict(verdict=wrong, runs=runs)
@@ -3039,7 +3087,8 @@ def readout_all_scenario(instance: Instance, sc: dict, log: Path, notes: dict) -
             notes["not_reached"] = f"{sc['step']} at {sc['at']}: {fault_points.describe(marks)}"
         else:
             notes["point"] = fault_points.describe(marks)
-            inject(instance, sc["fault"], sc["arg"], notes)
+            bring(instance, sc["fault"], sc["arg"], notes, run,
+                  {"event": "phase", "phase": READOUT_PHASES[sc["step"]][1]})
             if sc["fault"] == "crash":
                 run.wait(timeout=60)
                 time.sleep(sc["arg"])
@@ -3059,7 +3108,7 @@ def readout_all_scenario(instance: Instance, sc: dict, log: Path, notes: dict) -
         return dict(verdict="FAIL-NOT-FINISHED", runs=len(judged))
     if sc["account"] == "many" and not any(one["429"] for one in judged):
         not_applied(notes, "the API's limit, never reached")   # proves nothing
-    return dict(verdict=(untried(instance, sc, notes) or "PASS") if sonoff_works(instance) else "FAIL-NOT-SONOFF",
+    return dict(verdict=(untried(instance, sc, notes, len(judged)) or "PASS") if sonoff_works(instance) else "FAIL-NOT-SONOFF",
                 runs=len(judged))
 
 

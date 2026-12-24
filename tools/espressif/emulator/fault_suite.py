@@ -55,11 +55,15 @@ fault; then the tool run again, as a person would - switching the device off
 and on, or joining its own network, where the run says to - until the device
 is converted, or four runs fail. A point that never came in its step is
 NOT-REACHED, and a cut in one of the helper's writes that landed elsewhere
-than its point, by the device's serial output, MISTIMED. Every scenario also checks that the run left
-no firewall rule and no helper behind, and that the converting run's report
-says its end-of-run checks passed (FAIL-CHECKS if not: tools/repo/fault_verdicts.py),
-and that each run of this checkout's tool left one line a stage on its screen,
-none of a try that failed (FAIL-SCREEN if not).
+than its point, by the device's serial output, MISTIMED; so is a changed packet
+found only once its step was over. Any other fault brought from outside the
+emulator (an outage, the computer off, a signal) is not yet held to its step,
+as the Beken suite's `bring` holds it: at a step as short as D5 a pass may be of
+one that came in the next (docs/testing.md). Every scenario also checks that
+the run left no firewall rule and no helper behind, and that the converting
+run's report says its end-of-run checks passed (FAIL-CHECKS if not:
+tools/repo/fault_verdicts.py), and that each run of this checkout's tool left
+one line a stage on its screen, none of a try that failed (FAIL-SCREEN if not).
 And readouts (readout_scenarios, go_readout): of a device fresh from Sonoff's
 firmware, faulted in the read and as Sonoff's firmware is put back, until a
 whole readout.tar is kept and the device is back on Sonoff's; of a device on
@@ -2227,7 +2231,7 @@ def sh(*args, timeout=None):
 FIRED_NOTE = {"cancel": "ctrl_c_logged", "ctrlc": "ctrl_c_logged", ("ownnet", "cut"): "cut_after_upload", ("ownnet", "dropupload"): "dropped_off",
               ("ownnet", "restart"): "cut_after_upload",
               ("ownnet", "given"): "installer_given_wifi", ("seven", "times"): "seven_times",
-              ("ownbuild", "replaced"): "own"}
+              ("ownbuild", "replaced"): "own", "diskfull": "disk_filled"}
 
 
 # Official Tasmota uploaded to its safeboot (tasmota.py's upload, as T1 and F2 make it).
@@ -2614,6 +2618,17 @@ class Scenario:
         run first."""
         return [item for _, log, _ in run_logs(self.state) for item in output.events(log.parent)]
 
+    def note_ctrl_c(self):
+        """Whether the run logged the fault's Ctrl-C, and obeyed neither of two."""
+        self.notes["ctrl_c_logged"] = self.ctrl_c_seen()
+        logs = [text for made, _, text in run_logs(self.state) if made >= getattr(self, "started", 0)]
+        last = fault_verdicts.last_run(logs[-1]) if logs else ""
+        fault_verdicts.note_ctrl_c_ignored(self.sc["fault"], self.notes, last)
+
+    def ctrl_c_seen(self):
+        """Whether the run logged each Ctrl-C the fault gave: two, apart."""
+        return self.ctrl_c_lines() - self.ctrl_c_before >= (2 if self.sc["arg"] == "apart" else 1)
+
     def ctrl_c_lines(self):
         """In every run log the device has: a saved device's carries on from the Ctrl-C
         that stopped prep's run, so what counts is any more since the fault."""
@@ -2787,9 +2802,12 @@ class Scenario:
             # As the tool's user: the emulator's root has no CAP_SYS_RESOURCE, so
             # may not touch another user's limits. The soft limit only, or
             # that user could not raise it again.
-            self.must("prlimit", f"--pid={pid}", "--fsize=1000000:", as_tool=True)
+            limit = f"--fsize={fault_verdicts.DISKFULL_LIMIT}:"
+            if self.must("prlimit", f"--pid={pid}", limit, as_tool=True).returncode:
+                return
             self.notes["diskfull_pid"] = pid
-            time.sleep(60)
+            self.notes["disk_filled"] = fault_verdicts.until_refused(
+                lambda: self.current_run(since, headers) or "", lambda: stop is not None and stop.is_set())
             self.ex("prlimit", f"--pid={pid}", "--fsize=unlimited:", as_tool=True)
         elif fault == "token":
             # Beside the run, so not given the stub's address as the run is.
@@ -3716,7 +3734,7 @@ class Scenario:
             elif self.sc["account"] == "many" and not any(run["429"] for run in judged):
                 special = "NOT-FIRED"
             else:
-                special = nothing or self.untried()
+                special = nothing or self.untried(results)
         return self.keep(results, special or "PASS", left)
 
     def readout_result(self):
@@ -3807,11 +3825,11 @@ class Scenario:
             problems = self.readout_kept()
             self.notes["readout"] = problems if problems is not None else ["none kept"]
             self.notes["firmware"] = self.firmware_now()
-        self.notes["ctrl_c_logged"] = self.ctrl_c_lines() > self.ctrl_c_before
+        self.note_ctrl_c()
         if self.sc["fault"] == "readdress":
             self.notes["moved_to"] = self.address()
         # Never tried: said last, so it hides no failure, and nothing of its handling judged.
-        nothing = special if special in fault_verdicts.UNTRIED else self.untried()
+        nothing = special if special in fault_verdicts.UNTRIED else self.untried(results)
         if not special or nothing == special:
             special = None
             if self.unexpected():
@@ -4023,7 +4041,7 @@ class Scenario:
         self.notes["memory"] = self.memory.note()
         ours = re.sub(r"\s+", " ", "".join(self.ours(p, t) for m, p, t in run_logs(self.state)
                                            if m >= self.started))
-        self.notes["ctrl_c_logged"] = self.ctrl_c_lines() > self.ctrl_c_before
+        self.note_ctrl_c()
         if fault == "readdress":
             self.notes["moved_to"] = self.address()
         if fault == "ownbuild" and converted:
@@ -4070,7 +4088,7 @@ class Scenario:
         # Its fault never tried: said of a converted device last, so it hides
         # no failure, and nothing of how the run handled it is judged.
         never = special in fault_verdicts.UNTRIED
-        nothing = special if never else self.untried()
+        nothing = special if never else self.untried(results)
         if (sc["at"], fault, arg) in BACKUP_CUTS and sc["step"] == "C3" and not backup_cut(events_since):
             nothing = nothing or "NOT-FIRED"  # the backup came through all the same
         elif fault == "nohook" and not NOHOOK_RESET.search(
@@ -4167,11 +4185,12 @@ class Scenario:
                               "NEEDS-JOIN" if self.notes.get("needs_join") else "FAIL")
         return self.keep(results, no_internet(verdict, [r for _, r in results]), left)
 
-    def untried(self):
+    def untried(self, results):
         """Why the scenario proves nothing of its fault (fault_verdicts.untried), or None."""
         return fault_verdicts.untried(self.sc, self.notes, FIRED_NOTE, lambda: [
             item for made, log, _ in run_logs(self.state) if made >= self.started
-            for item in output.events(log.parent) if item.get("at", 0) >= self.started])
+            for item in output.events(log.parent) if item.get("at", 0) >= self.started],
+                                      self.runs_since_set_up(results))
 
     def handling_problem(self, results, done):
         """What the tool's own handling of the fault got wrong, a conversion's

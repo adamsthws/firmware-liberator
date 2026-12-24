@@ -46,6 +46,8 @@ MAGENTA = "\x1b[35m"        # the same where only the basic colours are: rounded
 _lock = threading.RLock()
 # What the run log says as a Ctrl-C arrives; the fault suites look for it.
 CTRL_C_LOGGED = "Ctrl-C pressed"
+# And, in it, as a run carries on by itself from one it asked about.
+CTRL_C_NOT_CONFIRMED = "Ctrl-C was not confirmed"
 # What the run did, beside its log, one JSON object a line - {"at": seconds since
 # the epoch, "event": ..., and the event's own fields} - for a program (the fault
 # suites) to follow it by, not by its words, which change:

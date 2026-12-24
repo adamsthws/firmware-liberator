@@ -554,7 +554,7 @@ def stop_here_after_ctrl_c(step: str) -> bool:
         output.tell("")
         output.tell(f"{prompts.STOPPED_AS_ASKED} Run this again to carry on from the next stage.")
         return True
-    output.say(f"Carrying on after {step}: Ctrl-C was not confirmed.")
+    output.say(f"Carrying on after {step}: {output.CTRL_C_NOT_CONFIRMED}.")
     return False
 
 

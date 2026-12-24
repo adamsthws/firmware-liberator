@@ -1808,6 +1808,52 @@ printf ' action order 2: pedit action pipe\\n Sent 1500 bytes 1 pkt (dropped 0)\
             with self.subTest(fault=fault, arg=arg, notes=notes):
                 self.assertEqual(fault_verdicts.untried({"fault": fault, "arg": arg, "step": "B2"}, notes, {}, list), said)
 
+    def test_a_device_converted_by_the_run_its_fault_ends_had_no_fault(self):
+        """Seen: E1:cancel-continue, Ctrl-C twice as the run finished, passed in one run."""
+        for fault, runs, said in (("cancel", 1, "NOT-FIRED"), ("cancel", 2, None), ("crash", 1, "NOT-FIRED"),
+                                  ("crash", None, None), ("outage", 1, None)):
+            with self.subTest(fault=fault, runs=runs):
+                self.assertEqual(fault_verdicts.untried({"fault": fault, "arg": 1, "step": "B2"}, {}, {}, list, runs), said)
+
+    def test_a_run_that_obeyed_neither_of_two_ctrl_c_is_a_failure_and_one_that_answered_the_first_is_not(self):
+        """Seen: the first at a stage's end, answered there, the second a first again: a run to make again."""
+        pressed = "[23:59:{}] " + output.CTRL_C_LOGGED + "\n"
+        carried_on = f"[23:59:59] Carrying on after K1: {output.CTRL_C_NOT_CONFIRMED}.\n"
+        report_cut = "[00:00:01] Ctrl-C again as the report was put together: what it waited for was cut short.\n"
+        first, second = pressed.format(58), "[00:00:00] " + output.CTRL_C_LOGGED + "\n"
+        sc = {"fault": "cancel", "arg": "continue", "step": "B2"}
+        for log, runs, untried, wrong in (
+                (first + second, 1, None, "FAIL-NOT-STOPPED"),
+                (first + second + carried_on, 1, None, "FAIL-NOT-STOPPED"),   # taken for one, asked about after both
+                (first + carried_on + second, 1, "NOT-FIRED", None),
+                (first + second + report_cut, 1, "NOT-FIRED", None),          # the device converted already
+                (first + second + "[00:00:00] Stopped with Ctrl-C.\n", 1, "NOT-FIRED", None),
+                (pressed.format(40) + second, 1, "NOT-FIRED", None),          # too far apart to be two
+                (first, 1, "NOT-FIRED", None), (first + second, 2, None, None)):
+            with self.subTest(log=log, runs=runs):
+                fault_verdicts.note_ctrl_c_ignored("cancel", notes := {}, log)
+                self.assertEqual(fault_verdicts.untried(sc, notes, {}, list, runs), untried)
+                self.assertEqual(None if untried else fault_verdicts.handling_problem(
+                    "cancel", "continue", notes, True, runs, False, list), wrong)
+        late = {"ctrl_c_ignored": True, "mistimed": "late"}
+        self.assertIsNone(fault_verdicts.untried(sc, late, {}, list, 1))   # wherever they came, it obeyed neither
+
+    def test_the_words_a_second_ctrl_c_is_known_taken_by_are_the_tools(self):
+        root = Path(fault_verdicts.__file__).parents[1] / "autoflash"
+        for said, name in (("Stopped with Ctrl-C", "cli.py"), ("Stopped with Ctrl-C", "readout.py"),
+                           ("Ctrl-C again as the report", "report.py")):
+            with self.subTest(name):
+                self.assertIn(said, (root / name).read_text(encoding="utf-8"))
+                self.assertTrue(fault_verdicts.CTRL_C_TAKEN.search(said))
+
+    def test_the_disk_stays_full_until_the_run_says_so_or_is_over_its_last_words_counted(self):
+        full = f"OSError: [Errno 27] {fault_verdicts.NO_ROOM}"
+        for said, over, refused in ((["", full], [False, False], True), (["", ""], [False, True], False),
+                                    ([full], [True], True)):
+            words, ends = iter(said), iter(over)
+            with self.subTest(said=said, over=over), mock.patch.object(fault_verdicts.time, "sleep"):
+                self.assertEqual(fault_verdicts.until_refused(lambda: next(words), lambda: next(ends)), refused)
+
     def test_a_transfers_packets_alone_are_changed_its_own_way_and_a_still_steps_either_way(self):
         def ways(what):
             return {way for way, _, _ in fault_verdicts.corrupt_filters(what and {"what": what, "percent": 5})}

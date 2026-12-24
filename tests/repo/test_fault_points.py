@@ -513,6 +513,18 @@ class EndCheckTests(unittest.TestCase):
                 self.assertEqual(fault_points.end_check_scenarios(family, sid, False, (5, 180), switches=False), [])
                 self.assertLessEqual({sc["fault"] for sc in found}, set(fault_points.END_CHECK_ACTIONS))
 
+    def test_a_step_is_over_once_its_run_is_but_for_a_fault_that_ends_the_run(self):
+        end = {"event": "done", "step": "B4"}
+        for marks in (end, {"any": [end]}):
+            for events, at, fault, over in (([{"at": 5.0, **end}], 6.0, "hangup", True),
+                                            ([{"at": 5.0, "event": "ended"}], 6.0, "outage", True),
+                                            ([{"at": 5.0, "event": "ended"}], 6.0, None, True),
+                                            ([{"at": 5.0, "event": "ended"}], 4.0, "outage", False),
+                                            ([{"at": 5.0, "event": "ended"}], 6.0, "hangup", False),
+                                            ([], 6.0, None, False)):
+                with self.subTest(marks=marks, events=events, at=at, fault=fault):
+                    self.assertEqual(fault_points.over_by(events, marks, at, fault), over)
+
     def test_the_router_goes_off_where_the_point_is_followed_by_the_emulators_own_way(self):
         """From outside, the outage came once a check of 0.2 s was over, on every family's device with no meter."""
         marks, unless = fault_points.end_check()

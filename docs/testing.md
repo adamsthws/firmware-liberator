@@ -513,10 +513,23 @@ Where a moment is too short for the suite to act on in time - a power cut
 inside a write of a few milliseconds - the Espressif suite follows the point
 inside the emulator, the same file run there by its own Python, which cuts
 the power, or kills the tool, the moment it is reached (sparing itself,
-whose own command line names what it kills). The Beken suite
-follows its points from outside, nothing in a Beken step being that short,
-but for a write cut's, which arms bekensim's cut there, on the device's
-control port, the moment its mark comes (`cut-at`).
+whose own command line names what it kills). The Beken suite, and the
+ESP8266's on its runner, follow their points from outside, but for a write
+cut's, which arms bekensim's cut there, on the device's control port, the
+moment its mark comes (`cut-at`), and the end-of-run check's.
+
+A fault brought from outside takes hold a moment after its point, and a short
+step may be over by then. The Beken and ESP8266 suites take the time it took
+hold (`bring`), and one after its step's end is MISTIMED, run again: by the
+results kept, some three in ten power cuts at 90% of a Beken update
+(`esphome>openbeken:E1@90`, `outdated>esphome:U1@90`), which is done half a
+second after that point. The Espressif suite does not check this yet. There a
+power cut, a kill, the end-of-run check's outage and a changed packet are
+shown to have landed in their step; an outage, the computer off or asleep, a
+weak network, a signal and a second run are not, so a pass of one at a short
+step may be of the step after it. In its results kept, of 202 runs with such a
+fault at D4 or D5, it began only once the step was done in at least 59, 53 of
+them passes.
 
 What stays timed is what a fault itself lasts - an outage of 30 s, the
 computer asleep for 10 minutes, a weak network for a minute - from its point,
@@ -817,10 +830,10 @@ tool's own by a unit test.
 | `sleep` | the computer asleep for 10 minutes; also for 2 at the riskiest steps, at C2, and where the device raises a network of its own |
 | `pcoff` | the computer off for 30 s or 2 minutes, then its run started again |
 | `ctrlc-once` | Ctrl-C once, which must not stop the run (FAIL-STOPPED) |
-| `cancel` | Ctrl-C twice, then carrying on (`continue`), starting again from the beginning (`new`, the tool's `--new`), or choosing the other firmware (`switch`) |
+| `cancel` | Ctrl-C twice, then carrying on (`continue`), starting again from the beginning (`new`, the tool's `--new`), or choosing the other firmware (`switch`); as after a `crash`, a device converted by the run it came in had none (NOT-FIRED: a stage ended between the two, which answered the first), unless that run obeyed neither (FAIL-NOT-STOPPED) |
 | `hangup` | the terminal window closed: the run must stop (FAIL-NOT-STOPPED), and the next must say why the last one stopped (FAIL-NO-NOTE), unless the window closed once the run had ended - its log says it was complete, or its report Converted - and the next finds nothing to convert |
 | `corrupt` | a packet changed on its way, its checksum made good, so only the tool's and the device's own checks can tell; not at R2 (which only sees that Sonoff's firmware takes a connection) or U2 (which asks ESPHome its version and waits), as neither sends anything to change |
-| `diskfull` | the disk filling during the backup (C3): the run must never go on without all of it (FAIL-BAD-BACKUP) |
+| `diskfull` | the disk filling during the backup (C3), the run's files held to 100 KB until it says one did not fit (NOT-FIRED if it never does): the run must never go on without all of it (FAIL-BAD-BACKUP) |
 | `fallback` | the device falls back to its own setup network and the person joins it unasked: the run must find it there and carry on |
 | `token-login` | at C2, the eWeLink account signed in to again beside the run: each login ends the one before |
 | `badimage-once` | at S1, the helper's copy of itself sent spoilt where it moves first (`--simulate-bad-image S1`), which it refuses whole, and the run sends it again, whole (`helper.upload_helper`); else, at S1 and I1, a block of Safeboot or ESPHome sent spoilt, which the helper refuses by its hash and the run sends again at once; at X3 and L2, the helper as a move sends it, which ESPHome's update or Tasmota's safeboot refuses whole, and at F2 official Tasmota, which its safeboot refuses whole, the run sending either again itself, the safeboot restarted first (`resend.until_taken`). At each, the first run must convert the device (FAIL-NOT-SENT-AGAIN) (NOT-FIRED if it was never sent spoilt) |
@@ -850,7 +863,8 @@ The tool's own handling is the same at every step, so it is tried only at
 the riskiest steps and C2 (`OWN_HANDLING_STEPS`), where each firmware is
 first written from: `second-run`, a second run started while the first works, must be
 refused (FAIL-NOT-REFUSED) without disturbing the first (FAIL-DISTURBED);
-`ctrlc-apart`, Ctrl-C twice, apart, must not stop the run (FAIL-STOPPED); and
+`ctrlc-apart`, Ctrl-C twice, apart, must not stop the run (FAIL-STOPPED;
+both in its log, else NOT-FIRED); and
 `ctrlc-countdown`, Ctrl-C at the run's question, must stop it at once
 (FAIL-NOT-STOPPED).
 
@@ -1946,7 +1960,7 @@ above):
 | Verdict | Means |
 |---|---|
 | NOT-REACHED | the point the fault was to land at never came in its step (the step ended first), so the fault was not brought: a finding, the notes saying what it waited for |
-| MISTIMED | the fault landed elsewhere than its point, as the device's output shows: a cut in one of the helper's writes that came before or after it, or inside the bootloader's for one meant before it, say; or a packet found changed only once its step was done |
+| MISTIMED | the fault landed elsewhere than its point, as the device's output shows: a cut in one of the helper's writes that came before or after it, or inside the bootloader's for one meant before it, say; or a packet found changed only once its step was done. No other fault is held to its step on this suite yet ([where a fault lands](#where-a-fault-lands)) |
 | NOT-FIRED | the fault never happened, or came too late for what it was for (a packet to change, the step's data gone by), so converting proves nothing: given only where nothing failed |
 | NO-INTERNET | it never happened because this computer could not reach eWeLink (its name not found, its network down): a batch runs it again, not blaming the cloud |
 | NO-TRAFFIC | a packet was to be changed, in a step that moves no data, and it sent none that could be: a batch does not run it again |
@@ -2293,10 +2307,11 @@ lost for a minute (`weak`), a packet of what the step moves changed with its
 checksum made good (`corrupt`, its notes saying which, judged as on the
 Espressif suite where none was), and a power cut or an outage and another as the
 step's data moves again (`double`, above). The signals go to the tool itself,
-not the recorder around it. And at B2, the eWeLink account signed in to again beside
-the run (`token-login`); at B4, the backup, the run's files held to 1 MB for a
-minute as a disk filling (`diskfull`): the run must never go on without the
-whole backup, every file as its manifest says (FAIL-BAD-BACKUP).
+not the recorder around it. And at B2, the eWeLink account signed in to again
+beside the run (`token-login`); at B4, the backup, the run's files held to
+100 KB as a disk filling, until the run says one did not fit (`diskfull`,
+NOT-FIRED if it never does): the run must never go on without the whole
+backup, every file as its manifest says (FAIL-BAD-BACKUP).
 
 **A conversion carried on from another computer**, as the Espressif suite's
 (`crash-1-then-elsewhere`, at N1, B4 and N2 to ESPHome, and N1, B4 and N3 to
@@ -2562,7 +2577,7 @@ for the installer, above), and none of these applies:
 | FAIL-SPOILT-FIRMWARE | a device converted to Tasmota on an ESP8266 does not hold the pinned Tasmota byte for byte (`spoilt_firmware`): its own update checks none of an upload's bytes |
 | FAIL-UNEXPECTED | as on the Espressif suite: a run stopped by an error the tool did not see coming, even if the next run converts the device - by its words, or by the run's own outcome classing its stop a crash (`tools/repo/fault_verdicts.py`, both suites') |
 | NOT-REACHED, NOT-FIRED | as on the Espressif suite |
-| MISTIMED | a packet was found changed only once its step was done; or in safe mode, ESPHome started as itself again before the run came (it lasts five minutes) |
+| MISTIMED | the fault took hold only once its step was done (`bring`: the device seen off, the router or computer off, the signal given), or a packet was found changed only then; or in safe mode, ESPHome started as itself again before the run came (it lasts five minutes) |
 | NOT-READY | the emulated device could not be started for the scenario |
 
 #### What it cannot show (Beken)

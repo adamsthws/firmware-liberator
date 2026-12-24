@@ -3901,8 +3901,10 @@ class ReadoutScenarioTests(unittest.TestCase):
 
     def test_a_whole_readout_kept_and_sonoff_working_passes(self):
         with tempfile.TemporaryDirectory() as tmp:
-            outcome, tools, _ = self.outcome(self.SC, self.instance(tmp), kept_after=1)
+            outcome, tools, _ = self.outcome({**self.SC, "fault": "outage"}, self.instance(tmp), kept_after=1)
+            unhurt, _, _ = self.outcome(self.SC, self.instance(tmp), kept_after=1)
         self.assertEqual((outcome["verdict"], tools), ("PASS", ["readout"]))
+        self.assertEqual(unhurt["verdict"], "NOT-FIRED")   # by the run its crash ends
 
     def test_a_device_left_on_openbeken_is_put_back_on_sonoff_then_read_out_again(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -4221,6 +4223,55 @@ class HandlingFaultTests(unittest.TestCase):
             with self.subTest(looked=looked):
                 self.assertEqual(notes.get("mistimed", False), late)
 
+    def test_two_ctrl_c_apart_are_two_the_run_saw(self):
+        for arg, times, seen in (("once", 1, True), ("apart", 1, False), ("apart", 2, True)):
+            instance, notes = SimpleNamespace(run_texts=lambda times=times: [output.CTRL_C_LOGGED] * times), {}
+            fault_suite.note_said(instance, {"fault": "ctrlc", "arg": arg}, notes)
+            with self.subTest(arg=arg, times=times):
+                self.assertEqual(notes["ctrlc_seen"], seen)
+
+    def test_a_run_that_obeyed_neither_of_two_ctrl_c_is_noted_by_its_last_run_alone(self):
+        pressed = f"[10:00:00] {output.CTRL_C_LOGGED}\n"
+        for texts, ignored in (([pressed * 2], True), ([pressed * 2, "Converted"], False)):
+            with self.subTest(texts=texts):
+                fault_suite.note_said(SimpleNamespace(run_texts=lambda texts=texts: texts),
+                                      {"fault": "cancel", "arg": "new"}, notes := {})
+                self.assertEqual("ctrl_c_ignored" in notes, ignored)
+
+    def test_a_fault_that_took_hold_once_its_step_was_over_is_mistimed(self):
+        end = {"event": "done", "step": "B4"}
+        for ended_at, late in ((None, False), (time.time() + 60, False), (time.time() - 1, True)):
+            events = [{"at": 1.0, "event": "began", "step": "B4"}] + ([{"at": ended_at, **end}] if ended_at else [])
+            for fault, arg in (("outage", 30), ("pcoff", 30), ("weak", 60), ("crash", 1), ("ctrlc", "once"),
+                               ("cancel", "new"), ("hangup", "continue")):
+                notes = {}
+                instance = SimpleNamespace(network="net", computer="pc", last_events=lambda events=events: events,
+                                           router=lambda how: None)
+                with mock.patch.object(fault_suite.time, "sleep"), \
+                        mock.patch.object(fault_suite, "computer_address", return_value="198.18.62.2"), \
+                        mock.patch.object(fault_suite.subprocess, "run",
+                                          return_value=SimpleNamespace(returncode=0, stdout="", stderr="")):
+                    fault_suite.bring(instance, fault, arg, notes, mock.Mock(), end)
+                with self.subTest(fault=fault, ended_at=ended_at):
+                    self.assertEqual("mistimed" in notes, late)
+
+    def test_a_power_cut_that_took_hold_once_its_step_was_over_is_mistimed(self):
+        """Seen at E1@90, done half a second after its point: the time is taken as the device is seen off."""
+        end = {"event": "done", "step": "E1"}
+        for ended_at, late in ((time.time() + 60, False), (time.time() - 1, True)):
+            with tempfile.TemporaryDirectory() as tmp:
+                serial = Path(tmp, "serial.log")
+                serial.write_bytes(b"booted\n")
+                instance = SimpleNamespace(state=Path(tmp),
+                                           last_events=lambda ended_at=ended_at: [{"at": ended_at, **end}],
+                                           power=lambda how, serial=serial: serial.write_bytes(
+                                               b"booted\n" + fault_suite.SWITCHED_OFF))
+                with mock.patch.object(fault_suite.time, "sleep"):
+                    fault_suite.bring(instance, "deviceoff", 1, notes := {}, mock.Mock(), end)
+            with self.subTest(late=late):
+                self.assertNotIn("not_applied", notes)
+                self.assertEqual("mistimed" in notes, late)
+
     def test_the_packet_changed_is_of_what_the_step_moves_and_the_result_says_so(self):
         """Seen at an ESP8266's W2: the packet changed was an answer of Tasmota's uptime, before the upload."""
         shown = ("filter protocol ip pref 13 u32 chain 0 fh 800::800\n action order 2: pedit action pipe\n"
@@ -4255,8 +4306,28 @@ class HandlingFaultTests(unittest.TestCase):
     def test_the_disk_fills_for_the_tools_own_files_then_is_freed(self):
         asked, notes = self.inject("diskfull", "once", outputs={fault_suite.TOOL: "321\n"})
         limits = [command[-1] for command in asked if "prlimit" in command]
-        self.assertEqual(limits, [f"--fsize={fault_suite.DISKFULL_LIMIT}:", "--fsize=unlimited:"])
+        self.assertEqual(limits, [f"--fsize={fault_verdicts.DISKFULL_LIMIT}:", "--fsize=unlimited:"])
         self.assertEqual(notes["diskfull_pid"], "321")
+
+    def test_the_disk_stays_full_until_the_run_says_a_file_did_not_fit(self):
+        """A readout is written two minutes after its read ends, the disk long freed: PASS, nothing refused."""
+        logs, limits = iter(["", "", "OSError: [Errno 27] File too large"]), []
+        instance = SimpleNamespace(computer="pc", last_log=lambda: next(logs))
+        with mock.patch.object(fault_suite.time, "sleep") as slept, mock.patch.object(fault_suite, "running", return_value=True), \
+                mock.patch.object(fault_suite, "as_you", side_effect=lambda _i, *command, **_: limits.append(
+                    (command[-1], slept.call_count)) or SimpleNamespace(returncode=0)), \
+                mock.patch.object(fault_suite.emulator_harness, "answered", return_value=SimpleNamespace(stdout="321\n")):
+            fault_suite.fill_disk(instance, {})
+        self.assertEqual(limits, [(f"--fsize={fault_verdicts.DISKFULL_LIMIT}:", 0), ("--fsize=unlimited:", 2)])
+
+    def test_a_disk_that_refused_no_file_proves_nothing(self):
+        sc = {"route": "sonoff>openbeken", "step": "B4", "fault": "diskfull", "arg": "once"}
+        for text, said in (("Backed up", "NOT-FIRED"), ("OSError: [Errno 27] File too large", None)):
+            instance, notes = SimpleNamespace(run_texts=lambda text=text: [text]), {}
+            fault_suite.note_said(instance, sc, notes)
+            self.assertEqual(fault_suite.untried(instance, sc, notes, 1), said)
+        # Less than a Beken backup's largest file, which fitted: nothing was refused, and it passed.
+        self.assertLess(fault_verdicts.DISKFULL_LIMIT, 131_072)
 
     def test_no_run_to_fill_the_disk_for_is_not_applied(self):
         _, notes = self.inject("diskfull", "once")

@@ -2768,6 +2768,25 @@ class ScenarioTests(unittest.TestCase):
             sc.router("off")
         self.assertEqual(sc.notes["not_applied"], [f"{fs.DEVICE_CMD} router off"])
 
+    def test_two_ctrl_c_apart_are_two_the_run_saw_since_the_fault(self):
+        pressed = f"[10:00:00] {output.CTRL_C_LOGGED}\n"
+        for arg, before, now, seen in (("once", 1, 1, False), ("once", 1, 2, True), ("apart", 1, 2, False),
+                                       ("apart", 1, 3, True)):
+            sc = self.scenario("ctrlc", arg)
+            sc.ctrl_c_before = before   # the saved device's own, from its prep
+            logs = [(1.0, Path("x"), pressed * now)]
+            with self.subTest(arg=arg, now=now), mock.patch.object(fs, "run_logs", return_value=logs):
+                self.assertEqual(sc.ctrl_c_seen(), seen)
+
+    def test_a_run_that_obeyed_neither_of_two_ctrl_c_is_noted_by_its_last_run_alone(self):
+        pressed = f"[10:00:00] {output.CTRL_C_LOGGED}\n"
+        for log, ignored in ((f"{fs.RUN_STARTED}\n{pressed * 2}", True),
+                             (f"{pressed}{fs.RUN_STARTED}\n{pressed}", False)):   # the first, prep's
+            sc = self.scenario("cancel", "continue")
+            with self.subTest(ignored=ignored), mock.patch.object(fs, "run_logs", return_value=[(1.0, Path("x"), log)]):
+                sc.note_ctrl_c()
+                self.assertEqual("ctrl_c_ignored" in sc.notes, ignored)
+
     def test_each_fault_that_cannot_start_is_noted(self):
         for fault, arg in (("deviceoff", 0), ("crash", "1"), ("cancel", "switch"), ("ctrlc", "once"),
                            ("hangup", "1"), ("sleep", 0), ("pcoff", 0), ("weak", 0), ("lossy", 0),
@@ -3218,10 +3237,18 @@ class ScenarioTests(unittest.TestCase):
         def sh(*args, **_):
             ran.append(args)
             return mock.Mock(returncode=0, stdout="42\n", stderr="")
-        with mock.patch.object(fs, "sh", side_effect=sh), mock.patch.object(fs.time, "sleep"):
-            sc.fault("diskfull", "once", 0, None)
+        ended = fs.threading.Event()
+        ended.set()
+        for said, filled in (("Backed up", False), (f"OSError: {fs.fault_verdicts.NO_ROOM}", True)):
+            ran.clear()
+            with mock.patch.object(fs, "sh", side_effect=sh), mock.patch.object(sc, "current_run", return_value=said):
+                sc.fault("diskfull", "once", 0, None, stop=ended)
+            # A disk that refused no file proves nothing: it was held for a minute, and that was all.
+            self.assertEqual(sc.notes["disk_filled"], filled)
+            self.assertEqual(never_happened({"fault": "diskfull", "arg": "once"}, sc.notes), not filled)
         limits = [args for args in ran if "prlimit" in args]
-        self.assertEqual([args[-1] for args in limits], ["--fsize=1000000:", "--fsize=unlimited:"])
+        self.assertEqual([args[-1] for args in limits],
+                         [f"--fsize={fs.fault_verdicts.DISKFULL_LIMIT}:", "--fsize=unlimited:"])
         for args in limits:
             self.assertEqual(args[2:4], ("-u", f"{os.getuid()}:{os.getgid()}"))
         self.assertNotIn("not_applied", sc.notes)
@@ -3727,7 +3754,8 @@ class EndChecksTests(unittest.TestCase):
                     mock.patch.object(sc, "release_of", return_value=release), \
                     mock.patch.object(sc, "bricked", side_effect=None if bricked is not None else sc.bricked,
                                       return_value=bricked):
-                row = sc.finish([(0, result)], special, ran)
+                # One carried on elsewhere, or after, had a run before it.
+                row = sc.finish([*([(137, "no report")] if then else []), (0, result)], special, ran)
                 self.written = [json.loads(line) for line in
                                 (tmp / "results.jsonl").read_text(encoding="utf-8").splitlines()][len(earlier):]
                 return row
@@ -4565,7 +4593,7 @@ class ReadoutScenarioTests(unittest.TestCase):
                 mock.patch.object(sc, "firmware_now", return_value=firmware), \
                 mock.patch.object(sc, "bricked", return_value=bricked), mock.patch.object(fs, "run_logs", return_value=[]), \
                 mock.patch.object(sc, "keep", side_effect=lambda results, verdict, left: verdict):
-            return sc.finish_readout([(0, "Readout kept, not sent")], special)
+            return sc.finish_readout([(0, "Readout kept, not sent")] * 2, special)   # the fault's run, and one after
 
     def test_a_double_whose_second_never_came_is_not_fired_unless_the_readout_failed(self):
         # Seen: 173 of 210 doubles passed in one run, the second never

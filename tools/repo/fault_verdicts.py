@@ -23,7 +23,7 @@ from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from types import ModuleType
 
-from tools.autoflash import hostsys, kinds, output, report, report_upload
+from tools.autoflash import hostsys, interrupt, kinds, output, prompts, report, report_upload
 from tools.autoflash import names as device_names
 from tools.autoflash.routes.esp8266 import images
 from tools.espressif.emulator import board as espressif_board
@@ -1821,6 +1821,28 @@ def note_corrupted(notes: dict, shown: str, chosen: dict | None, events: list[di
         notes["too_late"] = True
 
 
+# The disk filling (diskfull): the bytes a run's file may grow to while it
+# lasts, less than what is written then on any device (a Beken backup's largest
+# file, 928 KB, fitted in the 1 MB this was, so the scenario passed with
+# nothing refused); the longest it lasts (a Beken readout is written only once
+# Sonoff's firmware is back); and what the run says of a file with no room
+# (EFBIG).
+DISKFULL_LIMIT, DISKFULL_WAIT, NO_ROOM = 100_000, 600, "File too large"
+
+
+def until_refused(said: Callable[[], str], over: Callable[[], bool]) -> bool:
+    """Whether the run, whose log is `said`, says the filled disk refused a
+    file: looked for until it does, it is `over`, or DISKFULL_WAIT is up."""
+    deadline = time.monotonic() + DISKFULL_WAIT
+    while True:
+        last = over() or time.monotonic() >= deadline   # asked first: what it said as it ended counts
+        if NO_ROOM in said():
+            return True
+        if last:
+            return False
+        time.sleep(1)
+
+
 def not_fired(fault: str, arg: object, notes: dict, fired_notes: dict) -> bool:
     """A device converted though its fault never happened proves nothing: the
     fault was not applied, or it waits for a moment in the run that never came.
@@ -1858,24 +1880,56 @@ def end_check_missed(events: Iterable[dict]) -> bool:
 # What a scenario comes to that proves nothing of its fault, whatever its
 # device ended on (untried).
 UNTRIED = frozenset({"NOT-REACHED", "NOT-FIRED", "MISTIMED", "NO-TRAFFIC"})
+# The faults that end the run they come in: the tool killed, or Ctrl-C twice.
+# A device converted by that run had none (seen: E1:cancel-continue on an
+# Espressif device, passed in one run) - Ctrl-C twice, where a stage ended
+# between the two: the run answered the first there, and took the second for a
+# first. One that answered neither is a failure (note_ctrl_c_ignored).
+ENDS_THE_RUN = {"crash", "cancel"}
+# A Ctrl-C as the run's log has it, and what a run says that a second stopped,
+# or whose report it cut short, the conversion done.
+CTRL_C_AT = re.compile(rf"^\[(\d\d):(\d\d):(\d\d)\] {output.CTRL_C_LOGGED}$", re.M)
+CTRL_C_TAKEN = re.compile(rf"Stopped with Ctrl-C|Ctrl-C again as the report|{re.escape(prompts.STOPPED_AS_ASKED)}")
 
 
-def untried(sc: dict, notes: dict, fired_notes: dict, events: Callable[[], Iterable[dict]]) -> str | None:
+def note_ctrl_c_ignored(fault: str, notes: dict, log: str) -> None:
+    """Notes (`ctrl_c_ignored`) that the run whose log is `log` obeyed neither
+    Ctrl-C of a `cancel`: both logged, near enough together that the second
+    must stop it (interrupt.GRACE; the log has whole seconds), the first not
+    answered between them, and nothing after saying the second was taken."""
+    pressed = list(CTRL_C_AT.finditer(log))[:2]
+    if fault != "cancel" or len(pressed) < 2:
+        return
+    first, second = pressed
+    began, again = (3600 * int(at[1]) + 60 * int(at[2]) + int(at[3]) for at in pressed)
+    if ((again - began) % 86400 < interrupt.GRACE and not CTRL_C_TAKEN.search(log, second.end())
+            and output.CTRL_C_NOT_CONFIRMED not in log[first.end():second.start()]):
+        notes["ctrl_c_ignored"] = True
+
+
+def untried(sc: dict, notes: dict, fired_notes: dict, events: Callable[[], Iterable[dict]],
+            runs: int | None = None) -> str | None:
     """Why a scenario whose device got to its end proves nothing of its fault
     (of UNTRIED; None where it was tried), as every suite asks it last, of
     one nothing failed, so that it hides no failure: its point never came, it
     landed after its step, it never happened (not_fired, one_fault_of_two,
-    end_check_missed; `events` gives its runs'), or it changed no packet - done,
-    NO-TRAFFIC, only where the step moved no data and sent none that could be
-    changed: where it did move some, the fault came too late for it, by
-    timing alone, and a run again may land it."""
+    end_check_missed; `events` gives its runs'), a run it must end went on to
+    convert (ENDS_THE_RUN; `runs`, those from the fault on, where told), or it
+    changed no packet - done, NO-TRAFFIC, only where the step moved no data and
+    sent none that could be changed: where it did move some, the fault came too
+    late for it, by timing alone, and a run again may land it. A run that
+    obeyed neither Ctrl-C of two was tried, wherever they came
+    (handling_problem)."""
     fault, arg = sc["fault"], sc["arg"]
+    if runs == 1 and notes.get("ctrl_c_ignored"):
+        return None
     if notes.get("not_reached"):
         return "NOT-REACHED"
     if notes.get("mistimed"):
         return "MISTIMED"
     if (not_fired(fault, arg, notes, fired_notes) or one_fault_of_two(fault, notes)
             or fault == "ctrlc" and arg == "countdown" and not notes.get("countdown_pressed")
+            or fault in ENDS_THE_RUN and runs == 1
             or sc["step"] == END_CHECK_STEP and end_check_missed(events())):
         return "NOT-FIRED"
     if fault == "corrupt" and not notes.get("corrupted_packets"):
@@ -1898,6 +1952,8 @@ def handling_problem(fault: str, arg: object, notes: dict, done: bool, runs: int
         return "FAIL-STOPPED"     # one Ctrl-C, or two apart, must not stop the run
     if (fault == "hangup" or (fault == "ctrlc" and arg == "countdown")) and runs == 1:
         return "FAIL-NOT-STOPPED"  # the window closed, or Ctrl-C at the countdown, stops it
+    if done and runs == 1 and notes.get("ctrl_c_ignored"):
+        return "FAIL-NOT-STOPPED"  # and Ctrl-C twice, near together
     # The next run must say why the last one stopped, carrying it on: a
     # readout is never carried on, so says nothing of it.
     if fault == "hangup" and not readout and window_note_missing(texts()):
