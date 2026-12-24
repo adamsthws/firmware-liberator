@@ -299,9 +299,8 @@ def check_public_dump(kind: kinds.Kind, instances: list[int], motor: str = "") -
                 wanted = then or wanted
                 if firmware == "tasmota" and then:
                     # The tool's rule written over, its wall switches from the
-                    # backup, as they were carried first; hold to run has none.
-                    if then.switches != motor_setup.HOLD_TO_RUN:
-                        wanted = dataclasses.replace(wanted, switches=carried.switches)
+                    # backup, as they were carried first.
+                    wanted = dataclasses.replace(wanted, switches=carried.switches)
                     problem = owner_rule_problem(instance, keep, stub, folder / f"{instance}-{firmware}-owner.log",
                                                  wanted, board_inputs(kind))
                     print(f"{'FAIL' if problem else 'PASS'}  {kind.key} on tasmota keeps a rule of its owner's in "
@@ -343,10 +342,14 @@ STARTS_WITHIN = 10.0
 # What MotorDevice.moving says of a firmware that did not answer.
 UNANSWERED = "unanswered"
 # How long both outputs must be off before the motor turns round (s), as
-# devices/sonoff-dualr3/esphome-motor.yaml's run_motor waits, and how much less
-# may be seen: the board reads a motor's pins every hundredth of a second
-# (COIL_POLL), later under load.
+# devices/sonoff-dualr3/esphome-motor.yaml's run_motor and Tasmota's shutter
+# (ShutterMotorStop) wait, and how much less may be seen: the board reads a
+# motor's pins every hundredth of a second (COIL_POLL), later under load.
 MOTOR_STOPS, SEEN_LATE = 0.5, 0.05
+# What Tasmota's wait is made for its wall switches pressed within it (s): its
+# presses must each be HELD long enough to be seen under load, which three in
+# half a second are not.
+LONG_STOP = 3.0
 # The travel an update is begun in, and how long its connection is then held
 # (s): past the travel's end.
 HELD_TRAVEL, UPDATE_HELD = 5.0, 8.0
@@ -488,8 +491,9 @@ def motor_problem(instance: int, saved: str, firmware: str, stub: tuple[str, ...
     first is off before the second is on; and, one on, a power cut leaves
     both off; and its wall switches and button on `pins` move it and stop it
     (MotorDevice.inputs_problem); and it is turned round faster than it can
-    stop, and its update held as it moves, on ESPHome (MotorDevice.turns_problem,
-    MotorDevice.update_problem). With `then`, the
+    stop, on ESPHome over the network (MotorDevice.turns_problem), on Tasmota
+    by its wall switches (MotorDevice.presses_problem); and an ESPHome's
+    update held as it moves (MotorDevice.update_problem). With `then`, the
     firmware is then set to it through its own settings, seen to keep it
     through a power cut, and the device kept as `saved` again so, for the next
     conversion to start from. What it saw is in `log`, after the run's own
@@ -518,7 +522,9 @@ def motor_problem(instance: int, saved: str, firmware: str, stub: tuple[str, ...
                 relays = (numbers["1"], numbers["2"])
                 changes = lambda: board.output_changes(container)   # noqa: E731
                 problem = device.inputs_problem(buttons, pins, wanted)
-                if not problem and firmware == "esphome":
+                if not problem and firmware == "tasmota":
+                    problem = device.presses_problem(buttons, pins["switches"], changes, relays, wanted)
+                elif not problem:
                     hold = lambda *what: subprocess.run(   # noqa: E731
                         ["docker", "exec", container, "python3", "-c", HOLD_UPDATE, attended_engine.DEVICE, *what],
                         capture_output=True, text=True, check=False)
@@ -561,8 +567,8 @@ def owner_rule_problem(instance: int, saved: str, stub: tuple[str, ...], log: Pa
     """What is wrong where the device kept as `saved`, on Tasmota, is given a
     rule of the owner's (OWNER_RULE) in Rule1, over the tool's if it was
     there, and the tool run again on it; None if nothing. Its wall switches
-    then read as none of the tool's modes, so it carries them across from
-    the Sonoff backup, or, hold to run, as they are, the rest from Tasmota:
+    then read as none of the tool's modes, or as hold to run without its rule,
+    so it carries them across from the Sonoff backup, the rest from Tasmota:
     `wanted`. It is to set them so, a rule they need in
     another rule set, leaving Rule1 as the owner wrote it, running; the
     switches on `pins` then move the motor as `wanted`. The device is kept as
@@ -929,7 +935,8 @@ class SonoffDevice(Device):
 
 
 # How many times ContactDevice presses a button whose press switched nothing,
-# or whose double press was not taken as one.
+# or whose double press was not taken as one, and MotorDevice wall switches
+# whose presses Tasmota did not all see.
 PRESSES = 3
 # How long each press of a double press is held, and let go before the second
 # (s): Tasmota's two within its DOUBLE_CLICK_WINDOW, 500 ms.
@@ -1229,10 +1236,11 @@ class MotorDevice(Device):
                 return f"set to {travel}, the motor is set to {found}"
 
     def move(self, way: str) -> None:
-        """"open" or "close": Tasmota's relays switched as a person would -
-        Power1 opens, Power2 closes - ESPHome's cover asked, to "stop" too."""
+        """"open", "close" or "stop": Tasmota's relays switched as a person
+        would - Power1 opens, Power2 closes - and its shutter stopped;
+        ESPHome's cover asked."""
         if self.firmware == "tasmota":
-            self.tasmota({"open": "Power1 ON", "close": "Power2 ON"}[way])
+            self.tasmota({"open": "Power1 ON", "close": "Power2 ON", "stop": "ShutterStop1"}[way])
         else:
             self.get(f"/cover/Motor/{way}", post=True)
 
@@ -1362,6 +1370,74 @@ class MotorDevice(Device):
         except (ValueError, KeyError, TypeError):
             return None
 
+    def rule_runs(self, since: int | None = None) -> int:
+        """Where Tasmota's log is, by its own count of its lines
+        (HandleConsoleRefresh), or, given where it was, how many times a rule
+        ran for a wall switch since."""
+        said = str(self.get(f"/cs?c2={since or 0}") or "")
+        if since is not None:
+            return len(re.findall(r"RUL: SWITCH\S+ performs", said))
+        at = said.split("}1")[0]
+        return int(at) if at.isdigit() else 0
+
+    def presses_problem(self, buttons: emulator_buttons.Buttons, switches: tuple[int, ...],
+                        changes: Callable[[], list[tuple[float, int]]], relays: tuple[int, int],
+                        wanted: motor_setup.Setup) -> str | None:
+        """What is wrong with where Tasmota's motor ends, its wall switches
+        pressed while its shutter waits to turn round, the wait made LONG_STOP
+        for them: started, stopped, asked the other way and, within the wait,
+        the first switch again - which stops it - or, hold to run, the other
+        switch let go. Neither output may be on at the end (turned_wrong),
+        and Tasmota must say it is still, its rule run for each of the four.
+        Whichever way it ran first. Pressed again, PRESSES times in all, only
+        where its rule ran for fewer, however the motor ended: a press the
+        emulated Tasmota never saw proves nothing, and may end as one undone
+        does. The rule does not run for one undone either, so a Tasmota that
+        undoes them is short every time."""
+        self.tasmota(f"ShutterMotorStop {LONG_STOP * 1000:g}")
+        try:
+            for first, other in (switches, switches[::-1]):
+                for _ in range(PRESSES):
+                    found, ran = self.press_within(buttons, first, other, changes, relays, wanted)
+                    if ran >= 4:
+                        break
+                    self.move("stop")
+                if found or ran < 4:
+                    return f"its wall switches pressed while it waits to turn round, GPIO{first} first: " \
+                           f"{found or 'right'}, its rule run for {ran} of 4 presses"
+        finally:
+            self.move("stop")
+            self.tasmota(f"ShutterMotorStop {MOTOR_STOPS * 1000:g}")
+        return None
+
+    def press_within(self, buttons: emulator_buttons.Buttons, first: int, other: int,
+                     changes: Callable[[], list[tuple[float, int]]], relays: tuple[int, int],
+                     wanted: motor_setup.Setup) -> tuple[str | None, int]:
+        """What is wrong once `first` and `other` are pressed as
+        presses_problem has them, and how many times the rule ran for them."""
+        time.sleep(LONG_STOP)
+        since, log = len(changes()), self.rule_runs()
+        self.note(f"GPIO{first} pressed, GPIO{other} pressed within the wait")
+        if wanted.switches == motor_setup.HOLD_TO_RUN:
+            buttons.hold(first)
+            time.sleep(BETWEEN_PRESSES)
+            buttons.release(first)
+            time.sleep(HELD["tasmota"])
+            self.press(buttons, other)
+        else:
+            for pin, after in ((first, BETWEEN_PRESSES), (other, HELD["tasmota"]), (other, HELD["tasmota"]),
+                               (first, 0.0)):
+                self.press(buttons, pin)
+                time.sleep(after)
+        time.sleep(LONG_STOP + TURNS_SETTLE)
+        seen, ran = of_outputs(changes()[since:], relays), self.rule_runs(log)
+        self.note_pins(seen, relays)
+        found = turned_wrong(seen, relays, None)
+        if not found and (says := self.moving()) in ("open", "close"):
+            found = f"Tasmota says {says}"
+        self.note(f"its rule run for {ran} of 4 presses: {found or 'right'}")
+        return found, ran
+
     def update_problem(self, hold: Callable[..., subprocess.CompletedProcess],
                        changes: Callable[[], list[tuple[float, int]]], relays: tuple[int, int],
                        wanted: motor_setup.Setup) -> str | None:
@@ -1438,24 +1514,31 @@ class MotorDevice(Device):
         travel as `problem` left it; None if nothing: its wall switches as
         `wanted` has them (switches_problem) - output 2 opening where
         reversed, as in `problem` - and the button pressed sets it moving one
-        way and pressed again stops it; never both outputs on. The outputs
-        are read while the firmware says the motor moves (driving), the close
-        twice the open's travel (TRAVEL_CLOSE)."""
+        way, pressed again stops it, then the other way the same; never both
+        outputs on. The outputs are read while the firmware says the motor
+        moves (driving), the close twice the open's travel (TRAVEL_CLOSE)."""
         problem = self.switches_problem(buttons, pins["switches"], wanted)
         if problem:
             return problem
-        pin = pins["buttons"][0]
-        self.note("the button pressed")
-        self.press(buttons, pin)
-        way = self.starts()
-        found = self.driving(way) if way else "the motor did not start"
-        if isinstance(found, str) or found not in ((True, False), (False, True)):
-            return f"its button (GPIO{pin}) pressed: {found}{self.tasmota_load() if not way else ''}"
-        time.sleep(BETWEEN_PRESSES)
-        self.note("the button pressed again")
-        self.press(buttons, pin)
-        problem = self.stops()
-        return f"its button pressed again: {problem}" if problem else None
+        pin, last = pins["buttons"][0], None
+        for turn in ("", " a third time"):
+            self.note(f"the button pressed{turn}")
+            self.press(buttons, pin)
+            way = self.starts()
+            found = self.driving(way) if way else "the motor did not start"
+            if isinstance(found, str) or found not in ((True, False), (False, True)):
+                return f"its button (GPIO{pin}) pressed{turn}: {found}{self.tasmota_load() if not way else ''}"
+            if way == last:
+                return f"its button pressed{turn}: the motor started to {way} again, not the other way"
+            last = way
+            time.sleep(BETWEEN_PRESSES)
+            self.note("the button pressed again")
+            self.press(buttons, pin)
+            problem = self.stops()
+            if problem:
+                return f"its button pressed again as the motor went to {way}: {problem}"
+            time.sleep(BETWEEN_PRESSES)
+        return None
 
     def switches_problem(self, buttons: emulator_buttons.Buttons, switches: tuple[int, ...],
                          wanted: motor_setup.Setup) -> str | None:

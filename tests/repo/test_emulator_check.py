@@ -474,10 +474,11 @@ class MotorCheckTests(unittest.TestCase):
         default = check.motor_setup.DEFAULT
         moved = check.motor_setup.Setup(check.MOVED_TRAVEL, check.MOVED_TRAVEL, True, check.motor_setup.HOLD_TO_RUN,
                                         True)
-        # Tasmota, first, then given the owner's rule in Rule1 and run again:
-        # hold to run, with no rule of the tool's to write over, as it was.
-        self.assertEqual(calls, [(81, "tasmota", default, moved), (81, "owner's rule", moved),
-                                 (81, "esphome", moved, None),
+        # Tasmota, first, then given the owner's rule in Rule1, over the
+        # tool's, and run again: its wall switches the backup's again.
+        owned = dataclasses.replace(moved, switches=default.switches)
+        self.assertEqual(calls, [(81, "tasmota", default, moved), (81, "owner's rule", owned),
+                                 (81, "esphome", owned, None),
                                  (82, "esphome", default, moved), (82, "tasmota", moved, None)])
 
     def test_the_owners_rule_over_the_tools_has_the_switches_from_the_backup_again(self):
@@ -598,6 +599,64 @@ class MotorCheckTests(unittest.TestCase):
         with mock.patch.object(check.time, "sleep"):
             self.assertIn("refused", device.update_problem(lambda *_: mock.Mock(returncode=1, stderr="refused"), list,
                                                            (27, 14), check.motor_setup.DEFAULT))
+
+    def pressed_fast(self, mode, runs_on=False, says=None, ran=4, unseen=0):
+        """What presses_problem makes of a Tasmota whose motor each switch's
+        last press stops, or, `runs_on`, leaves running, its rule run for
+        `ran` of each round's presses; and for 3, leaving it running, in the
+        first `unseen` rounds."""
+        pins, pressed, asked, rounds = [(0.0, 0)], [], [], [0]
+        device = check.MotorDevice("127.0.0.1:8081", "tasmota", lambda text: None)
+        setup = dataclasses.replace(check.motor_setup.DEFAULT, switches=mode)
+
+        def let_go(pin):
+            pressed.append(pin)
+            if len(pressed) % (2 if mode == check.motor_setup.HOLD_TO_RUN else 4) == 0:
+                rounds[0] += 1
+                start = pins[-1][0] + 5
+                pins.extend([(start, 0), (start, self.ONE), (start + 1, 0), (start + 4, self.TWO)]
+                            + ([] if runs_on or rounds[0] <= unseen else [(start + 4.01, 0)]))
+
+        def get(path):
+            if path == "/cs?c2=0":
+                return "17}10}1earlier lines"
+            self.assertEqual(path, "/cs?c2=17")
+            return "21}10}1" + "00:01 RUL: SWITCH1#STATE=2 performs 'x'\n" * (3 if rounds[0] <= unseen else ran)
+        buttons = mock.Mock(release=let_go, press=lambda pin, seconds: let_go(pin))
+        device.tasmota, device.moving, device.get = asked.append, lambda: says, get
+        with mock.patch.object(check.time, "sleep"):
+            found = device.presses_problem(buttons, (32, 33), lambda: list(pins), (27, 14), setup)
+        # The wait left as it was found, whatever came of it.
+        self.assertEqual((asked[0], asked[-1]), ("ShutterMotorStop 3000", "ShutterMotorStop 500"))
+        return found, pressed
+
+    def test_tasmotas_wall_switches_pressed_within_its_wait_must_leave_the_motor_still(self):
+        setup = check.motor_setup
+        for mode, first in ((setup.PUSH_BUTTONS, [32, 33, 33, 32]), (setup.ONE_BUTTON, [32, 33, 33, 32]),
+                            (setup.HOLD_TO_RUN, [32, 33])):
+            with self.subTest(mode):
+                found, pressed = self.pressed_fast(mode)
+                self.assertIsNone(found)
+                self.assertEqual(pressed, first + [65 - pin for pin in first])
+                # Left running by presses it saw: wrong at once, never tried again.
+                found, pressed = self.pressed_fast(mode, runs_on=True)
+                self.assertIn("GPIO14 was on at the end, not neither, its rule run for 4 of 4", found)
+                self.assertEqual(pressed, first)
+                self.assertIn("Tasmota says close", self.pressed_fast(mode, says="close")[0])
+
+    def test_presses_tasmota_never_saw_are_pressed_again_but_not_for_ever(self):
+        push = check.motor_setup.PUSH_BUTTONS
+        found, pressed = self.pressed_fast(push, unseen=1)
+        self.assertIsNone(found)
+        self.assertEqual(len(pressed), 3 * 4)
+        # As with the rule before: the press undone never ran it.
+        found, pressed = self.pressed_fast(push, runs_on=True, ran=3)
+        self.assertIn("its rule run for 3 of 4", found)
+        self.assertEqual(len(pressed), check.PRESSES * 4)
+        # Nor is a motor left still right, by presses it never saw.
+        found, pressed = self.pressed_fast(push, ran=3)
+        self.assertIn("right, its rule run for 3 of 4", found)
+        self.assertEqual(len(pressed), check.PRESSES * 4)
 
     def test_each_turn_is_judged_by_its_pins_and_by_what_the_cover_says(self):
         self.assertIsNone(self.turned())
@@ -1637,17 +1696,22 @@ class SwitchedMotor:
     move it, in `mode`, one of Sonoff's (motor_setup.SWITCH_MODES), S1
     opening unless `swapped`, as Sonoff's firmware was seen to; a push-button
     acting as it is pressed where `on_press`, and never stopped where
-    `latched`. Its button (GPIO0) starts it one way and stops it."""
+    `latched`. Its button (GPIO0) starts it the other way from the last and
+    stops it, or, `one_way`, opens it whatever it does but open."""
 
-    def __init__(self, mode, swapped=False, on_press=False, latched=False, button=True):
+    def __init__(self, mode, swapped=False, on_press=False, latched=False, button=True, one_way=False):
+        self.one_way = one_way
         self.mode, self.swapped, self.on_press, self.latched, self.button = mode, swapped, on_press, latched, button
         self.moving, self.last, self.held = None, "close", set()
 
     def react(self, pin, held):
         (self.held.add if held else self.held.discard)(pin)
         if pin == 0:
-            if held and self.button:
-                self.moving = "open" if self.moving is None else None
+            if held and self.button and self.moving and not (self.one_way and self.moving == "close"):
+                self.moving = None
+            elif held and self.button:
+                self.moving = "close" if self.last == "open" and not self.one_way else "open"
+            self.last = self.moving or self.last
             return None
         opener = 33 if self.swapped else 32
         if self.mode == check.motor_setup.HOLD_TO_RUN:
@@ -1732,6 +1796,11 @@ class MotorInputsTests(unittest.TestCase):
         self.assertEqual(self.problem(SwitchedMotor(self.PUSH, button=False), wanted=self.setup(self.PUSH)),
                          "its button (GPIO0) pressed: the motor did not start")
 
+    def test_a_button_that_only_opens_fails(self):
+        # As it switched Tasmota's relay 1, which turned a closing motor round.
+        self.assertEqual(self.problem(SwitchedMotor(self.PUSH, one_way=True), wanted=self.setup(self.PUSH)),
+                         "its button pressed a third time: the motor started to open again, not the other way")
+
     def test_its_button_is_held_as_long_as_its_firmware_needs(self):
         # Seen: the POWCT's Tasmota missed every 0.1 s press (HELD).
         for firmware in ("tasmota", "esphome"):
@@ -1742,7 +1811,7 @@ class MotorInputsTests(unittest.TestCase):
                 board.buttons.press = lambda pin, seconds=check.emulator_buttons.PRESS: \
                     held.append(seconds) or press(pin, seconds)
                 self.assertIsNone(self.problem(motor, wanted=self.setup(self.PUSH), firmware=firmware, board=board))
-                self.assertEqual(held, [check.HELD.get(firmware, check.emulator_buttons.PRESS)] * 2)
+                self.assertEqual(held, [check.HELD.get(firmware, check.emulator_buttons.PRESS)] * 4)
 
     def test_a_press_tasmota_missed_says_how_long_its_loops_take(self):
         found = self.problem(SwitchedMotor(self.PUSH, button=False), wanted=self.setup(self.PUSH), firmware="tasmota",

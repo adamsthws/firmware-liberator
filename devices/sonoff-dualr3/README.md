@@ -81,12 +81,16 @@ wall switches, nor at a start.
   (`Interlock 1,2`, `Interlock 1`), so that one switched on turns the other off
   first, and both off at power-on (`PowerOnState 0`). `TASMOTA_COMMANDS` in
   [`tools/autoflash/motor.py`](../../tools/autoflash/motor.py) is the list, and
-  says why its order matters.
+  says why its order matters. If you are choosing between the two: told by Home
+  Assistant to turn round, then within half a second to stop or turn back,
+  Tasmota misses the second and runs on until its travel time ends; ESPHome
+  always does what it was told last
+  ([more](#turned-round-twice-in-half-a-second)).
 - **ESPHome**: its own build for a motor, [`esphome-motor.yaml`](esphome-motor.yaml),
   with a `Motor` cover in place of the two relays
   ([what it reports](esphome.md#a-motor)).
-- **If you converted yours to ESPHome before 4.0.0**, it could run the motor the
-  wrong way: [put yours right](#a-motor-on-releases-310-to-330).
+- **If you converted yours before 4.0.0**, on either firmware, it could run the
+  motor the wrong way: [put yours right](#a-motor-on-releases-310-to-330).
 - **The travel times**: Sonoff's firmware times the motor's travel itself, by
   the motor's current, when you calibrate it in the app. A device calibrated
   there has its time carried across, the same each way, as Sonoff's firmware
@@ -118,10 +122,16 @@ wall switches, nor at a start.
   (`RULE_TEXTS` in `tasmota_rules.py`), so a rule an earlier release wrote is replaced
   where it is, never left running beside a new one.
   With all three holding rules of yours, the tool sets up the rest and leaves
-  the switches as hold to run, and says so at the end of the run. Empty one of
-  them and run the tool again.
+  the switches as hold to run, without the rule, and says so at the end of the
+  run. Empty one of them and run the tool again: it sets them as they were in
+  Sonoff's app. Until then, let the motor stop before you press the other
+  switch.
   Held together under hold to run, Tasmota runs the motor the way of the
-  switch closed last, where Sonoff's firmware stops it. On ESPHome they are
+  switch closed last, and stops it as either is let go, where Sonoff's
+  firmware stops it while both are held. The rule has the button on the
+  device start and stop the motor too, each time the other way. Two quick
+  presses of it are Tasmota's own, which no rule replaces: they close the
+  motor, or stop it if it is closing. On ESPHome they are
   its `Wall switches` and `Swap wall switches` settings
   ([ESPHome's build](esphome.md#a-motor)).
 - **From one of these firmware to the other**, the travel times, direction
@@ -161,17 +171,83 @@ check.
 
 ### Turned round twice in half a second
 
-ESPHome gives the motor half a second with both outputs off to stop before it
-turns round, and does what it was told last, however soon: opening, asked to
-close and 0.2 s later to open, in the emulator output 1 went off and came on
-again half a second later, and output 2 never came on. Stopped and asked to
-turn round 0.1 s later, it waited out the same half second.
+A motor is given half a second with both outputs off to stop before it turns
+round, on either firmware. What a second command within that half second does,
+seen in the emulator on the output pins:
+
+- **ESPHome** always goes the way of the last: opening, asked to close and
+  0.2 s later to open, output 1 went off and came on again half a second
+  later, and output 2 never came on. Stopped and asked to turn round 0.1 s
+  later, it waited out the same half second.
+- **Tasmota's wall switches and button** wait their turn, in the rule the tool
+  gives it. Its shutter runs the rest of Tasmota from inside the command that
+  waits (`ShutterWaitForMotorStart` in Tasmota 16.0.0's
+  `xdrv_27_esp32_shutter.ino`), so a second press used to be done first, and
+  undone as the first went on; the rule now puts each through Tasmota's
+  `Backlog`, one after another. The output of the press before the last comes
+  on for a moment, 10 to 60 ms in the emulator, before the last press is done.
+  A press also ends at once a `Delay` in a `Backlog` of your own, as any new
+  `Backlog` does, by Tasmota's source.
+- **Tasmota over its web page** goes the way of the last command, as one
+  request waits for another; the output before came on for 40 to 80 ms.
+- **Tasmota over MQTT, as Home Assistant talks to it**, did what it was told
+  last in none of eight tries: opening, told to close and 0.2 s later to open
+  again, it closed until its travel time ended; closing, told to open and to
+  close again, it stood still; and told to stop 0.2 s after it was told to turn
+  round, it turned round all the same. Give the motor time to turn round before
+  you tell it anything else, and `Stop` then stops it; or have Home Assistant
+  [send every command through `Backlog`](#home-assistant-through-tasmotas-backlog).
+- **Two ways at once on Tasmota** - its web page, say, and a wall switch - can
+  still end the way it was told before the last, in most tries, one output on
+  within 0.03 s of the other going off, as over MQTT. No rule can put such a
+  command in the queue. It says which way it runs, `Stop` stops it, and it ends
+  at its travel time.
+
+#### Home Assistant through Tasmota's Backlog
+
+A command sent over MQTT to `cmnd/<topic>/Backlog` waits its turn, but only if
+the one before it was sent so too: `Stop` sent so after a plain close still
+misses. So give Home Assistant a cover of your own that sends every command
+there, in its `configuration.yaml`, with your device's topic (`Topic` in
+Tasmota's console) for `tasmota_ABCDEF`, and use it in place of the cover Home
+Assistant found by itself, which you can disable:
+
+```yaml
+mqtt:
+  - cover:
+      name: Blind
+      command_topic: cmnd/tasmota_ABCDEF/Backlog
+      payload_open: ShutterOpen1
+      payload_close: ShutterClose1
+      payload_stop: ShutterStop1
+      set_position_topic: cmnd/tasmota_ABCDEF/Backlog
+      set_position_template: "ShutterPosition1 {{ position }}"
+      position_topic: stat/tasmota_ABCDEF/SHUTTER1
+      availability_topic: tele/tasmota_ABCDEF/LWT
+      payload_available: Online
+      payload_not_available: Offline
+```
+
+Tasmota sends that position only as a move ends (its source): while the motor
+moves the cover shows where it was before, and once Home Assistant has
+restarted it may show none until the next move ends.
+
+Seen in the emulator on the output pins, those three commands sent to that
+topic by a stand-in for the MQTT broker: turned round, then stopped 0.05, 0.2
+or 0.4 s later, it stood still each time (12 of 12), and told to turn back
+0.2 s later, it did (2 of 2), the output between on for 10 to 30 ms. Sent
+without `Backlog`, the same ended wrong 6 times of 6. The cover itself, its
+position and availability among it, has not been tried in Home Assistant: check
+that it shows as available, and opens, stops and closes your motor, before you
+rely on it.
 
 ### A motor on releases 3.1.0 to 3.3.0
 
-This project's ESPHome for a motor had faults in those releases, seen in the
-emulator by the device's output pins. A motor with no limit switches of its own
-could be driven past its end by any of them.
+Both firmwares had faults in those releases, seen in the emulator by the
+device's output pins. A motor with no limit switches of its own could be driven
+past its end by any of them.
+
+**On ESPHome:**
 
 - Asked to close and, within half a second, to open again while it opened (or
   the other way round), it opened for a moment, then closed, while Home
@@ -193,6 +269,15 @@ to Tasmota or back to Sonoff's firmware instead begins with an update of its
 ESPHome too: keep the motor still then as well. The tool stops its own build's
 motor first, whichever you choose, but not one an ESPHome of your own drives;
 Home Assistant stops neither.
+
+**On Tasmota:** a wall switch pressed within half a second of the press that
+turned the motor round was lost, in most tries, and the motor ran the way of
+the press before until its travel time ended. As hold to run, a short press of
+one switch just after the other was let go left the motor running with neither
+held. The button on the device turned a closing motor round instead of stopping
+it. To put it right, run the tool on the device again and keep Tasmota: it
+gives it the rule above in place of its earlier one, and changes nothing else.
+Moved to ESPHome instead, it needs nothing more.
 
 ## Checking it on your motor
 
@@ -234,10 +319,12 @@ whether everything carried across. Each says what you should see.
    As one push-button: each press opens, stops, closes and stops in turn.
    With them swapped in the app, S2 opens and S1 closes here too. On ESPHome
    `Wall switches` and `Swap wall switches` show what was set.
-8. **The button** on the device: each press starts the motor or stops it.
+8. **The button** on the device: each press starts the motor or stops it, each
+   time the other way. On Tasmota two quick presses are another thing: they
+   close it, or stop it if it is closing.
 9. **Your own Tasmota rules.** Type `Rule1`, `Rule2` and `Rule3` in Tasmota's
-   console: a rule of yours should be there as you wrote it, and the tool's,
-   for push-buttons or one push-button, in a set that was empty. If the tool
+   console: a rule of yours should be there as you wrote it, and the tool's
+   in a set that was empty. If the tool
    said the switches are hold to run, not the mode you had, all three held
    rules of yours: empty one and run the tool again.
 

@@ -161,7 +161,7 @@ class CommandsTests(unittest.TestCase):
                          ['Rule3 "', "Rule3 0"])
 
     def test_two_features_never_claim_or_clear_each_others_rule(self):
-        motors = RELEASED["motor"][2][-1]
+        motors = tasmota_rules.written("motor", 2)
         # The motor's rule counts as not free for the dummy, and is left.
         held = rules(Rule1=motors, Rule2=THEIRS)
         self.assertEqual(tasmota_rules.write_commands(DUMMY, "on", held),

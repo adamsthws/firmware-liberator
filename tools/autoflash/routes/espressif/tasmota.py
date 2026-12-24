@@ -256,9 +256,11 @@ def step_tasmota_update(ctx: Context) -> dict[str, Any]:
 
 
 def step_tasmota_updated(ctx: Context) -> dict[str, Any]:
-    """U6 - the new release running, then the meter checked, as a device kept
-    on Tasmota has it checked (runner.rerun_on_tasmota)."""
+    """U6 - the new release running, then a motor's setup, its rule an earlier
+    release's, and the meter checked, as a device kept on Tasmota has them
+    (runner.rerun_on_tasmota)."""
     result = update.wait_for_update(ctx, wait=120.0)
+    result.update(motor.set_up_tasmota(ctx))
     result["meter"] = calibrate_tasmota_meter(ctx)
     return result
 

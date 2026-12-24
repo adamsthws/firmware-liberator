@@ -528,13 +528,19 @@ lasts past every look. Then it works the wall switches as they are set
 (`switches_problem`): held and let go under hold to run; under push-buttons
 pressed, held a second first to see the motor wait for the let-go, one to
 start it and the other to stop it; under one push-button each press going
-on from the last. ESPHome's motor is then turned round faster than it can stop, over
+on from the last. The button starts the motor and stops it, each time the
+other way. ESPHome's motor is then turned round faster than it can stop, over
 the network (`turns_problem`): back again within the half second, stopped within
-it, and stopped then turned round, each way first. The outputs are
+it, and stopped then turned round, each way first. Tasmota's is by its wall
+switches (`presses_problem`), its wait made `LONG_STOP` for them, as three
+presses long enough to be seen do not fit in half a second; Tasmota's log says
+whether its rule ran for each, and a round it did not is pressed again, up to
+`PRESSES` times, however the motor ended: only a round it ran for all four
+passes. The outputs are
 judged by the chip's own pins, read a hundred times a second, each change with
 its time (`board.output_changes`): never both on, one on at all, each on only
 once the other has been off `MOTOR_STOPS`, and the last command's on at the end,
-as the cover says. Last, an update takes ESPHome over as its motor moves
+as the firmware says. Last, an update takes ESPHome over as its motor moves
 (`update_problem`, run beside the device inside the emulator): stalled after its
 handshake, where the output must be off at the travel's end while the
 connection is still held; begun, where it must be off at once; and stalled as
@@ -549,10 +555,8 @@ firmware before, not from the backup. Where that first firmware is Tasmota,
 it is then given a rule of its owner's in `Rule1`, over the tool's where
 it was there (`owner_rule_problem`), and the tool is run on it again: its
 wall switches, no longer reading as any of the tool's modes, come from the
-backup again, or stay hold to run, which needs no rule; the owner's rule
-must still be in `Rule1`, on, and have run at the
-start, the tool's rule in `Rule2` where the mode needs one, and the
-switches must move the motor so; ESPHome then reads them from there. Each
+backup again; the owner's rule must still be in `Rule1`, on, and have run at
+the start, the tool's rule in `Rule2`, and the switches must move the motor so; ESPHome then reads them from there. Each
 look is logged with its time in
 `captures/emulation/device-check/sonoff-dualr3-COPY/N-FIRMWARE-motor.log`,
 the owner's rule's in `N-tasmota-owner.log`. The `emulator-check` workflow

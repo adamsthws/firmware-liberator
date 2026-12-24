@@ -148,13 +148,15 @@ class TasmotaUpdateTests(RouteTestCase):
                 mock.patch.object(tasmota.time, "sleep"), self.assertRaisesRegex(errors.Abort, "lost its settings"):
             tasmota.step_tasmota_update(ctx)
 
-    def test_the_check_waits_for_the_new_release_then_checks_the_meter(self):
+    def test_the_check_waits_for_the_new_release_then_checks_the_motors_rule_and_the_meter(self):
         ctx, _ = self.outdated_tasmota()
         answers = iter(["15.6.0", None, OFFICIAL_TASMOTA_VERSION])
         with mock.patch.dict(update.RELEASE, tasmota=lambda ctx: next(answers)), \
                 mock.patch.object(tasmota, "calibrate_tasmota_meter", return_value={"changed": False}) as meter, \
+                mock.patch.object(tasmota.motor, "set_up_tasmota", return_value={"motor": "set up"}), \
                 mock.patch.object(time, "sleep"):
             result = tasmota.step_tasmota_updated(ctx)
+        self.assertEqual(result["motor"], "set up")
         self.assertEqual((result["to"], result["meter"]), (OFFICIAL_TASMOTA_VERSION, {"changed": False}))
         meter.assert_called_once()
 

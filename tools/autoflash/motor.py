@@ -110,25 +110,44 @@ TASMOTA_TRAVEL = f"{TASMOTA_OPEN} and {TASMOTA_CLOSE}"
 # other way from the one it last moved (Tasmota 16.0.0's
 # xdrv_27_esp32_shutter.ino) - not ShutterStopToggle1, which goes by where
 # the shutter is, and opened again a motor stopped part way up (seen in the
-# emulator).
-# Hold to run needs no rule: SwitchMode 2 has the relay on while its switch
-# is held and off as it is let go, the interlock turning the other off
-# first. Both held, it runs the motor the way of the one closed last, where
+# emulator). Hold to run is SwitchMode 2, on while a switch is held.
+#
+# Each command goes through Tasmota's Backlog. The shutter waits half a second
+# for the motor to stop before it turns round (ShutterWaitForMotorStart), and
+# runs all of Tasmota meanwhile from inside the command that waits: a press
+# then, its command run there and then, was done first and undone as the first
+# went on, the motor left running the way of the press before the last, or,
+# hold to run, with neither switch held. Backlog holds the second until the
+# first is done. The device's button is in the rule for the same reason, and to
+# stop a motor that closes, which it turned round, by relay 1.
+#
+# Hold to run works without a rule too, a relay on while its switch is held,
+# but for those presses: it is what a device with no rule set free is given.
+# Both switches held, it runs the motor the way of the one closed last, where
 # Sonoff's stops it: nothing in Tasmota's switches says both are held.
+#
 # The rule goes in one of Tasmota's rule sets where the motor's is already,
 # else in the first with no rule, never over another (tasmota_rules).
 # Every text a release has written for each mode's rule, oldest first, the
 # last the one written now; a changed rule is added, never edited in place
 # (tasmota_rules.RULE_TEXTS says why).
 RULE_FEATURE = "motor"
+BUTTON = " ON Button1#State=2 DO Backlog ShutterStopToggleDir1 ENDON"
 tasmota_rules.register(RULE_FEATURE, {
-    PUSH_BUTTONS: ("ON Switch1#State=2 DO ShutterStopOpen1 ENDON ON Switch2#State=2 DO ShutterStopClose1 ENDON",),
+    PUSH_BUTTONS: ("ON Switch1#State=2 DO ShutterStopOpen1 ENDON ON Switch2#State=2 DO ShutterStopClose1 ENDON",
+                   "ON Switch1#State=2 DO Backlog ShutterStopOpen1 ENDON "
+                   "ON Switch2#State=2 DO Backlog ShutterStopClose1 ENDON" + BUTTON),
     ONE_BUTTON: ("ON Switch1#State=2 DO ShutterStopToggleDir1 ENDON "
-                 "ON Switch2#State=2 DO ShutterStopToggleDir1 ENDON",),
+                 "ON Switch2#State=2 DO ShutterStopToggleDir1 ENDON",
+                 "ON Switch1#State=2 DO Backlog ShutterStopToggleDir1 ENDON "
+                 "ON Switch2#State=2 DO Backlog ShutterStopToggleDir1 ENDON" + BUTTON),
+    HOLD_TO_RUN: ("ON Switch1#State=1 DO Backlog ShutterOpen1 ENDON ON Switch1#State=0 DO Backlog ShutterStop1 ENDON "
+                  "ON Switch2#State=1 DO Backlog ShutterClose1 ENDON "
+                  "ON Switch2#State=0 DO Backlog ShutterStop1 ENDON" + BUTTON,),
 })
 TASMOTA_SWITCHES = {
     PUSH_BUTTONS: (4, tasmota_rules.written(RULE_FEATURE, PUSH_BUTTONS)),
-    HOLD_TO_RUN: (2, ""),
+    HOLD_TO_RUN: (2, tasmota_rules.written(RULE_FEATURE, HOLD_TO_RUN)),
     ONE_BUTTON: (4, tasmota_rules.written(RULE_FEATURE, ONE_BUTTON)),
 }
 # The ESPHome build's settings, by their names in devices/sonoff-dualr3/esphome-motor.yaml,
@@ -295,8 +314,9 @@ def tasmota_wiring(device: Any, kind: kinds.Kind) -> tuple[bool, bool] | None:
 def tasmota_switches(device: Any) -> int | None:
     """Which of SWITCH_MODES a Tasmota's wall switches are set to
     (TASMOTA_SWITCHES), the tool's rule in whichever rule set, on and run
-    each time, not once; None for one that does not answer, or is set to
-    none of them - as an earlier release left it, or a person."""
+    each time, not once - hold to run without one too, as an earlier release
+    set it; None for one that does not answer, or is set to none of them - as
+    an earlier release left it, or a person."""
     try:
         modes = {device.command(f"SwitchMode{n}").get(f"SwitchMode{n}") for n in (1, 2)}
     except (DeviceError, OSError, AttributeError):
@@ -311,16 +331,24 @@ def tasmota_switches(device: Any) -> int | None:
     return found if found and modes == {TASMOTA_SWITCHES[found][0]} else None
 
 
+def tasmota_ruled(rules: dict[str, dict[str, Any] | None]) -> bool:
+    """Whether one of a Tasmota's rule sets (tasmota_rules.read) holds the
+    motor's rule as it is written now, or none can: each holds another."""
+    owned = tasmota_rules.owned(RULE_FEATURE, rules)
+    return not any(tasmota_rules.stale(rules[name]) for name in owned) if owned \
+        else not any(tasmota_rules.free(rule) for rule in rules.values())
+
+
 def tasmota_switch_commands(mode: int, rules: dict[str, dict[str, Any] | None]) -> list[str] | None:
     """The commands that set a Tasmota whose rule sets are `rules`
-    (tasmota_rules.read) to `mode`: each switch's SwitchMode, then the
-    motor's rule written where `mode` has one, cleared where it has none.
-    None where `mode` needs a rule and every set holds another
-    (tasmota_rules.write_commands)."""
-    switch, rule = TASMOTA_SWITCHES[mode]
-    given = tasmota_rules.write_commands(RULE_FEATURE, mode, rules) if rule \
-        else tasmota_rules.clear_commands(RULE_FEATURE, rules)
-    return None if given is None else [f"SwitchMode1 {switch}", f"SwitchMode2 {switch}", *given]
+    (tasmota_rules.read) to `mode`: each switch's SwitchMode, then its rule.
+    None where every set holds another (tasmota_rules.write_commands)."""
+    given = tasmota_rules.write_commands(RULE_FEATURE, mode, rules)
+    return None if given is None else [*switch_modes(mode), *given]
+
+
+def switch_modes(mode: int) -> list[str]:
+    return [f"SwitchMode{n} {TASMOTA_SWITCHES[mode][0]}" for n in (1, 2)]
 
 
 def tasmota_travel(device: Any) -> tuple[float | None, float | None]:
@@ -410,6 +438,10 @@ def note_running(ctx: Context, firmware: str) -> None:
             setup = running_setup(ctx, firmware)
             ctx.state.set_input("motor_setup", dataclasses.asdict(setup))
             output.log_only(f"    {firmware} sets the motor to {setup}")
+            # Hold to run without the rule may be what a run left for want of a
+            # rule set free, not the mode the person had (motor_setup).
+            ctx.state.set_input("motor_unruled", firmware == "tasmota" and setup.switches == HOLD_TO_RUN
+                                and not tasmota_rules.owned(RULE_FEATURE, tasmota_rules.read(ctx.device)))
 
 
 def drives(ctx: Context) -> bool:
@@ -423,9 +455,13 @@ def drives(ctx: Context) -> bool:
 def motor_setup(ctx: Context) -> Setup:
     """What the motor is to be set to, wherever the device goes: the firmware
     it ran as the run began (note_running), else its Sonoff backup, else
-    DEFAULT."""
-    running = Setup.of(ctx.state.input("motor_setup") or {})
-    return running.over(sonoff_setup(backup_settings(ctx))).over(DEFAULT)
+    DEFAULT. Its wall switches are the backup's, where it says, for a Tasmota
+    on hold to run without the rule: a run that found no rule set free left it
+    so, whatever they were."""
+    running, sonoff = Setup.of(ctx.state.input("motor_setup") or {}), sonoff_setup(backup_settings(ctx))
+    if ctx.state.input("motor_unruled") and sonoff.switches is not None:
+        running = dataclasses.replace(running, switches=None)
+    return running.over(sonoff).over(DEFAULT)
 
 
 # What motor_running says where the device's record of a run carried on from
@@ -452,15 +488,17 @@ def log_sonoff_motor(ctx: Context) -> None:
 
 def note_set_up(ctx: Context, travel_names: str, setup: Setup, rule_wanted: bool = False) -> None:
     """What the person is told of a device set up for its motor (left_to_say):
-    its wall switches as before, or, `rule_wanted`, that they are hold to run,
-    none of Tasmota's rule sets being free for their rule, and what to do; then its travel
+    its wall switches as before, or, `rule_wanted`, how they are left with none
+    of Tasmota's rule sets free for their rule and what to do; then its travel
     times, or to time them where they were not known (timed)."""
     names = {mode: name.lower() for mode, name in ESPHOME_SWITCH_MODES.items()}
     if not rule_wanted:
         lines = [f"Motor mode carried across: Switches are {names[setup.switches]}."]
     else:
-        lines = [f"Motor mode carried across: Switches are {names[HOLD_TO_RUN]}, not {names[setup.switches]}.",
-                 "Each of Tasmota's rule sets holds a rule of yours: empty one, then run this tool again."]
+        lines = [f"Motor mode carried across: Switches are {names[HOLD_TO_RUN]}"
+                 + (f", not {names[setup.switches]}" if setup.switches != HOLD_TO_RUN else "") + ".",
+                 "Each of Tasmota's rule sets holds a rule of yours: empty one, then run this tool again. Until then",
+                 "let the motor stop before you press the other switch, or it may run on by itself."]
     lines.append(f"Its travel times carried across: {setup.open:g} s to open, {setup.close:g} s to close."
                  if timed(ctx) else
                  f"Time the motor's travel and set {travel_names}: {DEFAULT_TRAVEL:g} s until you do.")
@@ -491,7 +529,7 @@ def set_up_tasmota(ctx: Context) -> dict[str, Any]:
     template is in place: its relays swapped there for a motor whose outputs
     are reversed, its switches for wall switches swapped (motor_setup), then
     TASMOTA_COMMANDS, its travel times and its wall switches' mode, each seen
-    taken - hold to run where their mode needs a rule and no rule set is free
+    taken - hold to run with no rule where no rule set is free
     of the person's (tasmota_switch_commands), the person told; nothing for
     one in relay mode. One that has every setting already,
     its wall switches' among them in the rule written now, is left as it is,
@@ -505,7 +543,7 @@ def set_up_tasmota(ctx: Context) -> dict[str, Any]:
     wiring = (bool(setup.reversed), bool(setup.swapped))
     # A template that is none of the kind's is the person's, and left so.
     if tasmota_in_force(device) and tasmota_switches(device) == setup.switches \
-            and not any(tasmota_rules.stale(rule, RULE_FEATURE) for rule in tasmota_rules.read(device).values()) \
+            and tasmota_ruled(tasmota_rules.read(device)) \
             and tasmota_wiring(device, kind) in (None, wiring):
         output.say("    Tasmota drives the motor already: its outputs interlocked, both off at every start.")
         return {"motor": "in place"}
@@ -520,18 +558,19 @@ def set_up_tasmota(ctx: Context) -> dict[str, Any]:
     output.log_only("    Tasmota's rule sets: " + ", ".join(f"{name} {tasmota_rules.holds(rule)}"
                                                        for name, rule in rules.items()))
     switches, commands = setup.switches, tasmota_switch_commands(setup.switches, rules)
+    rule_wanted = commands is None
     if commands is None:
-        switches, commands = HOLD_TO_RUN, tasmota_switch_commands(HOLD_TO_RUN, rules)
+        switches, commands = HOLD_TO_RUN, switch_modes(HOLD_TO_RUN)
     device.command("Backlog " + "; ".join([*TASMOTA_COMMANDS, f"{TASMOTA_OPEN} {setup.open:g}",
                                            f"{TASMOTA_CLOSE} {setup.close:g}", *commands]), timeout=30.0)
     started = time.monotonic()
     while not (tasmota_in_force(device) and tasmota_travel(device) == (setup.open, setup.close)
-               and tasmota_switches(device) == switches):
+               and tasmota_switches(device) == switches and tasmota_ruled(tasmota_rules.read(device))):
         if time.monotonic() - started > TASMOTA_TAKES:
             raise Abort("Tasmota did not take the settings that keep the motor's two outputs from both being "
                         "on; it is safe to do this step again")
         time.sleep(1)
-    note_set_up(ctx, TASMOTA_TRAVEL, setup, rule_wanted=switches != setup.switches)
+    note_set_up(ctx, TASMOTA_TRAVEL, setup, rule_wanted)
     return {"motor": "set up"}
 
 

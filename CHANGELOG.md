@@ -16,28 +16,40 @@ check.
 
 ## 4.0.0
 
-- **If a Dual R3 on this project's ESPHome drives your motor (a curtain,
-  blind, awning or gate), run the tool on it again.** From 3.1.0 to 3.3.0 it
-  could run the motor the wrong way or too long, and drive one with no limit
-  switches of its own past its end. Turned round and back within half a second,
-  it went the wrong way until its travel time ended, while Home Assistant showed
-  the way you had asked for. An update sent while it moved left it running until
-  the update was over. After a power cut its position could be a minute old. Now
-  the last command always wins, the motor is off for half a second before it
-  turns round, after a stop too, an update stops it first, a timer of the chip's
-  own ends its travel whatever else holds the device up, and its position is
-  written down as it moves. The faults, and the fixes, were seen in the emulator,
-  not on a real motor. With the motor standing still, and left so until the
-  update is done, run the tool on the device again and choose ESPHome: it offers
-  the update and keeps your settings. Moving it to Tasmota, or back to Sonoff's,
-  wants the motor still too. The tool now stops it before it sends
-  the update; Home Assistant's own installs of an earlier release do not. The tool leaves a device you adopted into
-  Home Assistant's ESPHome builder alone: there, change its config's `@v` to
-  4.0.0 or later and install
-  ([more](devices/sonoff-dualr3/README.md#a-motor-on-releases-310-to-330)). A
-  Dual R3 used as two relays is offered the update too, as both of its ESPHome
-  builds have one version: all it brings is what every device with a meter gets,
-  its readings sent less often and small ones as 0 (below).
+- **If a Dual R3 this tool converted drives your motor (a curtain, blind,
+  awning or gate), run the tool on it again, on ESPHome or Tasmota.** From
+  3.1.0 to 3.3.0 either could run the motor the wrong way or too long, and
+  drive one with no limit switches of its own past its end. These faults, and
+  the fixes, were seen in the emulator, not on a real motor
+  ([more](devices/sonoff-dualr3/README.md#a-motor-on-releases-310-to-330)):
+  - **On ESPHome**, turned round and back within half a second, it went the
+    wrong way until its travel time ended, while Home Assistant showed the way
+    you had asked for. An update sent while it moved left it running until the
+    update was over. After a power cut its position could be a minute old. Now
+    the last command always wins, the motor is off for half a second before it
+    turns round, after a stop too, an update stops it first, a timer of the
+    chip's own ends its travel whatever else holds the device up, and its
+    position is written down as it moves.
+  - **On Tasmota**, a wall switch pressed within half a second of the press
+    that turned the motor round was lost, and it ran the way of the press
+    before; as hold to run, it could be left running with no switch held. Now
+    each press waits its turn, and the button on the device stops a closing
+    motor, which it turned round. Told what to do over MQTT, as Home Assistant
+    tells it, Tasmota still misses what it is told in the half second after a
+    turn begins, `Stop` among them, and runs on to the end of its travel: wait
+    until it has turned, then stop it, or choose ESPHome
+    ([more](devices/sonoff-dualr3/README.md#turned-round-twice-in-half-a-second)).
+  - **What to do:** with the motor standing still, and left so until the run is
+    done, run the tool on the device again and choose the firmware it has. It
+    offers ESPHome's update, or gives Tasmota its new rule, and keeps your
+    settings. Moving it to the other firmware, or back to Sonoff's, wants the
+    motor still too. The tool now stops the motor before it sends its ESPHome an
+    update; Home Assistant's own installs of an earlier release do not.
+  - The tool leaves a device you adopted into Home Assistant's ESPHome builder
+    alone: there, change its config's `@v` to 4.0.0 or later and install.
+  - A Dual R3 used as two relays is offered the update too, as both of its
+    ESPHome builds have one version: all it brings is what every device with a
+    meter gets, its readings sent less often and small ones as 0 (below).
 - What the tool says of a Dual R3's motor - how its wall switches were carried
   across, and whether you have its travel to time - is now on the screen as the
   run ends. Before, it went as soon as its stage was done.
