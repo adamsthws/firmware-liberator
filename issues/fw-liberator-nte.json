@@ -197,11 +197,15 @@
     {
       "text": "FLAKE 2026-12-24 | scenario: Dual R3 motor check, hold to run, the owner's-rule step | test VM | dualr3-motor fb1b9bf4c (fw-liberator-1ba) | Tasmota started from the kept flash with its settings gone; passed on the rerun. Suspected: emulator_check's keep_as copies the flash as QEMU is killed, not waiting for its end",
       "timestamp": "2026-12-24T07:52:26Z"
+    },
+    {
+      "text": "FLAKE 2026-12-24 | tests: repo.test_emulator_stats test_runs_the_admin_view_did_not_take_are_kept_for_the_next_batch | test VM | listed (fw-liberator-xq7.49) | connection reset where a 503 is wanted; passed on the rerun and 10 of 10 alone",
+      "timestamp": "2026-12-24T08:57:35Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-24T07:52:26Z"
+  "updated_at": "2026-12-24T08:57:35Z"
 }
