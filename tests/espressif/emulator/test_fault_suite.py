@@ -1765,8 +1765,8 @@ class ScenarioTests(unittest.TestCase):
         self.assertFalse([i for i in every if i.endswith(":outage-60")])
         self.assertEqual({i for i in every - quick},
                          {i for i in every if any(i.endswith(f":outage-{s}") for s in (15, 30, 120))
-                          and "@" not in i and ">readout:" not in i})
-        self.assertIn("tasmota>sonoff:D5:outage-5", quick)
+                          and ("@" not in i or ":D5@start:" in i) and ">readout:" not in i})
+        self.assertIn("tasmota>sonoff:D5@start:outage-5", quick)
         self.assertIn("sonoff>esphome:C2:outage-180", quick)
         # Not the step faults' outages: those at 10% and 90%, and the readout's.
         self.assertTrue([i for i in quick if "@" in i and i.endswith(":outage-30")])
@@ -1788,13 +1788,34 @@ class ScenarioTests(unittest.TestCase):
     def test_each_length_only_where_it_leads_somewhere_of_its_own(self):
         ids = {sc["id"] for sc in fs.scenarios()}
         self.assertFalse([i for i in ids if i.endswith(":outage-1")])
-        self.assertIn("tasmota>sonoff:D5:outage-15", ids)
+        self.assertIn("tasmota>sonoff:D5@start:outage-15", ids)
         # A rerun 60 s after a crash: only where a fallback network may come up.
         self.assertIn("tasmota>esphome:L2:crash-60", ids)
         self.assertIn("esphome>tasmota:X3:crash-60", ids)
         self.assertIn("sonoff>tasmota:C3fb:crash-60", ids)
         self.assertIn("sonoff>esphome:C2:crash-60", ids)
-        self.assertNotIn("tasmota>sonoff:D5:crash-60", ids)
+        self.assertNotIn("tasmota>sonoff:D5@start:crash-60", ids)
+
+    def test_a_fault_at_d5_comes_as_it_begins_where_its_work_is(self):
+        # At 40% of its data D5 was done 0.05 s later: every fault brought
+        # from outside tried the first moment of the step after it.
+        at_d5 = [sc for sc in fs.scenarios() if sc["step"] == "D5"]
+        self.assertEqual({(sc["fault"], sc.get("then")) for sc in at_d5 if sc["at"] == 40},
+                         {("crash", fs.ELSEWHERE), ("recordfail", None)})   # needs the record written; the run's own
+        self.assertEqual({sc["at"] for sc in at_d5}, {40, "start"})
+        self.assertEqual(fs.point("D5", "start"), ([{"event": "began", "step": "D5"}],
+                                                   [{"event": "done", "step": "D5"}]))
+        routes = {route for route, (_, _, steps) in fs.ROUTES.items() if "D5" in steps}
+        for route in routes:
+            faults = {(sc["fault"], sc["arg"]) for sc in at_d5 if (sc["route"], sc["at"]) == (route, "start")}
+            # The same cut as the bootloader's "before", where D5 writes one: once.
+            twice = {("deviceoff", 1)} if "D5w" in fs.HELPER_WRITES[route] else set()
+            self.assertLessEqual(set(fs.step_faults("D5")) - twice, faults)
+            self.assertFalse(faults & twice)
+        ids = {sc["id"] for sc in fs.scenarios()}
+        for route in ("sonoff>esphome", "sonoff>tasmota"):
+            self.assertIn(f"{route}:D5w@before:deviceoff-1", ids)
+        self.assertEqual(fs.point("D5w", "before"), fs.point("D5", "start"))
 
     def test_a_fault_lands_on_a_point_never_after_a_time(self):
         # Timed by a share of a step's usual length, a fault came after its
@@ -2249,10 +2270,10 @@ class ScenarioTests(unittest.TestCase):
             self.assertIn(f"sonoff>tasmota:C2:{fault}", ids)
             self.assertIn(f"tasmota>esphome:L2:{fault}", ids)
             self.assertIn(f"esphome>tasmota:X3:{fault}", ids)
-            self.assertNotIn(f"esphome>tasmota:D5:{fault}", ids)
+            self.assertNotIn(f"esphome>tasmota:D5@start:{fault}", ids)
         self.assertIn("tasmota>esphome:I2:sleep-120", ids)
         self.assertNotIn("tasmota>esphome:I2:second-run", ids)
-        self.assertIn("esphome>tasmota:D5:hangup-continue", ids)
+        self.assertIn("esphome>tasmota:D5@start:hangup-continue", ids)
 
     def test_devices_1_2_0_converted_are_moved(self):
         ids = {sc["id"] for sc in fs.scenarios()}
@@ -5187,7 +5208,7 @@ class DeviceRoutesTests(unittest.TestCase):
         # Nothing goes where the mover did, so no temporary table.
         routes, ids = self.routes_of(TH)
         self.assertEqual(routes["tasmota>esphome"][2], ("L2", "D5", "I1", "I2"))
-        self.assertIn("tasmota>esphome:D5:deviceoff-1", ids)
+        self.assertIn("tasmota>esphome:D5@start:deviceoff-1", ids)
         self.assertFalse([found for found in ids if ":D5ot" in found])
 
     def test_a_starting_device_is_made_with_its_own_kinds_firmware(self):

@@ -912,6 +912,13 @@ UNSEEN_OFF = fault_verdicts.UNSEEN_OFF
 # and as it sends the template (NAMED_POINTS).
 CRITICAL = {"F2", "F4", "R1", "S1", "U5", "X3", "L2"}
 CRITICAL_POINTS = {"F4": ("start", "template")}
+# The steps whose faults come as they begin, though they move data. D5 tells
+# one share, all of it, as the bootloader's block is written, and is done
+# 0.05 s later: a fault brought then came in the next step (seen). Its work,
+# some 5 s of it - the helper found, the device's record written, the plan -
+# is before that. But a crash carried on elsewhere (ELSEWHERE_STEPS) needs the
+# record written, and a kill does land at 40%.
+AS_IT_BEGINS = {"D5"}
 # The tool's own handling - a second run refused, Ctrl-C twice apart or at its
 # question - is the same at every step: tried at the riskiest, and where each
 # firmware is first written from (C2, L2, X3). A 2-minute sleep, too, but also
@@ -963,6 +970,7 @@ READDRESS_NOT_AT = {"U5": "U6 after it only asks Tasmota its version",
 # The device's template taken, as Tasmota's serial output says it.
 TASMOTA_TEMPLATE_TAKEN = r'RESULT = \{"Module":\{"0":'
 NAMED_POINTS = {
+    **{(step, "start"): [] for step in AS_IT_BEGINS},
     # Waits for a firmware to start and join, and checks of it: as they start.
     **{(step, 40): [] for step in ("H1", "I2", "R2", "U2", "U6")},
     # Tasmota set up: as it starts, at the reset of its settings, and as it is
@@ -1049,8 +1057,8 @@ def sid(route, step, fault, arg, at=40):
 
 
 def step_faults(step, quick=False):
-    """The one-moment faults tried at `step` (40% of the way through); `quick`,
-    a routine run's, the outages only at QUICK_OUTAGES."""
+    """The one-moment faults tried at `step` (40% of the way through, or
+    AS_IT_BEGINS); `quick`, a routine run's, the outages only at QUICK_OUTAGES."""
     faults = [f for f in CORE if not (quick and f[0] == "outage" and f[1] not in QUICK_OUTAGES)]
     if STEP_OF.get(step, step) in FALLBACK_STEPS or step == "C2":
         faults += [("crash", 60)]
@@ -1081,8 +1089,11 @@ def scenarios(quick=False):
         for step in filter(step_applies, steps):
             switch = step != "C3fb" and fault_verdicts.switch_offered(espressif_routes, route, step, OTHER)
             faults = step_faults(step, quick) + ([("cancel", "switch")] if switch else [])
+            if step == "D5" and "D5w" in HELPER_WRITES[route]:
+                faults.remove(("deviceoff", 1))   # the bootloader's "before", as D5 begins too, judged by the flash
+            at = "start" if step in AS_IT_BEGINS else 40
             for fault, arg in faults:
-                yield dict(id=sid(route, step, fault, arg), route=route, step=step, fault=fault, arg=arg, at=40)
+                yield dict(id=sid(route, step, fault, arg, at), route=route, step=step, fault=fault, arg=arg, at=at)
             if step in CRITICAL:
                 for at in CRITICAL_POINTS.get(step, (10, 90)):
                     for fault, arg in TIMING_FAULTS:

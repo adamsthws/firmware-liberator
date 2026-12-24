@@ -810,8 +810,8 @@ Both suites run a batch the same way:
 
 ### The Espressif fault suite
 
-`tools/espressif/emulator/fault_suite.py` has 1,367 scenarios on an S60,
-1,349 on the copy whose helper starts in `ota_1` and so never moves
+`tools/espressif/emulator/fault_suite.py` has 1,373 scenarios on an S60,
+1,355 on the copy whose helper starts in `ota_1` and so never moves
 (`helper_moves`).
 
 #### What it covers (Espressif)
@@ -888,7 +888,10 @@ both in its log, else NOT-FIRED); and
 **When** ([where a fault lands](#where-a-fault-lands), `point` and
 `NAMED_POINTS`). Once 40% of the step's data has moved; in a step that moves
 none (H1, I2, R2, U2, U6) as it begins; in F4 at the reset of Tasmota's
-settings. At the riskiest steps (`CRITICAL`: where a firmware is replaced,
+settings; and in D5 as it begins (`D5@start`, `AS_IT_BEGINS`), where the
+helper is found and the device's record written, as D5 is done a moment after
+its data has moved ([seen](#what-whole-runs-have-shown-espressif)). At the
+riskiest steps (`CRITICAL`: where a firmware is replaced,
 or a layout or firmware written) a 1 s power cut, a 30 s
 outage and a crash also at 10% and 90% of the data (F4: as it starts, and as
 it sends the template, `@start` and `@template`), and a power cut or an
@@ -2090,6 +2093,16 @@ meant inside the table landed after it was written, and one meant before
 the bootloader landed after it. The points found faults that timing had
 missed: the helper's move into its other slot cut by two short outages
 (below, "The helper may take an upload whose answer is lost").
+
+**D5's faults tried the step after it** until they came as it begins. They
+came once 40% of its data had moved, but D5 tells one share, all of it, as the
+bootloader's block is written: in the 2,904 D5s kept with no fault in them it
+was done 0.05 s later. Of 182 outages, weak networks, signals and computers
+off or asleep brought there, 55 began after D5 was done by the log's whole
+seconds, and the other 127 within 1.5 s of it, before or after it the log does
+not say: 162 of the 182 were passes, which show those faults at the first
+moment of S1, I1 or R1. Kills there did land in D5 (92 of 92). At every other step the kept
+logs show none that came after it.
 
 When faults were timed, with the helper on the stub from the S60's public
 dump, nine power cuts and crashes at the helper's writes of under a second
