@@ -1789,7 +1789,8 @@ ESP8266_SDK = re.compile(r"^ARG SDK_COMMIT=([0-9a-f]{40})$", re.MULTILINE)
 def esp8266_bridge(pins: dict[str, Any]) -> None:
     """The installer eWeLink's update sends an ESP8266 device, which Sonoff's
     updater writes into the app slot it is not running from: every link,
-    checked as a run checks it before sending it (images.checked), and its
+    checked as a run checks it before sending it (images.checked) for each
+    flash layout a kind may have, as one build serves them all, and its
     upload at L2 above the pinned Tasmota (esp8266_installer_spare)."""
     from tools.autoflash.routes.esp8266 import sonoff   # it builds on the routes
     chip = chips.ESP8266
@@ -1803,8 +1804,9 @@ def esp8266_bridge(pins: dict[str, Any]) -> None:
         raise UpdateError(f"the {chip.label} bridge did not build:\n{done.stdout[-2000:]}{done.stderr[-2000:]}")
     try:
         record = json.loads((out / esp8266_images.RECORD).read_text(encoding="utf-8"))
-        found = esp8266_images.checked(record, lambda name: out / name, esp8266_images.RECORD,
-                                       esp8266_images.LAYOUTS["esp8266-1m"], f"build in {out}")
+        for name, layout in esp8266_images.LAYOUTS.items():
+            found = esp8266_images.checked(record, lambda file: out / file, esp8266_images.RECORD, layout,
+                                           f"build in {out}, for {name},")
     except (OSError, ValueError, Abort) as exc:
         raise UpdateError(str(exc)) from exc
     if found.version != bridge_version(source):

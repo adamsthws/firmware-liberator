@@ -1405,6 +1405,13 @@ class Esp8266BridgeTests(unittest.TestCase):
         with self.assertRaisesRegex(uf.UpdateError, "says 5.0.1, not the core's 5.0.0"):
             self.publish(version="5.0.1")
 
+    def test_a_build_that_does_not_serve_every_layout_there_is_is_refused(self):
+        from tools.autoflash.routes.esp8266 import images
+        from tools.espressif import esp8266_boot
+        with mock.patch.dict(images.LAYOUTS, {"esp8266-1m1m": esp8266_boot.layout_of(5)}), self.assertRaisesRegex(
+                uf.UpdateError, "for esp8266-1m1m, cannot be used: its user links are not where"):
+            self.publish()
+
     def test_a_build_whose_upload_at_l2_the_pinned_tasmota_leaves_no_room_for_is_refused(self):
         # tasmota-sensors 16.0.0 leaves 282,624 bytes; the upload is eboot's
         # sector, the e9 image padded to a sector, then the Wi-Fi sector.
