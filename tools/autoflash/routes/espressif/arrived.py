@@ -1,6 +1,7 @@
 """The device on its new firmware, once the helper has written it: ESPHome
-started, on the Wi-Fi, given its factory calibration and, where it drives a
-motor, seen to run the motor's build (I2); or Sonoff's firmware back (R2).
+started, on the Wi-Fi, given its factory calibration and the inching it had, and,
+where it drives a motor, seen to run the motor's build (I2); or Sonoff's firmware
+back (R2).
 As routes/beken/arrived.py is a Beken device's on its new firmware.
 """
 
@@ -9,7 +10,7 @@ from __future__ import annotations
 import time
 from typing import Any, TYPE_CHECKING
 
-from tools.autoflash import esphome, join, kinds, motor, names, output, wifi
+from tools.autoflash import esphome, inching, join, kinds, motor, names, output, wifi
 from tools.autoflash.errors import Abort
 from tools.autoflash.routes import arrival
 from tools.autoflash.routes.arrival import NotBack, until_back
@@ -26,10 +27,13 @@ ESPHOME_CONFIRMS_AFTER = 70.0
 
 def step_esphome_check(ctx: Context, wait: float = 180.0) -> dict[str, Any]:
     """I2 - ESPHome started from what was written, and joined the home Wi-Fi;
-    then given the device's factory calibration, where its backup has it."""
+    then given the device's factory calibration, where its backup has it, a
+    motor's settings (esphome_motor), and the inching set in Sonoff's firmware
+    (inching)."""
     result = wait_for_esphome(ctx, wait)
     result["meter"] = calibrate_esphome_meter(ctx)
     result.update(esphome_motor(ctx))
+    result.update(inching.set_up_esphome(ctx))
     return result
 
 

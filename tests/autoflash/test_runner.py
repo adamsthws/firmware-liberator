@@ -211,17 +211,19 @@ class RunStepsTests(unittest.TestCase):
                 for line in lines:
                     self.assertEqual(screen.split("Conversion complete!")[1].count(line), 1, screen)
 
-    def test_the_inching_carried_across_to_tasmota_is_said_on_the_screen_the_run_ends_on(self):
+    def test_the_inching_carried_across_is_said_on_the_screen_the_run_ends_on(self):
         from tools.autoflash import inching
 
         def execute(ctx, step):
             output.stage_begin(int(step[1]), "Setting up")
-            if step == "S1":
+            if step in ("S1", "I2"):
                 inching.say_at_the_end(ctx, [inching.NOT_READ], "not read")
             output.stage_end("complete")
             return 0
-        screen = self.final_screen(execute, settle_route=mock.Mock(return_value=("tasmota", "sonoff")))
-        self.assertEqual(screen.split("Conversion complete!")[1].count(inching.NOT_READ), 1, screen)
+        for firmware in ("tasmota", "esphome"):
+            with self.subTest(firmware):
+                screen = self.final_screen(execute, settle_route=mock.Mock(return_value=(firmware, "sonoff")))
+                self.assertEqual(screen.split("Conversion complete!")[1].count(inching.NOT_READ), 1, screen)
 
     def test_a_step_gone_back_to_is_drawn_afresh_with_nothing_of_why(self):
         # For a person who knows nothing of the steps: a step a later one found

@@ -58,6 +58,14 @@ class MotorTests(RouteTestCase):
 
 
 class CheckStepTests(RouteTestCase):
+    def test_esphome_is_given_the_inching_the_device_had_once_it_answers(self):
+        asked = []
+        with mock.patch.object(esphome, "is_esphome", side_effect=lambda host: asked.append("up") or True), \
+                mock.patch.object(arrived.inching, "set_up_esphome",
+                                  side_effect=lambda ctx: asked.append("inching") or {"inching": "carried"}):
+            result = arrived.step_esphome_check(self.ctx(firmware="esphome"))
+        self.assertEqual((asked, result["inching"]), (["up", "inching"], "carried"))
+
     def test_it_recognises_esphome_itself(self):
         with mock.patch.object(esphome, "is_esphome", return_value=True):
             self.assertIn("seconds", arrived.step_esphome_check(self.ctx(firmware="esphome")))

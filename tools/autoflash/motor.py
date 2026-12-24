@@ -480,16 +480,10 @@ def esphome_motor(host: str | None) -> bool | None:
 
 def esphome_setup(host: str) -> Setup:
     """What the motor's ESPHome build sets its cover and wall switches to.
-    Its web server gives a number's value as text ("3.0"), a switch's as
-    true or false, a select's as its option."""
-    def seconds(name: str) -> float | None:
-        value = esphome.entity(host, "number", name)
-        try:
-            return travel(float(value)) if isinstance(value, (str, int, float)) else None
-        except ValueError:
-            return None
+    Its web server gives a switch's value as true or false, a select's as its
+    option."""
     option = esphome.entity(host, "select", ESPHOME_SWITCHES)
-    return Setup(seconds(ESPHOME_OPEN), seconds(ESPHOME_CLOSE), flag(esphome.entity(host, "switch", ESPHOME_REVERSE)),
+    return Setup(travel(esphome.number(host, ESPHOME_OPEN)), travel(esphome.number(host, ESPHOME_CLOSE)), flag(esphome.entity(host, "switch", ESPHOME_REVERSE)),
                  next((mode for mode, name in ESPHOME_SWITCH_MODES.items() if name == option), None),
                  flag(esphome.entity(host, "switch", ESPHOME_SWAP)))
 

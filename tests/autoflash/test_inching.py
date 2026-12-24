@@ -1,16 +1,20 @@
-"""Inching set in the eWeLink app given to Tasmota as a device arrives there
-from Sonoff's firmware: each relay's own time and way, from each form it is
+"""Inching set in the eWeLink app given to Tasmota or ESPHome as a device arrives
+there from Sonoff's firmware: each relay's own time and way, from each form it is
 kept in, seen taken, one Tasmota has no value for as the longest that is not
 longer; and one Sonoff's firmware would not keep, Tasmota cannot have, or of a
 device not known to come from it, left out and said."""
 
+import itertools
 import json
+import re
 import struct
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
+from urllib.parse import unquote
 
-from tools.autoflash import inching, kinds, output, run_record
+from tools.autoflash import esphome, inching, kinds, output, run_record
 from tools.autoflash.inching import FORMS, Inching
 from tools.espressif import ais_records, flashmap, nvs_image
 
@@ -55,6 +59,44 @@ class FakeTasmota:
     def given(self):
         """The commands that set something."""
         return [text for text in self.sent if " " in text]
+
+
+class FakeEsphome:
+    """The web server of ESPHome's build, as 2026.10.0 answers it: a number's
+    value as text, a value set answered alike whether it is taken or not, an
+    entity it has not 404. Each relay on or off, and `switched` as a change of
+    either setting while it is the other way starts its time (inching.yaml)."""
+    HOST = "192.0.2.7"
+
+    def __init__(self, relays=(1, 2), takes=True, deaf=0, on=True, misses=0):
+        self.time = {inching.esphome_names(n)[0]: 0.0 for n in relays}
+        self.way = {inching.esphome_names(n)[1]: "Turn off" for n in relays}
+        self.takes, self.deaf, self.on, self.sent, self.switched = takes, deaf, on, [], []
+        self.misses = misses   # as many settings answered and not taken first
+
+    def fetch(self, host, path, *, post=False, timeout=4.0):
+        assert host == self.HOST
+        if self.deaf:
+            self.deaf -= 1
+            return None
+        path, _, query = path.partition("?")
+        _, domain, name, *action = [unquote(part) for part in path.split("/")]
+        held = {"number": self.time, "select": self.way}[domain]
+        if name not in held:
+            return 404
+        if not post:
+            return json.dumps({"value": f"{held[name]:.1f}" if domain == "number" else held[name]})
+        assert action == ["set"]
+        key, _, value = query.partition("=")
+        assert key == {"number": "value", "select": "option"}[domain]
+        self.sent.append((name, unquote(value)))
+        self.misses -= 1
+        if self.takes and self.misses < 0 and (domain == "select" or 0 <= float(value) <= 86399.5):
+            held[name] = float(value) if domain == "number" else unquote(value)
+            for (time_name, seconds), way in zip(self.time.items(), self.way.values()):
+                if name.startswith(time_name) and seconds and self.on != (way == "Turn on"):
+                    self.switched.append(time_name)
+        return ""
 
 
 class SonoffInchingTests(unittest.TestCase):
@@ -143,6 +185,14 @@ class BackupTests(unittest.TestCase):
             self.assertEqual(inching.in_backup(None, AIS), {1: Inching(5000, True)})
         self.assertIn(record(2, 5000).hex(), logged.call_args.args[0])
 
+    def test_the_others_are_read_from_their_settings_by_their_own_names(self):
+        flash = flash_with((self.settings("user_usual", {**S60_NEVER_SET, "pulse0state": True, "pulse1State": True,
+                                                         "ssid": "home"}),))
+        with mock.patch.object(inching.motor, "read_backup", side_effect=lambda _ctx, read: read(flash)), \
+                mock.patch.object(output, "log_only") as logged:
+            self.assertEqual(inching.in_backup(None, EITHER_WAY), {1: Inching(500)})
+        self.assertNotIn("ssid", logged.call_args.args[0])   # no other setting in the log
+
     @staticmethod
     def settings(space, content):
         return nvs_image.Item(space, "content", "blob", json.dumps(content).encode() + b"\0")
@@ -198,12 +248,16 @@ class PulseTimeTests(unittest.TestCase):
 class SetUpTests(unittest.TestCase):
     def give(self, device, settings, source="sonoff", kind=kinds.SONOFF_DUALR3, **inputs):
         inputs = {"source": source, **inputs}
+        set_up = inching.set_up_tasmota
+        if isinstance(device, FakeEsphome):
+            set_up, inputs = inching.set_up_esphome, {"device_ip": device.HOST, **inputs}
         self.ctx = ctx = SimpleNamespace(device=device, state=SimpleNamespace(input=inputs.get, set_input=inputs.__setitem__))
         with mock.patch.object(inching.kinds, "of_run", return_value=kind), \
                 mock.patch.object(inching.motor, "read_backup", return_value=settings), \
                 mock.patch.object(output, "log_only") as self.logged, mock.patch.object(inching, "TAKES", 0.0), \
-                mock.patch.object(inching.time, "sleep"):
-            return inching.set_up_tasmota(ctx)
+                mock.patch.object(inching.time, "sleep") as self.slept, \
+                mock.patch.object(esphome, "_fetch", side_effect=getattr(device, "fetch", None)):
+            return set_up(ctx)
 
     def test_each_relays_time_is_given_and_said(self):
         device = FakeTasmota()
@@ -219,10 +273,33 @@ class SetUpTests(unittest.TestCase):
         self.assertEqual(device.given(), ["Backlog PulseTime2 5", "PulseTime2 5"])
         self.assertEqual(inching.left_to_say(self.ctx), ["Inching carried across: relay 2 goes off after 0.5 s."])
 
-    def test_with_none_set_nothing_is_asked_or_said(self):
+    def test_with_none_set_nothing_is_given_or_said(self):
         device = FakeTasmota()
         self.assertEqual(self.give(device, NEVER_SET), {})
-        self.assertEqual((device.sent, inching.left_to_say(self.ctx)), ([], []))
+        self.assertEqual((device.given(), inching.left_to_say(self.ctx)), ([], []))
+
+    def test_what_a_firmware_kept_from_when_the_device_was_on_it_before_is_taken_out(self):
+        # Seen in the emulator: Tasmota's settings outlive a move to ESPHome and
+        # back, and a relay whose inching its owner had turned off went off.
+        one = {**NEVER_SET, "pulse1State": True, "pulse1Time": 3000}
+        for settings, time in ((NEVER_SET, 0), (one, 3)):
+            tasmota, on_esphome = FakeTasmota(), FakeEsphome()
+            tasmota.times, tasmota.power_on = {"PulseTime1": 20, "PulseTime2": 40}, inching.COMES_ON
+            on_esphome.time = {"Relay inching": 2.0, "Relay 2 inching": 4.0}
+            on_esphome.way["Relay 2 inching direction"] = "Turn on"
+            for device in (tasmota, on_esphome):
+                self.assertEqual(bool(self.give(device, settings)), bool(time))
+                self.assertFalse(any("relay 1" in line for line in inching.left_to_say(self.ctx)))
+            # A PowerOnState that has each relay come on would turn the other's round.
+            self.assertEqual((tasmota.times, tasmota.power_on), ({"PulseTime1": 0, "PulseTime2": 10 * time}, 3))
+            self.assertEqual(list(on_esphome.time.values()), [0, time])
+            self.assertEqual(on_esphome.way["Relay 2 inching direction"], "Turn off" if time else "Turn on")
+
+    def test_a_left_over_time_is_not_taken_out_where_the_run_does_not_know_what_the_device_ran(self):
+        device = FakeTasmota()
+        device.times["PulseTime1"] = 20
+        self.give(device, NEVER_SET, "installer")
+        self.assertEqual(device.times, {"PulseTime1": 20})
 
     def test_one_tasmota_has_no_value_for_is_given_as_the_longest_not_longer_and_both_said(self):
         device = FakeTasmota()
@@ -249,7 +326,7 @@ class SetUpTests(unittest.TestCase):
         device = FakeTasmota()
         self.assertEqual(self.give(device, {"deviceMode": 1, "pulse0State": True, "pulse0Time": "x", "pulse1State": 1}),
                          {"inching": "not all carried"})
-        self.assertEqual(device.sent, [])
+        self.assertEqual(device.given(), [])
         self.assertEqual(inching.left_to_say(self.ctx),
                          ["Inching not carried across: relay 1's setting is not understood, relay 2's setting is not "
                           "understood. Set PulseTime1 and PulseTime2 in Tasmota's console."])
@@ -349,7 +426,7 @@ class SetUpTests(unittest.TestCase):
         settings = {**S60_NEVER_SET, "pulse0state": True, "pulse0time": 3000, "pulse0action": 1, inching.AUTO_MODE: 1}
         device = FakeTasmota()
         self.assertEqual(self.give(device, settings, kind=kinds.SONOFF_TH_ELITE), {"inching": "not all carried"})
-        self.assertEqual((device.sent, inching.left_to_say(self.ctx)), ([], [
+        self.assertEqual((device.given(), inching.left_to_say(self.ctx)), ([], [
             "Inching not carried across: relay 1's 3 s, to come on after it goes off, with auto mode on."]))
         # Off by itself is as safe without it; and auto mode off is none.
         for change in ({"pulse0action": 2}, {inching.AUTO_MODE: 0}):
@@ -364,9 +441,9 @@ class SetUpTests(unittest.TestCase):
             "PulseTime1 5 in Tasmota's console."]))
 
     def test_a_record_of_a_layout_not_known_is_said_not_to_be_read(self):
-        device = FakeTasmota()
-        self.assertEqual(self.give(device, b"another layout", kind=kinds.SONOFF_BASICR4), {"inching": "not read"})
-        self.assertEqual((device.sent, inching.left_to_say(self.ctx)), ([], [inching.NOT_READ]))
+        for device in (FakeTasmota(), FakeEsphome()):
+            self.assertEqual(self.give(device, b"another layout", kind=kinds.SONOFF_BASICR4), {"inching": "not read"})
+            self.assertEqual((device.sent, inching.left_to_say(self.ctx)), ([], [inching.NOT_READ]))
 
     def test_every_espressif_kind_converted_has_a_form_known(self):
         for kind in kinds.EVERY:
@@ -381,8 +458,166 @@ class SetUpTests(unittest.TestCase):
                 self.assertEqual(self.give(FakeTasmota(), {"pulse0State": True, "pulse0Time": 3000}, kind=kind), {})
 
     def test_one_that_does_not_take_it_stops_the_step_safe_to_do_again(self):
+        for device in (FakeTasmota(takes=False), FakeEsphome(takes=False)):
+            with self.assertRaisesRegex(inching.Abort, "safe to do this step again"):
+                self.give(device, {**NEVER_SET, "pulse0State": True, "pulse0Time": 3000})
+
+    def test_a_tasmota_slow_to_take_it_is_given_a_while(self):
+        # It runs a Backlog a command each 200 ms.
+        class Slow(FakeTasmota):
+            asked = 0
+
+            def command(self, text, timeout=None):
+                self.asked += text.startswith("PulseTime1")
+                self.takes = True
+                answer = super().command(text)
+                return {"PulseTime1": {"Set": 0}} if text == "PulseTime1" and self.asked < 6 else answer
+        ctx = SimpleNamespace(device=Slow())
+        with mock.patch.object(inching.time, "sleep") as slept, \
+                mock.patch.object(inching.time, "monotonic", side_effect=itertools.count(inching.TAKES)):
+            self.assertEqual(inching.give_tasmota(ctx, {1: Inching(3000)}), {1})
+        self.assertEqual({call.args for call in slept.call_args_list}, {(inching.LOOK,)})
+
+    def test_a_tasmota_that_stops_answering_has_not_taken_it(self):
+        device = FakeTasmota()
+        device.command = mock.Mock(side_effect=lambda text, timeout=None: {} if "Backlog" in text else {}["none"])
         with self.assertRaisesRegex(inching.Abort, "safe to do this step again"):
-            self.give(FakeTasmota(takes=False), {**NEVER_SET, "pulse0State": True, "pulse0Time": 3000})
+            self.give(device, {**NEVER_SET, "pulse0State": True, "pulse0Time": 3000})
+
+    def test_esphome_is_given_each_relays_time_exactly_from_each_form(self):
+        for kind, settings, time, said in (
+                (kinds.SONOFF_DUALR3, {**NEVER_SET, "pulse0State": True, "pulse0Time": 30500, "pulse1State": True,
+                                       "pulse1Time": OFF_ONLY.longest}, [30.5, 3600.0],
+                 "relay 1 goes off after 30.5 s, relay 2 goes off after 3600 s"),
+                (kinds.SONOFF_S60, {**S60_NEVER_SET, "pulse0state": True, "pulse0time": 3_599_500}, [3599.5, 0.0],
+                 "relay 1 goes off after 3599.5 s"),
+                (kinds.SONOFF_BASICR4, record(1, AIS.longest), [86399.5, 0.0], "relay 1 goes off after 86399.5 s")):
+            with self.subTest(kind=kind.key):
+                device = FakeEsphome()
+                self.assertEqual(self.give(device, settings, kind=kind), {"inching": "carried"})
+                self.assertEqual((list(device.time.values()), set(device.way.values())), (time, {"Turn off"}))
+                self.assertEqual(inching.left_to_say(self.ctx), [f"Inching carried across: {said}."])
+
+    def test_a_relay_with_none_set_is_left_alone_on_esphome(self):
+        device = FakeEsphome()
+        self.give(device, {**NEVER_SET, "pulse1State": True, "pulse1Time": 500})
+        self.assertEqual(device.sent, [("Relay 2 inching", "0.5")])
+        device = FakeEsphome()
+        self.assertEqual(self.give(device, NEVER_SET), {})
+        self.assertEqual((device.sent, inching.left_to_say(self.ctx)), ([], []))
+
+    def test_a_relay_on_that_is_to_come_on_by_itself_is_not_switched_off_as_esphome_is_given_it(self):
+        settings = {**S60_NEVER_SET, "pulse0state": True, "pulse0time": 3000, "pulse0action": 1}
+        for time, way in ((0.0, "Turn off"), (5.0, "Turn off"), (5.0, "Turn on")):
+            device = FakeEsphome()
+            device.time["Relay inching"], device.way["Relay inching direction"] = time, way
+            self.assertEqual(self.give(device, settings, kind=kinds.SONOFF_S60), {"inching": "carried"})
+            self.assertEqual((device.time["Relay inching"], device.way["Relay inching direction"], device.switched),
+                             (3.0, "Turn on", []))
+            self.assertEqual(inching.left_to_say(self.ctx),
+                             ["Inching carried across: relay 1 comes on 3 s after it goes off."])
+
+    def test_nor_one_off_that_goes_off_by_itself_switched_on(self):
+        device = FakeEsphome(on=False)
+        device.time["Relay inching"], device.way["Relay inching direction"] = 5.0, "Turn on"
+        self.give(device, {**S60_NEVER_SET, "pulse0state": True, "pulse0time": 3000}, kind=kinds.SONOFF_S60)
+        self.assertEqual((device.time["Relay inching"], device.way["Relay inching direction"], device.switched),
+                         (3.0, "Turn off", []))
+
+    def test_the_step_done_again_gives_esphome_nothing_twice_and_still_says_it(self):
+        settings, device = {**NEVER_SET, "pulse0State": True, "pulse0Time": 3000}, FakeEsphome()
+        self.give(device, settings)
+        sent = list(device.sent)
+        self.assertEqual(self.give(device, settings), {"inching": "carried"})
+        self.assertEqual((device.sent, len(inching.left_to_say(self.ctx))), (sent, 1))
+
+    def test_an_esphome_without_the_settings_is_said_and_does_not_stop_the_run(self):
+        # An earlier build, or the owner's own: its page has no such number.
+        settings = {**NEVER_SET, "pulse0State": True, "pulse0Time": 3000, "pulse1State": True, "pulse1Time": 700}
+        for relays, outcome in (((), ["Inching not carried across: relay 1's 3 s, relay 2's setting is not understood. "
+                                      "Set Relay 2 inching on the device's page." + inching.NO_SETTING]),
+                                ((1, 2), ["Inching carried across: relay 1 goes off after 3 s.",
+                                          "Inching not carried across: relay 2's setting is not understood. Set Relay 2 "
+                                          "inching on the device's page."])):
+            device = FakeEsphome(relays)
+            self.assertEqual(self.give(device, settings), {"inching": "not all carried"})
+            self.assertEqual(inching.left_to_say(self.ctx), outcome)
+            self.assertEqual(bool(device.sent), bool(relays))
+
+    def test_an_esphome_that_misses_a_request_is_asked_again(self):
+        device = FakeEsphome(deaf=3)
+        self.assertEqual(self.give(device, {**NEVER_SET, "pulse0State": True, "pulse0Time": 3000}),
+                         {"inching": "carried"})
+        self.assertEqual(device.time["Relay inching"], 3.0)
+
+    def test_an_esphome_that_misses_a_setting_is_given_it_again_after_a_pause_up_to_the_last_try(self):
+        settings = {**NEVER_SET, "pulse0State": True, "pulse0Time": 3000}
+        for misses in range(inching.TRIES):
+            device = FakeEsphome(misses=misses)
+            self.assertEqual(self.give(device, settings), {"inching": "carried"})
+            self.assertEqual(device.sent, [("Relay inching", "3")] * (misses + 1))
+            self.assertEqual([call.args[0] for call in self.slept.call_args_list if call.args[0]],
+                             [inching.PAUSE] * min(misses + 1, inching.TRIES - 1))
+        with self.assertRaises(inching.Abort):
+            self.give(FakeEsphome(misses=inching.TRIES), settings)
+
+    def test_an_esphome_that_gives_nothing_for_it_never_stops_the_run(self):
+        # It wants a login of its owner's, say; or has a number of that name alone.
+        half = FakeEsphome()
+        half.way.clear()
+        for device in (FakeEsphome(deaf=99), half):
+            self.assertEqual(self.give(device, {**NEVER_SET, "pulse0State": True, "pulse0Time": 3000}),
+                             {"inching": "not all carried"})
+            self.assertEqual((device.sent, inching.left_to_say(self.ctx)),
+                             ([], ["Inching not carried across: relay 1's 3 s." + inching.NO_SETTING]))
+
+    def test_the_step_done_again_says_nothing_of_what_it_said_before(self):
+        self.assertEqual(self.give(FakeEsphome(), NEVER_SET, inching_said=[inching.NOT_READ]), {})
+        self.assertEqual(inching.left_to_say(self.ctx), [])
+
+    def test_a_relay_does_not_come_on_by_itself_on_esphome_either_where_auto_mode_was_on(self):
+        settings = {**S60_NEVER_SET, "pulse0state": True, "pulse0time": 3000, "pulse0action": 1, inching.AUTO_MODE: 1}
+        device = FakeEsphome()
+        self.assertEqual(self.give(device, settings, kind=kinds.SONOFF_TH_ELITE), {"inching": "not all carried"})
+        self.assertEqual((device.sent, inching.left_to_say(self.ctx)), ([], [
+            "Inching not carried across: relay 1's 3 s, to come on after it goes off, with auto mode on."]))
+        for change in ({"pulse0action": 2}, {inching.AUTO_MODE: 0}):
+            self.assertEqual(self.give(FakeEsphome(), {**settings, **change}, kind=kinds.SONOFF_TH_ELITE),
+                             {"inching": "carried"})
+
+    def test_esphome_can_have_one_come_on_beside_another_relay(self):
+        # Its way is each relay's own, where Tasmota's PowerOnState is not.
+        self.assertTrue(inching.ESPHOME.can(kinds.SONOFF_DUALR3, Inching(3000, True)))
+        self.assertFalse(inching.TASMOTA.can(kinds.SONOFF_DUALR3, Inching(3000, True)))
+
+    def test_esphome_on_a_device_whose_run_does_not_know_what_it_ran_is_given_none(self):
+        settings = {**S60_NEVER_SET, "pulse0state": True, "pulse0time": 30500, "pulse0action": 1}
+        for source in ("installer", "committed"):
+            device = FakeEsphome()
+            self.assertEqual(self.give(device, settings, source, kinds.SONOFF_S60), {"inching": "not all carried"})
+            self.assertEqual((device.sent, inching.left_to_say(self.ctx)), ([], [
+                "Inching not carried across: relay 1's 30.5 s, to come on after it goes off. Set Relay inching "
+                "direction to Turn on and Relay inching to 30.5 on the device's page."]))
+
+    def test_nothing_is_given_to_an_esphome_updated_or_on_a_device_that_drives_a_motor(self):
+        settings, device = {**NEVER_SET, "pulse0State": True, "pulse0Time": 3000}, FakeEsphome()
+        for source, inputs in (("esphome", {}), ("outdated", {"firmware": "esphome"}), ("sonoff", {"motor_running": "x"})):
+            with self.subTest(source=source):
+                self.assertEqual(self.give(device, settings, source, **inputs), {})
+        self.assertEqual(self.give(device, {**settings, "deviceMode": 2}), {})
+        self.assertEqual((device.sent, inching.left_to_say(self.ctx)), ([], []))
+
+    def test_esphomes_settings_are_found_by_the_names_its_config_gives_them(self):
+        shared = (Path(__file__).resolve().parents[2] / "devices/shared-esphome/inching.yaml").read_text(encoding="utf-8")
+        names = [name.replace("${name}", "{}") for name in re.findall(r'(?m)^    name: "(.+)"$', shared)]
+        self.assertEqual(names, [inching.ESPHOME_TIME, inching.ESPHOME_WAY])
+        self.assertEqual(re.findall(r'(?m)^      - "(.+)"$', shared), list(inching.ESPHOME_WAYS.values()))
+        for kind in kinds.EVERY:
+            config = Path(__file__).resolve().parents[2] / kind.folder / "esphome.yaml"
+            if kind.inching:
+                included = re.findall(r'inching\.yaml, vars: \{relay: \w+, name: "([^"]+)"', config.read_text(encoding="utf-8"))
+                self.assertEqual([(f"{name} inching", f"{name} inching direction") for name in included],
+                                 [inching.esphome_names(n) for n in range(1, len(included) + 1)], kind.key)
 
 
 if __name__ == "__main__":

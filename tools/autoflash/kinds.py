@@ -226,7 +226,7 @@ class Kind:
     contact_follows: bool = False
     # How its Sonoff firmware keeps inching, a relay's switching itself back
     # after a time: one of tools/autoflash/inching.py's FORMS, which carries it
-    # across to Tasmota; "" for a kind it is not carried across on.
+    # across to either firmware; "" for a kind it is not carried across on.
     inching: str = ""
     # Whether its stock firmware is Sonoff's ais SDK, which keeps its eWeLink
     # identity in records of its own (tools/espressif/ais_records.py), not the

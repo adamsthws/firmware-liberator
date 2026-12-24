@@ -574,7 +574,7 @@ check.
   you had switch itself off after a time, in the eWeLink app, still does. It was
   dropped before. A time Tasmota has no value for becomes the one just below it,
   as 30.5 seconds becomes 30. The end of the run says what was carried and what
-  was not. It does not go to ESPHome, and a device converted before is not given
+  was not. A device converted before is not given
   it: set `PulseTime1` and `PulseTime2` there yourself
   ([its page](devices/sonoff-dualr3/README.md#inching)).
 - **Inching goes with every other ESP32 device too, from Sonoff's firmware to
@@ -589,9 +589,10 @@ check.
   inching`, the seconds after which it goes off again, and `Relay inching
   direction`, to have it come on again instead. It works with Wi-Fi and Home
   Assistant away, starts its time again after a power cut, and leaves a relay its
-  overload turned off as it is. The tool does not set it yet from what you had in
-  the eWeLink app: set it yourself. A device already on this project's ESPHome gets
-  the settings with the update the tool offers it
+  overload turned off as it is. **What you set in the eWeLink app goes with it**
+  from Sonoff's firmware, and the end of the run says so; again not one that comes
+  on by itself on a TH with auto mode on. A device already on this project's ESPHome
+  gets the settings with the update the tool offers it, for you to set
   ([how](docs/what-happens.md#inching-on-esphome)).
 - **On ESPHome an overload threshold is kept from the moment you set it.** In
   3.3.0 and earlier, on the S60, S61, POW Elite and Dual R3, one lost its new value

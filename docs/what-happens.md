@@ -454,16 +454,18 @@ A meter's energy totals are kept less closely:
 
 Inching, set in the eWeLink app, has a relay switch itself back a set time after
 it is switched. On an ESP32 device it is carried across **from Sonoff's firmware
-to Tasmota**, from your device's Sonoff backup, and the end of the run says so:
+to Tasmota or ESPHome**, from your device's Sonoff backup, and the end of the run says so:
 `Inching carried across: relay 1 goes off after 3 s.` It works as it did, however
 the relay is switched. A device with one relay can be set either way in the app:
 
-- **Off a time after it comes on.** On Tasmota this is `PulseTime1`.
+- **Off a time after it comes on.** On ESPHome this is `Relay inching`
+  ([more](#inching-on-esphome)), on Tasmota `PulseTime1`.
 - **On a time after it goes off**, as for a router you switch off to start it
-  again. On Tasmota this is `PulseTime1` with `PowerOnState 5`. The relay comes on
-  by itself soon after the device arrives on Tasmota, if it is off, as it did on
-  Sonoff's firmware. After a power cut it stays off for that time, then comes on,
-  even if you had it come on at once in the app.
+  again. On ESPHome this is `Relay inching` with its direction `Turn on`, on Tasmota
+  `PulseTime1` with `PowerOnState 5`. The relay comes on by itself soon after the
+  device arrives, if it is off, as it did on Sonoff's firmware. After a power cut
+  on Tasmota it stays off for that time, then comes on, even if you had it come on
+  at once in the app; on ESPHome its power-on state says.
 
 **To change it** on Tasmota, type `PulseTime1` in its console with tenths of a
 second up to `111` (`PulseTime1 30` is 3 seconds), or 100 more than the seconds
@@ -475,10 +477,15 @@ change either again if you run it once more on the device.
 - **A time Tasmota has no value for becomes the one just below it**, never a
   longer one: 11.5 seconds becomes 11.1, and 30.5 becomes 30. Tasmota's longest is
   18 hours and 10 minutes. The end of the run gives both.
+  ESPHome takes every time the app does, exactly.
 - **If the end of the run says it was not carried across**, the relay stays as it
   is switched. Set it as the run tells you.
-- **To ESPHome it is not carried across**, nor on a device that goes from ESPHome
-  to Tasmota: set it [there yourself](#inching-on-esphome).
+- **On a move between ESPHome and Tasmota it is not carried across**: set it again
+  on the firmware you moved to.
+- **With auto mode on**, on a TH, a relay that comes on by itself is not carried
+  across: auto mode stops with Sonoff's firmware, and nothing would turn it off.
+- **An ESPHome of your own** (`--esphome`) may have no such settings: the end of the
+  run says so, and the relay stays as it is switched.
 - **Converted by 3.3.0 or earlier**, it was not carried across, and the tool does
   not add it now: set it as above.
 - **With a very short time**, such as half a second, the relay can have switched

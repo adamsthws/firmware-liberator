@@ -291,7 +291,7 @@ the output pins, the chip reset as a real one's software resets it
 What each firmware keeps of eWeLink's inching, and does with it, set through
 [the cloud stub](cloud-stub.md) as the app sets it and watched on the relays' pins
 in the emulator on 24 December 2026. [`inching.py`](../tools/autoflash/inching.py)'s
-`FORMS` has each form, and carries it to Tasmota.
+`FORMS` has each form, and carries it to Tasmota and ESPHome.
 
 | Firmware run | Its settings | Kept as | Takes | Switches |
 |---|---|---|---|---|

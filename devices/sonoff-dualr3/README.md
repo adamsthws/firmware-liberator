@@ -57,16 +57,16 @@ anything to its pins with it on the mains.**
 
 As two relays, inching set in the eWeLink app - a relay that switches itself off
 a set time after it comes on - is carried across **from Sonoff's firmware to
-Tasmota**, each relay's own time, from your device's Sonoff backup. The end of the
+Tasmota or ESPHome**, each relay's own time, from your device's Sonoff backup. The end of the
 run says so: `Inching carried across: relay 1 goes off after 3 s.` It works as it
 did, however the relay is switched on, and after a power cut too.
 
-- **On ESPHome it is not carried across**: a relay you had switch off by itself
-  stays on, once converted, until it is switched off. Set `Relay inching` and
-  `Relay 2 inching` there yourself, in Home Assistant or on the device's own page
-  ([how](../../docs/what-happens.md#inching-on-esphome)). Nor does a time set there
-  go with a device from ESPHome to Tasmota.
-- **To change it** on Tasmota, type `PulseTime1` for relay 1 or `PulseTime2` for
+- **On a move between ESPHome and Tasmota it is not carried across**: a relay you
+  had switch off by itself then stays on until it is switched off. Set it again on
+  the firmware you moved to.
+- **To change it** on ESPHome, set `Relay inching` and `Relay 2 inching`, in Home
+  Assistant or on the device's own page
+  ([more](../../docs/what-happens.md#inching-on-esphome)). On Tasmota, type `PulseTime1` for relay 1 or `PulseTime2` for
   relay 2 in its console, with tenths of a second up to `111` (`PulseTime1 30` is
   3 seconds), or 100 more than the seconds from `112` (`PulseTime1 130` is 30
   seconds); `0` turns it off. The tool does not change it again if you run it once
@@ -79,7 +79,7 @@ did, however the relay is switched on, and after a power cut too.
   type. It says so of a time it does not understand, and where it finds inching in
   your backup but cannot tell that the device came straight from Sonoff's firmware,
   as when it carries on an unfinished run it has no record of.
-- **Converted to Tasmota by 3.3.0 or earlier**, it was not carried across, and the
+- **Converted by 3.3.0 or earlier**, it was not carried across, and the
   tool does not add it now: set it as above.
 - **With a very short time on relay 1**, such as half a second, it is off again
   before the end-of-run check reads the meter, so the check says `Switches (meter

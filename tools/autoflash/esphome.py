@@ -65,12 +65,13 @@ def _opener() -> urllib.request.OpenerDirector:
 
 
 # What _fetch() says for a page that wants a web login it was not given.
-LOGIN = 401
+LOGIN, MISSING = 401, 404
 
 
 def _fetch(host: str, path: str, *, post: bool = False, timeout: float = 4.0) -> str | int | None:
     """The page at `path`, LOGIN if it wants a web login it was not given (or
-    not the one given), None if it does not come."""
+    not the one given), MISSING if the device has none there, None if it does
+    not come."""
     request = urllib.request.Request(f"http://{host}{path}", data=b"" if post else None,
                                      method="POST" if post else "GET")
     try:
@@ -81,7 +82,7 @@ def _fetch(host: str, path: str, *, post: bool = False, timeout: float = 4.0) ->
                 body = gzip.decompress(body)
             return body.decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:
-        return LOGIN if exc.code == 401 else None
+        return exc.code if exc.code in (LOGIN, MISSING) else None
     # zlib.error: a page damaged on its way (seen in the fault suite: one
     # changed byte), which is the network, as a connection dropped is.
     except (urllib.error.URLError, OSError, http.client.HTTPException, EOFError, gzip.BadGzipFile,
@@ -159,6 +160,23 @@ def entity(host: str, domain: str, name: str) -> object:
     """The state of the entity `name` ("number", "Open duration"), as its
     web server gives it: None from one that does not answer, or has none."""
     return _state(host, f"/{domain}/" + urllib.parse.quote(name))
+
+
+def lacks(host: str, domain: str, name: str) -> bool:
+    """Whether the device answers that it has no entity `name`: False for one
+    that does not answer, or wants a login."""
+    return _fetch(host, f"/{domain}/" + urllib.parse.quote(name)) == MISSING
+
+
+def number(host: str, name: str) -> float | None:
+    """The value of the number `name`, which its web server gives as text
+    ("3.0"): None from one that does not answer, or has none."""
+    value = entity(host, "number", name)
+    try:
+        found = float(value) if isinstance(value, (str, int, float)) else None
+    except ValueError:
+        return None
+    return found if found is not None and math.isfinite(found) else None
 
 
 def set_number(host: str, name: str, value: float) -> None:

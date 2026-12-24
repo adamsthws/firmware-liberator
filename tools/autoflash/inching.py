@@ -1,29 +1,37 @@
 """Inching set in the eWeLink app - a relay that switches itself back a set time
 after it is switched - kept through a conversion from Sonoff's firmware to
-Tasmota, on each kind whose firmware is known to keep it (kinds.Kind.inching).
+Tasmota or this project's ESPHome, on each kind whose firmware is known to keep
+it (kinds.Kind.inching).
 
 Most often the relay goes off a time after it comes on. The firmware of the
 kinds with one relay can have it the other way too: on a time after it goes
 off, as for a router switched off to start it again. Each firmware keeps it for
 each relay, in one of FORMS, which the device's Sonoff backup holds
-(docs/espressif-research.md#inching). Tasmota has the first as PulseTime<n>, n
-from 1, and the second as that with PowerOnState 5. All start the time as the
-relay is switched, however it was, and as the power comes back.
+(docs/espressif-research.md#inching). ESPHome has both as settings of each relay
+(devices/shared-esphome/inching.yaml), which hold every time any form has.
+Tasmota has the first as PulseTime<n>, n from 1, and the second as that with
+PowerOnState 5. All start the time as the relay is switched, however it was, and
+as the power comes back.
 
 PowerOnState is one setting for every relay, and 5 leaves each off as the power
-comes back: so a relay that comes on by itself is carried across only on a
-device with no other relay of its own (comes_on). Nor is it from a TH with
+comes back: so a relay that comes on by itself is carried to Tasmota only on a
+device with no other relay of its own (comes_on). To neither is it from a TH with
 Sonoff's auto mode on, which stops with Sonoff's firmware: a heater would come
 back on with no thermostat to turn it off.
 
-It is given as a device arrives on Tasmota from Sonoff's firmware (F4), and by
-no later run, so what its owner sets there since stays. Nor is it given to one
-that comes from ESPHome, where it was not in force: that relay stays as it is
-switched. A time Tasmota has no value for is given as the longest it has that
-is not longer, and the run's end says both. A relay is left without, and the
-run's end says so and what to set, where its setting is not one Sonoff's
-firmware keeps, which is never guessed, where it is not to come on by itself,
-or where the run does not know what the device ran before (came_from).
+It is given as a device arrives on Tasmota (F4) or ESPHome (I2) from Sonoff's
+firmware, and by no later run nor an update, so what its owner sets there since
+stays. Nor is it given to one that comes from the other of the two, where it was
+not in force: that relay stays as it is switched. Each relay is given what it had,
+none too: a firmware the device was on before may have kept its settings from
+then. A time Tasmota has no value for is given as the longest it has that is not
+longer, and the run's end says both.
+
+A relay is left without, and the run's end says so and what to set, where its
+setting is not one Sonoff's firmware keeps, which is never guessed, where it is
+not to come on by itself, where the run does not know what the device ran before
+(came_from), or where the ESPHome on it has no such settings, as an earlier build
+or the owner's own may not: that never stops a run.
 """
 
 from __future__ import annotations
@@ -31,9 +39,9 @@ from __future__ import annotations
 import json
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, Callable, NamedTuple
 
-from tools.autoflash import kinds, motor, output, run_record, runs
+from tools.autoflash import esphome, kinds, motor, output, run_record, runs
 from tools.autoflash.device import DeviceError
 from tools.autoflash.errors import Abort
 from tools.espressif import ais_records, flashmap, inspect_stock_nvs
@@ -93,12 +101,23 @@ TENTHS, WHOLE, HIGHEST = 111, 100, 65535
 # each relay off as the power comes back, and one with a PulseTime on that long
 # after it goes off or the power comes back.
 COMES_ON = 5
+# And Tasmota's default, each relay as it last was, which this tool leaves it at.
+LAST_STATE = 3
 # How long Tasmota is given to show the settings taken (s), asked every LOOK.
 TAKES, LOOK = 30.0, 1.0
+# A relay's two settings on ESPHome, by the names devices/shared-esphome/inching.yaml
+# gives them ("Relay inching", "Relay 2 inching direction"), and the way's
+# options: whether the relay comes on by itself.
+ESPHOME_TIME, ESPHOME_WAY = "{} inching", "{} inching direction"
+ESPHOME_WAYS = {False: "Turn off", True: "Turn on"}
+# How often each relay's are asked for and given, and how long between (s): a
+# device just started may miss a request.
+TRIES, PAUSE = 4, 2.0
 
 CARRIED = "Inching carried across: {}."
 NOT_CARRIED = "Inching not carried across: {}."
-SET_IT = " Set {} in Tasmota's console."
+SET_IT = " Set {} {}."
+NO_SETTING = " The ESPHome on it gives no setting for it."
 NOT_READ = "Inching, if you had it set, not carried across: its Sonoff backup could not be read."
 
 
@@ -204,14 +223,6 @@ def commands(relay: int, inching: Inching) -> dict[str, int]:
     return {**({"PowerOnState": COMES_ON} if inching.on else {}), f"PulseTime{relay}": pulse_time(inching.width)}
 
 
-def said(relay: int, inching: Inching) -> str:
-    """What a relay carried across does."""
-    value = seconds(pulse_time(inching.width))
-    app = f" ({inching.width / 1000:g} s in the eWeLink app)" if value != inching.width / 1000 else ""
-    return (f"relay {relay} comes on {value:g} s after it goes off{app}, and after a power cut" if inching.on else
-            f"relay {relay} goes off after {value:g} s{app}")
-
-
 def said_left(relay: int, inching: Inching) -> str:
     """What is said of one not carried across."""
     if inching.width is None:
@@ -242,10 +253,136 @@ def in_force(device: Any, wanted: dict[str, int]) -> bool:
         return False
 
 
-def set_up_tasmota(ctx: Context) -> dict[str, Any]:
-    """Each relay's inching from the device's Sonoff backup given to a Tasmota
-    just come from Sonoff's firmware, and seen taken; none to one whose run
-    does not know that it did; nothing for any other, nor for a device that
+def give_tasmota(ctx: Context, given: dict[int, Inching | None]) -> set[int]:
+    """Tasmota given each relay's inching, none where None, and seen to have it:
+    which relays it has a setting for, all. PowerOnState goes first, as
+    PulseTime starts the time at once; one left at COMES_ON with no relay to
+    come on goes back to LAST_STATE, or each would do so."""
+    wanted: dict[str, int] = {}
+    if any(inching and inching.on for inching in given.values()):
+        wanted["PowerOnState"] = COMES_ON
+    elif in_force(ctx.device, {"PowerOnState": COMES_ON}):
+        wanted["PowerOnState"] = LAST_STATE
+    wanted |= {f"PulseTime{relay}": pulse_time(inching.width) if inching else 0 for relay, inching in given.items()}
+    to_set = [f"{command} {value}" for command, value in wanted.items() if not in_force(ctx.device, {command: value})]
+    if to_set:
+        ctx.device.command("Backlog " + "; ".join(to_set), timeout=30.0)
+        started = time.monotonic()
+        while not in_force(ctx.device, wanted):
+            if time.monotonic() - started > TAKES:
+                raise Abort("Tasmota did not take the time after which a relay switches itself back (PulseTime); it "
+                            "is safe to do this step again")
+            time.sleep(LOOK)
+    return set(given)
+
+
+def esphome_names(relay: int) -> tuple[str, str]:
+    """A relay's two settings on ESPHome, its time and its way."""
+    name = "Relay" if relay == 1 else f"Relay {relay}"
+    return ESPHOME_TIME.format(name), ESPHOME_WAY.format(name)
+
+
+def esphome_inching(host: str, relay: int) -> Inching | None:
+    """What a relay's settings on ESPHome say, a `width` of 0 for none set;
+    None for one without them, or that does not answer."""
+    time_name, way_name = esphome_names(relay)
+    after, way = esphome.number(host, time_name), esphome.entity(host, "select", way_name)
+    if after is None or way not in ESPHOME_WAYS.values():
+        return None
+    return Inching(round(after * 1000), way == ESPHOME_WAYS[True])
+
+
+def as_given(found: Inching | None, inching: Inching | None) -> bool:
+    """Whether a relay `found` so on ESPHome is as `inching`, or has none set
+    where that is None, whatever way it would go."""
+    if found is None or inching is None:
+        return found is not None and not found.width
+    return found == Inching(inching.width, inching.on)
+
+
+def give_esphome(ctx: Context, given: dict[int, Inching | None]) -> set[int]:
+    """ESPHome given each relay's inching, none where None, read back, as its
+    page answers alike whether it takes a value or not: which relays it has the
+    settings for, an earlier build and one of the owner's own having none. Any
+    change of either setting starts the time, so a way is changed only with no
+    time set, and the time goes last: a relay that is on, to come on by itself,
+    would else go off once."""
+    host, has = ctx.state.input("device_ip"), set()
+    for relay, inching in given.items():
+        time_name, way_name = esphome_names(relay)
+        for attempt in range(TRIES):
+            time.sleep(PAUSE if attempt else 0)
+            found = esphome_inching(host, relay)
+            if found is None:
+                if esphome.lacks(host, "number", time_name):
+                    break
+                continue
+            has.add(relay)
+            if as_given(found, inching):
+                break
+            if inching and found.on != inching.on:
+                if found.width:
+                    esphome.set_number(host, time_name, 0)
+                esphome.set_select(host, way_name, ESPHOME_WAYS[inching.on])
+            esphome.set_number(host, time_name, inching.width / 1000 if inching else 0)
+        else:
+            if relay in has and not as_given(esphome_inching(host, relay), inching):
+                raise Abort(f"ESPHome did not take the time after which a relay switches itself back ({time_name}); it "
+                            "is safe to do this step again")
+    return has
+
+
+def relays(kind: kinds.Kind) -> list[int]:
+    """The relays of a kind's own, 1 the first: not a contact that follows
+    it, which has no inching."""
+    return [1] if comes_on(kind) else [1, 2]
+
+
+@dataclass(frozen=True)
+class Firmware:
+    """How one of the firmwares a run ends on has inching: whether it can have
+    a kind's relay do so (`can`), given it (`give`), how long a time given is
+    there (`given`, ms), what the run's end says a person sets where it was
+    not (`to_set`, `where`), and what of a relay that comes on by itself it
+    adds (`after_a_cut`)."""
+    name: str
+    can: Callable[[kinds.Kind, Inching], bool]
+    give: Callable[["Context", dict[int, Inching | None]], set[int]]
+    given: Callable[[int], float]
+    to_set: Callable[[int, Inching], list[str]]
+    where: str
+    after_a_cut: str = ""
+
+
+# A relay is not to come on by itself where Sonoff's auto mode, which would
+# turn it off, was on.
+TASMOTA = Firmware(
+    "tasmota", lambda kind, inching: not inching.on or comes_on(kind) and not inching.auto, give_tasmota,
+    lambda width: seconds(pulse_time(width)) * 1000,
+    lambda relay, inching: ([f"{command} {value}" for command, value in commands(relay, inching).items()]
+                            if inching.width else [f"PulseTime{relay}"]),
+    "in Tasmota's console", ", and after a power cut")
+ESPHOME = Firmware(
+    "esphome", lambda kind, inching: not (inching.on and inching.auto), give_esphome, lambda width: width,
+    lambda relay, inching: ([*([f"{esphome_names(relay)[1]} to {ESPHOME_WAYS[True]}"] if inching.on else []),
+                             f"{esphome_names(relay)[0]} to {inching.width / 1000:g}"]
+                            if inching.width else [esphome_names(relay)[0]]),
+    "on the device's page")
+
+
+def said(relay: int, inching: Inching, to: Firmware) -> str:
+    """What a relay carried across does on firmware `to`."""
+    given = to.given(inching.width)
+    value = f"{given / 1000:g} s"
+    app = f" ({inching.width / 1000:g} s in the eWeLink app)" if given != inching.width else ""
+    return (f"relay {relay} comes on {value} after it goes off{app}{to.after_a_cut}" if inching.on else
+            f"relay {relay} goes off after {value}{app}")
+
+
+def set_up(ctx: Context, to: Firmware) -> dict[str, Any]:
+    """Each relay's inching from the device's Sonoff backup given to firmware
+    `to`, just arrived on from Sonoff's, and seen taken; none to a device whose
+    run does not know that it did; nothing for any other, nor for a device that
     drives a motor. What was carried, and what was not, is kept for the end of
     the run to say (left_to_say)."""
     before, kind = came_from(ctx), kinds.of_run(ctx.state)
@@ -258,32 +395,38 @@ def set_up_tasmota(ctx: Context) -> dict[str, Any]:
         return {}
     if found is None:
         return say_at_the_end(ctx, [NOT_READ], "not read")
-    possible = {relay: inching for relay, inching in found.items()
-                if inching.width and (not inching.on or comes_on(kind) and not inching.auto)}
-    carried = possible if before else {}
+    possible = {relay: inching for relay, inching in found.items() if inching.width and to.can(kind, inching)}
+    # Every relay's, none too: the firmware may still have what it had when the
+    # device was on it before, its settings kept.
+    has = to.give(ctx, {relay: possible.get(relay) for relay in sorted({*relays(kind), *found})}) if before \
+        else set(possible)
+    if not found:
+        return {}
+    carried = {relay: inching for relay, inching in possible.items() if before and relay in has}
     left = {relay: inching for relay, inching in found.items() if relay not in carried}
-    wanted = {command: value for relay, inching in carried.items() for command, value in commands(relay, inching).items()}
-    if wanted and not in_force(ctx.device, wanted):
-        ctx.device.command("Backlog " + "; ".join(f"{command} {value}" for command, value in wanted.items()),
-                           timeout=30.0)
-        started = time.monotonic()
-        while not in_force(ctx.device, wanted):
-            if time.monotonic() - started > TAKES:
-                raise Abort("Tasmota did not take the time after which a relay switches itself back (PulseTime); it "
-                            "is safe to do this step again")
-            time.sleep(LOOK)
     lines = []
     if carried:
-        lines.append(CARRIED.format(", ".join(said(relay, inching) for relay, inching in carried.items())))
+        lines.append(CARRIED.format(", ".join(said(relay, inching, to) for relay, inching in carried.items())))
     if left:
-        # What to set: the values where they are known, the command alone where
-        # the setting is not understood, nothing for one not to come on by itself.
-        to_set = [part for relay, inching in left.items() for part in
-                  ([f"{command} {value}" for command, value in commands(relay, inching).items()] if relay in possible
-                   else [f"PulseTime{relay}"] if inching.width is None else [])]
+        # What to set: the values where they are known, the setting alone where
+        # it is not understood, nothing for one not to come on by itself, or
+        # that this firmware has no setting for.
+        to_set = [part for relay, inching in left.items() if inching.width is None or relay in possible and relay in has
+                  for part in to.to_set(relay, inching)]
         lines.append(NOT_CARRIED.format(", ".join(said_left(relay, inching) for relay, inching in left.items()))
-                     + (SET_IT.format(" and ".join(to_set)) if to_set else ""))
-    return say_at_the_end(ctx, lines, "not all carried" if left else "carried") if found else {}
+                     + (SET_IT.format(" and ".join(to_set), to.where) if to_set else "")
+                     + (NO_SETTING if set(possible) - has else ""))
+    return say_at_the_end(ctx, lines, "not all carried" if left else "carried")
+
+
+def set_up_tasmota(ctx: Context) -> dict[str, Any]:
+    """set_up, as a device arrives on Tasmota (F4)."""
+    return set_up(ctx, TASMOTA)
+
+
+def set_up_esphome(ctx: Context) -> dict[str, Any]:
+    """set_up, as a device arrives on ESPHome (I2)."""
+    return set_up(ctx, ESPHOME)
 
 
 def say_at_the_end(ctx: Context, lines: list[str], outcome: str) -> dict[str, Any]:
@@ -296,6 +439,6 @@ def say_at_the_end(ctx: Context, lines: list[str], outcome: str) -> dict[str, An
 
 
 def left_to_say(ctx: Context) -> list[str]:
-    """What a run that ends on Tasmota says of the inching it carried across,
-    or could not; [] for any other."""
+    """What a run says of the inching it carried across, or could not; [] for
+    one that had none to carry."""
     return list(ctx.state.input("inching_said") or [])

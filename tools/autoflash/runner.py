@@ -763,8 +763,8 @@ def run_steps(ctx: Context) -> int:
         output.tell(f"The device is running {running}{':' if url else '.'}")
         if url:
             output.show_link(url, "Your device")
-        for line in motor.left_to_say(ctx) + (dry_contact.left_apart(ctx) + inching.left_to_say(ctx)
-                                              if firmware == "tasmota" else []):
+        for line in motor.left_to_say(ctx) + (dry_contact.left_apart(ctx) if firmware == "tasmota" else []) \
+                + inching.left_to_say(ctx):
             output.tell(line)
     report.invite_report(ctx, time.monotonic() - started - output.waited(), resumed)
     return 0

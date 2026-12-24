@@ -246,8 +246,8 @@ def steps_for(firmware: str, source: str = "sonoff") -> list[tuple[str, str, Cal
 # there already, or send it again to the firmware it was not taken by.
 # U1 sends ESPHome an update, which it writes to the slot it does not run from;
 # U5 switches Tasmota to its safeboot, which takes app0 again until it holds.
-# I2 only waits for ESPHome and gives it the calibration again, as R2 only
-# waits for Sonoff's firmware; T1 finds Tasmota back already, or uploads to
+# I2 only waits for ESPHome and gives it the calibration, and its motor's or
+# relays' settings, again, as R2 only waits for Sonoff's firmware; T1 finds Tasmota back already, or uploads to
 # Tasmota's safeboot only.
 RETRY_STEPS = {"A2", "F4", "H1", "I1", "I2", "S1", "X3", "L2", "D5", "R1", "R2", "T1", "U1", "U2", "U5", "U6"}
 # A step whose verifier doubts it, recorded done, is done again, unasked.
