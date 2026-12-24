@@ -404,9 +404,9 @@ class CutAtTests(unittest.TestCase):
                                               "stop": str(Path(tmp, "stop")), "action": "cut-at",
                                               "cut": "program:{at}:1",
                                               "choose": {"flash": str(flash), "flag": 0xFF000,
-                                                         "copies": [0xFD000, 0xFE000], "offset": 0x800}})
-            self.assertEqual((found["armed"], found["armed_cut"]), ("ok", "program:0x0fd800:1"))
-            self.assertEqual(heard, ["cut-at program:0x0fd800:1"])
+                                                         "copies": [0xFD000, 0xFE000]}})
+            self.assertEqual((found["armed"], found["armed_cut"]), ("ok", "program:0x0fd000:1"))
+            self.assertEqual(heard, ["cut-at program:0x0fd000:1"])
             flash.write_bytes(b"\xff" * 0xFF000 + b"\x00" + b"\xff" * 0xFFF)
             self.assertEqual(fault_points.chosen_cut({"cut": "erase:{at}:1", "choose": {
                 "flash": str(flash), "flag": 0xFF000, "copies": [0xFD000, 0xFE000]}}), "erase:0x0fe000:1")

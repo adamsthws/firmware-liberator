@@ -413,8 +413,8 @@ def chosen_cut(spec: dict) -> str:
     """`spec["cut"]`, its "{at}" the address `spec["choose"]` says where it
     has one: an ESP8266's SDK parameter copy that its flag sector's first
     byte does not name now (0 names the first copy, "copies"), read from the
-    device's flash file ("flash", "flag"), plus "offset" - the copy a
-    selecting write goes to, known only once every write before it is done.
+    device's flash file ("flash", "flag") - the copy a selecting write goes
+    to, known only once every write before it is done.
     OSError where the flash cannot be read."""
     choose = spec.get("choose")
     if not choose:
@@ -422,7 +422,7 @@ def chosen_cut(spec: dict) -> str:
     with open(choose["flash"], "rb") as flash:
         flash.seek(choose["flag"])
         first_named = flash.read(1) == b"\x00"
-    at = choose["copies"][1 if first_named else 0] + choose.get("offset", 0)
+    at = choose["copies"][1 if first_named else 0]
     return spec["cut"].replace("{at}", "0x%06x" % at)
 
 

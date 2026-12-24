@@ -3099,6 +3099,7 @@ class FaultAppliedTests(unittest.TestCase):
                 self.assertEqual(fault_suite.new_pool(address), pool)
                 if address:
                     self.assertFalse(first <= int(address.rsplit(".", 1)[1]) <= last)
+
     def test_what_never_happened_proves_nothing(self):
         self.assertFalse(never_happened("deviceoff", {}))
         self.assertTrue(never_happened("deviceoff", {"not_applied": ["x"]}))
