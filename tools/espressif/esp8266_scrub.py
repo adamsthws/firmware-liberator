@@ -34,6 +34,11 @@ for its last sectors, which are at the 4 MB's end. Kept are:
   as far as it reads (_salvaged), and searched for as any other's. Where what
   names its owner does not read (OWNERS), it is not known what to search for,
   and the copy is refused.
+- **The clear record it kept up to 3.0.1 instead** (esp8266_record.py), where no
+  store reads and the live copy is one: both copies, live or not, each written
+  again from its fields alone, so what follows them, not understood - from 2.9.0
+  on a second key is there - goes whatever its length. A sector of the stores
+  that is neither such a record nor empty is then refused.
 - **What it keeps as it runs** (STATE, FLAG): the relay's state and power-on
   choice, inching, a meter's calibration, in clear; and its copy of eWeLink's CA.
   Only where no text is in it that no app of its has, and no part of a MAC: some
@@ -82,8 +87,8 @@ from tools.autoflash.anonymise import MADE_UP_MAC, Missed, Taken, mac_bytes, mad
 from tools.autoflash.routes.esp8266 import images
 from tools.autoflash.routes.esp8266.identity import STOCK_SLOT
 from tools.beken import aes
-from tools.espressif import (esp8266_boot, esp8266_image, esp8266_sdk as sdk, esp8266_seal, esp8266_stores as stores,
-                             sonoff_identity)
+from tools.espressif import (esp8266_boot, esp8266_image, esp8266_record, esp8266_sdk as sdk, esp8266_seal,
+                             esp8266_stores as stores, sonoff_identity)
 from tools.espressif.esp8266_sdk import MADE_UP_ROUTER, setup_name
 
 SECTOR = stores.SECTOR
@@ -105,7 +110,7 @@ BLANK_MACS = (bytes(6).hex(":"), bytes([0xFF] * 6).hex(":"))
 # The byte that says which copy of the settings is live, 0 or 1, and the three
 # sectors in which its firmware keeps what it sets as it runs, two copies and a
 # byte that says which (docs/espressif-research.md, "Sonoff's earlier record").
-FLAG = 0x7A000
+FLAG = esp8266_record.FLAG
 STATE = (0x7C000, 0x7D000, 0x7E000)
 # Its copy of eWeLink's CA, as its app holds it.
 CA_AT = 0x7F000
@@ -137,8 +142,9 @@ DISPATCH_PORT = 443
 MODEL = re.compile(r"[A-Z0-9]{3}-[A-Z0-9]{3}-[A-Z]{2}|")
 KEPT_TEXT = re.compile(r"-?[0-9.]{0,15}")
 # What becomes of each field of the stores' records (3.8.2's settings and
-# factory record, as the emulator's donor holds them): "wifi", starred;
-# "identity", made up (made_up); "mac", the made-up MAC; "router", the made-up router MAC; "dispatch", kept where it is eWeLink's,
+# factory record, as the emulator's donor holds them), and of the earlier
+# record's: "wifi", starred; "identity", made up (made_up); "mac", the made-up
+# MAC; "router", the made-up router MAC; "dispatch", kept where it is eWeLink's,
 # else made up; "network", its setup network's name (setup_name); "setup", that
 # network's password, kept where it is the firmware's own, else starred;
 # "model", kept where it is one (MODEL); "kept", as it is where it is a number or
@@ -196,21 +202,27 @@ def _header(sector: bytes) -> tuple[bool, bytes] | None:
     return present == 1 and stores.crc16_kermit(body) == crc, body
 
 
-def key_of(flash: bytes) -> bytes:
+def key_of(flash: bytes) -> bytes | None:
     """The key the stores are kept under, found in an app on the flash
-    against a sound record (esp8266_stores.find_key). Missed if none is: the
-    stores could not be read, so not taken out."""
+    against a sound record (esp8266_stores.find_key), or None where the flash
+    keeps the earlier record instead (as esp8266_record.kept tells them
+    apart). Missed where it keeps neither: what it keeps could not be read, so
+    not taken out."""
     try:
         return stores.key_of(flash, (flash[app.start:app.stop] for app in apps(flash)))
     except ValueError:
+        if esp8266_record.holds(flash):
+            return None
         raise Missed("no app on the device holds the key its stores are kept under, so they could not be "
                      "anonymised") from None
 
 
-def records(flash: bytes, key: bytes, kept: list[range]) -> list[tuple[int, bool, bytes]]:
+def records(flash: bytes, key: bytes | None, kept: list[range]) -> list[tuple[int, bool, bytes]]:
     """Every sector holding a store's record, outside `kept`: (where, whether
     sound, its body), each found by its first block decrypting under `key`
-    to the start of a JSON object."""
+    to the start of a JSON object. None where there is no key (key_of)."""
+    if key is None:
+        return []
     round_keys = aes.expand_key(key)
     found = []
     for at in range(0, len(flash), SECTOR):
@@ -219,6 +231,19 @@ def records(flash: bytes, key: bytes, kept: list[range]) -> list[tuple[int, bool
         record = _header(flash[at:at + SECTOR])
         if record and aes.decrypt_block(round_keys, record[1][:aes.BLOCK]).startswith(b'{"'):
             found.append((at, *record))
+    return found
+
+
+def earlier(flash: bytes, kept: list[range]) -> list[int]:
+    """Every sector holding an earlier record by its word, outside `kept`."""
+    found = []
+    for at in range(0, len(flash), SECTOR):
+        try:
+            esp8266_record.read(flash[at:at + SECTOR])
+        except ValueError:
+            continue
+        if not any(at in area for area in kept):
+            found.append(at)
     return found
 
 
@@ -269,10 +294,10 @@ def _field(name: str, value: Any, taken: Taken) -> Any:
 
 
 def _fields_made(fields: dict[str, Any], taken: Taken) -> dict[str, Any]:
-    """A record's fields as the copy keeps them (_field), a store's or a kept
-    identity's; its server's port the usual one where the server is not
-    eWeLink's. One STORE_FIELDS does not name is left out, its name with it, what
-    it holds noted."""
+    """A record's fields as the copy keeps them (_field), a store's, an earlier
+    record's or a kept identity's; its server's port the usual one where the
+    server is not eWeLink's. One STORE_FIELDS does not name is left out, its name
+    with it, what it holds noted."""
     made = {name: _field(name, value, taken) for name, value in fields.items()}
     made = {name: value for name, value in made.items() if name in STORE_FIELDS}
     if made.get("distorHost") != fields.get("distorHost") and "distorPort" in made:
@@ -330,31 +355,38 @@ def _salvaged(sector: bytes, key: bytes) -> tuple[list[tuple[str, Any]], bool]:
     return fields, any(owner <= {name for name, _value in fields} for owner in OWNERS)
 
 
-def _stores(flash: bytes, key: bytes, kept: list[range], taken: Taken) -> dict[int, bytes]:
+def _stores(flash: bytes, key: bytes | None, kept: list[range], taken: Taken) -> dict[int, bytes]:
     """Each sector of the stores (STORE_SECTORS) as the copy has it: its record
     taken out (_fields_made) and written again, or erased. Every record's
     fields are read first, wherever it is, an erased one's too (_salvaged), so a
     value one names is taken out of all; Missed where an erased one's do not
-    read, but for a kept identity there, whose own do."""
+    read, but for a kept identity there, whose own do. An earlier record
+    is read alike, and written again only where the flash keeps its settings in
+    one, `key` None: any other store there is then Missed."""
     found = records(flash, key, kept)
     taken.whole.update({body: "a store's record as it was" for _at, _sound, body in found})
-    read = {at: (_read(body, key) if sound else None) for at, sound, body in found}
+    read = {at: (_read(body, key) if sound and key else None) for at, sound, body in found}
     made = {at: _fields_made(record, taken) for at, record in read.items() if isinstance(record, dict)}
+    older = {at: _fields_made(esp8266_record.read(flash[at:at + SECTOR]), taken) for at in earlier(flash, kept)}
     # Under a key not known, one is still told by its CRC, wherever it is.
     sound = {at for at in range(0, len(flash), SECTOR)
              if stores.sound(flash[at:at + SECTOR]) and not any(at in area for area in kept)}
-    for at in sorted({*read, *STORE_SECTORS, *sound} - made.keys()):
+    for at in sorted({*read, *STORE_SECTORS, *sound} - made.keys() - older.keys()):
         sector = flash[at:at + SECTOR]
         if len(set(sector)) == 1 or sonoff_identity.whole_records(sector):
             continue
-        fields, enough = _salvaged(sector, key)
+        fields, enough = _salvaged(sector, key) if key else ([], False)
         if not enough:
             raise Missed(f"what its Sonoff firmware's settings hold at 0x{at:x} does not read, so what to take out of "
                          "the rest of the copy is not known")
         for name, value in fields:
             _field(name, value, taken)
     out = dict.fromkeys(STORE_SECTORS, b"\xff" * SECTOR)
-    return {**out, **{at: stores.written(fields, key) for at, fields in made.items() if at in out}}
+    if key:
+        out.update({at: stores.written(fields, key) for at, fields in made.items() if at in out})
+    else:
+        out.update({at: esp8266_record.written(fields) for at, fields in older.items() if at in esp8266_record.COPIES})
+    return out
 
 
 # What says an identity record a conversion kept is there, whole or not: its
@@ -386,13 +418,13 @@ def _fields_of(identity: sonoff_identity.Identity) -> list[tuple[str, Any]]:
     return fields
 
 
-def keeps_in_clear(flash: bytes, key: bytes, code: list[range], model: str = "") -> bool:
+def keeps_in_clear(flash: bytes, key: bytes | None, code: list[range], model: str = "") -> bool:
     """Whether anything says `flash` is of a model in IN_CLEAR: `model`, the
     firmware model of the kind it was read out as; its name anywhere in the
-    flash, as an app holds it, whole or not; or the
+    flash, as an app holds it, whole or not, or the earlier record; or the
     device_model of a store's record, sound or not, or of an identity a
     conversion kept."""
-    named = [_read(body, key) for _at, _sound, body in records(flash, key, code)]
+    named = [_read(body, key) for _at, _sound, body in records(flash, key, code) if key]
     named += [dict(_fields_of(kept.identity)) for kept in whole_identities(flash, code)]
     return (model in IN_CLEAR or any(name.encode() in flash for name in IN_CLEAR)
             or any(isinstance(record, dict) and record.get("device_model") in IN_CLEAR for record in named))
@@ -551,12 +583,18 @@ def scrub(flash: bytes, macs: Iterable[str] = (), values: Iterable[str] = (),
     return bytes(out), changed
 
 
-def _store_left(sector: bytes, key: bytes) -> bool:
+def _store_left(sector: bytes, at: int, key: bytes | None) -> bool:
     """Whether a copy's sector of the stores holds anything but a record that
-    names no one: neither erased nor a sound store under `key`, a field not made up
-    or not known, or something after it."""
+    names no one: neither erased nor the form the flash keeps (`key`), a field
+    not made up or not known, or something after it."""
     if sector == b"\xff" * SECTOR:
         return False
+    if key is None:
+        try:
+            return at not in esp8266_record.COPIES or bool(
+                esp8266_record.rest(sector).strip(b"\0\xff")) or _left_in(esp8266_record.read(sector))
+        except ValueError:
+            return True
     record = _header(sector)
     fields = _read(record[1], key) if record and record[0] else None
     if record is None or not isinstance(fields, dict) or sector[stores.HEADER.size + len(record[1]):].strip(b"\0\xff"):
@@ -564,7 +602,7 @@ def _store_left(sector: bytes, key: bytes) -> bool:
     return _left_in(fields)
 
 
-def family_leftovers(out: bytes, flash: bytes, taken: Taken, key: bytes, code: list[range],
+def family_leftovers(out: bytes, flash: bytes, taken: Taken, key: bytes | None, code: list[range],
                      in_clear: bool = False) -> list[str]:
     """What an ESP8266 copy alone may still hold, looked at place by place and
     named by what it is: each sector outside the apps (`code`) must be erased or
@@ -580,7 +618,7 @@ def family_leftovers(out: bytes, flash: bytes, taken: Taken, key: bytes, code: l
         if sector == erased:
             continue
         if at in STORE_SECTORS:
-            if _store_left(sector, key):
+            if _store_left(sector, at, key):
                 left.add(f"a store at 0x{at:x}")
         elif at == esp8266_seal.AT:
             word = esp8266_seal.word(sector)

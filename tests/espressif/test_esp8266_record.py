@@ -52,6 +52,13 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(record.read(bytes(sector)), FIELDS)
         self.assertEqual(record.written(record.read(bytes(sector))), record.written(FIELDS))
 
+    def test_what_it_holds_beside_its_fields_is_told_wherever_it_is(self):
+        self.assertEqual(record.rest(record.written(FIELDS)).strip(b"\0\xff"), b"")
+        sector = bytearray(record.written(FIELDS))
+        for at, left in ((20, b"older"), (123, b"!"), (0x170, b"what"), (0x1E2, b"more"), (record.SECTOR - 4, b"last")):
+            sector[at:at + len(left)] = left
+            self.assertEqual(record.rest(bytes(sector))[at:at + len(left)], left)
+
     def test_a_sector_without_the_word_is_refused(self):
         sector = bytearray(record.written(FIELDS))
         sector[record.WORD_AT] ^= 1

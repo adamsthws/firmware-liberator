@@ -7,8 +7,9 @@ the server it asks (docs/espressif-research.md, "Sonoff's earlier record"). It
 is kept twice, one sector apart, the first byte of the sector after them
 saying which copy is live (`live`). Its fields are read under the names the
 stores give the same ones, so what takes a store's fields takes the record's.
-What follows them in its sector is not understood: it is not read, and written
-0 to the record's end and erased from there on.
+What follows them in its sector is not understood: it is not read (`rest`
+gives it, for what must know it is there), and written 0 to the record's end and
+erased from there on.
 """
 
 from __future__ import annotations
@@ -79,6 +80,20 @@ def read(sector: bytes) -> dict:
     fields.update({name: sector[at:at + 6].hex(":") for name, at in MACS.items()})
     fields.update({name: struct.unpack_from(form, sector, at)[0] for name, (at, form) in NUMBERS.items()})
     return fields
+
+
+def rest(sector: bytes) -> bytes:
+    """What the record in `sector` holds beside its fields and its word, those
+    made 0: what follows them, whatever its length, and what an earlier, longer
+    text left after a shorter one."""
+    fields, out = read(sector), bytearray(sector)
+    for name, (at, _most) in TEXTS.items():
+        length = len(fields[name].encode("utf-8", "surrogateescape"))
+        out[at:at + length] = bytes(length)
+    for at, size in ((WORD_AT, 4), *((at, 6) for at in MACS.values()),
+                     *((at, struct.calcsize(form)) for at, form in NUMBERS.values())):
+        out[at:at + size] = bytes(size)
+    return bytes(out)
 
 
 def written(fields: dict) -> bytes:

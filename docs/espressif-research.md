@@ -2178,8 +2178,24 @@ Read from the POW's 2.6.1 (its loader at `0x40230710`, its saver at
 | 0x134, 0x168 | the dispatch server's name, and its port |
 | 0x16C | its address once resolved, then bytes not understood |
 
-It is 0x1C0 bytes on 2.6.1; 2.9.0 and 3.0.1 write more after it, not looked
-into. On 1.6.0's flash it ends at 0x174, the rest of its sector erased.
+It is 0x1C0 bytes on 2.6.1. On 1.6.0's flash it ends at 0x174, the rest of its
+sector erased. 2.9.0's and 3.0.1's run to 0x21C: at 0x1E2 is a text of 36
+characters, on these flashes the device's key once more (in five of the six
+copies; the sixth, not the live one, has none), and at 0x215 a 1. What it is on
+a paired device is not known: it may be the account's key.
+In a readout's copy `esp8266_scrub.py` writes both copies again from their
+fields, made up, and leaves nothing of what follows them. Tried by hand (24 December 2026) on
+the four public flashes, and on each made 4 MB: none of what they had held was
+found again by a search of its own. Scrubbed, the two from one network differ in
+the first character of the key, which a made-up value keeps, the last state of
+the relay, the radio's calibration and one byte in the sector that says which
+parameters are live, and in nothing else. The copies on 2.9.0
+and 3.0.1, started as they are in the emulator on the chip they name, put up
+their own network once, then looked for the made-up one. 1.6.0's was not shown, as the
+emulator's ROM lacks a function it calls (below). Test copies on the B1's 2.6.0
+and the POW's 2.6.1, scrubbed, then made another emulated device (`flash.py
+--readout`), came online at the stub on their own firmware. No copy reaches it
+yet: a readout still turns down a version before 3.4.0.
 [`esp8266_record.py`](../tools/espressif/esp8266_record.py) reads and writes it,
 and says which of the two a flash keeps. The records of the
 public flashes on 1.6.0, 2.9.0 and 3.0.1, read and written again by it, came out
@@ -2240,8 +2256,8 @@ them, writes them properly.
   device holds the key its stores are kept under"), so **nothing of it was
   sent**: the API beside the emulator was asked only whether a readout was
   wanted, by model and version. The device came back paired once
-  switched off and on. The scrub refuses each of the seven public flashes
-  read here that hold the record, for the same reason.
+  switched off and on. The scrub then refused each of the seven public
+  flashes read here that hold the record, for the same reason.
 - Once updated to 3.8.2, the one on 2.6.0 was read out whole, the copy
   holding none of its Wi-Fi, id, keys or MAC.
 

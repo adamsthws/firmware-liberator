@@ -9,14 +9,15 @@ import json
 import unittest
 from unittest import mock
 
-from tests.espressif.emulator.esp8266.test_flash import APP, donor
+from tests.espressif.emulator.esp8266.test_flash import APP, RECORD_APP, donor, readable_donor
 from tests.espressif.test_esp8266_identity import S20_SAVED_WORDS
 from tests.espressif.test_esp8266_image import ea_image
+from tests.espressif.test_esp8266_record import FIELDS
 from tests.espressif.test_esp8266_stores import FALSE_KEY, KEY, app
 from tools.autoflash import anonymise, helper_protocol, kinds, names, run_record
 from tools.beken import aes
 from tools.autoflash.routes.esp8266 import images, sonoff
-from tools.espressif import (esp8266_boot, esp8266_identity, esp8266_image, esp8266_scrub as scrub,
+from tools.espressif import (esp8266_boot, esp8266_identity, esp8266_image, esp8266_record, esp8266_scrub as scrub,
                              esp8266_sdk as sdk, esp8266_seal, esp8266_stores as stores, sonoff_identity)
 from tools.espressif.emulator.esp8266 import flash as emulator_flash
 
@@ -721,6 +722,146 @@ class StoreAreaTests(unittest.TestCase):
                          ["a store at 0xfa000"])
 
 
+# What an earlier record names of its owner, the live copy's, then an older
+# network in the other alone; and what it holds past its fields: a second key.
+RECORD = {**FIELDS, "sta_mac": "12:34:56:0c:0d:0e", "sap_mac": "16:34:56:0c:0d:0e", "staBssidSet": 1, "distorHost": "eu-disp.coolkit.cc",
+          "distorLastIp": int.from_bytes(bytes([192, 0, 2, 77]), "little")}
+OLDER = {**RECORD, "staSsid": OLD_SSID, "staPwd": OLD_PASSWORD, "staBssid": "12:34:56:0a:0a:0b"}
+USER_KEY = "12345678-1234-4abc-8def-123456789abc"
+RECORD_TEXTS = (*(RECORD[name] for name in ("staSsid", "staPwd", "deviceid", "factory_apikey", "staBssid", "sta_mac",
+                                            "sap_mac")),
+                *(OLDER[name] for name in ("staSsid", "staPwd", "staBssid")), "192.0.2.77", USER_KEY)
+
+
+def with_record(live: bytes, other: bytes, extra: bytes = b"") -> bytes:
+    """device(), keeping the earlier record in place of the stores: an app
+    with no key, `live` first and `other` second, and `extra` where nothing
+    names it."""
+    image = app(bytes(32)) + b"new app " * 100
+    flash = bytearray(device())
+    for at in (*stores.SECTORS, 0x7A000, 0x7B000):
+        flash[at:at + stores.SECTOR] = b"\xff" * stores.SECTOR
+    flash[esp8266_boot.USER1:esp8266_boot.USER1 + len(image)] = image
+    for at, sector in zip(esp8266_record.COPIES, (live, other)):
+        flash[at:at + len(sector)] = sector
+    flash[esp8266_record.FLAG] = 0
+    flash[0x7A100:0x7A100 + len(extra)] = extra
+    return with_app(bytes(flash), esp8266_boot.USER1)
+
+
+def on_2_9(fields: dict) -> bytes:
+    """A record as Sonoff's 2.9.0 writes it: more after its fields, past 2.6.1's length."""
+    sector = bytearray(esp8266_record.written(fields))
+    sector[0x174:0x21C] = bytes(0x21C - 0x174)
+    sector[0x1E2:0x1E2 + len(USER_KEY)] = USER_KEY.encode()
+    sector[0x215] = 1
+    return bytes(sector)
+
+
+class RecordTests(unittest.TestCase):
+    """A flash keeping its settings in Sonoff's earlier clear record."""
+
+    @classmethod
+    def setUpClass(cls):
+        macs = [bytes.fromhex(RECORD[name].replace(":", "")) for name in ("sta_mac", "staBssid")]
+        forms = [form for text in RECORD_TEXTS for form in forms_of(text)] + [
+            form for mac in macs for form in (mac, mac[::-1], mac.hex().encode(), mac.hex().upper().encode())]
+        cls.forms = forms + [bytes([192, 0, 2, 77])]
+        cls.before = with_record(on_2_9(RECORD), on_2_9(OLDER), b"|".join(cls.forms))
+        cls.after, _ = scrub.scrub(cls.before)
+
+    def copies(self, flash: bytes) -> list[dict]:
+        return [esp8266_record.read(flash[at:at + stores.SECTOR]) for at in esp8266_record.COPIES]
+
+    def test_nothing_either_copy_names_is_left_in_any_form(self):
+        self.assertEqual([form in self.before for form in self.forms], [True] * len(self.forms))
+        self.assertEqual([form for form in self.forms if form in self.after], [])
+
+    def test_both_copies_are_written_again_field_by_field(self):
+        for fields, was in zip(self.copies(self.after), (RECORD, OLDER)):
+            self.assertEqual(fields, {
+                **was, "staSsid": "*" * len(was["staSsid"]), "staPwd": "*" * len(was["staPwd"]),
+                "deviceid": "1000000000", "factory_apikey": "00000000-0000-0000-0000-000000000000",
+                "sapSsid": "ITEAD-1000000000", "staBssid": scrub.MADE_UP_ROUTER, "sta_mac": scrub.MADE_UP_MAC,
+                "sap_mac": scrub.MADE_UP_MAC, "distorLastIp": 0})
+        self.assertEqual(self.after[esp8266_record.FLAG], 0)
+        for at in esp8266_record.COPIES:   # nothing past what is known, whatever its length
+            self.assertEqual(self.after[at + 0x170:at + stores.SECTOR].strip(b"\0\xff"), b"")
+
+    def test_a_server_not_eweLinks_and_a_name_or_model_not_known_are_made_up(self):
+        odd = {**RECORD, "distorHost": "home.example.test", "distorPort": 8443, "sapSsid": "a name", "sapPwd": "a-password",
+               "device_model": "Anna's lamp", "staBssid": scrub.BLANK_MACS[0], "staSsid": "caf\udce9 5"}
+        made = {**odd, "distorHost": "h000.0000000.0000", "distorPort": 443, "sapSsid": "a 0000", "sapPwd": "*" * 10,
+                "device_model": "A000'0 0000", "staSsid": "*" * 6, "staPwd": "*" * len(RECORD["staPwd"]),
+                "deviceid": "1000000000", "factory_apikey": "00000000-0000-0000-0000-000000000000", "distorLastIp": 0,
+                "sta_mac": scrub.MADE_UP_MAC, "sap_mac": scrub.MADE_UP_MAC}
+        for fields in self.copies(scrub.scrub(with_record(*[esp8266_record.written(odd)] * 2))[0]):
+            self.assertEqual(fields, made)
+
+    def test_a_copy_with_one_record_stays_so(self):
+        out, _ = scrub.scrub(with_record(on_2_9(RECORD), b""))
+        self.assertTrue(esp8266_record.holds(out))
+        self.assertEqual(out[0x79000:0x7A000], b"\xff" * stores.SECTOR)
+
+    def test_a_sector_not_known_or_no_live_record_is_refused(self):
+        live = on_2_9(RECORD)
+        wordless = bytearray(live)
+        wordless[esp8266_record.WORD_AT] ^= 1
+        store = stores.written({"deviceid": IDENTITY.deviceid}, KEY)
+        for what, flash in (("the other copy without its word", with_record(live, bytes(wordless))),
+                            ("a store beside it", with_record(live, store)),
+                            ("a factory record", with_codes(with_record(live, b""), 0xF9000, store)),
+                            ("a store elsewhere", with_codes(with_record(live, b""), 0x7B000, store))):
+            with self.subTest(what), self.assertRaisesRegex(scrub.Missed, "does not read"):
+                scrub.scrub(flash)
+        with self.assertRaisesRegex(scrub.Missed, "key"):
+            scrub.scrub(with_record(bytes(wordless), live))   # the flag names the first
+
+    def test_a_record_left_as_it_was_stops_it_whatever_was_noted(self):
+        flash, code = self.before, scrub.apps(self.before)
+
+        def left(at: int, sector: bytes) -> list[str]:
+            return scrub.family_leftovers(with_codes(self.after, at, sector), flash, scrub.Taken(), None, code)
+
+        made = esp8266_record.read(self.after[0x78000:0x79000])
+        for at in esp8266_record.COPIES:
+            self.assertEqual(left(at, esp8266_record.written(made)), [])
+            for what, sector in (("whole", flash[at:at + stores.SECTOR]),
+                                 ("what follows it", self.after[at:at + 0x215] + b"\1"),
+                                 *((name, esp8266_record.written({**made, name: OLDER[name]})) for name in (
+                                     "staSsid", "staPwd", "deviceid", "factory_apikey", "staBssid", "distorLastIp"))):
+                with self.subTest(what, at=hex(at)):
+                    self.assertEqual(left(at, sector), [f"a store at 0x{at:x}"])
+        self.assertEqual(left(0xF9000, self.after[0x78000:0x79000]), ["a store at 0xf9000"])
+        self.assertEqual(left(0x7B000, self.after[0x78000:0x79000]), ["what is not known at 0x7b000"])
+
+    def test_a_record_left_on_a_flash_that_keeps_the_stores_is_erased_and_searched_for(self):
+        for at in (0x78000, 0x7B000):
+            with self.subTest(at=hex(at)):
+                taken = scrub.Taken()
+                out, _ = scrub.scrub(with_codes(device(), at, on_2_9(OLDER)), taken=taken)
+                self.assertEqual(out[at:at + stores.SECTOR], b"\xff" * stores.SECTOR)
+                self.assertLessEqual({OLD_SSID.encode(), OLD_PASSWORD.encode()}, set(taken.values))
+
+    def test_a_model_that_keeps_more_in_clear_keeps_the_byte_that_says_which_is_live(self):
+        fields = {**RECORD, "device_model": "PSF-BRA-GL"}
+        out, _ = scrub.scrub(with_codes(with_record(*[esp8266_record.written(fields)] * 2), 0x7C000, SEEN))
+        self.assertEqual(out[0x7A000:0x80000], b"\0".ljust(0x6000, b"\xff"))
+        self.assertTrue(esp8266_record.holds(out))
+
+    def test_the_copy_is_made_an_emulated_device(self):
+        flash = starting(with_app(emulator_flash.built(readable_donor(), RECORD_APP, IDENTITY), esp8266_boot.USER1), False)
+        copy, _ = scrub.scrub(flash, macs=[IDENTITY.mac])
+        self.assertEqual(identity_left(copy), [])
+        self.assertTrue(esp8266_record.holds(copy))
+        other = emulator_flash.made_up(8)
+        made = emulator_flash.from_readout(copy, other)
+        self.assertEqual(emulator_flash.stub_device(made)["deviceid"], other.deviceid)
+
+    def test_on_4_mb_too(self):
+        self.assertEqual(scrub.scrub(on_map(self.before, 4))[0], on_map(self.after, 4))
+
+
 # An owner's name for a device or a network, in several scripts.
 NAMES = ("客厅的灯", "Кухня", "Σαλόνι", "éàüß", "غرفة")
 
@@ -950,6 +1091,8 @@ class PlacesTests(unittest.TestCase):
         torn[10] ^= 1
         gone = bytearray(stores.written({"staSsid": "old-home-wifi"}, bytes(range(100, 132))))
         gone[0] = 0
+        clear = bytearray(esp8266_record.written(OLDER))
+        clear[esp8266_record.WORD_AT] ^= 1
         remnant = b"old-home-wifi\0old-home-password\0api-key"
         spoilt = ea_image(irom=remnant.ljust(0x100, b"\x11"))[:-1] + b"!"
         without_user2 = with_codes(self.flash, 0x81000, b"\xff" * 0x1000)
@@ -958,7 +1101,7 @@ class PlacesTests(unittest.TestCase):
                 (2, self.flash, {0xF4000: self.TASMOTA, 0xF5000: self.TASMOTA, 0xF7000: self.TASMOTA, 0xFB000: self.TASMOTA,
                                  0x72000: remnant, 0xE0000: remnant, 0x7A100: remnant, 0x7B000: bytes(torn)}),
                 (2, without_user2, {0x81000: spoilt, 0xFB000: self.ESPHOME, 0x7B000: bytes(gone)}),
-                (4, without_user2, {0x81000: spoilt, 0xF4000: self.TASMOTA, 0xFB000: self.ESPHOME})):
+                (4, without_user2, {0x81000: spoilt, 0xF4000: self.TASMOTA, 0xFB000: self.ESPHOME, 0x7B000: bytes(clear)})):
             with self.subTest(size_map=size_map, at=[hex(at) for at in left]):
                 flash = clean
                 for at, data in left.items():
