@@ -90,6 +90,9 @@ What was found out about one device is kept with its files, in its
   Sonoff firmware, a build of its own, where it keeps the remotes it learnt,
   its radio chip and what the ESP says to it, its revisions, and its check in
   the ESP8266 emulator.
+- [Sonoff TH10 R2](../devices/sonoff-th10r2/research.md): what sources say of
+  it, its relay's rating, what it shares with the TH16 R2, and its check in
+  the ESP8266 emulator, on 3.6.3 and on 3.5.0.
 
 The emulators most of it was found with are described in
 [emulator.md](emulator.md) and

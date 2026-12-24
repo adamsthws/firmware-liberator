@@ -316,8 +316,9 @@ to follow: the latest commit adding one shows every file it touches.
    [`remote_tree.py`](testing.md#running-it-espressif): `send` a tree,
    `run` `emulator_check.py KEY` in it with no `--instances` (it takes free
    ones), `fetch` the results, and only then `remove` it. Run it on the
-   published release and on any earlier app worth trying; say in its
-   research what each run showed and did not.
+   published release and on any earlier app worth trying, each in a tree of its
+   own where they run at once, as a check's logs are kept under the device's
+   name alone; say in its research what each run showed and did not.
 5. **Show each new check fails** when what it checks is broken, once, in a
    copy with one change (the iFan02's fan step, with its template on the
    Sonoff Basic module and with two speeds swapped), and record that too.

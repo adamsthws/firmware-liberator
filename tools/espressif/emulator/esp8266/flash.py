@@ -194,7 +194,7 @@ BD1_USER2 = Published(BD1_FILE.format(2), "d92d72dc62f9155ca9bbec31b0ec99d6ca8b2
                       f"{public_dump.OTA_FIRMWARE}/{BD1_FILE.format(2)}")
 # Sonoff's 3.6.3 for the TH10 and TH16 (FWSW-01TH), whose firmware calls itself
 # PSA-BHA-GL, as FlashDumps publishes it: byte for byte the two files eWeLink
-# offers a TH16R2 (docs/espressif-research.md, "The TH16's build").
+# offers a TH16R2 and a TH10R2 (docs/espressif-research.md, "The TH16's build").
 BHA_FILE = "SONOFF_TH10-TH16_(FWSW-01TH)_ESP8266_v3.6.3_user{}.bin"
 BHA_USER1 = Published(BHA_FILE.format(1), "30215b247d5497195dea984d28a892b85d1640443aaa164db8d9c191e38141af",
                       f"{public_dump.OTA_FIRMWARE}/{BHA_FILE.format(1)}")
@@ -230,7 +230,8 @@ MINIR2_DONOR = Published("Sonoff-Mini-R2.bin", "1fb083f65d49965e9f91073f75fe9a00
 # build (FWSW-01TH), its factory record naming PSA-BHA-GL: its own stores and
 # radio calibration, its boot.bin the S26R2's but for the flash mode in its
 # header. It is a 1 MB flash read as 2 MB, so it holds the same twice
-# (one_flash). Its file does not say which of the two it is, nor a revision.
+# (one_flash). Its file does not say which of the two it is, nor a revision,
+# and names it a WS 03H1 first.
 TH_DONOR = Published("ESP8266_WS_03H1-aka-_Sonoff_TH10slash16.bin",
                      "4210752678d1d1cdc246b9911c60bee2e6fcefad1a75b29a76f26570fd091df4",
                      f"{FLASH_DUMPS}/ESP8266_WS_03H1-aka-_Sonoff_TH10slash16.bin")
@@ -240,7 +241,7 @@ TH_DONOR = Published("ESP8266_WS_03H1-aka-_Sonoff_TH10slash16.bin",
 # and the Mini R2's, has the stub's account give -1 for it (stub_device),
 # where a real account gives eWeLink's number for the kind.
 DONORS = {"sonoff-dualr2": DUALR2_DONOR, "sonoff-basicr2": BASICR2_DONOR, "sonoff-mini": MINIR2_DONOR,
-          "sonoff-th16r2": TH_DONOR}
+          "sonoff-th16r2": TH_DONOR, "sonoff-th10r2": TH_DONOR}
 
 
 @dataclass(frozen=True)

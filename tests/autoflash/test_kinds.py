@@ -212,18 +212,19 @@ class KnownByTests(unittest.TestCase):
         self.assertTrue(kind.product_model_decides)
         self.assertNotIn(kind, kinds.READY)
         self.assertIsNone(kinds.for_account("TH16R2", "PSA-BHA-GL"))
-        # The first TH16 and the TH10 R2, as SonoffLAN's tests and list name
-        # them, the TH10, the TH Origins, as Blakadder's templates name them,
-        # and the TH16 R2's name written otherwise, cut short or run on.
-        for other in ("TH16", "TH10R2", "TH10", "THR316", "THR320", "TH16-R2", "TH16R", "TH16R2X", "TH16R3", ""):
+        # The first TH16, as SonoffLAN's tests name it, the TH10, the TH
+        # Origins, as Blakadder's templates name them, and the TH16 R2's name
+        # written otherwise, cut short or run on.
+        for other in ("TH16", "TH10", "THR316", "THR320", "TH16-R2", "TH16R", "TH16R2X", "TH16R3", ""):
             with self.subTest(other):
                 self.assertIsNone(kinds.for_account(other, "PSA-BHA-GL", among=kinds.EVERY))
                 self.assertIsNone(kinds.for_account(other, "", among=kinds.EVERY))
-        # The TH Elites are kinds of their own, whatever model is given with them.
-        for product, elite in (("THR320D", kinds.SONOFF_TH_ELITE), ("THR316D", kinds.SONOFF_TH_ELITE_16A)):
+        # The other THs that are kinds stay their own, whatever model is given with them.
+        for product, own in (("TH10R2", kinds.SONOFF_TH10R2), ("THR320D", kinds.SONOFF_TH_ELITE),
+                             ("THR316D", kinds.SONOFF_TH_ELITE_16A)):
             with self.subTest(product):
-                self.assertIs(kinds.for_account(product, "PSA-BHA-GL", among=kinds.EVERY), elite)
-                self.assertIs(kinds.for_account("TH16R2", elite.stock_model, among=kinds.EVERY), kind)
+                self.assertIs(kinds.for_account(product, "PSA-BHA-GL", among=kinds.EVERY), own)
+                self.assertIs(kinds.for_account("TH16R2", own.stock_model, among=kinds.EVERY), kind)
 
     def test_the_rf_bridge_is_its_kind_by_its_product_model_alone(self):
         kind = kinds.SONOFF_RFBRIDGE433
@@ -267,6 +268,29 @@ class KnownByTests(unittest.TestCase):
                       "S55", "S55R1X", "S55TPB", "S55TPD", "S55TPE", "S55TPF", "S55TPG", "S55TPI", "", "OTHER"):
             with self.subTest(other):
                 self.assertIsNone(kinds.for_account(other, "PSF-B01-GL", among=kinds.EVERY))
+
+    def test_the_th10r2_is_its_kind_by_its_product_model_alone(self):
+        # On the TH16 R2's firmware: only its product model says it is a TH10 R2.
+        kind = kinds.SONOFF_TH10R2
+        for product in ("TH10R2", "th10r2"):
+            for stock in ("PSA-BHA-GL", ""):
+                with self.subTest(product=product, stock=stock):
+                    self.assertIs(kinds.for_account(product, stock, among=kinds.EVERY), kind)
+        self.assertTrue(kind.product_model_decides)
+        self.assertNotIn(kind, kinds.READY)
+        self.assertIsNone(kinds.for_account("TH10R2", "PSA-BHA-GL"))
+        # The first TH10 and TH16, the TH Origins, and the TH10 R2's name
+        # written otherwise, cut short or run on.
+        for other in ("TH10", "TH16", "THR316", "THR320", "TH10-R2", "TH10R", "TH10R2X", "TH10R3", "XTH10R2", ""):
+            with self.subTest(other):
+                self.assertIsNone(kinds.for_account(other, "PSA-BHA-GL", among=kinds.EVERY))
+                self.assertIsNone(kinds.for_account(other, "", among=kinds.EVERY))
+        # The other THs that are kinds stay their own.
+        for product, own in (("TH16R2", kinds.SONOFF_TH16R2), ("THR320D", kinds.SONOFF_TH_ELITE),
+                             ("THR316D", kinds.SONOFF_TH_ELITE_16A)):
+            with self.subTest(product):
+                self.assertIs(kinds.for_account(product, "PSA-BHA-GL", among=kinds.EVERY), own)
+                self.assertIs(kinds.for_account("TH10R2", own.stock_model, among=kinds.EVERY), kind)
 
     def test_the_devices_made_from_another_kind_share_all_but_their_names_with_it(self):
         # Made from another kind (dataclasses.replace): its firmware, layout and
@@ -324,6 +348,8 @@ class KnownByTests(unittest.TestCase):
             # Bridge module; its ESPHome saving no entity.
             (kinds.SONOFF_RFBRIDGE433, kinds.SONOFF_S20,
              {"tasmota_gpio", "stock_model", "tasmota_base", "has_relay", "esphome_saved_entities", "serial_radio"}),
+            # The TH10 R2, the TH16 R2's in all but its name.
+            (kinds.SONOFF_TH10R2, kinds.SONOFF_TH16R2, set()),
         )
         for kind, base, own in made_from:
             with self.subTest(kind.key):
@@ -419,14 +445,16 @@ class KnownByTests(unittest.TestCase):
             switches.append(switch[0].replace(pin, "PIN"))
         self.assertEqual(*switches)
 
-    def test_the_th16r2s_template_is_the_one_tasmota_publishes_for_the_th(self):
+    def test_the_th_r2s_templates_are_the_one_tasmota_publishes_for_the_th(self):
         # Blakadder's Sonoff TH10/TH16 template, as Tasmota 16.0.0's
         # TEMPLATES.md carries it, but for its name and its module: Sonoff TH
         # (4) there, Sonoff Basic's own template under another name.
-        template = json.loads(kinds.SONOFF_TH16R2.tasmota_template())
-        self.assertEqual({key: value for key, value in template.items() if key != "NAME"},
-                         {"GPIO": [32, 1, 0, 1, 1, 0, 0, 0, 224, 320, 1, 0, 0, 0], "FLAG": 0,
-                          "BASE": kinds.TASMOTA_BASIC})
+        for kind in (kinds.SONOFF_TH16R2, kinds.SONOFF_TH10R2):
+            with self.subTest(kind.key):
+                template = json.loads(kind.tasmota_template())
+                self.assertEqual({key: value for key, value in template.items() if key != "NAME"},
+                                 {"GPIO": [32, 1, 0, 1, 1, 0, 0, 0, 224, 320, 1, 0, 0, 0], "FLAG": 0,
+                                  "BASE": kinds.TASMOTA_BASIC})
 
     def test_the_th16r2s_esphome_switches_the_relay_its_template_has(self):
         from tools.espressif.emulator.board import RELAY1, TEMPLATE_GPIOS
@@ -435,12 +463,26 @@ class KnownByTests(unittest.TestCase):
         config = (ROOT / kind.folder / "esphome.yaml").read_text(encoding="utf-8")
         self.assertRegex(config, rf'(?m)^  - id: relay\n    platform: gpio\n    name: "Relay"\n    pin: GPIO{relay}$')
 
+    def test_the_th_r2s_esphomes_differ_in_their_names_alone(self):
+        # One board but for its relay's rating, so the TH10 R2's page sends its
+        # reader to the TH16 R2's for a change to the config.
+        def unnamed(kind):
+            config = (ROOT / kind.folder / "esphome.yaml").read_text(encoding="utf-8")
+            for name in (kind.name, kind.key, kind.short):
+                self.assertIn(name, config)
+                config = config.replace(name, "NAME")
+            # Each is built when it changes, so its build's number and release are its own.
+            return re.sub(r'(?m)^    version: ".*"$|(?<=esphome\.yaml)@.*$', "", config)
+
+        self.assertEqual(unnamed(kinds.SONOFF_TH10R2), unnamed(kinds.SONOFF_TH16R2))
+
     def test_the_th16r2_reads_the_th_elites_sensor_and_leaves_tasmotas_to_its_owner(self):
         # Every TH reads one kind of sensor in ESPHome, and its Tasmota
         # template leaves the sensor's pin free (1), for the owner to say
         # which is plugged in.
         from tools.espressif.emulator.board import TEMPLATE_GPIOS
-        for kind, pin in ((kinds.SONOFF_TH16R2, 14), (kinds.SONOFF_TH_ELITE, 25), (kinds.SONOFF_TH_ELITE_16A, 25)):
+        for kind, pin in ((kinds.SONOFF_TH16R2, 14), (kinds.SONOFF_TH10R2, 14), (kinds.SONOFF_TH_ELITE, 25),
+                          (kinds.SONOFF_TH_ELITE_16A, 25)):
             with self.subTest(kind.key):
                 config = (ROOT / kind.folder / "esphome.yaml").read_text(encoding="utf-8")
                 self.assertRegex(config, rf"  - platform: dht\n(?:    id: \w+\n)?    pin: GPIO{pin}\n    model: SI7021\n")

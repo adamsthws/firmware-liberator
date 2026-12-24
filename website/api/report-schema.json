@@ -190,7 +190,8 @@
     "sonoff-4chpror2": "Sonoff 4CH Pro R2",
     "sonoff-mini": "Sonoff MINI",
     "sonoff-th16r2": "Sonoff TH16 R2",
-    "sonoff-rfbridge433": "Sonoff RF Bridge 433"
+    "sonoff-rfbridge433": "Sonoff RF Bridge 433",
+    "sonoff-th10r2": "Sonoff TH10 R2"
   },
   "convertedKinds": [
     "sonoff-s60",
@@ -239,7 +240,8 @@
       "4CHPROR2",
       "MINI",
       "TH16R2",
-      "RFBRIDGE433"
+      "RFBRIDGE433",
+      "TH10R2"
     ],
     "names": [
       "G1",
@@ -412,6 +414,7 @@
           "sonoff-mini",
           "sonoff-th16r2",
           "sonoff-rfbridge433",
+          "sonoff-th10r2",
           null
         ]
       },
@@ -875,6 +878,7 @@
         "sonoff-mini",
         "sonoff-th16r2",
         "sonoff-rfbridge433",
+        "sonoff-th10r2",
         null
       ]
     },

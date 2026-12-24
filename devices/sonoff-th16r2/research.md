@@ -90,8 +90,10 @@ another model, `PSF-BHA-GL`.
 
 FlashDumps' `IoT/ESP8266/ESP8266_WS_03H1-aka-_Sonoff_TH10slash16.bin` (SHA-256
 `42107526...1df4`, `TH_DONOR` in `flash.py`) is a TH10's or TH16's whole flash:
-its name does not say which, nor a revision. Read with the tool's own
-`esp8266_stores` on 23 December 2026:
+its name does not say which, nor a revision. The name gives it as a "WS 03H1"
+first, which may be another seller's name for the device: an article on
+elektroda.com about a WS-03H1 did not answer, so was not read. Read with the
+tool's own `esp8266_stores` on 23 December 2026:
 
 - **It is 1 MB twice.** The file is 2 MB, its second half byte for byte its
   first, as a 1 MB chip answers when it is read past its end. Its boot.bin's

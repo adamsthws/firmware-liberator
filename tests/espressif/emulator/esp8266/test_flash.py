@@ -573,8 +573,9 @@ class MainTests(unittest.TestCase):
         self.assertIs(flash.donor(kinds.SONOFF_BASICR2), flash.BASICR2_DONOR)
         # The MINI's is a Mini R2's, on its firmware build: no MINI's is public.
         self.assertIs(flash.donor(kinds.SONOFF_MINI), flash.MINIR2_DONOR)
-        # The TH16 R2's is a TH10's or TH16's, on its firmware build: none says it is a TH16 R2's.
+        # The TH16 R2's and TH10 R2's is a TH10's or TH16's, on their firmware build: none says it is an R2's.
         self.assertIs(flash.donor(kinds.SONOFF_TH16R2), flash.TH_DONOR)
+        self.assertIs(flash.donor(kinds.SONOFF_TH10R2), flash.TH_DONOR)
         self.assertIs(flash.donor(None), flash.DONOR)
         for kind in kinds.EVERY:
             if kind.key not in flash.DONORS:
@@ -604,8 +605,9 @@ class MainTests(unittest.TestCase):
         self.assertEqual(flash.release(kinds.SONOFF_MINI),
                          flash.Release("3.8.1", flash.BD1_USER1, flash.BD1_USER2))
 
-    def test_the_th16r2s_release_is_its_own_models(self):
+    def test_the_th_r2s_release_is_their_own_models(self):
         from tools.autoflash import kinds
+        self.assertIs(flash.release(kinds.SONOFF_TH10R2), flash.release(kinds.SONOFF_TH16R2))
         self.assertEqual(flash.release(kinds.SONOFF_TH16R2),
                          flash.Release("3.6.3", flash.BHA_USER1, flash.BHA_USER2))
 

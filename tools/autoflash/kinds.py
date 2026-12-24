@@ -990,6 +990,13 @@ SONOFF_TH16R2 = replace(SONOFF_S20, key="sonoff-th16r2", name="Sonoff TH16 R2", 
                         tasmota_gpio=(32, 1, 0, 1, 1, 0, 0, 0, 224, 320, 1, 0, 0, 0),
                         # What a sensor on its jack measures, if one is plugged in.
                         sensors=("temperature", "humidity"))
+# The TH10 R2 (devices/sonoff-th10r2/): eWeLink's product model TH10R2, on the
+# TH16 R2's firmware, told apart by its product model alone, with the TH16
+# R2's pins: the sources give the TH10 and the TH16 one template and one page.
+# What differs, by Tinkerman's look inside both, is the relay, 10 A against
+# 16 A. No source that gives pins names an R2.
+SONOFF_TH10R2 = replace(SONOFF_TH16R2, key="sonoff-th10r2", name="Sonoff TH10 R2", short="TH10R2",
+                        product=re.compile(r"TH10R2"), example_product_model="TH10R2")
 
 # The RF Bridge 433, between Wi-Fi and 433 MHz remotes and sensors
 # (devices/sonoff-rfbridge433/): eWeLink's product model RFBRIDGE433, its
@@ -1061,7 +1068,8 @@ EVERY = (SONOFF_S60, SONOFF_S61, SONOFF_POW_ELITE, SONOFF_POW_ELITE_20A, SONOFF_
          SONOFF_4CHPROR2,
          SONOFF_MINI,
          SONOFF_TH16R2,
-         SONOFF_RFBRIDGE433)
+         SONOFF_RFBRIDGE433,
+         SONOFF_TH10R2)
 # Every kind the tool converts.
 READY = tuple(kind for kind in EVERY if kind.ready)
 # Being worked on: not converted yet. For the emulator, this variable has the

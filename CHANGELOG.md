@@ -330,6 +330,14 @@ check.
   eWeLink, and any alarm or scene that uses them, stop reaching you once it is
   converted, until you set them up again
   ([its page](devices/sonoff-rfbridge433/README.md#where-it-stops)).
+- The Sonoff TH10 R2 (eWeLink's `TH10R2`), as the TH16 R2 but for its relay,
+  which sources rate 10 A on a TH10, is now **Readout wanted**, read out as the
+  S20 is, on the TH16 R2's Sonoff firmware (`PSA-BHA-GL`). Shown in the
+  emulator with the 3.6.3 eWeLink offers it and with 3.5.0, on the published
+  flash of a TH10 or TH16. Its pins are Blakadder's template and ESPHome's page
+  for those. Sonoff's auto mode is Sonoff's firmware's: once converted, the
+  relay no longer follows the temperature by itself
+  ([its page](devices/sonoff-th10r2/README.md#auto-mode-stops-with-sonoffs-firmware)).
 - A readout of a device on the RF Bridge 433's Sonoff firmware
   (`PSF-BRA-GL`) sends nothing known to hold a radio code its remotes and
   sensors taught it: all of the copy but its firmware, the settings the tool

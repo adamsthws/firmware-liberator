@@ -1632,17 +1632,17 @@ with no switch mode set ([the MINI's research](../devices/sonoff-mini/research.m
 ### The TH16's build
 
 Sonoff's firmware for the TH10 and TH16 is another build, `FWSW-01TH`, which
-calls itself `PSA-BHA-GL`; eWeLink offers a TH16R2 its 3.6.3. FlashDumps
-publishes it, at the commit `public_dump.COMMIT` pins, as
+calls itself `PSA-BHA-GL`; eWeLink offers a TH16R2 and a TH10R2 its 3.6.3.
+FlashDumps publishes it, at the commit `public_dump.COMMIT` pins, as
 `SONOFF_TH10-TH16_(FWSW-01TH)_ESP8266_v3.6.3_user1.bin` and `..._user2.bin`
 (458,308 bytes each, `BHA_USER1` and `BHA_USER2` in
 [`flash.py`](../tools/espressif/emulator/esp8266/flash.py)): byte for byte the
 two files offered to TH16R2s whose first stages were sent in (compared 23
 December 2026). It holds the same `ca-17727.cer` as the S20's. A real TH10's or
 TH16's whole flash is public too, on this build's 3.5.0, its factory record
-naming `PSA-BHA-GL` (`TH_DONOR`): the TH16 R2's test copy is built on it. This
-build drives one relay, GPIO12, from its button on GPIO0, and by itself in
-eWeLink's auto mode, as seen in the emulator
+naming `PSA-BHA-GL` (`TH_DONOR`): the test copies of the kinds on this build
+are built on it (`DONORS`). This build drives one relay, GPIO12, from its
+button on GPIO0, and by itself in eWeLink's auto mode, as seen in the emulator
 ([the TH16 R2's research](../devices/sonoff-th16r2/research.md)).
 
 ### The RF Bridge 433's build
