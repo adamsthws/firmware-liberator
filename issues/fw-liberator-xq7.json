@@ -36,11 +36,15 @@
     {
       "text": "2026-12-24: found in the Basic's review, on main and not released: a real TX1C or RFBRIDGE433 would be given its first stage alone, though listed Readout wanted, as the public file list gives it a firmware name an ESP8266 kind has none to match. The emulator skips that list, so no check showed it. And a device whose product a kind takes on another firmware model lost its first stage. Both being fixed on branch basic, for every ESP8266 kind, with tests that use the list's real names.",
       "timestamp": "2026-12-24T04:20:18Z"
+    },
+    {
+      "text": "Every ESP8266 kind now turns down a Sonoff version before 3.4.0 (Kind.sonoff_from), and is held to its own firmware model (Kind.on_its_firmware).",
+      "timestamp": "2026-12-24T05:06:15Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "Every reachable listed device is Readout wanted, one device at a time",
   "type": "epic",
-  "updated_at": "2026-12-24T04:20:18Z"
+  "updated_at": "2026-12-24T05:06:15Z"
 }
