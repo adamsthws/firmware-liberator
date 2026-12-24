@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-24T19:35:47Z",
+  "description": "A Beken readout's copy keeps the factory record at 0x3e0000 with the MAC, the store's encrypted factory credentials and the KEY partition at 0x3ed000 that decrypts them, as Sonoff's firmware does not start with any of them changed (docs/readouts.md, What is left). Who has the copy could work out the device's eWeLink id and key. Making them up needs the cipher worked out, and whether the KEY partition differs from device to device. Done when: the three are made up in a copy that still starts in the emulator, or it is shown why they cannot be.",
+  "id": "fw-liberator-10s",
+  "labels": [
+    "beken"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "Readouts: a Beken device's copy still tells which device it is, by its factory credentials",
+  "type": "research",
+  "updated_at": "2026-12-24T19:35:47Z"
+}
