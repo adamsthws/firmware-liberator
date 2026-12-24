@@ -24,11 +24,15 @@
     {
       "text": "Last review: ESPHome's part and the wall-switch rules are sound. One more fault, on Tasmota, by its source: restarted while the motor moves, as the tool itself restarts it for an update or a change of firmware, it puts the output back on with nothing to end it. The emulator cannot show it, as it restarts as if from a power cut. Being fixed: SetOption0 0 for a motor, and the tool stops the motor first.",
       "timestamp": "2026-12-24T06:02:58Z"
+    },
+    {
+      "text": "The restart fault is shown in the emulator now (a run can let the chip's own reset keep its pins): on 3.3.0's setup the output stays on after Restart 1, and in the safeboot, where nothing can end it. Fixed (fb1b9bf4c): the tool's rule stops the motor before Tasmota saves and restarts and puts both pins low as it starts, and the tool stops it before any restart of its own. In Home Assistant, a cover that sends every command through Tasmota's Backlog lost none of 14; its page gives it. In a last narrow review.",
+      "timestamp": "2026-12-24T07:52:25Z"
     }
   ],
   "priority": 0,
   "status": "in_progress",
   "title": "Dual R3 motor ESPHome: open, close, open in quick succession runs the motor the wrong way",
   "type": "bug",
-  "updated_at": "2026-12-24T06:02:58Z"
+  "updated_at": "2026-12-24T07:52:25Z"
 }
