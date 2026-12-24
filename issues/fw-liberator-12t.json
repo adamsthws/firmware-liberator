@@ -8,9 +8,15 @@
   "labels": [
     "esphome"
   ],
+  "comments": [
+    {
+      "text": "Landed: 28fd53d04 (the config takes the shared latching relay, its image built again) and 002202e23 (the check looks at any latching relay's coils; the emulated board's meter follows one). Before, an update begun just after a switch held a coil on for 3.4 to 10 s; now each command is one pulse of 85 ms at most, in all 71 emulator scenes. Sonoff's 1.2.0 pulses the same pins for 66 to 80 ms. Tasmota never had the fault. The check passes on both 20A devices, 8 of 8; the suite passes, 8616 tests. Not tried on a real device.",
+      "timestamp": "2026-12-24T12:29:34Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "POW Elite 20A: ESPHome's latching relay ends as it was last told, no coil left on",
   "type": "bug",
-  "updated_at": "2026-12-24T09:54:33Z"
+  "updated_at": "2026-12-24T12:29:34Z"
 }
