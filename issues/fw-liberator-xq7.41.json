@@ -13,11 +13,15 @@
     {
       "text": "eWeLink offers a B1 nothing newer than 2.6.0, which keeps its settings in the earlier clear record: like the POW, it cannot be read out by the tool as it is. To be listed with a page, with the rest left to what is decided on the POW.",
       "timestamp": "2026-12-24T08:29:30Z"
+    },
+    {
+      "text": "Listed (a82459303): eWeLink offers it nothing after 2.6.0, whose earlier record the tool does not read. The rest waits on that, as the POW's does.",
+      "timestamp": "2026-12-24T08:57:34Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "B1: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-24T08:29:30Z"
+  "updated_at": "2026-12-24T08:57:34Z"
 }
