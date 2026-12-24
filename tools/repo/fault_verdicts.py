@@ -1741,6 +1741,16 @@ def corrupt_filter(value: str, mask: str, every: int = 20, port: int | None = No
             "action pedit ex munge offset 64 u8 set 0x5a pipe action csum ip4h tcp").split()
 
 
+def weak_network(device: str, ingress: str) -> list[str]:
+    """The commands that make this computer's network on the interface `device`
+    weak, both suites' alike (`weak`, `lossy`): one packet in ten lost each way,
+    and the rest it sends delayed - netem on the way out, a drop on the way in,
+    on the qdisc `ingress` names as tc does."""
+    return [f"tc qdisc add dev {device} root netem delay 150ms 100ms loss 10%",
+            f"tc filter add dev {device} {ingress} protocol ip u32 match u32 0 0 "
+            "action gact ok random netrand drop 10"]
+
+
 # What `tc -s filter show` says of the packets the corrupt filters changed.
 CORRUPTED = re.compile(r"pedit.*?Sent \d+ bytes (\d+) pkt", re.S)
 

@@ -525,14 +525,26 @@ came, its fault not brought, is **NOT-REACHED**: a finding of its own, the
 scenario's notes saying what it waited for. A scenario that runs again keeps
 its earlier attempts' records, so the batch runs it again, as any not passed.
 
-Where a moment is too short for the suite to act on in time - a power cut
-inside a write of a few milliseconds - the Espressif suite follows the point
-inside the emulator, the same file run there by its own Python, which cuts
-the power, or kills the tool, the moment it is reached (sparing itself,
-whose own command line names what it kills). The Beken suite, and the
-ESP8266's on its runner, follow their points from outside, but for a write
-cut's, which arms bekensim's cut there, on the device's control port, the
-moment its mark comes (`cut-at`), and the end-of-run check's.
+From outside the emulator a fault takes hold up to a second and a half after
+its point, too late for a short step, or a write of a few milliseconds. So the
+Espressif suite follows its points inside the emulator, the same file run there
+by its own Python, which brings the fault's first moment the moment its point
+is reached (`fault_points.FIRST_MOMENT`): the power cut, the router off, the
+computer off the network, its network weak, or a signal to the run (sparing
+itself, whose own command line names what it signals). The suite does the rest,
+and ends it. Where the watch's answer is lost, or says its action failed,
+whatever it may have done is undone and the fault noted as not applied
+(`Scenario.undo`): NOT-FIRED. A watch whose answer was lost may still go: it is
+told to stop first, which it looks for before each thing it does, and the
+Espressif suite waits for it to be gone, so that nothing comes on once that is
+over (the Beken suite does not wait: a watch between its look and what it does,
+milliseconds, may still do it). Begun by the suite still are a
+second run, the account signed in to again, the full disk and the seven
+restarts, at points with seconds to spare, and a changed packet, chosen from the
+transfer under way. The Beken suite, and the ESP8266's on its runner, follow
+their points from outside, but for a write cut's, which arms bekensim's cut
+there, on the device's control port, the moment its mark comes (`cut-at`), and
+the end-of-run check's.
 
 A fault takes hold a moment after its point, and a short step may be over by
 then. Every suite takes the time it took hold (`fault_points.Landing`), kept in
@@ -542,17 +554,19 @@ suites do so in `bring`: by the results kept, some three in ten power cuts at
 90% of a Beken update (`esphome>openbeken:E1@90`, `outdated>esphome:U1@90`),
 which is done half a second after that point. The Espressif suite does in
 `hold` and `note_landed`, by the events of the run the fault came in: a power
-cut or a crash at one of the helper's writes is held to that write, by the
-next one's event; a second run is held by when it was refused, and one never
-refused is the tool's failure, whatever the step. A fault that never says it
-took hold is NOT-FIRED. The few not held so are named, each with what shows it
-instead, in its `NOT_HELD`: a changed packet by when it was found changed; the
-device's new address, which comes after its step by design; and what is the
-run's own option, or the device's state before the run. The kill that sets a
-scenario up (`installer>sonoff`, and Tasmota put back) is held to its own step
-too, its time the first in `took_hold`: one that came late left the device
-elsewhere than where the scenario starts, so it is MISTIMED though the fault
-under test landed.
+cut or a crash at one of the helper's writes is held to that write, by the next
+one's event, and by the helper's own lines as it came: one meant during a write
+that was done by then is too late, though the next has not begun; a second run
+is held by when it was refused, and one never refused is the tool's failure,
+whatever the step. A fault that never says it took hold is NOT-FIRED. The few
+not held so are named, each with what shows it instead, in its `NOT_HELD`: a
+changed packet by when it was found changed; the device's new address, which
+comes after its step by design; and what is the run's own option, or the
+device's state before the run. The kill that sets a scenario up
+(`installer>sonoff`, and Tasmota put back) is held to its own step too, its
+time the first in `took_hold`: one that came late left the device elsewhere
+than where the scenario starts, so it is MISTIMED though the fault under test
+landed.
 
 What stays timed is what a fault itself lasts - an outage of 30 s, the
 computer asleep for 10 minutes, a weak network for a minute - from its point,
@@ -1050,7 +1064,7 @@ gone. The check must wait for it to answer again (`report.answer_wait`) and
 pass: ESPHome's check, through its web API, and Tasmota's, through its
 commands, which OpenBeken's shares (the Beken suite's routes there). It is
 brought from inside the emulator as the point comes, on every family's
-(`END_CHECK_ACTIONS`): the check of a device with no meter is over in 0.2 s,
+(`FIRST_MOMENT`): the check of a device with no meter is over in 0.2 s,
 before a router switched off from outside is (seen on a BASICR4: NOT-FIRED,
 both ways). None is listed for a device whose check switches no relay: one
 with none, or that drives a motor.
@@ -2099,6 +2113,11 @@ meant inside the table landed after it was written, and one meant before
 the bootloader landed after it. The points found faults that timing had
 missed: the helper's move into its other slot cut by two short outages
 (below, "The helper may take an upload whose answer is lost").
+
+**A kill during a one-sector write came once it was done**, and passed, until
+it was held to the helper's own lines too: by the helper's own clock a write of
+one sector takes 30 ms (the median of 1,851; 10 at the least) and one of 16
+sectors 320 ms, and the device was not held between looks.
 
 **D5's faults tried the step after it** until they came as it begins. They
 came once 40% of its data had moved, but D5 tells one share, all of it, as the

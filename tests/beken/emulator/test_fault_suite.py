@@ -4203,6 +4203,10 @@ class HandlingFaultTests(unittest.TestCase):
         asked, _ = self.inject("weak", 60)
         self.assertEqual([command[-1] for command in asked], [fault_suite.WEAK_ON, fault_suite.WEAK_OFF])
         self.assertTrue(all(command[:4] == ["docker", "exec", "-u", "0"] for command in asked))
+        self.assertEqual(fault_suite.WEAK_ON.split(" && "), [
+            "tc qdisc add dev eth0 root netem delay 150ms 100ms loss 10%",
+            "tc qdisc add dev eth0 handle ffff: ingress",
+            "tc filter add dev eth0 parent ffff: protocol ip u32 match u32 0 0 action gact ok random netrand drop 10"])
 
     def test_packets_are_changed_until_one_has_been(self):
         shown = "filter pref 10 ... action order 2: pedit ... Sent 1200 bytes 3 pkt\n"
@@ -5254,8 +5258,18 @@ class InEmulatorTests(unittest.TestCase):
                 instance.cut_at("program:0x0ff000")
             left = list(Path(tmp).iterdir())
         self.assertEqual(killed, [True])
-        self.assertEqual(left, [], "its stop file taken away")
+        self.assertEqual(len(left), 1, "its stop file left, for a watch that did start")
         self.assertLess(next(clock), 7 * (fault_suite.CUT_AT_LIMIT + fault_suite.IN_EMULATOR_MARGIN), "not let run on")
+
+    def test_a_watch_whose_answer_was_lost_is_left_its_stop_file(self):
+        # Taken away, a watch still going switched the router off once nothing was to switch it on.
+        with tempfile.TemporaryDirectory() as tmp:
+            instance = fault_suite.Instance(3)
+            instance.state = Path(tmp)
+            with mock.patch.object(fault_suite.subprocess, "Popen", return_value=mock.Mock(
+                    poll=lambda: 0, communicate=lambda timeout=None: ("", "Killed"))):
+                self.assertEqual(instance.in_emulator({"marks": [], "action": "router-off"})["state"], "failed")
+            self.assertEqual([path.name.startswith("point-stop-") for path in Path(tmp).iterdir()], [True])
 
 
 class EndCheckScenarioTests(unittest.TestCase):

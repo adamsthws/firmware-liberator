@@ -986,7 +986,9 @@ class Instance:
         `spec` with the device's state as the container has it (/state: its
         serial log, its computer's captures in /state/work/captures). Told
         to stop once `run` has ended. What the watch said, or {"state":
-        "failed", "error": ...} where it said nothing. Raises DockerSilent
+        "failed", "error": ...} where it said nothing: its stop file then left
+        there, so that a watch still going brings nothing later, which nothing
+        would end. Raises DockerSilent
         where Docker does not start it, or its exec has not ended
         IN_EMULATOR_MARGIN past the watch's own limit - with no run to end
         it (a cut armed, cut_at), nothing else would."""
@@ -1020,12 +1022,13 @@ class Instance:
         except (OSError, subprocess.TimeoutExpired):
             watching.kill()
             out, err = watching.communicate()
-        finally:
-            (self.state / stop).unlink(missing_ok=True)
         try:
-            return json.loads(out.strip().splitlines()[-1])
+            found = json.loads(out.strip().splitlines()[-1])
         except (IndexError, ValueError):
+            (self.state / stop).touch()
             return {"state": "failed", "error": (err or out).strip()[-300:]}
+        (self.state / stop).unlink(missing_ok=True)
+        return found
 
     def cut_at(self, spec: str) -> str:
         """A power cut armed now at a flash write (bekensim's `cut-at
@@ -1281,12 +1284,10 @@ def as_root(instance: Instance, script: str, timeout: float = 60) -> subprocess.
     return emulator_harness.answered("exec", "-u", "0", instance.computer, "sh", "-c", script, timeout=timeout)
 
 
-# One packet in ten lost on the computer's Wi-Fi each way, and the rest
-# delayed, as the Espressif suite's weak network (netem out, a drop in).
-WEAK_ON = ("tc qdisc add dev eth0 root netem delay 150ms 100ms loss 10% && "
-           "tc qdisc add dev eth0 handle ffff: ingress && "
-           "tc filter add dev eth0 parent ffff: protocol ip u32 match u32 0 0 "
-           "action gact ok random netrand drop 10")
+# A weak network on the computer's Wi-Fi (fault_verdicts.weak_network), which
+# has no ingress qdisc of its own.
+WEAK_ON = " && tc qdisc add dev eth0 handle ffff: ingress && ".join(
+    fault_verdicts.weak_network("eth0", "parent ffff:"))
 WEAK_OFF = "tc qdisc del dev eth0 root; tc qdisc del dev eth0 ingress"
 # One TCP packet in 20 of what the step moves (`chosen`, its "moved" event), or
 # in 2 of the few a step that moves nothing sends (None; one in 20 never came
@@ -1371,6 +1372,13 @@ def sign_in_again(instance: Instance, notes: dict) -> None:
         not_applied(notes, "the sign-in beside the run")
 
 
+# How the watch inside a device's container brings a fault's first moment
+# (fault_points.FIRST_MOMENT), as this runner has it do in the end-of-run check;
+# at any other point it brings them from outside (inject). Not the computer's,
+# a container of its own.
+IN_EMULATOR = {"router-off": "router-off", "power-off": "switch-off"}
+
+
 def bring(instance: Instance, fault: str, arg, notes: dict, run: subprocess.Popen, end: dict,
           target: str = "") -> None:
     """The fault, now (inject), in the step of `run` that the event `end`
@@ -1399,7 +1407,7 @@ def inject(instance: Instance, fault: str, arg, notes: dict, target: str = "", e
         # the device's access point off the air, and this computer off it too.
         address = computer_address(instance, notes)
         if not address:
-            instance.router("on")   # off already, in the end-of-run check (END_CHECK_ACTIONS)
+            instance.router("on")   # off already, in the end-of-run check (IN_EMULATOR)
             return
         try:
             instance.router("off")
@@ -2487,7 +2495,7 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
         marks, unless = suite.scenario_point({**sc, "at": 0})   # as its data begins to move: what is changed is of it
     if sc["step"] == END_CHECK_STEP:
         # Brought where its point is followed, inside the emulator, then kept on (inject).
-        action = fault_points.END_CHECK_ACTIONS[sc["fault"]]
+        action = IN_EMULATOR[fault_points.FIRST_MOMENT[sc["fault"]][0]]
         found = instance.in_emulator({"marks": marks, "unless": unless, "since": started, "action": action}, run)
         point_found = found["state"]
         if point_found == "failed" or found.get("armed") not in (None, "ok"):

@@ -33,8 +33,9 @@ for the suite to act on in time, a power cut inside a write of a few
 milliseconds, or a cut armed at a flash write that follows its mark at once -
 inside the emulator, this file run there by its own Python
 (`python3 -I - SPEC < fault_points.py`), which acts at the point itself before
-saying where it found it (in_emulator's actions: power-off, kill, cut-at,
-switch-off, router-off).
+saying where it found it, and when what it did took hold (in_emulator, ACTIONS).
+So does the first moment of every fault that can be brought from there
+(FIRST_MOMENT).
 It uses Python's standard library only, for that.
 """
 
@@ -252,11 +253,24 @@ END_CHECK_FAULTS = [("outage", 30), ("outage", 120)]
 # On the others the outages do, the device off still to come
 # (fault_coverage.NOT_YET, fw-liberator-er0).
 END_CHECK_FAMILY_FAULTS = {"esp8266": [("deviceoff", 30)]}
-# What brings each inside the emulator as the point comes (in_emulator), for
-# the suite to keep on: a check of a device with no meter is over in 0.2 s,
-# before a switch from outside comes (seen on every family's: a PASS, or
-# NOT-FIRED, the device gone only after its run had ended).
-END_CHECK_ACTIONS = {"outage": "router-off", "deviceoff": "switch-off"}
+# What each fault begins with, for the watch inside the emulator to bring as the
+# point comes (in_emulator), and the suite to keep on for its length: from
+# outside, a fault takes hold up to a second and a half after its point, and a
+# short step is over by then (a check of a device with no meter in 0.2 s: seen
+# on every family's, a PASS, or NOT-FIRED, the device gone only after its run
+# had ended). Named for what happens, not for how an emulator does it, which its
+# suite says: the device's power, the home router, a signal to the run
+# (SIGNALS), the computer off the network, its network weak. The computer's two
+# are for a suite whose emulator holds the computer too. A fault in none needs
+# something of the run or the suite first.
+FIRST_MOMENT = {
+    "deviceoff": ("power-off",),
+    **dict.fromkeys(("outage", "fallback", "ownnet", "blips"), ("router-off",)),
+    **dict.fromkeys(("crash", "cancel", "ctrlc", "hangup"), ("signal",)),
+    "pcoff": ("computer-off",), "sleep": ("computer-off", "signal"),
+    **dict.fromkeys(("weak", "lossy"), ("weak",)),
+}
+SIGNALS = {"crash": "KILL", "cancel": "INT", "ctrlc": "INT", "hangup": "HUP", "sleep": "STOP"}
 
 
 def end_check() -> tuple[list, list]:
@@ -405,11 +419,10 @@ class Watch:
         return "waiting"
 
 
-# What a watch run inside the emulator does the moment it reaches its point:
-# the device's power cut as `device off` cuts it, the tool killed outright
-# as in a crash (the patterns as pkill -f takes them), or a power cut armed at
-# a flash write (cut_at).
-def power_off() -> None:
+# What a watch run inside the emulator does the moment it reaches its point
+# (ACTIONS), each from its spec, its answer "ok" once it is done, or "error: WHY".
+def power_off(_spec: dict) -> str:
+    """The device's power cut as `device off` cuts it."""
     with open(os.path.join(POWER_DIR, "power"), "w", encoding="utf-8") as power:
         power.write("off\n")
     open(os.path.join(POWER_DIR, "power-cut"), "a", encoding="utf-8").close()
@@ -418,12 +431,15 @@ def power_off() -> None:
             os.kill(int(pid.read().strip()), signal.SIGKILL)
     except (OSError, ValueError):
         pass
+    return "ok"
 
 
-def kill(patterns: list) -> None:
-    """Every process whose command line `patterns` matches (as pkill -f
-    would) killed outright - but this watch, whose own command line names
-    them: seen, pkill took the watch for the tool and killed it first."""
+def send_signal(spec: dict) -> str:
+    """`spec["signal"]`, by its name, to every process whose command line one of
+    `spec["patterns"]` matches (as pkill -f would) - but this watch, whose own
+    command line names them: seen, pkill took the watch for the tool and
+    killed it first. An error where it reached none."""
+    reached, number = 0, signal.Signals["SIG" + spec["signal"]]
     for entry in os.listdir("/proc"):
         if not entry.isdigit() or int(entry) == os.getpid():
             continue
@@ -432,11 +448,58 @@ def kill(patterns: list) -> None:
                 command = cmdline.read().replace(b"\0", b" ").decode("utf-8", "replace")
         except OSError:
             continue
-        if any(re.search(pattern, command) for pattern in patterns):
+        if any(re.search(pattern, command) for pattern in spec["patterns"]):
             try:
-                os.kill(int(entry), signal.SIGKILL)
+                os.kill(int(entry), number)
+                reached += 1
             except OSError:
                 pass
+    return "ok" if reached else "error: %s to a run not running" % spec["signal"]
+
+
+def told_to_stop(spec: dict) -> bool:
+    """Whether the suite wants no more of this watch: its stop file is there.
+    Looked at before each thing it does too, not only while it waits: the
+    suite, its answer lost, undoes what it did, and what it did after that
+    nothing would undo."""
+    return "stop" in spec and os.path.exists(spec["stop"])
+
+
+TOLD_TO_STOP = "error: told to stop"
+
+
+# How long a watch's commands may take, all of them: less than the suite waits
+# for its answer, so that one that hangs is said, not lost.
+COMMANDS_WITHIN = 30
+
+
+def leased(where: dict) -> str:
+    """The device's address by its router's lease file (`where`: "leases", its
+    dnsmasq's; "mac"; "else", the address where it holds none): the newest."""
+    with open(where["leases"], encoding="utf-8") as leases:
+        held = [line.split() for line in leases]
+    held = [fields for fields in held if len(fields) > 2 and fields[1].lower() == where["mac"].lower()]
+    return max(held, key=lambda fields: int(fields[0]))[2] if held else where["else"]
+
+
+def run_commands(commands: list, device: dict | None = None, spec: dict | None = None) -> str:
+    """`commands`, each a list of its words, run in turn until one fails, which
+    the answer names, or the watch they are of (`spec`) is told to stop;
+    "{device}" in one is the device's address now (leased)."""
+    deadline = time.monotonic() + COMMANDS_WITHIN
+    try:
+        address = leased(device) if device else ""
+        for command in commands:
+            if told_to_stop(spec or {}):
+                return TOLD_TO_STOP
+            words = [word.replace("{device}", address) for word in command]
+            done = subprocess.run(words, capture_output=True, text=True, check=False,
+                                  timeout=max(0.1, deadline - time.monotonic()))
+            if done.returncode:
+                return "error: %s: %s" % (" ".join(words), done.stderr.strip())
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        return "error: %s" % exc
+    return "ok"
 
 
 # Where a bekensim device's control port is named in its state folder, inside
@@ -500,24 +563,41 @@ def router_off(command: list | None) -> str:
     """The home router off, for the suite to keep off: by `command` in an
     emulator that has one for it (the Espressif emulator's), else a bekensim
     device's, on its control port. "ok" where it is."""
-    if not command:
-        return control("router off")
-    try:
-        done = subprocess.run(command, capture_output=True, text=True, timeout=30, check=False)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return "error: %s" % exc
-    return "ok" if done.returncode == 0 else "error: %s" % done.stderr.strip()
+    return run_commands([command]) if command else control("router off")
+
+
+ACTIONS = {
+    "power-off": power_off,
+    "signal": send_signal,
+    "commands": lambda spec: run_commands(spec["commands"], spec.get("device"), spec),
+    "cut-at": cut_at,
+    "switch-off": lambda spec: control("power off"),   # a bekensim device's boot ended as its power goes
+    "router-off": lambda spec: router_off(spec.get("router")),
+}
+
+
+def act(spec: dict) -> str | None:
+    """`spec["action"]`, one of ACTIONS or a list of them, done in turn until
+    one fails, or it is told to stop: the last one's answer. None for no action."""
+    action, armed = spec.get("action") or [], None
+    for each in [action] if isinstance(action, str) else action:
+        if told_to_stop(spec):
+            return TOLD_TO_STOP
+        armed = ACTIONS[each](spec)
+        if armed != "ok":
+            break
+    return armed
 
 
 def in_emulator(spec: dict) -> dict:
     """A watch inside the emulator (the module's own command line): until its
-    point, the stop file `spec["stop"]` appearing, or `spec["limit"]` seconds;
-    then the action, at once: "power-off", "kill", "cut-at" (cut_at, its
-    answer said as "armed"), "switch-off", a bekensim device's boot ended as
-    its power goes, for the suite to keep off, or "router-off" (router_off, by
-    `spec["router"]`), their answers said so too. When the action took hold is
-    said as "acted_at", an epoch by the emulator's clock, the one the run's
-    events are told by; none where it did not. No marks is a point reached at once."""
+    point, the stop file `spec["stop"]` appearing (told_to_stop), or
+    `spec["limit"]` seconds; then the action, at once (act), its answer said as
+    "armed". What it switched off is the suite's to keep off, and on again. When
+    the action took hold - a cut armed (`cut-at`), when it was armed, not when
+    it came - is said as "acted_at", an epoch by the emulator's clock, the one
+    the run's events are told by; none where it did not. No marks is a point
+    reached at once."""
     watch = Watch(spec["marks"], spec["captures"], spec.get("serial"), spec.get("since", 0.0),
                   spec.get("unless"), spec.get("within_run", True), spec.get("serial_from"))
     deadline = time.monotonic() + spec.get("limit", 7200)
@@ -525,7 +605,7 @@ def in_emulator(spec: dict) -> dict:
     slow = Slowed() if spec.get("slow") else None
     try:
         while state == "waiting":
-            if os.path.exists(spec["stop"]) or time.monotonic() > deadline:
+            if told_to_stop(spec) or time.monotonic() > deadline:
                 state = "stopped"
                 break
             state = watch.poll()
@@ -537,26 +617,20 @@ def in_emulator(spec: dict) -> dict:
                 else:
                     time.sleep(POLL)
         serial_at = flash_cut = armed = acted_at = None
-        if state == "reached" and spec.get("action") == "power-off":
-            power_off()   # SIGKILL takes a QEMU held too
-        elif state == "reached" and spec.get("action") == "cut-at":
-            armed = cut_at(spec)
-        elif state == "reached" and spec.get("action") == "switch-off":
-            armed = control("power off")
-        elif state == "reached" and spec.get("action") == "router-off":
-            armed = router_off(spec.get("router"))
+        if state == "reached" and told_to_stop(spec):
+            state = "stopped"   # as it came: nothing done yet
+        if state == "reached":
+            armed = act(spec)   # a power cut's SIGKILL takes a QEMU held too
+            if armed == "ok":
+                acted_at = time.time()
+            serial = spec.get("serial")   # what the device had said by then: before a held one goes on
+            serial_at = os.path.getsize(serial) if serial and os.path.exists(serial) else None
     finally:
         if slow is not None:
             slow.end()
     if state == "reached":
-        if spec.get("action") == "kill":
-            kill(spec.get("patterns", []))
-        if spec.get("action") and armed in (None, "ok"):
-            acted_at = time.time()
         lag = watch.lag()
-        serial = spec.get("serial")
-        serial_at = os.path.getsize(serial) if serial and os.path.exists(serial) else None
-        if spec.get("flash") and spec.get("action") == "power-off":
+        if spec.get("flash") and acted_at:
             flash_cut = flash_region(spec["flash"], settled=True)
     return {"state": state, "found": watch.found, "serial_at_first": watch.serial_at_first,
             "serial_at": serial_at, "lag": lag, "flash_first": flash_first, "flash_cut": flash_cut, "armed": armed,

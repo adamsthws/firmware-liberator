@@ -277,8 +277,8 @@ class InEmulatorTests(unittest.TestCase):
             self.addCleanup(victim.kill)
             run.event("began", step="S1", at=1e12)
             spec = {"marks": [{"event": "began", "step": "S1"}], "captures": str(run.captures),
-                    "serial": str(run.serial), "since": 0, "stop": str(Path(tmp, "stop")), "action": "kill",
-                    "patterns": ["the-tool-marker"], "limit": 30}
+                    "serial": str(run.serial), "since": 0, "stop": str(Path(tmp, "stop")), "action": "signal",
+                    "signal": "KILL", "patterns": ["the-tool-marker"], "limit": 30}
             said = subprocess.run([sys.executable, "-I", "-", json.dumps(spec)],
                                   input=Path(fault_points.__file__).read_text(encoding="utf-8"), text=True,
                                   capture_output=True, timeout=60)
@@ -322,10 +322,89 @@ class InEmulatorTests(unittest.TestCase):
             acted_at = fault_points.in_emulator({**spec, "action": "router-off", "router": slow})["acted_at"]
             self.assertGreater(float(did.read_text(encoding="utf-8")), before)
             self.assertGreaterEqual(acted_at, float(did.read_text(encoding="utf-8")))
-            self.assertIsNotNone(fault_points.in_emulator({**spec, "action": "kill"})["acted_at"])
+            self.assertIsNotNone(fault_points.in_emulator({**spec, "action": ["commands"], "commands": []})["acted_at"])
             # One that did not take hold, or a watch with none, says no time.
             self.assertIsNone(fault_points.in_emulator({**spec, "action": "router-off", "router": ["false"]})["acted_at"])
             self.assertIsNone(fault_points.in_emulator(dict(spec))["acted_at"])
+
+    def test_a_signal_that_reaches_no_run_is_said(self):
+        marker = f"no-process-has-this-{os.getpid()}"
+        self.assertTrue(fault_points.send_signal({"signal": "INT", "patterns": [marker]}).startswith("error: INT"))
+        victim = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", marker])
+        self.addCleanup(victim.kill)
+        self.assertEqual(fault_points.send_signal({"signal": "TERM", "patterns": ["nor-this", marker]}), "ok")
+        self.assertEqual(victim.wait(timeout=10), -15)
+
+    def test_commands_run_in_turn_until_one_fails_which_is_named(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            did, leases = Path(tmp, "did"), Path(tmp, "leases")
+            leases.write_text("50 12:34:56:AB:CD:EF 192.0.2.50 device *\n90 12:34:56:ab:cd:ef 192.0.2.55 device *\n"
+                              "99 12:34:56:ab:cd:01 192.0.2.9 other *\n", encoding="utf-8")
+            device = {"leases": str(leases), "mac": "12:34:56:ab:cd:ef", "else": "192.0.2.7"}
+
+            def say(word):
+                return ["sh", "-c", f"echo {word} >> {did}"]
+            self.assertEqual(fault_points.run_commands([say("one"), say("{device}")], device), "ok")
+            self.assertEqual(did.read_text(encoding="utf-8").split(), ["one", "192.0.2.55"])   # its newest lease
+            self.assertEqual(fault_points.leased({**device, "mac": "12:34:56:ab:cd:02"}), "192.0.2.7")
+            did.unlink()
+            said = fault_points.run_commands([say("one"), ["ls", "/not-there"], say("two")])
+            self.assertTrue(said.startswith("error: ls /not-there: "), said)
+            self.assertEqual(did.read_text(encoding="utf-8").split(), ["one"])
+            # No lease file, or one that hangs: said, never an answer lost.
+            self.assertIn("error", fault_points.run_commands([say("{device}")], {**device, "leases": f"{tmp}/none"}))
+            with mock.patch.object(fault_points, "COMMANDS_WITHIN", 0.2):
+                self.assertIn("error", fault_points.run_commands([["sleep", "30"]]))
+
+    def test_several_actions_are_done_in_turn_until_one_fails(self):
+        done = []
+
+        def action(name, answer):
+            return lambda spec: done.append(name) or answer
+        with mock.patch.dict(fault_points.ACTIONS, {"commands": action("commands", "ok"),
+                                                    "signal": action("signal", "error: no run")}):
+            self.assertEqual(fault_points.act({"action": ["commands", "signal", "commands"]}), "error: no run")
+            self.assertEqual(done, ["commands", "signal"])
+            self.assertEqual(fault_points.act({"action": "commands"}), "ok")
+        self.assertIsNone(fault_points.act({"action": []}))
+        self.assertIsNone(fault_points.act({}))
+
+    def test_told_to_stop_it_does_nothing_more(self):
+        # Its answer lost, what it did is undone by the suite: what it did after that, nothing undid.
+        with tempfile.TemporaryDirectory() as tmp:
+            stop, did = Path(tmp, "stop"), Path(tmp, "did")
+            spec = {"stop": str(stop), "action": ["commands", "signal"], "signal": "INT",
+                    "patterns": [f"no-process-has-this-{os.getpid()}"],
+                    "commands": [["touch", str(did)], ["touch", str(stop)], ["rm", str(did)]]}
+            self.assertEqual(fault_points.act(spec), fault_points.TOLD_TO_STOP)   # part way through its commands
+            self.assertTrue(did.exists())
+            stop.unlink()
+            with mock.patch.dict(fault_points.ACTIONS, {"signal": mock.Mock(return_value="ok")}):
+                self.assertEqual(fault_points.act({**spec, "commands": spec["commands"][:2]}), fault_points.TOLD_TO_STOP)
+                fault_points.ACTIONS["signal"].assert_not_called()   # between two actions
+
+            def poll(watch):   # told as its point comes
+                stop.touch()
+                return "reached"
+            stop.unlink()
+            with mock.patch.object(fault_points.Watch, "poll", poll), \
+                    mock.patch.dict(fault_points.ACTIONS, {"signal": mock.Mock(return_value="ok")}):
+                found = fault_points.in_emulator({**spec, "marks": [], "captures": tmp, "action": "signal"})
+                fault_points.ACTIONS["signal"].assert_not_called()
+            self.assertEqual((found["state"], found["armed"], found["acted_at"]), ("stopped", None, None))
+
+    def test_what_the_device_had_said_as_it_acted_is_taken_before_a_held_one_goes_on(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Run(tmp)
+            run.serial.write_bytes(b"writing\n")
+
+            def end(slowed):
+                with open(run.serial, "ab") as serial:
+                    serial.write(b"wrote\n")
+            with mock.patch.object(fault_points.Slowed, "end", end):
+                found = fault_points.in_emulator({"marks": [], "captures": str(run.captures), "slow": True,
+                                                  "serial": str(run.serial)})
+        self.assertEqual(found["serial_at"], len(b"writing\n"))
 
     def test_it_stops_when_told(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -525,7 +604,7 @@ class EndCheckTests(unittest.TestCase):
                 self.assertEqual(fault_points.end_check_scenarios(family, sid, True, (5, 180)), [])
                 # A device whose check switches no relay never comes to the point.
                 self.assertEqual(fault_points.end_check_scenarios(family, sid, False, (5, 180), switches=False), [])
-                self.assertLessEqual({sc["fault"] for sc in found}, set(fault_points.END_CHECK_ACTIONS))
+                self.assertLessEqual({sc["fault"] for sc in found}, set(fault_points.FIRST_MOMENT))
 
     def test_a_step_is_over_once_its_run_is_but_for_a_fault_that_ends_the_run(self):
         end = {"event": "done", "step": "B4"}

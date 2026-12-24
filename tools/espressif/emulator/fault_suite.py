@@ -109,6 +109,7 @@ was; a failure while it was starved prints "memory-starved", as the device's
 connections can then fail with nothing wrong.
 """
 import contextlib
+import functools
 import hashlib
 import heapq
 import json
@@ -1348,7 +1349,6 @@ LEGACY_STARTS = {
 }
 LEGACY = EMU / "legacy"
 LEGACY_TOOL = "tools/s60_autoflash.py"  # its name until 2.0.0
-LEGACY_TOOLS = (LEGACY_TOOL, "tools/autoflash_cli.py")  # and until the reorganisation
 # What a run says when an error it did not expect stops it (tools.autoflash.cli._main).
 _legacy_lock = threading.Lock()
 
@@ -2306,6 +2306,24 @@ def given_problem(sc, notes):
 FEW_PACKETS = {"D5", "H1", "I2", "U6"}
 
 
+# The computer off the network: nothing between it and the device, and no
+# internet - the device's own way to the internet left as it is. The router is in
+# the same container, and stays up: its address leases and names still answer
+# the device.
+OFFLINE = [("INPUT", "-s", "{device}", "-j", "DROP"), ("OUTPUT", "-d", "{device}", "-j", "DROP"),
+           ("OUTPUT", "-o", "eth0", "-j", "DROP"),
+           ("INPUT", "-s", "{device}", "-p", "udp", "-m", "multiport", "--dports", "53,67", "-j", "ACCEPT"),
+           ("OUTPUT", "-d", "{device}", "-p", "udp", "-m", "multiport", "--sports", "53,67", "-j", "ACCEPT")]
+WEAK_INGRESS = "ingress pref 6"
+# What brings each first moment (first_moment, fault_points.FIRST_MOMENT) that
+# is no action of the watch's own (fault_points.ACTIONS): the computer's two.
+COMMANDS = {"computer-off": [["iptables", "-I", chain, "1", *rule] for chain, *rule in OFFLINE],
+            "weak": [command.split() for command in fault_verdicts.weak_network("tap0", WEAK_INGRESS)]}
+# What a fault's signal goes to, as pkill -f takes them: the tool alone but
+# for these - as in a crash, what it serves too, and asleep, its recorder.
+SIGNALLED = {"crash": (*HELPERS, TOOL), "sleep": (TOOL, *HELPERS, "tools/repo/unattended_run.py")}
+
+
 # The device unable to reach this computer, though it answers: rare, and until it
 # restarts. Looked at when a scenario fails with it (probe, below), before the
 # device is used again - never while a run is using it.
@@ -2330,7 +2348,6 @@ class Scenario:
         self.state = EMU / f"state-{n}"
         self.fired = None
         self.landings = []   # each fault brought and not yet held to its step (hold, note_landed)
-        self.ctrl_c_before = 0
         # Runs that only set the scenario up, before the one its fault is in
         # (go_back_to_sonoff's conversion cut at BACK_FROM): not counted as
         # runs the fault took (runs_since_set_up).
@@ -2472,19 +2489,22 @@ class Scenario:
         logs = run_logs(self.state)
         return logs[-1][2].count(RUN_STARTED) if logs else 0
 
-    def watch(self, marks, unless, stop, since, action=None, patterns=(), within_run=True, flash=None):
+    def watch(self, marks, unless, stop, since, fault=None, within_run=True, flash=None):
         """Until the run and the device reach `marks` (tools/repo/fault_points.py),
-        followed inside the emulator so that `action` - "power-off", "router-off",
-        or "kill" the processes `patterns` names - comes the moment they do; or until
-        `unless` says the point will not come, the run ends, or `stop`. What
-        the watch found: its "state" ("reached", "missed", "stopped"), the
-        marks found, and the serial log's length as the first was; with
-        `flash`, (at, length), the device's flash there as the first mark came
-        and once its power is cut."""
+        followed inside the emulator so that the first moment of `fault`
+        (first_moment) comes the moment they do; or until `unless` says the
+        point will not come, the run ends, or `stop`. What the watch found:
+        its "state" ("reached", "missed", "stopped"), the marks found, when the
+        fault took hold ("acted_at"), and the serial log's length as the first
+        mark was; with `flash`, (at, length), the device's flash there as the
+        first mark came and once its power is cut. Where the first moment
+        failed, or the answer was lost - Docker silent, the watch or its run
+        killed - "failed": whatever it may have done undone (undo), and noted
+        as not applied."""
         stop_file = f"/run/autoflash-emu/point-stop-{os.getpid()}-{threading.get_ident()}-{time.time_ns()}"
         spec = {"marks": marks, "unless": unless, "captures": "/work/captures", "serial": "/state/logs/uart.log",
-                "since": since, "stop": stop_file, "action": action, "patterns": list(patterns),
-                "within_run": within_run, "router": [DEVICE_CMD, "router", "off"],
+                "since": since, "stop": stop_file, "limit": RUN_LIMIT, **self.first_moment(fault),
+                "within_run": within_run,
                 "flash": {"path": "/state/flash.bin", "at": flash[0], "length": flash[1]} if flash else None,
                 # A cut in a write of a sector or a few: the device held
                 # between looks once the write's point has begun (Slowed).
@@ -2495,33 +2515,81 @@ class Scenario:
                 watching = subprocess.Popen(["docker", "exec", "-i", name(self.n), "python3", "-I", "-",
                                              json.dumps(spec)],
                                             stdin=source, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-            while watching.poll() is None:
-                if stop.wait(0.5):
-                    self.ex("touch", stop_file)
-                    break
             try:
+                while watching.poll() is None:
+                    if stop.wait(0.5) or self.attending.is_set():   # its run over, or the scenario
+                        self.ex("touch", stop_file)
+                        break
                 out, err = watching.communicate(timeout=60)
-            except subprocess.TimeoutExpired:
+            except (OSError, subprocess.SubprocessError):
                 watching.kill()
                 out, err = watching.communicate()
             # Begun with the run, which starts the emulator: until it is up,
             # or plainly will not be (a limit, not a point).
             if not not_up(err) or time.time() - asked > EMULATOR_UP_WITHIN or stop.wait(2):
                 break
-        self.ex("rm", "-f", stop_file)
         try:
-            return json.loads(out.strip().splitlines()[-1])
+            found = json.loads(out.strip().splitlines()[-1])
+            why = None if found.get("armed") in (None, "ok") else found["armed"]
         except (IndexError, ValueError):
+            found, why = {}, "its answer was lost"
             self.say(f"POINT: the watch failed: {(err or out).strip()[-300:]}")
-            if action == "power-off":
-                # Its output lost (the wait above given up, say), whether it
-                # cut the power is unknown, and nothing after switches the
-                # device on again: switched on here, which is nothing to one on.
-                self.ex(DEVICE_CMD, "on")
-            elif action == "router-off":
-                self.router("on")   # the same of the router
-                self.not_applied("the router off at the point: its answer was lost")
-            return {"state": "failed", "found": [], "serial_at_first": None}
+            self.end_watch(stop_file)
+        else:
+            emulator_harness.cleaned_up(self.say, lambda: self.ex("rm", "-f", stop_file))
+        if why is None:
+            return found
+        if fault:
+            self.undo(fault)
+            self.not_applied(f"{fault} at the point: {why}")
+        return {"state": "failed", "found": [], "serial_at_first": None}
+
+    def end_watch(self, stop_file):
+        """A watch whose answer was lost, ended before what it did is undone
+        (undo), as it may still go: told to stop, which it looks for before
+        each thing it does (fault_points.told_to_stop), and waited for, its
+        commands over by then. Killed if it goes on all the same. Its stop file,
+        by whose name it is known, is left there. The device goes on, should the
+        watch have been killed as it held it between looks (fault_points.Slowed)."""
+        deadline = time.time() + fault_points.COMMANDS_WITHIN + 5
+        while time.time() < deadline:
+            try:
+                self.ex("touch", stop_file)
+                found = self.ex("pgrep", "-f", stop_file)
+                if found.returncode == 1 and not found.stderr:   # none; Docker's own refusals say why, some with 1
+                    break
+            except (OSError, subprocess.SubprocessError) as exc:   # Docker not answering, now: asked again
+                self.say(f"POINT: the watch not ended yet: {exc!r}")
+            time.sleep(0.5)
+        else:
+            emulator_harness.cleaned_up(self.say, lambda: self.ex("pkill", "-KILL", "-f", stop_file))
+        emulator_harness.cleaned_up(self.say, lambda: self.signal("CONT", "qemu-system", must=False))
+
+    def first_moment(self, fault):
+        """How a watch inside this emulator, which holds the device, its router
+        and the computer, brings the first moment of `fault`
+        (fault_points.FIRST_MOMENT): its spec's action, and what that needs. No
+        action for no fault, or one that is not begun there."""
+        moments = fault_points.FIRST_MOMENT.get(fault, ())
+        return {"action": ["commands" if moment in COMMANDS else moment for moment in moments],
+                "commands": [command for moment in moments for command in COMMANDS.get(moment, ())],
+                "device": {"leases": f"{ROUTER}/leases", "mac": MAC, "else": DEVICE_IP},
+                "router": [DEVICE_CMD, "router", "off"],
+                "signal": fault_points.SIGNALS.get(fault), "patterns": SIGNALLED.get(fault, (TOOL,))}
+
+    def undo(self, fault):
+        """All that the first moment of `fault` may have left on, off again: each
+        whatever became of the others, and nothing to what is not on. Not once
+        the scenario is over: its emulator goes, and the next has its name."""
+        undone = {"power-off": lambda: self.ex(DEVICE_CMD, "on"),
+                  "router-off": lambda: self.ex(DEVICE_CMD, "router", "on"),
+                  "signal": lambda: self.each(*(functools.partial(self.signal, "CONT", pattern, must=False)
+                                                for pattern in SIGNALLED.get(fault, (TOOL,)))),
+                  "computer-off": self.online, "weak": self.weak_over}
+        if not self.attending.is_set():
+            # A run stopped goes on first, as it does once a sleep is over.
+            emulator_harness.cleaned_up(self.say, *(undone[moment] for moment in
+                                                    reversed(fault_points.FIRST_MOMENT[fault])))
 
     def inject(self, since, headers, stop, fault, arg, first=True, step=None, at=None):
         """The fault at its point (point): in the step under test, or `step`,
@@ -2532,10 +2600,7 @@ class Scenario:
         double = fault == "double"
         if double:
             fault, arg = fault_verdicts.doubled(arg)
-        if fault == "legacy":
-            # An earlier release's run, which writes no events: as the step begins.
-            marks, unless = [{"said": STARTS.get(step, rf"\] {step}  ")}], []
-        elif fault == "readdress":
+        if fault == "readdress":
             # Once the step is done, as the Beken suite's: the device takes its
             # new address when it next asks - as it starts again in a later step.
             marks, unless = [start_mark(step), end_mark(step)], []
@@ -2550,12 +2615,8 @@ class Scenario:
             marks, unless = [start_mark(step), {"moved": at, "what": BLIP_PLAN[step]}], [end_mark(step)]
         else:
             marks, unless = point(step, at)
-        action = "power-off" if fault == "deviceoff" else "kill" if fault in ("crash", "legacy") else None
-        if step == END_CHECK_STEP:
-            action = fault_points.END_CHECK_ACTIONS[fault]
-        patterns = (*HELPERS, *LEGACY_TOOLS, TOOL) if fault == "legacy" else (*HELPERS, TOOL)
         flash = unsafe_write_region(step) if fault == "deviceoff" and first else None
-        found = self.watch(marks, unless, stop, since, action, patterns, flash=flash)
+        found = self.watch(marks, unless, stop, since, fault, flash=flash)
         if found["state"] != "reached":
             if found["state"] == "missed":
                 # A later fault's run may not get there, and the next one does.
@@ -2563,30 +2624,36 @@ class Scenario:
                 self.notes["not_reached" if first else "later_not_reached"] = said
                 self.say(f"POINT: never came: {said}")
             return False
-        if found.get("armed") not in (None, "ok"):
-            self.not_applied(f"{action} at the point: {found['armed']}")   # brought late, from here
         if first:
-            self.fired = time.time()
-            self.ctrl_c_before = self.ctrl_c_lines()
+            self.fired = found.get("acted_at") or time.time()
             self.point_serial = found.get("serial_at_first")
             self.point_flash = (found.get("flash_first"), found.get("flash_cut"))
             self.notes["lag"] = found.get("lag")
-        if double and not first and not self.second_now(stop, action):
-            return False   # the run after's, at the scenario's point
+            if fault == "crash" and at in ("during", "inside") and found.get("serial_at") is not None and (
+                    fault_points.where_cut(self.serial_text(self.point_serial, found["serial_at"])) == "after"):
+                self.notes["mistimed"] = "crash took hold only once its write was done"
+        elif double:
+            self.notes[fault_verdicts.SECOND_CUT] = True
         self.say(f"FAULT {fault} {arg} at {step}@{at}: {' then '.join(found['found'])}")
-        self.bring(fault, arg, since, headers, stop, step, at, action, found)
+        self.bring(fault, arg, since, headers, stop, step, at, found)
         if double and first:
             self.second_cut(headers, stop, fault, arg, step, at, since)
         return True
 
-    def bring(self, fault, arg, since, headers, stop, step, at, action, found):
-        """The fault, its point just `found` (watch) in the run since `since`,
-        `action` its first moment there already: held to its step by when that
-        took hold, else by when it does (fault)."""
+    def bring(self, fault, arg, since, headers, stop, step, at, found):
+        """The fault, its point just `found` (watch) in the run since `since`:
+        held to its step by when its first moment took hold there, else by when
+        it does (fault). One that ends on an error, Docker not answering say,
+        is noted as not applied, and undone."""
         held = self.hold(fault, step, at, since)
         if found.get("acted_at"):
             held.took(found["acted_at"])
-        self.fault(fault, arg, since, headers, acted=action is not None, stop=stop, held=held)
+        try:
+            self.fault(fault, arg, since, headers, stop, held)
+        except Exception as exc:  # noqa: BLE001 - the injector's thread: no one else would undo it, or say so
+            self.not_applied(f"{fault}: {exc!r}")
+            if fault in fault_points.FIRST_MOMENT:
+                self.undo(fault)
         self.say("FAULT done" + (f": took hold at {time.strftime('%T', time.localtime(held.at))}"
                                  f".{int(held.at % 1 * 1000):03d}" if held.at is not None else ""))
 
@@ -2628,35 +2695,20 @@ class Scenario:
             mark = {**AGAIN_AT[step], "after": back}
         else:
             return False
-        action = "power-off" if fault == "deviceoff" else None
         # The step's end looked for from the first fault on: one told as it
         # lasted ends the step too. The mark itself only after it (`after`).
         # The run's end as well, in the order told: the watch's own look for
         # it comes only once the mark is not there, so a mark told after it
         # (the next run's) would be taken.
-        found = self.watch([mark], [end_mark(step), {"event": "ended"}], stop, self.fired, action,
-                           (*HELPERS, TOOL))
+        found = self.watch([mark], [end_mark(step), {"event": "ended"}], stop, self.fired, fault)
         if found["state"] != "reached":
             self.say(f"SECOND: not in this run ({found['state']}): {fault_points.describe([mark])}")
             return False
-        if not self.second_now(stop, action):
-            return False
-        self.say(f"FAULT {fault} {arg} again at {step}: {' then '.join(found['found'])}")
-        self.bring(fault, arg, since, headers, stop, step, at, action, found)
-        return True
-
-    def second_now(self, stop, action):
-        """Whether a double's second fault, its point just reached, is brought
-        now. Not once its run has ended (`stop`), as the Beken suite's is not:
-        it would land in the next run - unless the watch cut the power at the
-        point itself (`action`), which the fault then ends. Noted (SECOND_CUT)
-        before it comes, not once it is over: a run that ends inside a 30 s
-        outage is followed by the next at once, and that one would bring a
-        third."""
-        if stop.is_set() and action is None:
-            self.say("SECOND: its run had ended as its point came: not brought")
-            return False
+        # Noted before it is over: a run that ends inside a 30 s outage is
+        # followed by the next at once, and that one would bring a third.
         self.notes[fault_verdicts.SECOND_CUT] = True
+        self.say(f"FAULT {fault} {arg} again at {step}: {' then '.join(found['found'])}")
+        self.bring(fault, arg, since, headers, stop, step, at, found)
         return True
 
     def off_until_asked(self, stop):
@@ -2694,12 +2746,15 @@ class Scenario:
 
     def ctrl_c_seen(self):
         """Whether the run logged each Ctrl-C the fault gave: two, apart."""
-        return self.ctrl_c_lines() - self.ctrl_c_before >= (2 if self.sc["arg"] == "apart" else 1)
+        return self.ctrl_c_lines() >= (2 if self.sc["arg"] == "apart" else 1)
 
     def ctrl_c_lines(self):
-        """In every run log the device has: a saved device's carries on from the Ctrl-C
-        that stopped prep's run, so what counts is any more since the fault."""
-        return sum(text.count(CTRL_C_LOGGED) for _, _, text in run_logs(self.state))
+        """How many the scenario's runs logged: past what the saved device's logs
+        held already (carried), which carry on from the Ctrl-C that stopped
+        prep's run. Every one is the fault's: the first may be logged before
+        its watch's answer is back here."""
+        return sum(text.count(CTRL_C_LOGGED, self.carried.get(fault_verdicts.filed_as(log), 0))
+                   for _, log, text in run_logs(self.state))
 
     def not_applied(self, what):
         self.say(f"FAULT: did not happen: {what}")
@@ -2724,17 +2779,19 @@ class Scenario:
         if must and not any(hit):
             self.not_applied(f"{sig} to a run not running")
 
-    def fault(self, fault, arg, since, headers, acted=False, stop=None, held=None):
-        """The fault, now; `acted`, its first moment come already at its point
-        (watch): the device's power cut, or the tool killed. `stop`: set once
-        the run it came in has ended. `held`: called as the fault takes hold
-        (hold), once what makes it is done."""
-        p = DEVICE_CMD
+    @staticmethod
+    def lasted(seconds, held):
+        """Until the fault has lasted `seconds` since it took hold (`held`)."""
+        time.sleep(max(0.0, (held.at or time.time()) + seconds - time.time()))
+
+    def fault(self, fault, arg, since, headers, stop=None, held=None):
+        """The fault, now, its first moment come already at its point where it
+        is one of FIRST_MOMENT's (watch): what follows that, and its end.
+        `stop`: set once the run it came in has ended. `held` (hold): when it
+        took hold, called here for a fault begun here, once what makes it is done."""
         held = held or fault_points.Landing()
         if fault == "outage":
-            self.router("off")
-            held()
-            time.sleep(arg)
+            self.lasted(arg, held)
             self.router("on")
         elif fault == "readdress":
             # The router forgets the device's address and gives it another when
@@ -2744,32 +2801,18 @@ class Scenario:
             self.must("/opt/autoflash-emu/bin/wifi-root", "readdress", moved)
             self.notes["moved_from"] = address
         elif fault == "deviceoff":
-            if not acted:
-                self.must(p, "off")
             if arg == UNSEEN_OFF and self.sc["step"] in REVIVE_STEPS:
                 self.off_until_asked(stop or threading.Event())
             else:
-                time.sleep(arg); self.must(p, "on")
-        elif fault == "crash" and not acted:
-            self.signal("KILL", *HELPERS, TOOL)
-        elif fault == "legacy" and not acted:
-            self.signal("KILL", *HELPERS, *LEGACY_TOOLS, TOOL)
+                self.lasted(arg, held)
+                self.must(DEVICE_CMD, "on")
         elif fault == "cancel":
-            self.signal("INT")
-            held()
-            time.sleep(1)
+            self.lasted(1, held)
             self.signal("INT", must=False)
-        elif fault == "ctrlc" and arg == "once":
-            self.signal("INT")
-            held()
         elif fault == "ctrlc" and arg == "apart":
-            self.signal("INT")
-            held()
-            time.sleep(11)
+            self.lasted(11, held)
             self.signal("INT", must=False)
         elif fault == "ctrlc" and arg == "countdown":
-            self.signal("INT")
-            held()
             deadline = time.time() + 900
             while time.time() < deadline:
                 text = self.current_run(since, headers) or ""
@@ -2779,23 +2822,15 @@ class Scenario:
                     self.notes["countdown_pressed"] = True
                     break
                 time.sleep(0.5)
-        elif fault == "hangup":
-            self.signal("HUP")
-            held()
         elif fault == "sleep":
-            # The computer asleep: everything of the run stopped, and nothing
-            # of it on the network, then all back at once.
-            self.offline(True)
-            self.signal("STOP", TOOL, *HELPERS, "tools/repo/unattended_run.py")
-            held()
-            time.sleep(arg)
-            self.signal("CONT", "tools/repo/unattended_run.py", *HELPERS, TOOL, must=False)
-            self.offline(False)
+            # The computer asleep: nothing of it on the network, and everything
+            # of the run stopped, then all back at once.
+            self.lasted(arg, held)
+            self.signal("CONT", *SIGNALLED["sleep"], must=False)
+            self.online()
         elif fault == "fallback":
             # The home network gone long enough for the device to raise its own;
             # the person joins that as soon as it appears, before being asked.
-            self.router("off")
-            held()
             ends = time.time() + arg
             joined = None
             while time.time() < ends:
@@ -2815,49 +2850,33 @@ class Scenario:
             if not joined:
                 self.notes["no_own_network"] = True
         elif fault == "pcoff":
-            self.offline(True)
-            held()
-            time.sleep(arg)
-            self.offline(False)
+            self.lasted(arg, held)
+            self.online()
         elif fault == "weak":
-            self.must("tc", "qdisc", "add", "dev", "tap0", "root", "netem",
-                      "delay", "150ms", "100ms", "loss", "10%")
-            self.must("tc", "filter", "add", "dev", "tap0", "ingress", "pref", "6", "protocol", "ip",
-                      "u32", "match", "u32", "0", "0", "action", "gact", "ok", "random", "netrand", "drop", "10")
-            held()
-            time.sleep(arg)
-            self.ex("tc", "filter", "del", "dev", "tap0", "ingress", "pref", "6")
-            self.ex("tc", "qdisc", "del", "dev", "tap0", "root")
+            self.lasted(arg, held)
+            self.weak_over()
         elif fault == "blips":
             # Two short outages in one transfer, at 10% and 90% of its data
             # (BLIP_STEPS).
-            self.router("off")
-            held()
-            time.sleep(arg)
+            self.lasted(arg, held)
             self.router("on")
             step = self.sc["step"]
             what = {"what": BLIP_PLAN[step]} if step in BLIP_PLAN else {}
-            second = self.watch([{"moved": 90, **what}], [end_mark(step)], stop or threading.Event(), time.time())
+            second = self.watch([{"moved": 90, **what}], [end_mark(step)], stop or threading.Event(), time.time(),
+                                fault)
             if second["state"] == "reached":
                 self.say("FAULT blips: the second, at 90% of its data")
                 held = self.hold(fault, step, self.sc["at"], since)
-                self.router("off")
-                held()
-                time.sleep(arg)
+                held.took(second["acted_at"])
+                self.lasted(arg, held)
                 self.router("on")
             else:
                 self.not_applied("the second blip: the step ended before 90% of its data")
         elif fault == "lossy":
             # One packet in ten lost, as "weak", for the rest of the phase:
             # until its step is done, or its run ends.
-            self.must("tc", "qdisc", "add", "dev", "tap0", "root", "netem",
-                      "delay", "150ms", "100ms", "loss", "10%")
-            self.must("tc", "filter", "add", "dev", "tap0", "ingress", "pref", "6", "protocol", "ip",
-                      "u32", "match", "u32", "0", "0", "action", "gact", "ok", "random", "netrand", "drop", "10")
-            held()
             self.watch([end_mark(self.sc["step"])], [], stop or threading.Event(), since)
-            self.ex("tc", "filter", "del", "dev", "tap0", "ingress", "pref", "6")
-            self.ex("tc", "qdisc", "del", "dev", "tap0", "root")
+            self.weak_over()
         elif fault == "corrupt":
             few = STEP_OF.get(self.sc["step"], self.sc["step"]) in FEW_PACKETS
             chosen = fault_points.moved_in_step(self.current_events(since, headers) or [])
@@ -2929,8 +2948,6 @@ class Scenario:
             threading.Thread(target=self.when_marked, daemon=True,
                              args=(since, GIVEN_JOINED,
                                    lambda: self.notes.__setitem__("installer_given_wifi", True))).start()
-            self.router("off")
-            held()
             self.say("FAULT: the home network gone until the installer is given the Wi-Fi on its own")
             giving = self.when_marked(since, GIVING_WIFI, lambda: None, limit=900)
             self.router("on")
@@ -2984,21 +3001,40 @@ class Scenario:
         self.notes["dropped_off"] = True
         self.dropped = True  # the person stand-in joins again when asked
 
-    def offline(self, off):
-        """The computer off the network: nothing between it and the device, and
-        no internet - the device's own way to the internet is left as it is."""
-        device = self.address()
-        rules = [("INPUT", "-s", device), ("OUTPUT", "-d", device), ("OUTPUT", "-o", "eth0")]
-        # The router is in the same container, and stays up: its address
-        # leases and names still answer the device.
-        router = [("INPUT", "-s", device, "-p", "udp", "-m", "multiport", "--dports", "53,67"),
-                  ("OUTPUT", "-d", device, "-p", "udp", "-m", "multiport", "--sports", "53,67")]
-        for (chain, *match), action in [(r, "DROP") for r in rules] + [(r, "ACCEPT") for r in router]:
-            if off:
-                self.must("iptables", "-I", chain, "1", *match, "-j", action)
-            else:
-                while self.ex("iptables", "-D", chain, *match, "-j", action).returncode == 0:
-                    pass
+    @staticmethod
+    def each(*steps):
+        """Each of `steps`, whatever became of those before it; the first's
+        error, where one failed, raised after the last."""
+        failed = []
+        for step in steps:
+            try:
+                step()
+            except Exception as exc:  # noqa: BLE001 - raised below, the rest done
+                failed.append(exc)
+        if failed:
+            raise failed[0]
+
+    def online(self):
+        """The computer back on the network (OFFLINE): each rule gone whatever
+        became of the others. Where Docker does not say where the device is,
+        those of the address it starts at, and that raised after."""
+        silent = None
+        try:
+            device = self.address()
+        except emulator_harness.DockerSilent as exc:
+            device, silent = DEVICE_IP, exc
+
+        def gone(chain, *rule):
+            while self.ex("iptables", "-D", chain, *(word.replace("{device}", device) for word in rule)).returncode == 0:
+                pass
+        self.each(*(functools.partial(gone, *rule) for rule in OFFLINE))
+        if silent:
+            raise silent
+
+    def weak_over(self):
+        """The computer's network no longer weak (COMMANDS)."""
+        self.each(lambda: self.ex("tc", "filter", "del", "dev", "tap0", *WEAK_INGRESS.split()),
+                  lambda: self.ex("tc", "qdisc", "del", "dev", "tap0", "root"))
 
     def screen_result(self):
         """How the last run ended, as both suites judge it (fault_verdicts.run_result)."""
@@ -4094,13 +4130,13 @@ class Scenario:
         runs = [log.parent for made, log, _ in run_logs(self.state) if made >= self.started]
         return fault_verdicts.names_judged(self.notes, MAC, DEVICE, names, networks, target, runs)
 
-    def serial_text(self, since=None):
-        """The device's serial output in this scenario, or from byte `since`;
-        none where its log cannot be read."""
+    def serial_text(self, since=None, until=None):
+        """The device's serial output in this scenario, or from byte `since`,
+        and to byte `until`; none where its log cannot be read."""
         try:
             with open(self.state / "logs/uart.log", "rb") as uart:
-                uart.seek(getattr(self, "uart_from", 0) if since is None else since)
-                return uart.read().decode("utf-8", "replace")
+                since = uart.seek(getattr(self, "uart_from", 0) if since is None else since)
+                return uart.read(-1 if until is None else max(0, until - since)).decode("utf-8", "replace")
         except OSError:
             return ""
 

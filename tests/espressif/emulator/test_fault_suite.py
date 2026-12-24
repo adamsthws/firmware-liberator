@@ -1369,15 +1369,14 @@ class DoubleTests(unittest.TestCase):
 
     def inject(self, sc, watched, first=True):
         """inject, its watches answering `watched` in turn: the faults
-        brought, and each watch's (marks, unless, since, action)."""
+        brought, and each watch's (marks, unless, since, fault)."""
         watches, faults = [], []
 
-        def watch(marks, unless, stop, since, action=None, patterns=(), **_):
-            watches.append((marks, unless, since, action))
+        def watch(marks, unless, stop, since, fault=None, **_):
+            watches.append((marks, unless, since, fault))
             return {"state": watched.pop(0), "found": ["here"]}
         with mock.patch.object(sc, "watch", side_effect=watch), mock.patch.object(sc, "say"), \
                 mock.patch.object(sc, "fault", side_effect=lambda fault, arg, *a, **k: faults.append((fault, arg))), \
-                mock.patch.object(sc, "ctrl_c_lines", return_value=0), \
                 mock.patch.object(sc, "scenario_events", return_value=[
                     {"at": 1.0, "event": "moved", "what": "tasmota", "percent": 40}]):
             brought = sc.inject(time.time(), None, fs.threading.Event(), "double", sc.sc["arg"], first)
@@ -1389,7 +1388,7 @@ class DoubleTests(unittest.TestCase):
         self.assertTrue(brought)
         self.assertEqual(faults, [("deviceoff", 1), ("deviceoff", 1)])
         self.assertTrue(sc.notes[fs.fault_verdicts.SECOND_CUT])
-        (first, _, _, _), (again, unless, since, action) = watches
+        (first, _, _, _), (again, unless, since, fault) = watches
         self.assertEqual(first, fs.point("S1", 40)[0])
         # The transfer the first landed in, told after it was over, until the step ends.
         self.assertEqual(again[0]["what"], "tasmota")
@@ -1398,7 +1397,7 @@ class DoubleTests(unittest.TestCase):
         # The step's end looked for from the first fault on: one told as it
         # lasted ends the step too (the mark itself only after it).
         self.assertEqual(since, sc.fired)
-        self.assertEqual(action, "power-off")   # cut at once, in the emulator, as the first
+        self.assertEqual(fault, "deviceoff")   # cut at once, in the emulator, as the first
 
     def test_the_transfer_is_the_one_moving_as_the_first_came_not_as_it_ended(self):
         # Another moving as the first lasted (a reader's own download, say)
@@ -1440,7 +1439,7 @@ class DoubleTests(unittest.TestCase):
         sc = self.scenario(arg="outage-30")
         brought, faults, watches = self.inject(sc, ["reached", "reached"])
         self.assertEqual(faults, [("outage", 30), ("outage", 30)])
-        self.assertIsNone(watches[1][3])
+        self.assertEqual(watches[1][3], "outage")   # off at once, in the emulator, as the first
 
     def test_the_step_over_first_leaves_the_second_to_the_run_after(self):
         sc = self.scenario()
@@ -1474,37 +1473,25 @@ class DoubleTests(unittest.TestCase):
         self.assertTrue(fs.fault_points.matches(again, sent))
         self.assertFalse(fs.fault_points.matches(again, {**sent, "by": "save"}))
 
-    def test_a_second_whose_run_ended_as_its_point_came_is_not_brought(self):
-        # It would land in the next run: as the Beken suite's, refused. A
-        # power cut the watch made at the point itself is ended all the same.
-        for arg, faults_wanted in (("outage-30", 1), ("deviceoff-1", 2)):
-            sc = self.scenario(arg=arg)
-            stop = fs.threading.Event()
-            faults = []
+    def test_a_second_begun_as_its_run_ended_is_ended_all_the_same(self):
+        # The watch began it at the point itself, in the emulator: kept on for
+        # its length and undone, and held to its step by when it took hold.
+        for arg in ("outage-30", "deviceoff-1"):
+            sc, stop, brought = self.scenario(arg=arg), fs.threading.Event(), []
 
-            def watch(marks, unless, stop_, since, action=None, patterns=(), **_):
-                if len(faults) == 1:
+            def watch(marks, unless, stop_, since, fault=None, **_):
+                if brought:
                     stop.set()   # the run over as the second's point came
-                return {"state": "reached", "found": ["here"]}
-
-            def fault(fault, arg, *a, **k):
-                faults.append((fault, arg))
+                return {"state": "reached", "found": ["here"], "acted_at": time.time()}
             with self.subTest(arg=arg), mock.patch.object(sc, "watch", side_effect=watch), \
-                    mock.patch.object(sc, "say"), mock.patch.object(sc, "fault", side_effect=fault), \
-                    mock.patch.object(sc, "ctrl_c_lines", return_value=0), \
+                    mock.patch.object(sc, "say"), \
+                    mock.patch.object(sc, "fault", side_effect=lambda *given: brought.append(given[:2])), \
                     mock.patch.object(sc, "scenario_events", return_value=[]):
                 sc.inject(time.time(), None, stop, "double", arg)
-                self.assertEqual(len(faults), faults_wanted)
-                self.assertEqual(fs.fault_verdicts.SECOND_CUT in sc.notes, faults_wanted == 2)
-            # The run after's too.
-            sc = self.scenario(arg=arg)
-            stop = fs.threading.Event()
-            stop.set()
-            with self.subTest(arg=arg, run="after"), \
-                    mock.patch.object(sc, "watch", return_value={"state": "reached", "found": ["here"]}), \
-                    mock.patch.object(sc, "say"), mock.patch.object(sc, "fault") as brought:
-                self.assertEqual(sc.inject(time.time(), None, stop, "double", arg, False), faults_wanted == 2)
-                self.assertEqual(brought.called, faults_wanted == 2)
+                self.assertEqual(len(brought), 2)
+                self.assertTrue(sc.notes[fs.fault_verdicts.SECOND_CUT])
+                sc.note_landed()
+                self.assertEqual(len(sc.notes["took_hold"]), 2)
 
     def test_a_run_that_ends_while_the_run_afters_second_lasts_brings_no_third(self):
         # The run after's second, a 30 s outage: the run ends inside it, the
@@ -1635,14 +1622,15 @@ class HeldToItsStepTests(unittest.TestCase):
         scenario.target, scenario.started = "tasmota", 0
         first = ("deviceoff", 1) if (sc["fault"], sc["arg"]) == ("nohook", "cut") else (sc["fault"], sc["arg"])
 
-        def watch(marks, unless, stop, since, action=None, patterns=(), **_):
-            return {"state": "reached", "found": ["here"], "acted_at": clock.now if action else None}
+        def watch(marks, unless, stop, since, fault=None, **_):
+            return {"state": "reached", "found": ["here"],
+                    "acted_at": clock.now if fault in fs.fault_points.FIRST_MOMENT else None}
         refused = mock.Mock(returncode=0, stdout="another run is converting this device", stderr="")
         with mock.patch.object(scenario, "watch", side_effect=watch), \
                 mock.patch.object(scenario, "when_marked", return_value=True), \
                 mock.patch.object(scenario, "address", return_value="192.0.2.50"), \
                 mock.patch.object(scenario, "current_run", return_value=f"You pressed Ctrl-C {fs.fault_verdicts.NO_ROOM}"), \
-                mock.patch.object(scenario, "offline"), mock.patch.object(fs, "sh", return_value=refused), \
+                mock.patch.object(scenario, "online"), mock.patch.object(fs, "sh", return_value=refused), \
                 mock.patch.object(scenario, "scenario_events", side_effect=lambda: [
                     *events, {"at": clock.now, "event": "switch", "now": True}]), \
                 mock.patch.object(scenario, "ex", side_effect=lambda *args, **_: mock.Mock(
@@ -1712,6 +1700,25 @@ class HeldToItsStepTests(unittest.TestCase):
             told = [*events[:3], *events[5:], {"at": ended, "event": "ended"}]
             self.assertEqual(fs.fault_points.over_by(*fs.held_to(told, "S1sb", "after"), 6.5), late)
 
+    def test_a_kill_once_its_write_was_done_is_too_late_though_its_step_goes_on(self):
+        # Seen with the device not held between looks: killed 20 ms on, the identity written, and a PASS.
+        before, writing = b"I (1) autoflash_bridge: wrote 0x186000+0x1000: 1 of 1 sectors\n", \
+            b"I (2) autoflash_bridge: writing 0x3ff000+0x1000\n"
+        wrote = b"I (3) autoflash_bridge: wrote 0x3ff000+0x1000: 1 of 1 sectors\n"
+        for said, late in ((writing, False), (writing + wrote, True)):
+            sc = fs.Scenario(24, {"id": "x", "route": "sonoff>esphome", "step": "I1id", "fault": "crash", "arg": 1,
+                                  "at": "during"}, "/dev/null")
+            with self.subTest(late=late), tempfile.TemporaryDirectory() as tmp:
+                sc.state = Path(tmp)
+                (sc.state / "logs").mkdir()
+                (sc.state / "logs/uart.log").write_bytes(before + writing + wrote)   # it goes on once let go
+                found = {"state": "reached", "found": [], "acted_at": 1.0, "serial_at_first": len(before),
+                         "serial_at": len(before + said)}
+                with mock.patch.object(sc, "watch", return_value=found), mock.patch.object(sc, "bring"), \
+                        mock.patch.object(sc, "say"):
+                    sc.inject(0.0, None, fs.threading.Event(), "crash", 1)
+            self.assertEqual("mistimed" in sc.notes, late)
+
     def test_a_second_run_never_refused_is_the_tools_failure_not_a_fault_too_late(self):
         sc = fs.Scenario(24, {"id": "x", "route": "sonoff>tasmota", "step": "S1", "fault": "second", "arg": "run",
                               "at": 40}, "/dev/null")
@@ -1727,6 +1734,194 @@ class HeldToItsStepTests(unittest.TestCase):
                 sc.fault("second", "run", 0, None, held=held)
             with self.subTest(said=said):
                 self.assertEqual(held.at, took)
+
+
+class FirstMomentTests(unittest.TestCase):
+    """A fault's first moment comes inside the emulator, by the watch that
+    follows its point (fault_points.FIRST_MOMENT), and is undone where
+    nothing says it came."""
+
+    # What each leaves on, by the commands that end it.
+    ENDED = {"deviceoff": [(fs.DEVICE_CMD, "on")], "outage": [(fs.DEVICE_CMD, "router", "on")],
+             "pcoff": [("iptables", "-D", *(word.replace("{device}", "192.0.2.50") for word in rule))
+                       for rule in fs.OFFLINE],
+             "weak": [("tc", "filter", "del", "dev", "tap0", "ingress", "pref", "6"),
+                      ("tc", "qdisc", "del", "dev", "tap0", "root")],
+             "sleep": [("pkill", "-CONT", "-f", pattern) for pattern in fs.SIGNALLED["sleep"]]}
+    ENDED["sleep"] = ENDED["sleep"] + ENDED["pcoff"]
+    ENDED.update(fallback=ENDED["outage"], ownnet=ENDED["outage"], blips=ENDED["outage"], lossy=ENDED["weak"])
+
+    def scenario(self, fault, arg):
+        sc = fs.Scenario(24, {"id": "x", "route": "sonoff>tasmota", "step": "S1", "fault": fault, "arg": arg,
+                              "at": 40}, "/dev/null")
+        sc.target = "tasmota"
+        return sc
+
+    def listed(self):
+        """Every (fault, argument) of the lists whose first moment is one of these."""
+        return sorted({fs.fault_verdicts.doubled(sc["arg"]) if sc["fault"] == "double" else (sc["fault"], sc["arg"])
+                       for sc in fs.scenarios()
+                       if sc["fault"] in fs.fault_points.FIRST_MOMENT or sc["fault"] == "double"}, key=str)
+
+    def test_the_watch_is_given_each_and_the_suite_sends_none_of_its_own(self):
+        wanted = {"power-off": {"action": ["power-off"]}, "router-off": {"action": ["router-off"]},
+                  "weak": {"action": ["commands"]}, "computer-off": {"action": ["commands"]}}
+        for fault, arg in self.listed():
+            sc, specs, clock = self.scenario(fault, arg), [], Clock()
+
+            def popen(args, specs=specs, **_):
+                specs.append(json.loads(args[-1]))
+                return mock.Mock(poll=lambda: 0, communicate=lambda timeout=None: (
+                    json.dumps({"state": "reached", "found": [], "armed": "ok", "acted_at": 2000.0}), ""))
+            with mock.patch.object(fs.subprocess, "Popen", side_effect=popen), \
+                    mock.patch.object(sc, "ex", return_value=mock.Mock(returncode=1, stdout="")) as ex, \
+                    mock.patch.object(sc, "address", return_value="192.0.2.50"), \
+                    mock.patch.object(sc, "when_marked", return_value=True), \
+                    mock.patch.object(sc, "scenario_events", return_value=[]), \
+                    mock.patch.object(sc, "current_run", return_value="You pressed Ctrl-C"), \
+                    mock.patch.object(fs.time, "time", side_effect=lambda: clock.now), \
+                    mock.patch.object(fs.time, "sleep", side_effect=clock.sleep):
+                sc.inject(0.0, None, clock.stop(), fault, arg)
+            with self.subTest(fault=fault, arg=arg):
+                moments = fs.fault_points.FIRST_MOMENT[fault]
+                self.assertEqual(specs[0]["action"], [name for moment in moments
+                                                      for name in wanted.get(moment, {"action": [moment]})["action"]])
+                self.assertTrue(all(name in fs.fault_points.ACTIONS for name in specs[0]["action"]))
+                if "signal" in moments:
+                    self.assertEqual(specs[0]["signal"], fs.fault_points.SIGNALS[fault])
+                    self.assertIn(fs.TOOL, specs[0]["patterns"])
+                self.assertEqual(bool(specs[0]["commands"]), "commands" in specs[0]["action"])
+                begun = [call.args for call in ex.call_args_list if call.args[1:] in (("off",), ("router", "off"))
+                         or call.args[:2] in (("iptables", "-I"), ("pkill", "-STOP"), ("pkill", "-KILL"))
+                         or call.args[:3] in (("tc", "qdisc", "add"), ("tc", "filter", "add"))]
+                self.assertEqual(begun, [])
+                # And ended, once it has lasted.
+                self.assertLessEqual(set(self.ENDED.get(fault, ())), {call.args for call in ex.call_args_list})
+                if isinstance(arg, int) and fault not in ("crash", "blips", "fallback") and arg != fs.UNSEEN_OFF:
+                    self.assertEqual(clock.now, 2000.0 + arg)   # from when it took hold, not from its answer
+
+    def test_the_computers_network_goes_as_it_did_from_outside(self):
+        spec = self.scenario("sleep", 120).first_moment("sleep")
+        self.assertEqual((spec["action"], spec["signal"]), (["commands", "signal"], "STOP"))   # asleep once off
+        self.assertEqual([" ".join(command) for command in spec["commands"]], [
+            "iptables -I INPUT 1 -s {device} -j DROP", "iptables -I OUTPUT 1 -d {device} -j DROP",
+            "iptables -I OUTPUT 1 -o eth0 -j DROP",
+            "iptables -I INPUT 1 -s {device} -p udp -m multiport --dports 53,67 -j ACCEPT",
+            "iptables -I OUTPUT 1 -d {device} -p udp -m multiport --sports 53,67 -j ACCEPT"])
+        self.assertEqual([" ".join(command) for command in self.scenario("weak", 60).first_moment("weak")["commands"]], [
+            "tc qdisc add dev tap0 root netem delay 150ms 100ms loss 10%",
+            "tc filter add dev tap0 ingress pref 6 protocol ip u32 match u32 0 0 action gact ok random netrand drop 10"])
+
+    def test_a_lost_answer_or_an_error_undoes_what_it_may_have_begun(self):
+        def lost(timeout=None):
+            if timeout:
+                raise fs.subprocess.TimeoutExpired("docker", timeout)
+            return "", ""
+        failed = json.dumps({"state": "reached", "found": [], "armed": "error: no", "acted_at": None})
+        for why, answer in (("lost", lost), ("nothing", lambda timeout=None: ("", "Killed")),
+                            ("error", lambda timeout=None: (failed, ""))):
+            for fault, ended in {**self.ENDED, "cancel": [], "crash": []}.items():
+                sc = self.scenario(fault, 5)
+                with self.subTest(why=why, fault=fault), mock.patch.object(fs.subprocess, "Popen", return_value=mock.Mock(
+                        poll=lambda: 0, communicate=answer)), mock.patch.object(sc, "say"), \
+                        mock.patch.object(sc, "ex", return_value=mock.Mock(returncode=1, stderr="")) as ex, \
+                        mock.patch.object(sc, "address", return_value="192.0.2.50"), \
+                        mock.patch.object(sc, "fault") as brought:
+                    self.assertFalse(sc.inject(0.0, None, fs.threading.Event(), fault, 5))
+                    self.assertLessEqual(set(ended), {call.args for call in ex.call_args_list})
+                    self.assertEqual(len(sc.notes["not_applied"]), 1)
+                    brought.assert_not_called()
+                    # A watch that may still go is left its stop file, and ends by it.
+                    kept = not [call for call in ex.call_args_list if call.args[0] == "rm"]
+                    self.assertEqual(kept, why != "error")
+
+    def test_a_watch_whose_answer_was_lost_is_ended_before_what_it_did_is_undone(self):
+        # One still going added its rules, one after another, as they were taken away.
+        # Docker's own refusals, some of them 1 as pgrep's none is, were taken for its being gone.
+        for looks, killed in (([0, 0, 1], False), ([fs.subprocess.TimeoutExpired("docker", 60), 0, 1], False),
+                              ([126, "Cannot connect to the Docker daemon", 1], False), (None, True)):
+            sc, clock, asked, going = self.scenario("pcoff", 30), Clock(), [], iter(looks or ())
+
+            def ex(*args, asked=asked, going=going, killed=killed, **_):
+                asked.append(" ".join(args[:2]) if args[0] == "pkill" else args[0])
+                if args[0] == "pgrep" and not killed:
+                    look = next(going)
+                    if isinstance(look, Exception):
+                        raise look
+                    return mock.Mock(returncode=1 if isinstance(look, str) else look,
+                                     stderr=look if isinstance(look, str) else "")
+                return mock.Mock(returncode=0 if args[0] == "pgrep" else 1, stderr="")
+            with self.subTest(killed=killed, looks=looks), mock.patch.object(sc, "say"), \
+                    mock.patch.object(fs.subprocess, "Popen", return_value=mock.Mock(
+                        poll=lambda: 0, communicate=lambda timeout=None: ("", "Killed"))), \
+                    mock.patch.object(sc, "ex", side_effect=ex), \
+                    mock.patch.object(sc, "address", return_value="192.0.2.50"), \
+                    mock.patch.object(fs.time, "time", side_effect=lambda clock=clock: clock.now), \
+                    mock.patch.object(fs.time, "sleep", side_effect=clock.sleep):
+                self.assertFalse(sc.inject(0.0, None, clock.stop(), "pcoff", 30))
+                undoing = asked.index("iptables")
+                self.assertEqual(set(asked[undoing:]), {"iptables"})
+                self.assertEqual(asked[:undoing].count("touch"), asked[:undoing].count("pgrep"))
+                self.assertEqual("pkill -KILL" in asked[:undoing], killed)
+                # Killed as it held the device between looks, it left it held.
+                self.assertEqual(asked[undoing - 1], "pkill -CONT")
+                if not killed:
+                    self.assertEqual(asked[:undoing].count("pgrep"), 3)
+
+    def test_each_rule_goes_whatever_became_of_the_others(self):
+        # Docker not saying where the device is kept every rule, the one that names no address too.
+        silent = fs.emulator_harness.DockerSilent("no answer")
+        hung = fs.subprocess.TimeoutExpired("docker", 60)
+        for address, first, raised in ({"side_effect": silent}, mock.Mock(returncode=1), silent), \
+                ({"return_value": fs.DEVICE_IP}, hung, hung):
+            sc, tried = self.scenario("pcoff", 30), []
+
+            def ex(*args, tried=tried, first=first, **_):
+                tried.append(args)
+                if len(tried) == 1 and isinstance(first, Exception):
+                    raise first
+                return mock.Mock(returncode=1)
+            with self.subTest(raised=raised), mock.patch.object(sc, "address", **address), \
+                    mock.patch.object(sc, "ex", side_effect=ex), self.assertRaises(type(raised)):
+                sc.online()   # raised once all are tried, so that the fault is noted
+            self.assertEqual(tried, [("iptables", "-D", *(word.replace("{device}", fs.DEVICE_IP) for word in rule))
+                                     for rule in fs.OFFLINE])
+        sc = self.scenario("weak", 60)
+        with mock.patch.object(sc, "ex", side_effect=hung) as asked, self.assertRaises(type(hung)):
+            sc.weak_over()
+        self.assertEqual(asked.call_count, 2)
+
+    def test_an_undoing_that_fails_does_not_keep_the_others_from_it(self):
+        sc = self.scenario("sleep", 120)
+        with mock.patch.object(sc, "signal", side_effect=fs.emulator_harness.DockerSilent("no answer")), \
+                mock.patch.object(sc, "online") as online, mock.patch.object(sc, "say"):
+            sc.undo("sleep")
+            online.assert_called_once()
+            # Nor once the scenario is over, whose emulator's name the next one has.
+            sc.attending.set()
+            sc.undo("sleep")
+            online.assert_called_once()
+
+    def test_a_fault_that_ends_on_an_error_is_undone_and_not_applied(self):
+        # The injector's thread died of it, unseen: the router left off, and the fault taken for brought.
+        sc = self.scenario("outage", 30)
+        with mock.patch.object(sc, "watch", return_value={"state": "reached", "found": [], "acted_at": 5.0}), \
+                mock.patch.object(sc, "say"), mock.patch.object(sc, "undo") as undo, \
+                mock.patch.object(sc, "fault", side_effect=fs.subprocess.TimeoutExpired("docker", 60)):
+            self.assertTrue(sc.inject(0.0, None, fs.threading.Event(), "outage", 30))
+        undo.assert_called_once_with("outage")
+        self.assertTrue(never_happened(sc.sc, sc.notes))
+
+    def test_a_watch_ends_with_its_scenario_though_its_run_never_said_it_ended(self):
+        sc = self.scenario("outage", 30)
+        sc.attending.set()
+        going = iter([None, None])
+        with mock.patch.object(fs.subprocess, "Popen", return_value=mock.Mock(
+                poll=lambda: next(going), communicate=lambda timeout=None: ('{"state": "stopped", "found": []}', ""))), \
+                mock.patch.object(sc, "ex") as ex:
+            stop = mock.Mock(wait=lambda seconds: False)
+            self.assertEqual(sc.watch([{"event": "began", "step": "S1"}], [], stop, 0.0, "outage")["state"], "stopped")
+        self.assertEqual(ex.call_args_list[0].args[0], "touch")
 
 
 class ScenarioTests(unittest.TestCase):
@@ -1999,12 +2194,12 @@ class ScenarioTests(unittest.TestCase):
                     raise fs.subprocess.TimeoutExpired("docker", timeout)
                 return "", ""
             return mock.Mock(poll=lambda: 0, communicate=communicate)
-        for action, switched in (("power-off", True), ("kill", False), (None, False)):
+        for fault, switched in (("deviceoff", True), ("crash", False), (None, False)):
             with mock.patch.object(fs.subprocess, "Popen", side_effect=popen), mock.patch.object(sc, "say"), \
-                    mock.patch.object(sc, "ex") as ex:
-                found = sc.watch([{"event": "began", "step": "R2"}], [], fs.threading.Event(), 0.0, action)
+                    mock.patch.object(sc, "ex", return_value=mock.Mock(returncode=1, stderr="")) as ex:
+                found = sc.watch([{"event": "began", "step": "R2"}], [], fs.threading.Event(), 0.0, fault)
             self.assertEqual(found["state"], "failed")
-            self.assertEqual(mock.call(fs.DEVICE_CMD, "on") in ex.call_args_list, switched, action)
+            self.assertEqual(mock.call(fs.DEVICE_CMD, "on") in ex.call_args_list, switched, fault)
 
     def test_a_backup_cut_part_way_is_judged_by_the_runs_events(self):
         stopped = {"event": "phase", "phase": "backup-stopped", "stopped_at": 0x80000}
@@ -2435,7 +2630,7 @@ class ScenarioTests(unittest.TestCase):
         sc = fs.Scenario(24, {"id": "x", "route": "tasmota>sonoff", "step": "R1", "fault": "blips",
                               "arg": 3, "at": 10}, "/dev/null")
         with mock.patch.object(sc, "router"), mock.patch.object(fs.time, "sleep"), \
-                mock.patch.object(sc, "watch", return_value={"state": "reached", "found": []}) as watch:
+                mock.patch.object(sc, "watch", return_value={"state": "reached", "found": [], "acted_at": 5.0}) as watch:
             sc.fault("blips", 3, 0, None)
         self.assertEqual(watch.call_args.args[:2], ([{"moved": 90}], [{"event": "done", "step": "R1"}]))
         # At S1 in the helper's plan, not its move into the other slot first
@@ -2443,7 +2638,7 @@ class ScenarioTests(unittest.TestCase):
         sc = fs.Scenario(24, {"id": "x", "route": "sonoff>tasmota", "step": "S1", "fault": "blips",
                               "arg": 3, "at": 10}, "/dev/null")
         with mock.patch.object(sc, "router"), mock.patch.object(fs.time, "sleep"), \
-                mock.patch.object(sc, "watch", return_value={"state": "reached", "found": []}) as watch:
+                mock.patch.object(sc, "watch", return_value={"state": "reached", "found": [], "acted_at": 5.0}) as watch:
             sc.fault("blips", 3, 0, None)
         self.assertEqual(watch.call_args.args[0], [{"moved": 90, "what": "tasmota"}])
 
@@ -2970,13 +3165,15 @@ class ScenarioTests(unittest.TestCase):
             sc.router("off")
         self.assertEqual(sc.notes["not_applied"], [f"{fs.DEVICE_CMD} router off"])
 
+    LOG = Path("captures/devices/12-34-56-ab-cd-ef/runs/1/run.log")
+
     def test_two_ctrl_c_apart_are_two_the_run_saw_since_the_fault(self):
         pressed = f"[10:00:00] {output.CTRL_C_LOGGED}\n"
         for arg, before, now, seen in (("once", 1, 1, False), ("once", 1, 2, True), ("apart", 1, 2, False),
                                        ("apart", 1, 3, True)):
             sc = self.scenario("ctrlc", arg)
-            sc.ctrl_c_before = before   # the saved device's own, from its prep
-            logs = [(1.0, Path("x"), pressed * now)]
+            sc.carried = {fs.fault_verdicts.filed_as(self.LOG): len(pressed * before)}   # from the saved device's prep
+            logs = [(1.0, self.LOG, pressed * now)]
             with self.subTest(arg=arg, now=now), mock.patch.object(fs, "run_logs", return_value=logs):
                 self.assertEqual(sc.ctrl_c_seen(), seen)
 
@@ -2985,7 +3182,7 @@ class ScenarioTests(unittest.TestCase):
         for log, ignored in ((f"{fs.RUN_STARTED}\n{pressed * 2}", True),
                              (f"{pressed}{fs.RUN_STARTED}\n{pressed}", False)):   # the first, prep's
             sc = self.scenario("cancel", "continue")
-            with self.subTest(ignored=ignored), mock.patch.object(fs, "run_logs", return_value=[(1.0, Path("x"), log)]):
+            with self.subTest(ignored=ignored), mock.patch.object(fs, "run_logs", return_value=[(1.0, self.LOG, log)]):
                 sc.note_ctrl_c()
                 self.assertEqual("ctrl_c_ignored" in sc.notes, ignored)
 
@@ -3002,9 +3199,8 @@ class ScenarioTests(unittest.TestCase):
             self.assertEqual(given[given.index(setting) - 1], "-e")
 
     def test_each_fault_that_cannot_start_is_noted(self):
-        for fault, arg in (("deviceoff", 0), ("crash", "1"), ("cancel", "switch"), ("ctrlc", "once"),
-                           ("hangup", "1"), ("sleep", 0), ("pcoff", 0), ("weak", 0), ("lossy", 0),
-                           ("diskfull", "1"), ("token", "login"), ("seven", "times")):
+        # Those begun here, or not ended; the others' first moment is the watch's (FirstMomentTests).
+        for fault, arg in (("deviceoff", 0), ("outage", 0), ("diskfull", "1"), ("token", "login"), ("seven", "times")):
             with self.subTest(fault=fault):
                 sc = self.scenario(fault, arg)
                 sc.current_run = mock.Mock(return_value="] D1 done")
@@ -3603,12 +3799,25 @@ class ScenarioTests(unittest.TestCase):
 
     def test_a_ctrl_c_from_prep_in_a_saved_devices_log_is_not_this_faults(self):
         sc = self.scenario("ctrlc", "once")
-        logs = [(1.0, "run.log", f"[01:00:00] {fs.CTRL_C_LOGGED}\n")]
+        logs = [(1.0, self.LOG, f"[01:00:00] {fs.CTRL_C_LOGGED}\n")]
+        sc.carried = {fs.fault_verdicts.filed_as(self.LOG): len(logs[0][2])}
         with mock.patch.object(fs, "run_logs", side_effect=lambda state: logs):
-            sc.ctrl_c_before = sc.ctrl_c_lines()
-            self.assertEqual(sc.ctrl_c_lines(), sc.ctrl_c_before)
-            logs[0] = (2.0, "run.log", logs[0][2] + f"[02:00:00] {fs.CTRL_C_LOGGED}\n")
-            self.assertGreater(sc.ctrl_c_lines(), sc.ctrl_c_before)
+            self.assertFalse(sc.ctrl_c_seen())
+            logs[0] = (2.0, self.LOG, logs[0][2] + f"[02:00:00] {fs.CTRL_C_LOGGED}\n")
+            self.assertTrue(sc.ctrl_c_seen())
+
+    def test_a_ctrl_c_logged_before_its_watchs_answer_is_back_still_counts(self):
+        # Pressed inside the emulator, it is in the run's log by the time the
+        # suite knows of it: counted from the answer, it was not this fault's.
+        sc, logs = self.scenario("ctrlc", "once"), [(1.0, self.LOG, "")]
+
+        def watch(*_, **__):
+            logs[0] = (2.0, self.LOG, f"[02:00:00] {fs.CTRL_C_LOGGED}\n")
+            return {"state": "reached", "found": [], "acted_at": 5.0}
+        with mock.patch.object(fs, "run_logs", side_effect=lambda state: logs), \
+                mock.patch.object(sc, "watch", side_effect=watch):
+            sc.inject(0.0, None, fs.threading.Event(), "ctrlc", "once")
+            self.assertTrue(sc.ctrl_c_seen())
 
 
 
@@ -3656,17 +3865,6 @@ class ScenarioTests(unittest.TestCase):
         # As the Beken suite's prep does: one line, where there is much to clear.
         import inspect
         self.assertIn("prune_captures.suggest()", inspect.getsource(fs.prep))
-
-    def test_a_legacy_run_is_killed_by_its_own_tools_name(self):
-        # 2.0.x's tool is tools/autoflash_cli.py, 1.2.0's tools/s60_autoflash.py.
-        import re
-        sc = fs.Scenario(24, {"id": "x", "route": "sonoff>tasmota", "step": "D4", "fault": "legacy",
-                              "arg": "v2.0.2", "at": 40}, "/dev/null")
-        with mock.patch.object(sc, "ex") as ex:
-            sc.fault("legacy", "v2.0.2", 0, None)
-        patterns = [c.args[-1] for c in ex.call_args_list if c.args[0] == "pkill"]
-        for tool in ("tools/autoflash_cli.py", "tools/s60_autoflash.py"):
-            self.assertTrue(any(re.search(p, tool) for p in patterns), tool)
 
     def test_an_earlier_releases_own_error_is_not_this_checkouts(self):
         # 1.2.0, killed as G1 began, had stopped on a TimeoutError of its own:
@@ -5846,33 +6044,36 @@ class EndCheckScenarioTests(unittest.TestCase):
 
     def test_the_outage_comes_in_it_from_inside_the_emulator(self):
         """Seen on a BASICR4, whose check is over in 0.2 s: the router off only once its run had ended."""
-        for step, action in ((fs.END_CHECK_STEP, "router-off"), ("I1", None)):
+        for step in (fs.END_CHECK_STEP, "I1"):
             sc = fs.Scenario(24, {"id": "x", "route": "tasmota>esphome", "step": step, "fault": "outage", "arg": 30,
                                   "at": 40}, "/dev/null")
             with mock.patch.object(sc, "watch", return_value={"state": "stopped", "found": []}) as watch:
                 sc.inject(0.0, None, fs.threading.Event(), "outage", 30)
             with self.subTest(step):
-                self.assertEqual(watch.call_args.args[4], action)
+                self.assertEqual(watch.call_args.args[4], "outage")
 
     def test_the_router_is_on_again_where_the_watch_that_switched_it_off_said_nothing(self):
         sc = fs.Scenario(24, {"id": "x", "route": "tasmota>esphome", "step": fs.END_CHECK_STEP, "fault": "outage",
                               "arg": 30, "at": 40}, "/dev/null")
         lost = mock.Mock(poll=lambda: 0, communicate=lambda timeout=None: ("", "killed"))
         with mock.patch.object(fs.subprocess, "Popen", return_value=lost), \
-                mock.patch.object(sc, "ex", return_value=mock.Mock(returncode=0)) as ex:
+                mock.patch.object(sc, "ex", side_effect=lambda *args, **_: mock.Mock(
+                    returncode=int(args[0] == "pgrep"), stderr="")) as ex:
             self.assertFalse(sc.inject(0.0, None, fs.threading.Event(), "outage", 30))
-        self.assertIn(mock.call(fs.DEVICE_CMD, "router", "on", timeout=60), ex.call_args_list)
+        self.assertIn(mock.call(fs.DEVICE_CMD, "router", "on"), ex.call_args_list)
         self.assertTrue(sc.notes["not_applied"])   # the harness's doing, and said so
 
     def test_a_router_the_watch_could_not_switch_off_is_said(self):
         sc = fs.Scenario(24, {"id": "x", "route": "tasmota>esphome", "step": fs.END_CHECK_STEP, "fault": "outage",
                               "arg": 30, "at": 40}, "/dev/null")
-        found = {"state": "reached", "found": [], "armed": "error: timed out"}
-        with mock.patch.object(sc, "watch", return_value=found), mock.patch.object(sc, "fault") as fault, \
-                mock.patch.object(sc, "ctrl_c_lines", return_value=0):
-            sc.inject(0.0, None, fs.threading.Event(), "outage", 30)
-        fault.assert_called_once()   # which switches it off from here, and on again
-        self.assertEqual(sc.notes["not_applied"], ["router-off at the point: error: timed out"])
+        said = json.dumps({"state": "reached", "found": [], "armed": "error: timed out", "acted_at": None})
+        with mock.patch.object(fs.subprocess, "Popen", return_value=mock.Mock(
+                poll=lambda: 0, communicate=lambda timeout=None: (said, ""))), \
+                mock.patch.object(sc, "fault") as fault, mock.patch.object(sc, "ex") as ex:
+            self.assertFalse(sc.inject(0.0, None, fs.threading.Event(), "outage", 30))
+        fault.assert_not_called()   # not brought late from here: put on again, whatever it had done
+        self.assertIn(mock.call(fs.DEVICE_CMD, "router", "on"), ex.call_args_list)
+        self.assertEqual(sc.notes["not_applied"], ["outage at the point: error: timed out"])
 
 
 class NameTests(unittest.TestCase):
