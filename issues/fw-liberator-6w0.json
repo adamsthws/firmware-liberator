@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-24T12:29:35Z",
+  "description": "The check presses a button with several docker exec calls. At load 8.7 one press lasted over 0.6 s, which a config that takes over 350 ms for a long press did not switch its relay for: 'relay 1 stayed off with its button pressed', a false failure. The POW Elite 20A's and 16A's ESPHome have that limit. The double press already runs in one docker exec. Done when: a single press does too, with its length held whatever the machine's load, on the Espressif emulator and wherever else a press is made of several calls.",
+  "id": "fw-liberator-6w0",
+  "labels": [
+    "emulator"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "Emulator check: a button press is made and let go in one docker exec",
+  "type": "bug",
+  "updated_at": "2026-12-24T12:29:35Z"
+}
