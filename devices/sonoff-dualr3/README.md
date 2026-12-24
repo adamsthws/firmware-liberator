@@ -85,6 +85,8 @@ wall switches, nor at a start.
 - **ESPHome**: its own build for a motor, [`esphome-motor.yaml`](esphome-motor.yaml),
   with a `Motor` cover in place of the two relays
   ([what it reports](esphome.md#a-motor)).
+- **If you converted yours to ESPHome before 4.0.0**, it could run the motor the
+  wrong way: [put yours right](#a-motor-on-releases-310-to-330).
 - **The travel times**: Sonoff's firmware times the motor's travel itself, by
   the motor's current, when you calibrate it in the app. A device calibrated
   there has its time carried across, the same each way, as Sonoff's firmware
@@ -157,6 +159,39 @@ reversal and the wall-switch modes mean was seen in the emulator's Sonoff firmwa
 ([research](../../docs/espressif-research.md#the-dual-r3s-work-mode)); how the
 times suit a real motor, with its own limit switches, is for its owner to
 check.
+
+### Turned round twice in half a second
+
+ESPHome gives the motor half a second with both outputs off to stop before it
+turns round, and does what it was told last, however soon: opening, asked to
+close and 0.2 s later to open, in the emulator output 1 went off and came on
+again half a second later, and output 2 never came on. Stopped and asked to
+turn round 0.1 s later, it waited out the same half second.
+
+### A motor on releases 3.1.0 to 3.3.0
+
+This project's ESPHome for a motor had faults in those releases, seen in the
+emulator by the device's output pins. A motor with no limit switches of its own
+could be driven past its end by any of them.
+
+- Asked to close and, within half a second, to open again while it opened (or
+  the other way round), it opened for a moment, then closed, while Home
+  Assistant showed it opening, until its travel time ended. The wait left over
+  from the command before came last. `Stop` stopped it.
+- Sent an update while it moved, it ran on until the update was over: ESPHome
+  does nothing else meanwhile, so its travel time did not stop it. An update
+  sent to the device's own web page does not hold it up so.
+- After a power cut its position could be a minute old: an open motor, asked to
+  open, ran on for as long as it had last taken.
+
+To put it right, with the motor standing still, and left so until the update is
+done: run the tool on the device again and choose ESPHome, which offers the
+update and keeps your travel times, direction and wall-switch settings; or, for
+a device you adopted into Home Assistant's ESPHome builder, change the release
+after the `@v` in its config to 4.0.0 or later and install
+([taking a fix](../../docs/home-assistant-adoption.md#taking-a-fix)). Taking it
+to Tasmota or back to Sonoff's firmware instead begins with an update of its
+ESPHome too: keep the motor still then as well.
 
 ## Checking it on your motor
 

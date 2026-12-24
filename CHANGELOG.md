@@ -16,6 +16,27 @@ check.
 
 ## 4.0.0
 
+- **If a Dual R3 on this project's ESPHome drives your motor (a curtain,
+  blind, awning or gate), run the tool on it again.** From 3.1.0 to 3.3.0 it
+  could run the motor the wrong way or too long, and drive one with no limit
+  switches of its own past its end. Turned round and back within half a second,
+  it went the wrong way until its travel time ended, while Home Assistant showed
+  the way you had asked for. An update sent while it moved left it running until
+  the update was over. After a power cut its position could be a minute old. Now
+  the last command always wins, the motor is off for half a second before it
+  turns round, after a stop too, an update stops it first, a timer of the chip's
+  own ends its travel whatever else holds the device up, and its position is
+  written down as it moves. The faults, and the fixes, were seen in the emulator,
+  not on a real motor. With the motor standing still, and left so until the
+  update is done, run the tool on the device again and choose ESPHome: it offers
+  the update and keeps your settings. Moving it to Tasmota, or back to Sonoff's,
+  wants the motor still too. The tool leaves a device you adopted into
+  Home Assistant's ESPHome builder alone: there, change its config's `@v` to
+  4.0.0 or later and install
+  ([more](devices/sonoff-dualr3/README.md#a-motor-on-releases-310-to-330)). A
+  Dual R3 used as two relays is offered the update too, as both of its ESPHome
+  builds have one version: all it brings is what every device with a meter gets,
+  its readings sent less often and small ones as 0 (below).
 - A device address you type in that answers from another network, behind
   a router or a VPN, is now said to be one, with what to do: join your
   computer to the device's Wi-Fi network. Before, the tool said only that its

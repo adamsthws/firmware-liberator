@@ -12,8 +12,11 @@
 # Output 1 (GPIO27) opens and output 2 (GPIO14) closes, as Sonoff's firmware
 # drives them, or the other way round with Reverse direction on, as Sonoff's
 # is with its outputs reversed: the tool carries that across. They are never
-# on together: each is interlocked with the other, a reversal waits for the
-# motor to stop, and both are off at every start, whatever they were before.
+# on together: one script alone switches either on (run_motor), with both off
+# for half a second before it, so that the motor has stopped before it turns
+# round; each is interlocked with the other; and both are off at every start,
+# whatever they were before, and as an update begins. A timer of the chip's own
+# (motor_end) puts both off at the end of the travel, whatever holds ESPHome up.
 
 esphome:
   # Named as every firmware the conversion installs is, whatever the device.
@@ -22,9 +25,11 @@ esphome:
   # The Dual R3's, as esphome.yaml's: the same device, set up another way.
   comment: Sonoff-DUALR3
   name_add_mac_suffix: true
+  includes:
+    - <esp_timer.h>
   project:
     name: liberator.sonoff-dualr3
-    version: "2026.10.0-4"
+    version: "2026.10.0-5"
   on_boot:
     # Tasmota holds its output pins through a software restart, and the install
     # ends with one: release them before anything drives them.
@@ -34,6 +39,14 @@ esphome:
             gpio_hold_dis(GPIO_NUM_27);
             gpio_hold_dis(GPIO_NUM_14);
             gpio_hold_dis(GPIO_NUM_13);
+            // The motor's end, which run_motor starts: outside ESPHome's loop.
+            esp_timer_create_args_t end{};
+            end.name = "motor_end";
+            end.callback = [](void *) {
+              gpio_set_level(GPIO_NUM_27, 0);
+              gpio_set_level(GPIO_NUM_14, 0);
+            };
+            esp_timer_create(&end, &id(motor_end));
     # The travel times set, once they are restored.
     - priority: 700
       then:
@@ -86,8 +99,63 @@ packages:
   derived_1: !include {file: ../shared-esphome/derived-power.yaml, vars: {voltage: voltage, current: current_1, id_end: "_1", name_end: " 1"}}
   derived_2: !include {file: ../shared-esphome/derived-power.yaml, vars: {voltage: voltage, current: current_2, id_end: "_2", name_end: " 2"}}
 
-# The cover's alone: switching one on turns the other off first, then waits
-# for the motor to stop before it turns on.
+# An update from Home Assistant or the conversion tool holds up everything else
+# the device does until it ends, so the motor stops first, what waits to start
+# it is dropped, and where it stopped is written to flash. One sent to the
+# device's own web page holds up nothing, but the device restarts at its end,
+# which would stop the motor part way: it stops the motor as it begins too.
+# A connection to the update service that stalls before the update begins also
+# holds the device up, for up to 105 s, with nothing to run here: motor_end
+# ends the travel then.
+ota:
+  - platform: esphome
+    on_begin:
+      - cover.stop: motor
+      - lambda: global_preferences->sync();
+  - platform: web_server
+    on_begin:
+      - cover.stop: motor
+
+globals:
+  # When an output last went off (millis()), for run_motor's wait.
+  - id: output_off_at
+    type: uint32_t
+    initial_value: "0"
+  # While run_motor waits: that it does, where the motor stands meanwhile, and
+  # when it last looked (millis()).
+  - id: motor_waits
+    type: bool
+    initial_value: "false"
+  - id: motor_held
+    type: float
+    initial_value: "0"
+  - id: motor_looked_at
+    type: uint32_t
+    initial_value: "0"
+  # The timer that puts both outputs off at the end of the travel.
+  - id: motor_end
+    type: esp_timer_handle_t
+    initial_value: "nullptr"
+
+# Where the motor is, written to flash each second it moves, and as it stops
+# (the cover's on_idle), not at the next flash_write_interval: the position a
+# power cut leaves is then about a second old at most. A minute old, it drove an
+# open motor on, past its end. The flash bears it: a write is some 15 entries
+# at most (the position, and the energy totals since the last), and the
+# settings have 63 pages of 126 to fill in turn, each good for some 100,000
+# rounds: a motor moving for an hour a day fills each about 7 times a day.
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          if (id(motor).current_operation == cover::COVER_OPERATION_IDLE) return;
+          id(motor).publish_state();
+          global_preferences->sync();
+
+# The cover's alone, switched on by run_motor alone. Their interlock has no
+# wait of its own (interlock_wait_time): ESPHome 2026.10.0 cancels one only as
+# its own output is turned off, so a wait left over from an earlier command
+# ran the motor the wrong way after the last one.
 switch:
   - id: relay
     platform: gpio
@@ -97,9 +165,10 @@ switch:
     # (devices/shared-esphome/meter-report.yaml).
     on_state:
       - lambda: id(meter_switched_at) = millis();
+    on_turn_off:
+      - lambda: id(output_off_at) = millis();
     restore_mode: ALWAYS_OFF
     interlock: [relay_2]
-    interlock_wait_time: 500ms
   - id: relay_2
     platform: gpio
     internal: true
@@ -108,9 +177,10 @@ switch:
     # (devices/shared-esphome/meter-report.yaml).
     on_state:
       - lambda: id(meter_switched_at) = millis();
+    on_turn_off:
+      - lambda: id(output_off_at) = millis();
     restore_mode: ALWAYS_OFF
     interlock: [relay]
-    interlock_wait_time: 500ms
 
   # Which output opens: output 1 while off, output 2 while on. Changed, the
   # motor stops first. Written to flash at once, as the travel times are, not
@@ -169,9 +239,59 @@ select:
       - delay: 0s
       - lambda: global_preferences->sync();
 
-# A wall switch closed or opened: S1 (`first`) or S2, as Wall switches and
-# Swap wall switches say.
 script:
+  # The motor run one way: both outputs off, until neither has been on for
+  # half a second, then the one for that way. Started again, by a command that
+  # turns the motor round, it starts over, and stopping the cover stops it, so
+  # the last command always wins.
+  #
+  # The cover counts its position from the command, not from when the motor
+  # starts, so the wait holds the position where it was (motor_held). Never
+  # quite at an end: ESPHome's cover does nothing when asked for the position
+  # it is at, and closed, then asked to open and at once to close, it would
+  # open. Held up for longer than a quarter of a second between two looks, as by
+  # a connection that stalls (ota), it looks once more, as the cover may not
+  # have counted that time yet and would count it as travel.
+  #
+  # motor_end is started with the output, for the travel left to that end of it
+  # and a tenth of a second: past where the cover stops the motor, which may be
+  # asked to go on to the end from a position short of it. With no such timer
+  # the motor is not run.
+  - id: run_motor
+    mode: restart
+    parameters:
+      opens: bool
+    then:
+      - switch.turn_off: relay
+      - switch.turn_off: relay_2
+      - lambda: |-
+          esp_timer_stop(id(motor_end));
+          if (!id(motor_waits)) id(motor_held) = clamp(id(motor).position, 0.000001f, 0.999999f);
+          id(motor_waits) = true;
+          id(motor_looked_at) = millis();
+      - wait_until:
+          lambda: |-
+            id(motor).position = id(motor_held);
+            const uint32_t now = millis();
+            const bool held_up = now - id(motor_looked_at) > 250;
+            id(motor_looked_at) = now;
+            return !held_up && now - id(output_off_at) >= 500;
+      - lambda: |-
+          const float left = opens ? (1.0f - id(motor).position) * id(open_duration).state
+                                   : id(motor).position * id(close_duration).state;
+          if (esp_timer_start_once(id(motor_end), (left + 0.1f) * 1000000) != ESP_OK) {
+            id(motor).make_call().set_command_stop().perform();
+            return;
+          }
+          id(motor_waits) = false;
+          if (opens != id(reverse_direction).state) {
+            id(relay).turn_on();
+          } else {
+            id(relay_2).turn_on();
+          }
+
+  # A wall switch closed or opened: S1 (`first`) or S2, as Wall switches and
+  # Swap wall switches say.
   - id: wall_switch
     parameters:
       first: bool
@@ -214,26 +334,30 @@ cover:
     id: motor
     name: "Motor"
     open_action:
-      - if:
-          condition:
-            switch.is_on: reverse_direction
-          then:
-            - switch.turn_on: relay_2
-          else:
-            - switch.turn_on: relay
+      - script.execute:
+          id: run_motor
+          opens: true
     open_duration: 3s
     close_action:
-      - if:
-          condition:
-            switch.is_on: reverse_direction
-          then:
-            - switch.turn_on: relay
-          else:
-            - switch.turn_on: relay_2
+      - script.execute:
+          id: run_motor
+          opens: false
     close_duration: 3s
     stop_action:
+      - script.stop: run_motor
       - switch.turn_off: relay
       - switch.turn_off: relay_2
+      # Stopped before the motor started, it is where it was: a wait held up
+      # (run_motor) had been counted as travel.
+      - lambda: |-
+          esp_timer_stop(id(motor_end));
+          if (id(motor_waits)) id(motor).position = id(motor_held);
+          id(motor_waits) = false;
+    # The cover saves its position once this has run, so the write waits for the
+    # next loop.
+    on_idle:
+      - delay: 0s
+      - lambda: global_preferences->sync();
 
 number:
   # Seconds the motor takes to open fully, and to close: what Sonoff's
@@ -255,7 +379,12 @@ number:
     restore_value: true
     mode: box
     on_value:
-      - lambda: id(motor).set_open_duration(x * 1000);
+      # A motor moving stops first: motor_end was started for the time before.
+      - lambda: |-
+          if (id(motor).current_operation != cover::COVER_OPERATION_IDLE) {
+            id(motor).make_call().set_command_stop().perform();
+          }
+          id(motor).set_open_duration(x * 1000);
       # The number saves its value once on_value has run, so the write waits
       # for the next loop.
       - delay: 0s
@@ -274,7 +403,12 @@ number:
     restore_value: true
     mode: box
     on_value:
-      - lambda: id(motor).set_close_duration(x * 1000);
+      # A motor moving stops first: motor_end was started for the time before.
+      - lambda: |-
+          if (id(motor).current_operation != cover::COVER_OPERATION_IDLE) {
+            id(motor).make_call().set_command_stop().perform();
+          }
+          id(motor).set_close_duration(x * 1000);
       # The number saves its value once on_value has run, so the write waits
       # for the next loop.
       - delay: 0s

@@ -32,10 +32,10 @@ is rebuilt and named. Earlier files are in `git log --all -- artifacts/`.
 | `esphome-sonoff-th-elite-imprintable-2026.10.0-5.bin` | ESPHome for the TH Elite, the same way | `d8a8f05a8b38c9db356acfc0617b10ec6c06e506cf17ceca002ef40fa9e5677f` |
 | `esphome-sonoff-th-elite-16a-imprintable-2026.10.0-1.bin` | ESPHome for the TH Elite 16A, the same way | `74266339fcf61d425665c46159972b737923b7bbd29edb672497171cfb3368ac` |
 | `esphome-sonoff-thr316-imprintable-2026.10.0-1.bin` | ESPHome for the TH Origin 16A, the same way | `e8948b1680d3af32506b4362dc0f832d824f1b9053c993ff8415dd5de0e13023` |
-| `esphome-sonoff-dualr3-imprintable-2026.10.0-4.bin` | ESPHome for the Dual R3, the same way | `bbb99356be084f6a7e93f55aa2e92cd71c942f1f8ac8fbb4cd8b7ffa101dc5bb` |
+| `esphome-sonoff-dualr3-imprintable-2026.10.0-5.bin` | ESPHome for the Dual R3, the same way | `bc9ec12ea3a25274c83eea85b0b145444dcca58d80c39f7c9cedc504b718fe21` |
 | `esphome-sonoff-basicr4-imprintable-2026.10.0-1.bin` | ESPHome for the BASICR4, the same way | `b960159948d24dc4fb28dbe75ddb9a739af64ec2fc9c14ba53412f7f5e8249cd` |
 | `esphome-sonoff-minir4-imprintable-2026.10.0-1.bin` | ESPHome for the MINIR4, the same way | `c3ff9bbb1fed8492ccc02061a83c78617503fa89d201e739f2e029eb5b4b76c1` |
-| `esphome-sonoff-dualr3-motor-imprintable-2026.10.0-4.bin` | ESPHome for a Dual R3 that drives a motor, from its `esphome-motor.yaml` | `7c21392de73225300a62400bf119330df0c19c012c0e63222d7bf79e3f38be53` |
+| `esphome-sonoff-dualr3-motor-imprintable-2026.10.0-5.bin` | ESPHome for a Dual R3 that drives a motor, from its `esphome-motor.yaml` | `927a1d7804bcddee87eba491fea149aca5d52ed1959e1b84303f3c1e0a843ff1` |
 | `esphome-sonoff-s20-imprintable-2026.10.0-1.bin` | ESPHome for the S20, on an ESP8266: eboot then the app, as one image the installer writes raw, from its high link or user2 | `68aae5b03708e8f245b099fb4412164531e0e824d5f044310ca9ede13fdb5fcf` |
 | `esphome-sonoff-s26-imprintable-2026.10.0-1.bin` | ESPHome for the S26, the same way | `bb7cae7afa335ce9b8528149a0228390104d07c49d90d07746c745128a3ef114` |
 | `esphome-sonoff-sv-imprintable-2026.10.0-1.bin` | ESPHome for the SV, the same way | `e1ebf9bab27d0baf330409d8bb09a998a03ccf2b5913f5c6056707f91790a572` |

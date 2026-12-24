@@ -33,11 +33,11 @@ and that config.
 `artifacts/esphome-sonoff-th-elite-imprintable-2026.10.0-5.bin`,
 `artifacts/esphome-sonoff-th-elite-16a-imprintable-2026.10.0-1.bin`,
 `artifacts/esphome-sonoff-thr316-imprintable-2026.10.0-1.bin`,
-`artifacts/esphome-sonoff-dualr3-imprintable-2026.10.0-4.bin`,
+`artifacts/esphome-sonoff-dualr3-imprintable-2026.10.0-5.bin`,
 `artifacts/esphome-sonoff-basicr4-imprintable-2026.10.0-1.bin` and
 `artifacts/esphome-sonoff-minir4-imprintable-2026.10.0-1.bin` are built the
 same way, from the same release, each from its device's `esphome.yaml`, and
-`artifacts/esphome-sonoff-dualr3-motor-imprintable-2026.10.0-4.bin` from the
+`artifacts/esphome-sonoff-dualr3-motor-imprintable-2026.10.0-5.bin` from the
 Dual R3's `esphome-motor.yaml`.
 
 `artifacts/esphome-sonoff-s20-imprintable-2026.10.0-1.bin`,

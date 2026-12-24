@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from tools.autoflash import kinds, motor
+from tools.repo import emulator_check as check
 from tools.autoflash.esphome import COVER
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -699,6 +700,13 @@ class MotorBuildTests(unittest.TestCase):
         for item in switches(self.motor):
             if re.search(r"id: (reverse_direction|swap_wall_switches)\n", item):
                 settings = settings.replace(item, "")
+        # What its motor does as an update begins, beside base.yaml's update
+        # service, whose own settings stay there.
+        updates = section(self.motor, "ota")
+        self.assertEqual(set(re.findall(r"^    (\w+):", updates, re.M)), {"on_begin"})
+        settings = settings.replace(f"ota:\n{updates}", "")
+        # Nor its position, written each second it moves (interval).
+        settings = settings.replace(f"interval:\n{section(self.motor, 'interval')}", "")
         for shared, patterns in SHARED_ONLY.items():
             for pattern in patterns:
                 with self.subTest(shared=shared, pattern=pattern):
@@ -713,18 +721,55 @@ class MotorBuildTests(unittest.TestCase):
                 self.assertIn("    internal: true\n", items[ident])
                 self.assertIn("    restore_mode: ALWAYS_OFF\n", items[ident])
                 self.assertIn(f"    interlock: [{other}]\n", items[ident])
-                self.assertIn("    interlock_wait_time: ", items[ident])
+                # Its wait outlives the command it was for: the motor then
+                # turned round after the last command (seen in the emulator).
+                self.assertNotIn("interlock_wait_time:", items[ident])
+                self.assertIn("    on_turn_off:\n      - lambda: id(output_off_at) = millis();\n", items[ident])
 
-    def test_its_cover_drives_one_output_each_way_and_stops_both(self):
+    def test_one_script_that_starts_over_switches_an_output_on_once_both_have_been_off(self):
+        run = next(item for item in re.split(r"(?m)^(?=  - id: )", section(self.motor, "script"))
+                   if item.startswith("  - id: run_motor\n"))
+        self.assertIn("    mode: restart\n", run)
+        steps = [run.index(step) for step in ("- switch.turn_off: relay\n", "- switch.turn_off: relay_2\n",
+                                              "- wait_until:", "esp_timer_start_once(id(motor_end), (left + 0.1f)",
+                                              "id(relay).turn_on();", "id(relay_2).turn_on();")]
+        self.assertEqual(steps, sorted(steps))
+        self.assertIn(f"return !held_up && now - id(output_off_at) >= {check.MOTOR_STOPS * 1000:g};", run)
+        self.assertIn("if (opens != id(reverse_direction).state) {\n            id(relay).turn_on();", run)
+        self.assertEqual(re.findall(r"id\((\w+)\)[.]turn_on\(\)", self.motor), ["relay", "relay_2"])
+        self.assertNotRegex(self.motor, r"switch\.(turn_on|toggle)")
+
+    def test_a_timer_outside_esphomes_loop_ends_the_travel(self):
+        # What holds the loop up - a stalled update - cannot leave an output on.
+        boot = section(self.motor, "esphome")
+        for pin in ("GPIO_NUM_27", "GPIO_NUM_14"):
+            self.assertIn(f"              gpio_set_level({pin}, 0);\n", boot)
+        self.assertIn("esp_timer_create(&end, &id(motor_end));", boot)
+        # Its time is the travel's, so a change of that stops a motor moving.
+        for way in ("open", "close"):
+            number = section(self.motor, "number")
+            stop = number.index("set_command_stop().perform();", number.index(f"id: {way}_duration"))
+            self.assertLess(stop, number.index(f"id(motor).set_{way}_duration(x * 1000);"))
+
+    def test_an_update_stops_the_motor_before_it_holds_the_device_up(self):
+        # From the tool or Home Assistant, and through the device's own page.
+        for platform in ("esphome", "web_server"):
+            self.assertIn(f"  - platform: {platform}\n    on_begin:\n      - cover.stop: motor\n",
+                          section(self.motor, "ota"))
+
+    def test_its_position_is_written_to_flash_as_it_moves_and_as_it_stops(self):
+        self.assertIn("  - interval: 1s\n", section(self.motor, "interval"))
+        self.assertIn("global_preferences->sync();", section(self.motor, "interval"))
+        self.assertIn("    on_idle:\n      - delay: 0s\n      - lambda: global_preferences->sync();\n",
+                      section(self.motor, "cover"))
+
+    def test_its_cover_runs_the_motor_each_way_and_stops_it(self):
         cover = section(self.motor, "cover")
-
-        def way(action, reversed_on, otherwise):
-            return (f"    {action}:\n      - if:\n          condition:\n            switch.is_on: reverse_direction\n"
-                    f"          then:\n            - switch.turn_on: {reversed_on}\n"
-                    f"          else:\n            - switch.turn_on: {otherwise}\n")
-        self.assertIn(way("open_action", "relay_2", "relay"), cover)
-        self.assertIn(way("close_action", "relay", "relay_2"), cover)
-        self.assertIn("    stop_action:\n      - switch.turn_off: relay\n      - switch.turn_off: relay_2\n", cover)
+        for way, opens in (("open", "true"), ("close", "false")):
+            self.assertIn(f"    {way}_action:\n      - script.execute:\n          id: run_motor\n"
+                          f"          opens: {opens}\n", cover)
+        self.assertIn("    stop_action:\n      - script.stop: run_motor\n      - switch.turn_off: relay\n"
+                      "      - switch.turn_off: relay_2\n", cover)
         self.assertIn(f'    name: "{COVER}"\n', cover)
         # A motor may move anything: Home Assistant shows a cover of no class.
         self.assertNotIn("device_class", cover)

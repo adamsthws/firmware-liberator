@@ -503,6 +503,109 @@ class MotorCheckTests(unittest.TestCase):
                                         True)
         self.assertEqual(calls[1:3], [(81, "owner's rule", owned), (81, "esphome", owned)])
 
+    # Outputs 1 and 2 on GPIO27 and GPIO14, as bits.
+    ONE, TWO = 1 << 27, 1 << 14
+
+    def test_a_motor_turned_round_fast_must_wait_and_end_as_last_told(self):
+        def wrong(*changes, last=27):
+            return check.turned_wrong(list(changes), (27, 14), last)
+        one, two = self.ONE, self.TWO
+        self.assertIsNone(wrong((0, one), (1, 0), (1.5, one)))
+        self.assertIsNone(wrong((0, two), (1, 0), (1.1, two), (1.2, 0), (1.7, one)))
+        self.assertIsNone(wrong((0, one), (1, 0), last=None))
+        # As the interlock's wait left over from the command before had it.
+        self.assertIn("GPIO14 was on at the end, not GPIO27",
+                      wrong((0, one), (1, 0), (1.2, one), (1.5, 0), (2.0, two)))
+        self.assertIn("neither output was on at the end", wrong((0, one), (1, 0)))
+        # Nothing seen switched is nothing shown, whatever the end.
+        for changes in ((), ((0, 0),)):
+            self.assertEqual(wrong(*changes, last=None), "neither output came on")
+        self.assertIn("GPIO14 came on 0.40 s after GPIO27 went off", wrong((0, one), (1, 0), (1.4, two), last=14))
+        self.assertIn("GPIO27 was on at the end, not neither", wrong((0, one), last=None))
+        # Stopped, then turned round at once.
+        self.assertIn("GPIO27 came on 0.10 s after GPIO14 went off", wrong((0, two), (1, 0), (1.1, one)))
+        self.assertIn("GPIO27 came on 0.00 s after GPIO14 went off", wrong((0, two), (1, one)))
+        self.assertIn("both outputs were on together", wrong((0, two), (1, one | two), (1.1, one)))
+
+    def turned(self, reversed=False, late=False, says=None):
+        """What turns_problem makes of a motor that ends as it was last told,
+        or, `late`, the other way; its cover saying `says`, else that too."""
+        pins, now = [(0.0, 0)], [None]
+        ways = {"open": self.TWO if reversed else self.ONE, "close": self.ONE if reversed else self.TWO}
+        device = check.MotorDevice("127.0.0.1:8081", "esphome", lambda text: None)
+
+        def move(way):
+            now[0] = way if way in ways else None
+            pins.append((pins[-1][0] + 1, 0))
+            if way in ways:
+                pins.append((pins[-1][0] + 1, ways[way]))
+
+        def move_at(steps):
+            for _, way in steps:
+                move(way)
+            if late and now[0]:
+                other = next(way for way in ways if way != now[0])
+                pins.extend([(pins[-1][0] + 1, 0), (pins[-1][0] + 2, ways[other])])
+        device.move, device.move_at, device.moving = move, move_at, lambda: says or now[0]
+        with mock.patch.object(check.time, "sleep"):
+            return device.turns_problem(lambda: list(pins), (27, 14), check.motor_setup.Setup(reversed=reversed))
+
+    def test_another_pin_that_changes_is_none_of_the_outputs(self):
+        led = 1 << 13
+        self.assertEqual(check.of_outputs([(0, self.ONE | led), (1, self.ONE), (2, led), (3, 0), (4, self.TWO)], (27, 14)),
+                         [(0, self.ONE), (2, 0), (4, self.TWO)])
+
+    def test_a_motor_is_moved_by_how_long_each_output_was_on(self):
+        self.assertEqual(check.ran_for([(0, self.ONE), (2, 0), (3, self.TWO), (4, 0)], 27), 2)
+        self.assertEqual(check.ran_for([(0, self.ONE), (2, 0), (3, self.TWO), (4, 0)], 14), 1)
+
+    # What an ESPHome that does as it should is seen to do in update_problem's
+    # three holds: when each output changed, how long the hold lasted from 0.3 s
+    # after the last command, and where the cover then says it is, from 0.
+    HOLDS = {("stalled", "open"): ([(0, 1 << 27), (5.1, 0)], 0.3, 1.0),
+             ("begun", "close"): ([(0, 1 << 14), (0.3, 0)], 0.3, 0.94),
+             ("stalled", "close,open"): ([(0, 1 << 14), (1.0, 0)], 1.1, 0.74)}
+
+    def held(self, **unlike):
+        """What update_problem makes of HOLDS, those `unlike` says in their place."""
+        pins, place, given = [(0.0, 0)], [0.0], self.HOLDS | {tuple(k.split("_")): v for k, v in unlike.items()}
+        device = check.MotorDevice("127.0.0.1:8081", "esphome", lambda text: None)
+
+        def hold(how, ways, seconds):
+            changes, at, place[0] = given[how, ways]
+            start = pins[-1][0] + 10
+            pins.extend((start + when, on) for when, on in changes)
+            return mock.Mock(returncode=0, stdout=f"{start + at}\n{start + at + float(seconds)}\n")
+        device.get, device.moving, device.position = mock.Mock(), lambda: None, lambda: place[0]
+        with mock.patch.object(check.time, "sleep"):
+            return device.update_problem(hold, lambda: list(pins), (27, 14), check.motor_setup.DEFAULT)
+
+    def test_an_update_held_leaves_no_output_on_past_the_travel_nor_the_cover_wrong(self):
+        self.assertIsNone(self.held())
+        # As 3.3.0's build had it: on until the connection was let go.
+        self.assertIn("GPIO27 was on for 8.40 s of a 5 s travel",
+                      self.held(stalled_open=([(0, 1 << 27), (8.4, 0)], 0.3, 1.0)))
+        self.assertIn("GPIO14 was on until 4.70 s after it began",
+                      self.held(begun_close=([(0, 1 << 14), (5.0, 0)], 0.3, 0.0)))
+        # The time held in the wait taken for travel.
+        self.assertIn("the cover says it is at 1.0, from 0.94",
+                      self.held(**{"stalled_close,open": ([(0, 1 << 14), (1.0, 0)], 1.1, 1.0)}))
+        self.assertIn("neither output came on", self.held(stalled_open=([(0, 0)], 0.3, 0.0)))
+
+    def test_an_update_that_could_not_be_begun_is_said(self):
+        device = check.MotorDevice("127.0.0.1:8081", "esphome", lambda text: None)
+        device.get, device.position = mock.Mock(), lambda: 0.0
+        with mock.patch.object(check.time, "sleep"):
+            self.assertIn("refused", device.update_problem(lambda *_: mock.Mock(returncode=1, stderr="refused"), list,
+                                                           (27, 14), check.motor_setup.DEFAULT))
+
+    def test_each_turn_is_judged_by_its_pins_and_by_what_the_cover_says(self):
+        self.assertIsNone(self.turned())
+        self.assertIsNone(self.turned(reversed=True))
+        self.assertIn("asked open at 0 s, close at 1 s, open at 1.2 s: GPIO14 was on at the end, not GPIO27",
+                      self.turned(late=True))
+        self.assertIn("the cover says close", self.turned(says="close"))
+
     def test_what_a_first_firmware_is_set_to_is_unlike_the_copys(self):
         setup = check.motor_setup
         for carried in (setup.DEFAULT, setup.Setup(8.0, 8.0, True, setup.HOLD_TO_RUN, True),
@@ -567,7 +670,7 @@ class MotorCheckTests(unittest.TestCase):
         device.driving = lambda way: next(readings)
         device.settled = lambda: next(readings)
         device.answers = lambda within=None: True
-        device.get = lambda path, post=False: '{"state": "OPEN"}'
+        device.get = lambda path, post=False: '{"state": "OPEN", "position": 0.5}'
         device.setup = lambda known=None: setup
         device.set_travel = lambda wanted: None
         settings = {"Interlock": "ON", "ShutterRelay1": 1, "ShutterMode": 1, "PowerOnState": 0}
@@ -600,6 +703,15 @@ class MotorCheckTests(unittest.TestCase):
     def test_one_output_at_a_time_and_both_off_after_a_power_cut_passes(self):
         self.assertIsNone(self.problem("tasmota", [(True, False), (False, True), (False, True), (False, False)]))
         self.assertIsNone(self.problem("esphome", [(True, False), (False, True), (False, False)]))
+
+    def test_a_position_a_power_cut_leaves_far_from_where_it_was_fails(self):
+        # As it was until the next minute's write: 3 s of the 60 s set is too far.
+        for kept, problem in ((0.46, None), (0.4, "the cover at 0.5 before a power cut, 0.4 after")):
+            with self.subTest(kept), mock.patch.object(check.time, "sleep"), \
+                    mock.patch.object(check.time, "monotonic", ticking()):
+                device = self.device("esphome", [(True, False), (False, True), (False, False)])
+                device.position = mock.Mock(side_effect=[0.5, kept])
+                self.assertEqual(device.problem(lambda: None), problem)
 
     def test_both_on_together_fails(self):
         self.assertIn("asked to close", self.problem("esphome", [(True, False), (True, True)]))
@@ -1655,10 +1767,14 @@ class MotorInputsTests(unittest.TestCase):
         wanted = setup.Setup(7.0, 7.0, False, setup.ONE_BUTTON, False)
         theirs = {"State": "ON", "Once": "OFF", "StopOnError": "OFF", "Rules": check.OWNER_RULE}
         ours = {"State": "ON", "Once": "OFF", "StopOnError": "OFF", "Rules": setup.TASMOTA_SWITCHES[setup.ONE_BUTTON][1]}
-        for rule1, var1, problem in ((theirs, "1", None), (ours, "1", "the owner's rule in Rule1 is now"),
-                                     (dict(theirs, State="OFF"), "1", "the owner's rule in Rule1 is now"),
-                                     (theirs, "", "the owner's rule did not run")):
-            with self.subTest(rule1=rule1, var1=var1), tempfile.TemporaryDirectory() as tmp, \
+        # Rule1 as it is given, a request lost first, then after the run.
+        for rule1, var1, problem in (([ours, theirs, theirs], "1", None),
+                                     ([theirs, ours], "1", "the owner's rule in Rule1 is now"),
+                                     ([theirs, dict(theirs, State="OFF")], "1", "the owner's rule in Rule1 is now"),
+                                     ([theirs, theirs], "", "the owner's rule did not run"),
+                                     ([ours] * 1000, "1", "did not take the owner's rule")):
+            with self.subTest(problem=problem, given=rule1[:3]), tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.object(check.time, "monotonic", ticking()), \
                     mock.patch.object(check.subprocess, "run"), mock.patch.object(check, "keep_as"), \
                     mock.patch.object(check.time, "sleep"), \
                     mock.patch.object(check.MotorDevice, "answers", return_value=True), \
@@ -1666,7 +1782,8 @@ class MotorInputsTests(unittest.TestCase):
                     mock.patch.object(check.MotorDevice, "set_travel", return_value=None), \
                     mock.patch.object(check.MotorDevice, "inputs_problem", return_value=None), \
                     mock.patch.object(check.MotorDevice, "settings",
-                                      return_value={"Rule1": rule1, "Rule2": ours, "Rule3": {"Rules": ""}}), \
+                                      side_effect=[{"Rule1": rule, "Rule2": ours, "Rule3": {"Rules": ""}}
+                                                   for rule in rule1]), \
                     mock.patch.object(check.MotorDevice, "tasmota", return_value={"Var1": var1}), \
                     mock.patch("tools.espressif.emulator.board.buttons"):
                 found = check.owner_rule_problem(1, "kept", (), Path(tmp) / "owner.log", wanted,

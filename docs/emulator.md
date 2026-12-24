@@ -528,8 +528,20 @@ lasts past every look. Then it works the wall switches as they are set
 (`switches_problem`): held and let go under hold to run; under push-buttons
 pressed, held a second first to see the motor wait for the let-go, one to
 start it and the other to stop it; under one push-button each press going
-on from the last. The first firmware of each way is then set, through its
-own settings, to `MOVED_TRAVEL`, the other direction from the copy's, the
+on from the last. ESPHome's motor is then turned round faster than it can stop, over
+the network (`turns_problem`): back again within the half second, stopped within
+it, and stopped then turned round, each way first. The outputs are
+judged by the chip's own pins, read a hundred times a second, each change with
+its time (`board.output_changes`): never both on, one on at all, each on only
+once the other has been off `MOTOR_STOPS`, and the last command's on at the end,
+as the cover says. Last, an update takes ESPHome over as its motor moves
+(`update_problem`, run beside the device inside the emulator): stalled after its
+handshake, where the output must be off at the travel's end while the
+connection is still held; begun, where it must be off at once; and stalled as
+the motor waits to turn round. The cover must each time say it is where its
+outputs took it. After a power cut its position may be `SAVED_WITHIN` old.
+The first firmware of each way is
+then set, through its own settings, to `MOVED_TRAVEL`, the other direction from the copy's, the
 next wall-switch mode and the switches swapped the other way
 (`moved_setup`). It is seen to keep them through a power cut and kept so.
 The next firmware must have exactly those settings, which it can only have taken from the

@@ -338,10 +338,47 @@ TASMOTA_BACKLOG = 5.0
 BACK_WITHIN = 240.0
 # How long a firmware asked to move the motor is given to start it: Tasmota's
 # shutter first waits for it to stop (ShutterMotorStop, 0.5 s), as ESPHome's
-# interlock does (interlock_wait_time, 500 ms).
+# script does (run_motor).
 STARTS_WITHIN = 10.0
 # What MotorDevice.moving says of a firmware that did not answer.
 UNANSWERED = "unanswered"
+# How long both outputs must be off before the motor turns round (s), as
+# devices/sonoff-dualr3/esphome-motor.yaml's run_motor waits, and how much less
+# may be seen: the board reads a motor's pins every hundredth of a second
+# (COIL_POLL), later under load.
+MOTOR_STOPS, SEEN_LATE = 0.5, 0.05
+# The travel an update is begun in, and how long its connection is then held
+# (s): past the travel's end.
+HELD_TRAVEL, UPDATE_HELD = 5.0, 8.0
+# How far from the travel's end the motor may be seen to stop (s), and how far
+# from where its outputs took it the cover may say it is (of 1).
+ENDS_WITHIN, PLACED_WITHIN = 0.6, 0.12
+# How old the position a power cut leaves may be (s): written each second.
+SAVED_WITHIN = 3.0
+# Run inside the emulator, beside the device: its cover asked each of ways, a
+# second apart, then at once an update begun, or its connection stalled after
+# the handshake, and held. Prints when it was so and when it was let go.
+HOLD_UPDATE = """
+import socket, sys, time, urllib.request
+sys.path.insert(0, "/state/work")
+from tools.autoflash import esphome_ota
+host, begun, ways, held = sys.argv[1], sys.argv[2] == "begun", sys.argv[3].split(","), float(sys.argv[4])
+for way in ways:
+    time.sleep(0 if way == ways[0] else 1)
+    urllib.request.urlopen(urllib.request.Request(f"http://{host}/cover/Motor/{way}", data=b""), timeout=10).read()
+with socket.create_connection((host, esphome_ota.port_for("espressif")), 10) as conn:
+    conn.settimeout(10)
+    if begun:
+        esphome_ota._begin(conn, bytes(65536), esphome_ota.APP, 10, None, None)
+    else:
+        esphome_ota._open(conn, None, None)
+    print(time.monotonic(), flush=True)
+    time.sleep(held)
+print(time.monotonic())
+"""
+# How long after the last of a few quick commands the pins are read (s): past
+# every wait one of them could have left behind, two of MOTOR_STOPS.
+TURNS_SETTLE = 2.5
 # The travel times the check sets first (seconds), through each firmware's own
 # setting for them: closing twice opening's, so that the move back from where
 # the open left the motor outlasts every look at its outputs - closing from 10%
@@ -450,10 +487,13 @@ def motor_problem(instance: int, saved: str, firmware: str, stub: tuple[str, ...
     output 2 opening where reversed; asked the other way while moving, the
     first is off before the second is on; and, one on, a power cut leaves
     both off; and its wall switches and button on `pins` move it and stop it
-    (MotorDevice.inputs_problem). With `then`, the firmware is then set to it through its own
-    settings, seen to keep it through a power cut, and the device kept as
-    `saved` again so, for the next conversion to start from. What it saw is
-    in `log`, after the run's own output."""
+    (MotorDevice.inputs_problem); and it is turned round faster than it can
+    stop, and its update held as it moves, on ESPHome (MotorDevice.turns_problem,
+    MotorDevice.update_problem). With `then`, the
+    firmware is then set to it through its own settings, seen to keep it
+    through a power cut, and the device kept as `saved` again so, for the next
+    conversion to start from. What it saw is in `log`, after the run's own
+    output."""
     from tools.espressif.emulator import fault_suite, public_devices
     container = fault_suite.name(instance)
     power_cut = lambda: subprocess.run(["docker", "exec", container, fault_suite.DEVICE_CMD, "restart"],  # noqa: E731
@@ -473,8 +513,17 @@ def motor_problem(instance: int, saved: str, firmware: str, stub: tuple[str, ...
                 return "the device did not answer after its run"
             problem = device.problem(power_cut, wanted)
             if not problem and pins:
-                from tools.espressif.emulator import board
-                problem = device.inputs_problem(board.buttons(container), pins, wanted)
+                from tools.espressif.emulator import attended_engine, board
+                buttons, numbers = board.buttons(container), board.relay_pins(kinds.find("sonoff-dualr3"))
+                relays = (numbers["1"], numbers["2"])
+                changes = lambda: board.output_changes(container)   # noqa: E731
+                problem = device.inputs_problem(buttons, pins, wanted)
+                if not problem and firmware == "esphome":
+                    hold = lambda *what: subprocess.run(   # noqa: E731
+                        ["docker", "exec", container, "python3", "-c", HOLD_UPDATE, attended_engine.DEVICE, *what],
+                        capture_output=True, text=True, check=False)
+                    problem = device.turns_problem(changes, relays, wanted) \
+                        or device.update_problem(hold, changes, relays, wanted)
             if problem or then is None:
                 return problem
             problem = device.set_to(then, power_cut)
@@ -499,6 +548,12 @@ def keep_as(instance: int, saved: str) -> None:
 # A rule of the owner's own, which the tool must leave as it is: one that
 # shows it ran, Var1 set at each start.
 OWNER_RULE = "ON System#Boot DO Var1 1 ENDON"
+
+
+def is_owners(rule: dict | None) -> bool:
+    """Whether a rule set holds OWNER_RULE, on."""
+    return rule is not None and rule.get("State") == "ON" \
+        and tasmota_rules.normalised(str(rule.get("Rules", ""))) == tasmota_rules.normalised(OWNER_RULE)
 
 
 def owner_rule_problem(instance: int, saved: str, stub: tuple[str, ...], log: Path, wanted: motor_setup.Setup,
@@ -528,9 +583,18 @@ def owner_rule_problem(instance: int, saved: str, stub: tuple[str, ...], log: Pa
             subprocess.run(run, stdout=out, stderr=subprocess.STDOUT, check=False)
             if not device.answers():
                 return "the device did not answer after its run"
-            device.tasmota(f"Backlog Rule1 {OWNER_RULE}; Rule1 1")
-            time.sleep(TASMOTA_BACKLOG)
-            note(f"the owner's rule given: {device.settings(*tasmota_rules.RULE_SETS)}")
+            # Asked until seen taken: asked once, it was not once, and the
+            # tool's rule then read as written over the owner's.
+            started = time.monotonic()
+            while True:
+                device.tasmota(f"Backlog Rule1 {OWNER_RULE}; Rule1 1")
+                time.sleep(TASMOTA_BACKLOG)
+                rules = device.settings(*tasmota_rules.RULE_SETS)
+                note(f"the owner's rule given: {rules}")
+                if is_owners(rules["Rule1"]):
+                    break
+                if time.monotonic() - started > BACK_WITHIN:
+                    return "Tasmota did not take the owner's rule"
             keep_as(instance, saved)
             subprocess.run(["docker", "stop", container], capture_output=True, check=False)
             subprocess.run(run, stdout=out, stderr=subprocess.STDOUT, check=False)
@@ -538,10 +602,8 @@ def owner_rule_problem(instance: int, saved: str, stub: tuple[str, ...], log: Pa
                 return "the device did not answer after the run again"
             rules = device.settings(*tasmota_rules.RULE_SETS)
             note(f"after the run again: {rules}, Var1 {device.tasmota('Var1')}")
-            owner = rules["Rule1"] or {}
-            if tasmota_rules.normalised(str(owner.get("Rules", ""))) != tasmota_rules.normalised(OWNER_RULE) \
-                    or owner.get("State") != "ON":
-                return f"the owner's rule in Rule1 is now {owner}"
+            if not is_owners(rules["Rule1"]):
+                return f"the owner's rule in Rule1 is now {rules['Rule1']}"
             if device.tasmota("Var1").get("Var1") != "1":
                 return "the owner's rule did not run"
             found = device.until_set(wanted)
@@ -1098,6 +1160,46 @@ class ContactDevice(Device):
         return found
 
 
+def turned_wrong(changes: list[tuple[float, int]], relays: tuple[int, int], last: int | None) -> str | None:
+    """What is wrong with how a motor's two outputs, on the pins `relays`, were
+    switched: `changes` are the pins driven high as they changed, each with
+    when (board.output_changes). One on at all; never both; one on only once
+    the other has been off MOTOR_STOPS; and at the end the one on `last` on
+    alone, or, for None, neither. None if nothing."""
+    if not any(pins >> pin & 1 for _, pins in changes for pin in relays):
+        return "neither output came on"
+    ran, off_at = None, 0.0   # the output on last, and when it went off
+    now: list[int] = []
+    for at, pins in changes:
+        before, now = now, [pin for pin in relays if pins >> pin & 1]
+        if len(now) > 1:
+            return "both outputs were on together"
+        if before and now != before:
+            ran, off_at = before[0], at
+        if now and now != before and ran not in (None, now[0]) and at - off_at < MOTOR_STOPS - SEEN_LATE:
+            return f"GPIO{now[0]} came on {at - off_at:.2f} s after GPIO{ran} went off"
+    if now != ([] if last is None else [last]):
+        return f"{f'GPIO{now[0]} was' if now else 'neither output was'} on at the end, not " \
+               f"{'neither' if last is None else f'GPIO{last}'}"
+    return None
+
+
+def of_outputs(changes: list[tuple[float, int]], relays: tuple[int, int]) -> list[tuple[float, int]]:
+    """The changes among `changes` of the pins `relays`, no other pin in them:
+    a status LED blinks."""
+    kept: list[tuple[float, int]] = []
+    for at, pins in changes:
+        pins &= sum(1 << pin for pin in relays)
+        if not kept or pins != kept[-1][1]:
+            kept.append((at, pins))
+    return kept
+
+
+def ran_for(changes: list[tuple[float, int]], pin: int) -> float:
+    """How long `pin` was on in `changes` (s), off at the end."""
+    return sum(after - at for (at, pins), (after, _) in zip(changes, changes[1:]) if pins >> pin & 1)
+
+
 class MotorDevice(Device):
     """A device on Tasmota or ESPHome that drives a motor, through its web page
     as the emulator's browser port gives it: each moved, which way its
@@ -1128,7 +1230,7 @@ class MotorDevice(Device):
 
     def move(self, way: str) -> None:
         """"open" or "close": Tasmota's relays switched as a person would -
-        Power1 opens, Power2 closes - ESPHome's cover asked."""
+        Power1 opens, Power2 closes - ESPHome's cover asked, to "stop" too."""
         if self.firmware == "tasmota":
             self.tasmota({"open": "Power1 ON", "close": "Power2 ON"}[way])
         else:
@@ -1233,6 +1335,102 @@ class MotorDevice(Device):
         if len(counted) > 1:
             return f"the outputs changed while it moved: {sorted(counted)}"
         return counted.pop() if counted else "the motor stopped before its outputs could be read"
+
+    def move_at(self, steps: tuple[tuple[float, str], ...]) -> None:
+        """ESPHome's cover asked each of `steps`, when (s) and "open", "close" or
+        "stop", down one connection: one for each can come too late."""
+        self.note(f"asked {', '.join(f'{way} at {at:g} s' for at, way in steps)}")
+        host, port = self.address.split(":")
+        with socket.create_connection((host, int(port)), timeout=10) as conn:
+            conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            began = time.monotonic()
+            for at, way in steps:
+                time.sleep(max(0.0, began + at - time.monotonic()))
+                conn.sendall(f"POST /cover/Motor/{way} HTTP/1.1\r\nHost: {host}\r\n"
+                             "Content-Length: 0\r\n\r\n".encode("ascii"))
+            time.sleep(TURNS_SETTLE)
+
+    def note_pins(self, seen: list[tuple[float, int]], relays: tuple[int, int]) -> None:
+        self.note("pins: " + (", ".join(
+            f"{at - seen[0][0]:.2f} s " + ("+".join(f"GPIO{pin}" for pin in relays if pins >> pin & 1) or "off")
+            for at, pins in seen) or "no change"))
+
+    def position(self) -> float | None:
+        """Where ESPHome's cover says it is, from 0, closed, to 1."""
+        try:
+            return float(json.loads(self.get("/cover/Motor") or "{}")["position"])
+        except (ValueError, KeyError, TypeError):
+            return None
+
+    def update_problem(self, hold: Callable[..., subprocess.CompletedProcess],
+                       changes: Callable[[], list[tuple[float, int]]], relays: tuple[int, int],
+                       wanted: motor_setup.Setup) -> str | None:
+        """What is wrong with what ESPHome's motor does as an update takes the
+        device over, its travel made HELD_TRAVEL each way. Its connection
+        stalled after the handshake, before ESPHome knows of an update: the
+        output still off at the travel's end, and, stalled as it waits to turn
+        round, the motor not taken to have moved. An update begun: the output
+        off at once. The cover each time still, and where its outputs took it
+        (ran_for). `hold` runs HOLD_UPDATE."""
+        output = dict(zip(("open", "close"), reversed(relays) if wanted.reversed else relays))
+        for name in (motor_setup.ESPHOME_OPEN, motor_setup.ESPHOME_CLOSE):
+            self.get(f"/number/{urllib.parse.quote(name)}/set?value={HELD_TRAVEL:g}", post=True)
+        self.move("close")
+        time.sleep(HELD_TRAVEL + TURNS_SETTLE)
+        for how, ways in (("stalled", "open"), ("begun", "close"), ("stalled", "close,open")):
+            what = f"an update {how} as it was asked to {ways.replace(',', ', then to ')}"
+            self.note(what)
+            before, since = self.position(), len(changes())
+            ran = hold(how, ways, f"{UPDATE_HELD:g}")
+            if ran.returncode:
+                return f"{what}: {ran.stderr.strip()[-200:]}"
+            held_at, let_go = (float(line) for line in ran.stdout.split())
+            time.sleep(TURNS_SETTLE)
+            seen, after = of_outputs(changes()[since:], relays), self.position()
+            self.note_pins(seen, relays)
+            self.note(f"held from {held_at - seen[0][0]:.2f} s to {let_go - seen[0][0]:.2f} s; "
+                      f"the cover at {before}, then {after}" if seen else "no output changed")
+            found = turned_wrong(seen, relays, None)
+            if found:
+                return f"{what}: {found}"
+            first, off = output[ways.split(",")[0]], seen[-1][0]
+            ran_s = ran_for(seen, first)
+            if ways == "open" and not (held_at < off < let_go and abs(ran_s - HELD_TRAVEL) < ENDS_WITHIN):
+                return f"{what}: GPIO{first} was on for {ran_s:.2f} s of a {HELD_TRAVEL:g} s travel"
+            if how == "begun" and off > held_at + ENDS_WITHIN:
+                return f"{what}: GPIO{first} was on until {off - held_at:.2f} s after it began"
+            if (says := self.moving()) in ("open", "close"):
+                return f"{what}: the cover says {says}"
+            moved = (ran_for(seen, output["open"]) - ran_for(seen, output["close"])) / HELD_TRAVEL
+            if before is None or after is None or abs(min(max(before + moved, 0), 1) - after) > PLACED_WITHIN:
+                return f"{what}: the cover says it is at {after}, from {before} and moved by {moved:.2f}"
+        return None
+
+    def turns_problem(self, changes: Callable[[], list[tuple[float, int]]], relays: tuple[int, int],
+                      wanted: motor_setup.Setup) -> str | None:
+        """What is wrong with where ESPHome's motor ends, turned round faster
+        than it can stop: whichever way it ran first, turned round and back
+        within the wait, turned round and stopped, and stopped then turned
+        round at once. The last command must have its output (turned_wrong),
+        and the cover say so. `changes` reads the pins, of which `relays` are
+        outputs 1 and 2."""
+        output = dict(zip(("open", "close"), reversed(relays) if wanted.reversed else relays))
+        for first, other in (("open", "close"), ("close", "open")):
+            for steps in (((0.0, first), (1.0, other), (1.2, first)), ((0.0, first), (1.0, other), (1.2, "stop")),
+                          ((0.0, first), (1.0, "stop"), (1.1, other))):
+                self.move("stop")
+                time.sleep(BETWEEN_PRESSES)   # both off, longer than MOTOR_STOPS
+                since = len(changes())
+                self.move_at(steps)
+                seen, last = of_outputs(changes()[since:], relays), steps[-1][1]
+                self.note_pins(seen, relays)
+                found = turned_wrong(seen, relays, output.get(last))
+                if not found and (says := self.moving()) != (last if last in output else None):
+                    found = f"the cover says {says or 'it is still'}"
+                if found:
+                    return f"asked {', '.join(f'{way} at {at:g} s' for at, way in steps)}: {found}"
+        self.move("stop")
+        return None
 
     def inputs_problem(self, buttons: emulator_buttons.Buttons, pins: dict[str, tuple[int, ...]],
                        wanted: motor_setup.Setup = motor_setup.DEFAULT) -> str | None:
@@ -1462,7 +1660,8 @@ class MotorDevice(Device):
                 return "both outputs came on together"
         self.note("asked to open, then a power cut")
         self.move("open")
-        time.sleep(2)
+        time.sleep(2 * SAVED_WITHIN)
+        there = self.position() if self.firmware == "esphome" else None
         power_cut()
         if not self.answers():
             return "the device did not answer after a power cut"
@@ -1475,6 +1674,11 @@ class MotorDevice(Device):
             time.sleep(3)
         if found != (False, False):
             return f"after a power cut the outputs read {found}"
+        if self.firmware == "esphome":
+            kept = self.position()
+            self.note(f"the cover at {there} before the power cut, {kept} after")
+            if there is None or kept is None or abs(there - kept) * TRAVEL_OPEN > SAVED_WITHIN:
+                return f"the cover at {there} before a power cut, {kept} after"
         return None
 
 

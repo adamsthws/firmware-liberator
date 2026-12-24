@@ -265,37 +265,39 @@
     },
     "sonoff-dualr3": {
       "esphome": {
-        "file": "artifacts/esphome-sonoff-dualr3-imprintable-2026.10.0-4.bin",
+        "file": "artifacts/esphome-sonoff-dualr3-imprintable-2026.10.0-5.bin",
         "config": "devices/sonoff-dualr3/esphome.yaml",
-        "version": "2026.10.0-4",
+        "version": "2026.10.0-5",
         "esphome": "2026.10.0",
         "esp_idf": "5.5.6",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "built": "2026-11-21 23:16:58 +0000",
+        "inputs_sha256": "bad02bded296b7b325749e7f22a4a5bad0d17d9da32b6721c356f40d1f7e03eb",
+        "built": "2026-12-24 03:48:18 +0000",
         "earlier_builds": [
           "2026-11-06 01:27:40 +0000",
           "2026-11-06 22:26:08 +0000",
           "2026-11-10 15:58:52 +0000",
-          "2026-11-20 20:19:59 +0000"
+          "2026-11-20 20:19:59 +0000",
+          "2026-11-21 23:16:58 +0000"
         ],
-        "size": 906192,
-        "sha256": "bbb99356be084f6a7e93f55aa2e92cd71c942f1f8ac8fbb4cd8b7ffa101dc5bb",
-        "inputs_sha256": "7b0c4457570cf976c6482abee14718e8e6fca9ae8e15feff302e4a9bc2daeee7"
+        "size": 909872,
+        "sha256": "bc9ec12ea3a25274c83eea85b0b145444dcca58d80c39f7c9cedc504b718fe21"
       },
       "esphome-motor": {
-        "file": "artifacts/esphome-sonoff-dualr3-motor-imprintable-2026.10.0-4.bin",
+        "file": "artifacts/esphome-sonoff-dualr3-motor-imprintable-2026.10.0-5.bin",
         "config": "devices/sonoff-dualr3/esphome-motor.yaml",
-        "version": "2026.10.0-4",
+        "version": "2026.10.0-5",
         "esphome": "2026.10.0",
         "esp_idf": "5.5.6",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "built": "2026-11-21 23:17:39 +0000",
+        "inputs_sha256": "4bd8e432cde738e6511c36721a8d66a697542183cd72e2bbddcfff895678a97a",
+        "built": "2026-12-24 03:50:27 +0000",
         "earlier_builds": [
-          "2026-11-20 20:22:24 +0000"
+          "2026-11-20 20:22:24 +0000",
+          "2026-11-21 23:17:39 +0000"
         ],
-        "size": 910176,
-        "sha256": "7c21392de73225300a62400bf119330df0c19c012c0e63222d7bf79e3f38be53",
-        "inputs_sha256": "9b713d63d4f7ef5523ad6faf1a36353f543271954e823ce95a3298bd8011248f"
+        "size": 917584,
+        "sha256": "927a1d7804bcddee87eba491fea149aca5d52ed1959e1b84303f3c1e0a843ff1"
       }
     },
     "sonoff-nspanel": {

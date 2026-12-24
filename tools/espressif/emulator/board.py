@@ -521,15 +521,16 @@ class Board:
     """QEMU's serial ports and monitor, served on sockets in `run`, and the
     meter on whichever UARTs reach its pins."""
 
-    # How often the relays' pins are read (s), a latching relay's oftener, to
-    # see each pulse of its coils: Tasmota's is 40 ms, Sonoff's 30 to 75.
+    # How often the relays' pins are read (s); oftener a latching relay's, to
+    # see each pulse of its coils, Tasmota's 40 ms, Sonoff's 30 to 75, and a
+    # motor's, to time how long it is off before it turns round.
     RELAY_POLL, COIL_POLL, ROUTING_POLL = 0.1, 0.01, 1.0
 
     def __init__(self, chip: str, kind: kinds.Kind | None, run: Path, console):
         self.soc = SOCS[chip]
         self.held_low = HELD_LOW.get(kind.key, ()) if kind else ()
         self.wiring = Wiring.of(kind) if kind else None
-        self.relay_poll = self.COIL_POLL if kind and "on" in relay_pins(kind) else self.RELAY_POLL
+        self.relay_poll = self.COIL_POLL if kind and (kind.motor_mode or "on" in relay_pins(kind)) else self.RELAY_POLL
         self.meter = None
         if self.wiring is not None:
             self.meter = (Cse7766 if self.wiring.chip == "cse7766" else Cse7761)(self.wiring)
@@ -745,9 +746,14 @@ def outputs(container: str) -> list[int]:
     """The pins the device in the emulator's `container` has driven high since
     it started, as bits, one for each change (OUTPUTS), the last as they are
     now; [] where they cannot be read."""
+    return [pins for _, pins in output_changes(container)]
+
+
+def output_changes(container: str) -> list[tuple[float, int]]:
+    """As outputs, each change with when it was seen (s, monotonic)."""
     said = subprocess.run(["docker", "exec", container, "cat", str(RUN / OUTPUTS)], capture_output=True, text=True,
                           check=False).stdout
-    return [int(line.split()[1], 16) for line in said.splitlines() if len(line.split()) == 2]
+    return [(float(line.split()[0]), int(line.split()[1], 16)) for line in said.splitlines() if len(line.split()) == 2]
 
 
 def relay_pins(kind: kinds.Kind) -> dict[str, int]:

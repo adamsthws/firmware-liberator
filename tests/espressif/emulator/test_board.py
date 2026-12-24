@@ -282,8 +282,9 @@ class OutputsTests(unittest.TestCase):
         # The TH Origin has the 16A's relay and no contact.
         self.assertEqual(board.relay_pins(board.find_kind("sonoff-thr316")), {"1": 21})
 
-    def test_a_latching_relays_pins_are_read_often_enough_to_see_its_pulses(self):
-        for key, poll in (("sonoff-th-elite", board.Board.COIL_POLL), ("sonoff-th-elite-16a", board.Board.RELAY_POLL)):
+    def test_a_latching_relays_pins_and_a_motors_are_read_often_enough(self):
+        for key, poll in (("sonoff-th-elite", board.Board.COIL_POLL), ("sonoff-dualr3", board.Board.COIL_POLL),
+                          ("sonoff-th-elite-16a", board.Board.RELAY_POLL)):
             with self.subTest(key), tempfile.TemporaryDirectory() as run:
                 self.assertEqual(board.Board("esp32", board.find_kind(key), Path(run), io.BytesIO()).relay_poll, poll)
         self.assertLess(board.Board.COIL_POLL, 0.03)   # the shortest: Sonoff's 1.0.2

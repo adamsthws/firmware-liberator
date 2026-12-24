@@ -51,11 +51,29 @@ a plain cover, and you can give it a class there.
 - Output 1 opens and output 2 closes, or the other way round with `Reverse
   direction` on, a setting in Home Assistant that the tool turns on for a
   device whose outputs Sonoff's app had reversed; changing it stops the motor.
-  Each output is interlocked with the other in the build itself: switching one
-  on turns the other off and waits half a second for the motor to stop. Both
+  The two are never on together: before either comes on, both have been off
+  for half a second, for the motor to stop, however it was stopped or turned
+  round, and each is interlocked with the other as well. Asked to turn round
+  again within that wait, the motor goes the way of the last command. The
+  cover's position stands still through the wait, as the motor does. Both
   are off at every start, whatever they were before, so the cover has no
   power-on state, nor countdown, nor overload threshold (the motor draws far
   less than an output's rating).
+- An update, from Home Assistant, the tool or the device's own page, stops the
+  motor as it begins, and it stays where it stopped: move it again once the
+  update is done.
+- The travel ends by the chip's own timer too, a tenth of a second after ESPHome
+  should have ended it: whatever keeps ESPHome busy - a connection for an update
+  that stalls holds it up to 105 seconds - neither output stays on past the
+  travel. Asked for a position part way, a motor so held up runs on to that
+  end at most. Held up as it waits to turn round, the motor does not start, and
+  the cover says so: ask it again.
+- The position is written to flash each second the motor moves, and as it
+  stops, so after a power cut it is right to about a second. **After a cut
+  while it moved, open it fully and close it fully once**: a motor with limit
+  switches of its own is then where the cover says. One without them can run
+  past its end by up to that second each time, so stand by it the first time
+  each way, and stop it at its end.
 - The button opens, stops and closes in turn. The wall switches work as
   `Wall switches` says, a setting in Home Assistant that the tool sets as
   Sonoff's app had them: `Push-buttons` (Sonoff's default), acting as one is
@@ -67,4 +85,4 @@ a plain cover, and you can give it a class there.
   long your motor takes each way: the time Sonoff's calibration found, which
   the tool carries across, or a few seconds (`DEFAULT_TRAVEL` in
   [`motor.py`](../../tools/autoflash/motor.py)) until you set them. The cover's
-  position is worked out from them.
+  position is worked out from them. Changing either stops the motor.
