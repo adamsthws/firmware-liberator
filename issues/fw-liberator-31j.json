@@ -2,6 +2,7 @@
   "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-24T19:16:56Z",
   "created": "2026-12-24T17:58:13Z",
   "description": "remote_tree.py send puts every session's git bundle on the test machine in one file, .incoming.bundle, so two sends at the same time can take each other's: one failed with 'couldn't find remote ref' (2026-12-24, the cause inferred). Worse, a tree could be made of another session's ref. Done when: each send uses a file of its own, and a send checks that the tree is at the commit it meant.",
   "id": "fw-liberator-31j",
@@ -15,7 +16,7 @@
     }
   ],
   "priority": 3,
-  "status": "in_progress",
+  "status": "closed",
   "title": "remote_tree.py send: two sessions sending at once share one bundle file",
   "type": "bug",
   "updated_at": "2026-12-24T19:16:56Z"
