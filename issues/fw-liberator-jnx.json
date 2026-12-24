@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-24T13:42:26Z",
+  "description": "For a pull request to arendst/Tasmota, found planning fw-liberator-0cj. Tasmota 16.0.0's upload page never calls Update.setMD5, so on an ESP8266 an image changed on its way with its TCP checksum still good is taken whole and eboot copies it over the running firmware: seen in the emulator, where only a serial cable would have recovered the device. Read in the sources: HandleUploadLoop (tasmota/tasmota_xdrv_driver/xdrv_01_9_webserver.ino) could take an optional digest beside fsz (u2?fsz=...\u0026md5=...) and call Update.setMD5 after Update.begin, on the ESP8266 and the ESP32; Update.end then refuses a mismatch before anything is armed. About ten lines. It helps no Tasmota already installed, so the tool sends by Tasmota's update from a URL regardless (fw-liberator-0cj). For later: the maintainer puts this project's own improvements first (2026-12-24), and approves a pull request before it is opened. Done when: the change is tested on an ESP8266 and an ESP32 in the emulators, before and after, and the pull request is opened with the maintainer's approval and listed in docs/upstream-contributions.md, or it is decided against.",
+  "id": "fw-liberator-jnx",
+  "labels": [
+    "tasmota"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "Tasmota's upload page can check a digest of the image sent to it",
+  "type": "feature",
+  "updated_at": "2026-12-24T13:42:26Z"
+}
