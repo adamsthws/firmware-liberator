@@ -195,6 +195,22 @@ class RunStepsTests(unittest.TestCase):
                 self.assertIn(dry_contact.PAGE, said)
         self.assertNotIn("dry contact", left("sonoff"))
 
+    def test_what_is_left_to_do_of_a_motor_is_said_on_the_screen_the_run_ends_on(self):
+        from tools.autoflash import motor
+        lines = ["Motor mode carried across: Switches are hold to run.", "Time the motor's travel."]
+
+        def execute(ctx, step):
+            output.stage_begin(int(step[1]), "Setting up")
+            if step == "S1":
+                motor.say_at_the_end(ctx, lines)
+            output.stage_end("complete")
+            return 0
+        for firmware in ("tasmota", "esphome"):
+            with self.subTest(firmware):
+                screen = self.final_screen(execute, settle_route=mock.Mock(return_value=(firmware, "sonoff")))
+                for line in lines:
+                    self.assertEqual(screen.split("Conversion complete!")[1].count(line), 1, screen)
+
     def test_a_step_gone_back_to_is_drawn_afresh_with_nothing_of_why(self):
         # For a person who knows nothing of the steps: a step a later one found
         # had not taken is done again unseen, as if the first time.
@@ -357,12 +373,14 @@ class RunStepsTests(unittest.TestCase):
 
     def test_kept_on_tasmota_a_device_that_drives_a_motor_is_set_up_for_it(self):
         # One an earlier release converted to two free relays, put right.
-        ctx = mock.Mock()
+        ctx = mock.Mock(state=mock.Mock(input=lambda name: ["Time it."] if name == "motor_said" else None))
         with mock.patch.object(runner.unlock, "unlock_tasmota"), \
                 mock.patch.object(runner.motor, "set_up_tasmota") as set_up, \
-                mock.patch.object(runner.tasmota, "calibrate_tasmota_meter"), mock.patch.object(runner.output, "tell"):
+                mock.patch.object(runner.tasmota, "calibrate_tasmota_meter"), \
+                mock.patch.object(runner.output, "tell") as tell:
             self.assertEqual(runner.rerun_on_tasmota(ctx), 0)
         set_up.assert_called_once_with(ctx)
+        self.assertIn(mock.call("Time it."), tell.call_args_list)
         with mock.patch.object(runner.unlock, "unlock_tasmota"), \
                 mock.patch.object(runner.motor, "set_up_tasmota", side_effect=errors.Abort("did not take")), \
                 mock.patch.object(runner.tasmota, "calibrate_tasmota_meter") as meter, \

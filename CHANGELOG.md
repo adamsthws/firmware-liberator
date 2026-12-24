@@ -38,6 +38,9 @@ check.
   Dual R3 used as two relays is offered the update too, as both of its ESPHome
   builds have one version: all it brings is what every device with a meter gets,
   its readings sent less often and small ones as 0 (below).
+- What the tool says of a Dual R3's motor - how its wall switches were carried
+  across, and whether you have its travel to time - is now on the screen as the
+  run ends. Before, it went as soon as its stage was done.
 - A device address you type in that answers from another network, behind
   a router or a VPN, is now said to be one, with what to do: join your
   computer to the device's Wi-Fi network. Before, the tool said only that its

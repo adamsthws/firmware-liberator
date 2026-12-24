@@ -118,9 +118,8 @@ wall switches, nor at a start.
   (`RULE_TEXTS` in `tasmota_rules.py`), so a rule an earlier release wrote is replaced
   where it is, never left running beside a new one.
   With all three holding rules of yours, the tool sets up the rest and leaves
-  the switches as hold to run, says so and waits a few seconds before it
-  carries on so you can read it (`RULE_WANTED_SHOWN`); its `run.log` says
-  why. Empty one of them and run the tool again.
+  the switches as hold to run, and says so at the end of the run. Empty one of
+  them and run the tool again.
   Held together under hold to run, Tasmota runs the motor the way of the
   switch closed last, where Sonoff's firmware stops it. On ESPHome they are
   its `Wall switches` and `Swap wall switches` settings
@@ -205,14 +204,14 @@ whether everything carried across. Each says what you should see.
    stay where you can see it, and know where to cut the device's power. A
    wrong direction or travel time can run the motor to its end: if it has no
    limit switches, stop it yourself before it gets there.
-2. **Read what the tool said.** Once it has set up the new firmware, `Motor
+2. **Read what the tool said** at the end of its run. `Motor
    mode carried across: Switches are ...` names the wall-switch mode it set,
    which should be the one you had in Sonoff's app. The line after it gives your travel
    times, carried from Sonoff's calibration, or, for a motor never
    calibrated, tells you to time it: both ways then start at the short
    `DEFAULT_TRAVEL` in [`motor.py`](../../tools/autoflash/motor.py), so the
-   motor stops early. `Tasmota drives the motor already` means a device
-   already on Tasmota was set up for its motor and left as it was.
+   motor stops early. Neither line means a device already set up for its motor,
+   and left as it was.
 3. **Open, stop, close**, from Home Assistant's cover (`Motor` on ESPHome) or
    the device's own web page, at its address such as `http://192.168.99.50`
    (on Tasmota, its console's `ShutterOpen1`, `ShutterStop1` and

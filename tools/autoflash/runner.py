@@ -571,6 +571,8 @@ def rerun_on_tasmota(ctx: Context) -> int:
     except Abort as refused:
         output.tell(f"Stopped: {refused}.")
         return 2
+    for line in motor.left_to_say(ctx):
+        output.tell(line)
     output.tell("Checking its meter's calibration...")
     tasmota.calibrate_tasmota_meter(ctx, show=True)
     return 0
@@ -758,8 +760,7 @@ def run_steps(ctx: Context) -> int:
         output.tell(f"The device is running {running}{':' if url else '.'}")
         if url:
             output.show_link(url, "Your device")
-        if firmware == "tasmota":
-            for line in dry_contact.left_apart(ctx):
-                output.tell(line)
+        for line in motor.left_to_say(ctx) + (dry_contact.left_apart(ctx) if firmware == "tasmota" else []):
+            output.tell(line)
     report.invite_report(ctx, time.monotonic() - started - output.waited(), resumed)
     return 0

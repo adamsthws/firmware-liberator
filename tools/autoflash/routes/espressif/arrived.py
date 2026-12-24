@@ -41,8 +41,8 @@ def esphome_motor(ctx: Context) -> dict[str, Any]:
         return {}
     motor.log_sonoff_motor(ctx)
     if ctx.esphome_firmware:
-        output.tell("    The device drives a motor, and runs your own ESPHome: make sure it never has both "
-                    "outputs on together.")
+        motor.say_at_the_end(ctx, ["The device drives a motor, and runs your own ESPHome: make sure it never has "
+                                   "both outputs on together."])
         return {"motor": "own build"}
     if not motor.esphome_motor(ctx.state.input("device_ip")):
         raise Abort("the device did not take ESPHome's build for its motor, and could have both its outputs on: "

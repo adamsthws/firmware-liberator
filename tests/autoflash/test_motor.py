@@ -314,11 +314,13 @@ class SetUpTasmotaTests(unittest.TestCase):
                 mock.patch("tools.autoflash.routes.espressif.tasmota.give_template", side_effect=give_template), \
                 mock.patch.object(motor.output, "tell") as tell, mock.patch.object(motor.output, "say"), \
                 mock.patch.object(motor.output, "log_only"), mock.patch.object(motor.time, "sleep"):
-            return motor.set_up_tasmota(run), tell
+            result = motor.set_up_tasmota(run)
+        tell.assert_not_called()   # a stage's own lines go from the screen as it completes
+        return result, motor.left_to_say(run)
 
     def test_a_motors_tasmota_is_given_every_setting_and_the_person_told_the_travel_times(self):
         device = FakeTasmota()
-        result, tell = self.set_up(device)
+        result, said = self.set_up(device)
         self.assertEqual(result, {"motor": "set up"})
         self.assertTrue(motor.tasmota_in_force(device))
         self.assertEqual(device.settings, {"SetOption80": "ON", "Interlock": "ON", "Groups": "1,2",
@@ -327,18 +329,18 @@ class SetUpTasmotaTests(unittest.TestCase):
         self.assertEqual(device.travel, {"ShutterOpenDuration1": motor.DEFAULT_TRAVEL,
                                          "ShutterCloseDuration1": motor.DEFAULT_TRAVEL})
         self.assertEqual(device.template, json.loads(kinds.find("sonoff-dualr3").tasmota_template()))
-        self.assertIn(motor.TASMOTA_TRAVEL, tell.call_args_list[-1].args[0])
-        self.assertIn(f"{motor.DEFAULT_TRAVEL:g} s until you do", tell.call_args_list[-1].args[0])
+        self.assertIn(motor.TASMOTA_TRAVEL, said[-1])
+        self.assertIn(f"{motor.DEFAULT_TRAVEL:g} s until you do", said[-1])
         # Sonoff's default for its wall switches: push-buttons, each acting as it is let go.
         self.assertEqual(device.switchmodes, {"SwitchMode1": 4, "SwitchMode2": 4})
         # A fresh Tasmota's rule sets are all free: the rule in Rule1.
         self.assertEqual(device.held("Rule1"), ("ON", motor.TASMOTA_SWITCHES[motor.PUSH_BUTTONS][1]))
         self.assertEqual([device.held(name) for name in ("Rule2", "Rule3")], [("OFF", "")] * 2)
-        self.assertIn("Switches are push-buttons", tell.call_args_list[0].args[0])
+        self.assertIn("Switches are push-buttons", said[0])
 
     def test_sonoffs_calibrated_travel_and_reversed_outputs_are_carried_across(self):
         device = FakeTasmota()
-        result, tell = self.set_up(device, backup={"motorCalibrate": True, "calibrate_time": 8000,
+        result, said = self.set_up(device, backup={"motorCalibrate": True, "calibrate_time": 8000,
                                                    "motorDriverReverse": True})
         self.assertEqual(result, {"motor": "set up"})
         self.assertEqual(device.travel, {"ShutterOpenDuration1": 8.0, "ShutterCloseDuration1": 8.0})
@@ -346,7 +348,7 @@ class SetUpTasmotaTests(unittest.TestCase):
         gpio = device.template["GPIO"]
         self.assertEqual((gpio[10], gpio[23]), (motor.TASMOTA_RELAY1, motor.TASMOTA_RELAY2))
         self.assertEqual(motor.tasmota_wiring(device, kinds.find("sonoff-dualr3")), (True, False))
-        self.assertIn("8 s to open, 8 s to close", tell.call_args_list[-1].args[0])
+        self.assertIn("8 s to open, 8 s to close", said[-1])
 
     def test_sonoffs_wall_switches_are_carried_across_in_each_mode(self):
         for mode in motor.SWITCH_MODES:
@@ -385,13 +387,13 @@ class SetUpTasmotaTests(unittest.TestCase):
     def test_the_tools_rule_in_rule2_is_changed_there(self):
         device = self.with_rules(Rule1=THEIRS, Rule2=motor.TASMOTA_SWITCHES[motor.PUSH_BUTTONS][1])
         device.command("Backlog SwitchMode1 4; SwitchMode2 4")
-        result, tell = self.set_up(device, backup={"motorSwMode": motor.ONE_BUTTON})
+        result, said = self.set_up(device, backup={"motorSwMode": motor.ONE_BUTTON})
         self.assertEqual(result, {"motor": "set up"})
         self.assertEqual(motor.tasmota_switches(device), motor.ONE_BUTTON)
         self.assertEqual(device.held("Rule2"), ("ON", motor.TASMOTA_SWITCHES[motor.ONE_BUTTON][1]))
         self.assertEqual(device.held("Rule1"), ("ON", THEIRS))
         self.assertEqual(device.held("Rule3"), ("OFF", ""))
-        self.assertIn("Switches are one push-button", tell.call_args_list[0].args[0])
+        self.assertIn("Switches are one push-button", said[0])
 
     def test_a_rule_of_the_persons_in_rule1_is_kept_and_the_tools_goes_in_the_next_free(self):
         # Theirs on, or switched off and kept for later: Rule1 is not free either way.
@@ -411,7 +413,7 @@ class SetUpTasmotaTests(unittest.TestCase):
         theirs = {name: f"{THEIRS} ON Power{n}#State DO Var{n} 1 ENDON" for n, name in enumerate(tasmota_rules.RULE_SETS, 1)}
         device = self.with_rules(**theirs)
         device.sent.clear()
-        result, tell = self.set_up(device, backup={"motorCalibrate": True, "calibrate_time": 8000})
+        result, said = self.set_up(device, backup={"motorCalibrate": True, "calibrate_time": 8000})
         self.assertEqual(result, {"motor": "set up"})
         self.assertEqual({name: device.held(name) for name in tasmota_rules.RULE_SETS},
                          {name: ("ON", text) for name, text in theirs.items()})
@@ -421,63 +423,37 @@ class SetUpTasmotaTests(unittest.TestCase):
         self.assertTrue(motor.tasmota_in_force(device))
         self.assertEqual(device.travel, {"ShutterOpenDuration1": 8.0, "ShutterCloseDuration1": 8.0})
         self.assertEqual(motor.tasmota_switches(device), motor.HOLD_TO_RUN)
-        said = [call.args[0] for call in tell.call_args_list]
-        self.assertEqual(said, ["    Motor mode carried across: Switches are hold to run, not push-buttons.",
-                                "    Its travel times carried across: 8 s to open, 8 s to close."])
+        self.assertEqual(said[0], "Motor mode carried across: Switches are hold to run, not push-buttons.")
+        self.assertIn("empty one, then run this tool again", said[1])
+        self.assertEqual(said[2:], ["Its travel times carried across: 8 s to open, 8 s to close."])
 
     def test_the_person_is_told_in_a_line_how_the_switches_were_carried(self):
-        cases = (
-            (motor.Setup(8.0, 8.0, False, motor.PUSH_BUTTONS, False), False,
-             "Switches are push-buttons."),
-            (motor.Setup(8.0, 8.0, True, motor.HOLD_TO_RUN, True), False,
-             "Switches are hold to run."),
-            (motor.Setup(8.0, 8.0, False, motor.ONE_BUTTON, True), False,
-             "Switches are one push-button."),
-            (motor.Setup(8.0, 8.0, True, motor.ONE_BUTTON, False), True,
-             "Switches are hold to run, not one push-button."),
-        )
-        for setup, rule_wanted, line in cases:
-            with self.subTest(line), mock.patch.object(motor.output, "tell") as tell, \
-                    mock.patch.object(motor.output, "log_only"), \
-                    mock.patch.object(motor.prompts, "countdown_carry_on", return_value=True):
-                motor.tell_set_up(motor.TASMOTA_TRAVEL, setup, True, rule_wanted=rule_wanted)
-                self.assertEqual([call.args[0] for call in tell.call_args_list],
-                                 [f"    Motor mode carried across: {line}",
-                                  "    Its travel times carried across: 8 s to open, 8 s to close."])
-
-    def test_switches_left_hold_to_run_are_said_long_enough_to_read(self):
-        # A stage that passes takes what it said off the screen.
-        setup = motor.Setup(open=8.0, close=8.0, reversed=False, switches=motor.PUSH_BUTTONS, swapped=False)
-        waits = [mock.call("Carrying on", seconds=motor.RULE_WANTED_SHOWN)]
-        for rule_wanted, counted in ((True, waits), (False, [])):
-            with self.subTest(rule_wanted=rule_wanted), mock.patch.object(motor.output, "tell"), \
-                    mock.patch.object(motor.prompts, "countdown_carry_on", return_value=True) as countdown:
-                motor.tell_set_up(motor.TASMOTA_TRAVEL, setup, True, rule_wanted=rule_wanted)
-                self.assertEqual(countdown.call_args_list, counted)
-        # q there stops the run, as at every question.
-        with mock.patch.object(motor.output, "tell"), \
-                mock.patch.object(motor.prompts, "countdown_carry_on", return_value=False), \
-                self.assertRaises(motor.prompts.QuitRun):
-            motor.tell_set_up(motor.TASMOTA_TRAVEL, setup, True, rule_wanted=True)
+        for mode, line in ((motor.PUSH_BUTTONS, "push-buttons"), (motor.HOLD_TO_RUN, "hold to run"),
+                           (motor.ONE_BUTTON, "one push-button")):
+            with self.subTest(line):
+                self.assertEqual(self.set_up(FakeTasmota(), backup={"motorSwMode": mode, "motorCalibrate": True,
+                                                                    "calibrate_time": 8000})[1],
+                                 [f"Motor mode carried across: Switches are {line}.",
+                                  "Its travel times carried across: 8 s to open, 8 s to close."])
 
     def test_hold_to_run_clears_the_tools_rule_alone(self):
         device = self.with_rules(Rule1=THEIRS, Rule2=motor.TASMOTA_SWITCHES[motor.ONE_BUTTON][1],
                                  Rule3=THEIRS + " ON Power2#State DO Var2 1 ENDON")
         device.command("Backlog SwitchMode1 4; SwitchMode2 4")
-        result, tell = self.set_up(device, backup={"motorSwMode": motor.HOLD_TO_RUN})
+        result, said = self.set_up(device, backup={"motorSwMode": motor.HOLD_TO_RUN})
         self.assertEqual(result, {"motor": "set up"})
         self.assertEqual(device.held("Rule1"), ("ON", THEIRS))
         self.assertEqual(device.held("Rule2"), ("OFF", ""))
         self.assertEqual(device.held("Rule3"), ("ON", THEIRS + " ON Power2#State DO Var2 1 ENDON"))
         self.assertEqual(motor.tasmota_switches(device), motor.HOLD_TO_RUN)
-        self.assertIn("Switches are hold to run", tell.call_args_list[0].args[0])
+        self.assertIn("Switches are hold to run", said[0])
 
     def test_an_earlier_releases_rule_in_rule2_is_written_over_there(self):
         # Set up as an earlier release left it, every setting in place.
         device = self.with_rules(Rule2=EARLIER)
         device.command("Backlog SwitchMode1 4; SwitchMode2 4")
         with rule_changed():
-            result, tell = self.set_up(device)
+            result, said = self.set_up(device)
             self.assertEqual(motor.tasmota_switches(device), motor.PUSH_BUTTONS)
         self.assertEqual(result, {"motor": "set up"})
         self.assertEqual(device.held("Rule2"), ("ON", LATER))
@@ -487,7 +463,7 @@ class SetUpTasmotaTests(unittest.TestCase):
         device = self.with_rules(Rule1=THEIRS, Rule2=EARLIER)
         device.command("Backlog SwitchMode1 4; SwitchMode2 4")
         with rule_changed():
-            result, tell = self.set_up(device, backup={"motorSwMode": motor.HOLD_TO_RUN})
+            result, said = self.set_up(device, backup={"motorSwMode": motor.HOLD_TO_RUN})
             self.assertEqual(motor.tasmota_switches(device), motor.HOLD_TO_RUN)
         self.assertEqual(result, {"motor": "set up"})
         self.assertEqual(device.held("Rule1"), ("ON", THEIRS))
@@ -526,10 +502,10 @@ class SetUpTasmotaTests(unittest.TestCase):
                                                *switch_commands(motor.PUSH_BUTTONS)]))
         device.command("ShutterRelay1")
         device.sent.clear()
-        result, tell = self.set_up(device)
+        result, said = self.set_up(device)
         self.assertEqual(result, {"motor": "in place"})
         self.assertFalse([text for text in device.sent if " " in text], "nothing set")
-        tell.assert_not_called()
+        self.assertEqual(said, [])
 
     def test_a_tasmota_that_does_not_take_them_stops_the_step(self):
         with mock.patch.object(motor.time, "monotonic", side_effect=[0.0, motor.TASMOTA_TAKES + 1]), \

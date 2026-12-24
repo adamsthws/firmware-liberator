@@ -25,12 +25,14 @@ class MotorTests(RouteTestCase):
                 mock.patch.object(arrived.motor, "backup_settings", return_value={}), \
                 mock.patch.object(esphome, "cover", return_value={"state": "OPEN"} if cover else None), \
                 mock.patch.object(output, "tell") as told:
-            return arrived.step_esphome_check(ctx), told
+            result = arrived.step_esphome_check(ctx)
+        told.assert_not_called()   # a stage's own lines go from the screen as it completes
+        return result, arrived.motor.left_to_say(ctx)
 
     def test_esphome_seen_driving_the_motor_tells_the_person_its_travel_times(self):
-        result, told = self.check(True, cover=True)
+        result, said = self.check(True, cover=True)
         self.assertEqual(result["motor"], "set up")
-        self.assertIn(arrived.motor.ESPHOME_TRAVEL, told.call_args_list[-1].args[0])
+        self.assertIn(arrived.motor.ESPHOME_TRAVEL, said[-1])
         # Nothing known of the motor: the short default each way, the right way
         # round, its wall switches Sonoff's push-buttons.
         default = arrived.motor.DEFAULT_TRAVEL
@@ -42,9 +44,17 @@ class MotorTests(RouteTestCase):
             self.check(True, cover=False)
 
     def test_relay_mode_says_nothing_of_a_motor(self):
-        result, told = self.check(False, cover=False)
+        result, said = self.check(False, cover=False)
         self.assertNotIn("motor", result)
-        told.assert_not_called()
+        self.assertEqual(said, [])
+
+    def test_a_build_of_the_persons_own_is_said_to_be_theirs_to_make_safe(self):
+        ctx = self.ctx(firmware="esphome", device_kind="sonoff-dualr3")
+        ctx.esphome_firmware = "mine.bin"
+        with mock.patch.object(arrived.motor, "drives", return_value=True), \
+                mock.patch.object(arrived.motor, "backup_settings", return_value={}):
+            self.assertEqual(arrived.esphome_motor(ctx), {"motor": "own build"})
+        self.assertIn("never has both outputs on together", " ".join(arrived.motor.left_to_say(ctx)))
 
 
 class CheckStepTests(RouteTestCase):

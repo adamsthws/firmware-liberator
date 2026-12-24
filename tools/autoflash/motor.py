@@ -47,7 +47,7 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from tools.autoflash import esphome, kinds, output, prompts, records, tasmota_rules
+from tools.autoflash import esphome, kinds, output, records, tasmota_rules
 from tools.autoflash.device import DeviceError
 from tools.autoflash.errors import Abort
 from tools.espressif import flashmap, inspect_stock_nvs
@@ -117,10 +117,6 @@ TASMOTA_TRAVEL = f"{TASMOTA_OPEN} and {TASMOTA_CLOSE}"
 # Sonoff's stops it: nothing in Tasmota's switches says both are held.
 # The rule goes in one of Tasmota's rule sets where the motor's is already,
 # else in the first with no rule, never over another (tasmota_rules).
-# Seconds the run counts down once it has said the wall switches are hold to
-# run for want of a rule set (tell_set_up), so the line can be read before the
-# stage passes and takes it off the screen. The log keeps it.
-RULE_WANTED_SHOWN = 10.0
 # Every text a release has written for each mode's rule, oldest first, the
 # last the one written now; a changed rule is added, never edited in place
 # (tasmota_rules.RULE_TEXTS says why).
@@ -454,25 +450,35 @@ def log_sonoff_motor(ctx: Context) -> None:
                     f"{json.dumps(kept) if kept else 'none'}")
 
 
-def tell_set_up(travel_names: str, setup: Setup, timed: bool, rule_wanted: bool = False) -> None:
-    """What the person is told of a device set up for its motor: its wall
-    switches as before, or, `rule_wanted`, that they are hold to run, why and
-    what to do in the log (Tasmota had no rule set free for their rule); then
-    its travel times, or to time them where they were not known (`timed`)."""
-    said = ESPHOME_SWITCH_MODES[HOLD_TO_RUN if rule_wanted else setup.switches].lower()
-    if rule_wanted:
-        said += f", not {ESPHOME_SWITCH_MODES[setup.switches].lower()}"
-    output.tell(f"    Motor mode carried across: Switches are {said}.")
-    if rule_wanted:
-        *others, last = tasmota_rules.RULE_SETS
-        output.log_only(f"    That needs one of Tasmota's rules, and {', '.join(others)} and {last} hold rules of the "
-                        "person's own: empty one, then run the tool again.")
-    if timed:
-        output.tell(f"    Its travel times carried across: {setup.open:g} s to open, {setup.close:g} s to close.")
+def note_set_up(ctx: Context, travel_names: str, setup: Setup, rule_wanted: bool = False) -> None:
+    """What the person is told of a device set up for its motor (left_to_say):
+    its wall switches as before, or, `rule_wanted`, that they are hold to run,
+    none of Tasmota's rule sets being free for their rule, and what to do; then its travel
+    times, or to time them where they were not known (timed)."""
+    names = {mode: name.lower() for mode, name in ESPHOME_SWITCH_MODES.items()}
+    if not rule_wanted:
+        lines = [f"Motor mode carried across: Switches are {names[setup.switches]}."]
     else:
-        output.tell(f"    Time the motor's travel and set {travel_names}: {DEFAULT_TRAVEL:g} s until you do.")
-    if rule_wanted and not prompts.countdown_carry_on("Carrying on", seconds=RULE_WANTED_SHOWN):
-        raise prompts.QuitRun("stopped at an operator prompt")
+        lines = [f"Motor mode carried across: Switches are {names[HOLD_TO_RUN]}, not {names[setup.switches]}.",
+                 "Each of Tasmota's rule sets holds a rule of yours: empty one, then run this tool again."]
+    lines.append(f"Its travel times carried across: {setup.open:g} s to open, {setup.close:g} s to close."
+                 if timed(ctx) else
+                 f"Time the motor's travel and set {travel_names}: {DEFAULT_TRAVEL:g} s until you do.")
+    say_at_the_end(ctx, lines)
+
+
+def say_at_the_end(ctx: Context, lines: list[str]) -> None:
+    """`lines` logged, and kept for the end of the run to say (left_to_say):
+    a stage's own lines go from the screen as it completes."""
+    for line in lines:
+        output.log_only(f"    {line}")
+    ctx.state.set_input("motor_said", lines)
+
+
+def left_to_say(ctx: Context) -> list[str]:
+    """What a run says of the motor once it is done (say_at_the_end); [] for
+    a device that drives none, or was left as it was."""
+    return list(ctx.state.input("motor_said") or [])
 
 
 def timed(ctx: Context) -> bool:
@@ -492,6 +498,7 @@ def set_up_tasmota(ctx: Context) -> dict[str, Any]:
     the person's travel times with it."""
     if not drives(ctx):
         return {}
+    ctx.state.set_input("motor_said", None)   # the step may be done again
     log_sonoff_motor(ctx)
     device = ctx.device
     setup, kind = motor_setup(ctx), kinds.of_run(ctx.state)
@@ -524,7 +531,7 @@ def set_up_tasmota(ctx: Context) -> dict[str, Any]:
             raise Abort("Tasmota did not take the settings that keep the motor's two outputs from both being "
                         "on; it is safe to do this step again")
         time.sleep(1)
-    tell_set_up(TASMOTA_TRAVEL, setup, timed(ctx), rule_wanted=switches != setup.switches)
+    note_set_up(ctx, TASMOTA_TRAVEL, setup, rule_wanted=switches != setup.switches)
     return {"motor": "set up"}
 
 
@@ -539,7 +546,7 @@ def set_up_esphome(ctx: Context) -> dict[str, Any]:
         esphome.set_select(host, ESPHOME_SWITCHES, ESPHOME_SWITCH_MODES[setup.switches])
         esphome.set_switch(host, ESPHOME_SWAP, bool(setup.swapped))
         if esphome_setup(host) == setup:
-            tell_set_up(ESPHOME_TRAVEL, setup, timed(ctx))
+            note_set_up(ctx, ESPHOME_TRAVEL, setup)
             return {"motor": "set up"}
         time.sleep(2)
     raise Abort("ESPHome did not take the motor's travel times, direction and wall switches; run the tool again "
