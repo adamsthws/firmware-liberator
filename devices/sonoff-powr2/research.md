@@ -72,12 +72,16 @@ came online. That they are the energy history is inferred: the app answers for
 says "the data is saved on the device every 30 minutes". They name no one, but
 such a history is a household's use, day by day.
 
-So `esp8266_scrub.py` refuses a copy of such a flash, whole or cut short. Before
-24 December 2026 it would have passed one with all of this as read, though
-nothing reached it: the readout never sent the installer to a POW R2, and
-stops at a flash that is not 1 MB. Erased from 0x100000 to
+So in a readout's copy of such a flash `esp8266_scrub.py` keeps nothing above
+the first megabyte but the map's last five sectors, the radio's data and the SDK's
+parameters, as at the end of a 1 MB flash, nor anything where a 1 MB flash has
+those. It refuses one cut short, as
+the public file is. No copy reaches it yet: the readout never sends the installer
+to a POW R2, and stops at a flash that is not 1 MB. Erased from 0x100000 to
 0x3FAFFF, a test flash started once and came online, and wrote its records
-afresh: the firmware does not need them.
+afresh: the firmware does not need them. A copy the scrub made of the public
+flash, whole, on 3.7.1, started once too, on the chip it is sealed for, and
+looked for its network.
 
 ## Its calibration record
 
@@ -98,6 +102,8 @@ says):
   differ in one number, 0 in one and 1 in the other. The inching width looks to
   be as well: it holds 500, the `pulseWidth` the device reports. In the emulator
   the firmware wrote the record again at each start.
+- **It names no one**, so a readout's copy keeps it, as it does what any
+  model's firmware notes there as it runs, where no text is in it.
 
 The CSE7766 sends its own coefficients with every reading, and Tasmota and
 ESPHome go by those. If the numbers above are factors, that is within a few per
@@ -182,8 +188,6 @@ emulated chips. Only 3.7.1 was run.
 - **A kind on the second layout the tool has**, `esp8266-4m` in
   `tools/autoflash/routes/esp8266/images.py`: no device is on it until the
   installer is.
-- **A scrub that knows what is above the first megabyte**: only the radio's data
-  and the SDK's parameters kept there, the rest erased.
 - **A meter in the emulator**, or saying that its readings were not shown there.
 
 ## Questions still open

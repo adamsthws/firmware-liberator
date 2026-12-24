@@ -25,6 +25,10 @@ class FindingTests(unittest.TestCase):
     def test_a_th_elite_like_app_shows_its_sensors(self):
         self.assertIn("DS18B20, AM2301", found(b"DS18B20 AM2301 MS01")["temperature sensor"])
 
+    def test_a_pow_r2_like_app_shows_where_its_meters_calibration_is(self):
+        self.assertIn("0x7C000", found(b"AT+C76START\0AT+C76CALIBRATION=\0")["meter calibration"])
+        self.assertNotIn("meter calibration", found(b"AT+C76START\0"))
+
     def test_only_both_names_of_the_overheat_task_make_one(self):
         self.assertNotIn("overheat lock", found(b"TEMP_EVENT"))
 

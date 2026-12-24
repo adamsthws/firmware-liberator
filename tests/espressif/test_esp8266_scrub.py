@@ -31,7 +31,7 @@ ACCOUNT = emulator_flash.account_key(IDENTITY)
 INSTALLER = (sonoff.APP_DESC_MAGIC.ljust(sonoff.APP_DESC_PROJECT_AT, b"\0") + sonoff.HELPER_PROJECT).ljust(0x40, b"\0")
 # A stale copy of the settings, marked gone, from a network before.
 OLD_SSID, OLD_PASSWORD = "older-network", "older-made-up-password"
-FLASH_ID = emulator_flash.emulated_flash_id(scrub.LAYOUT.size)
+FLASH_ID = emulator_flash.emulated_flash_id(scrub.LAYOUTS[0].size)
 # Another 1 MB flash chip's JEDEC id, as a real device's seal may hold: not
 # the emulated flash's.
 OTHER_FLASH_ID = 0x144051
@@ -378,51 +378,81 @@ def calibration() -> bytes:
 
 def on_map(flash: bytes, size_map: int) -> bytes:
     """`flash` as it would be on a flash of size map `size_map`: the header
-    naming it, the sectors the map keeps at its end - the init data, the SDK's
-    parameters, their flag - moved there, and the rest erased."""
+    naming it, the sectors the map keeps at its end - the radio's calibration
+    and init data, the SDK's parameters, their flag - moved there, the rest
+    erased, and its seal's flash chip that size."""
     was, at = esp8266_boot.layout(flash), esp8266_boot.layout_of(size_map)
-    out = bytearray(flash[:was.init_data].ljust(at.size, b"\xff")[:at.size])
-    out[at.init_data:at.size] = flash[was.init_data:was.size]
+    end = 5 * stores.SECTOR
+    out = bytearray(flash[:was.size - end].ljust(at.size, b"\xff")[:at.size])
+    out[at.size - end:] = flash[was.size - end:]
     out[3] = size_map << 4 | flash[3] & 0xF
+    if at.size > esp8266_seal.AT:
+        seal = slice(esp8266_seal.AT, esp8266_seal.AT + stores.SECTOR)
+        chip = esp8266_seal.word(out[seal]) ^ emulator_flash.emulated_flash_id(was.size)
+        out[seal] = esp8266_seal.with_word(out[seal], chip ^ emulator_flash.emulated_flash_id(at.size))
     return bytes(out)
 
 
 class LayoutTests(unittest.TestCase):
-    """Only a whole flash laid out as every kind's is scrubbed."""
+    """A whole flash laid out in a way known is scrubbed, and no other."""
 
     @classmethod
     def setUpClass(cls):
         cls.flash = device()
 
-    def test_every_kinds_layout_is_the_one_scrubbed(self):
+    def test_every_kinds_layout_is_one_scrubbed(self):
         for kind in kinds.EVERY:
             if kind.family == "esp8266":
-                self.assertEqual(images.LAYOUTS[kind.layout], scrub.LAYOUT, kind.key)
+                self.assertIn(images.LAYOUTS[kind.layout], scrub.LAYOUTS, kind.key)
 
-    def test_a_larger_flash_is_refused_whole_and_cut_short(self):
-        # What Sonoff's firmware keeps above the first megabyte: nothing here takes it out.
-        whole = with_codes(on_map(self.flash, 4), 0x103000, b"an energy history")
-        with self.assertRaisesRegex(scrub.Missed, "laid out for 4,194,304 bytes"):
-            scrub.scrub(whole)
-        for size in (0x200000, 0x100000):
-            with self.subTest(size=size), self.assertRaisesRegex(
-                    scrub.Missed, f"is {size:,} bytes, not the 4,194,304 its start-up code says"):
-                scrub.scrub(whole[:size])
+    def test_a_4_mb_copy_is_the_1_mb_ones_with_nothing_above_it_but_the_maps_end(self):
+        # Sonoff's firmware's records where the POW R2's were seen, and what else is its owner's anywhere there.
+        flash = on_map(self.flash, 4)
+        top = esp8266_boot.layout(flash).size - 5 * stores.SECTOR
+        for at, data in ((0xFB000, calibration()), (0xFD010, SSID.encode()), (0x103000, b"an energy history"),
+                         (0x120000, IDENTITY.deviceid.encode()), (0x200000, stores.written({"staSsid": SSID}, KEY)),
+                         (top - 1, b"x")):
+            flash = with_codes(flash, at, data)
+        out, _ = scrub.scrub(flash, macs=[IDENTITY.mac])
+        self.assertEqual(out, on_map(scrub.scrub(self.flash, macs=[IDENTITY.mac])[0], 4))
+        self.assertEqual(out[0xFB000:top], b"\xff" * (top - 0xFB000))
+        self.assertEqual(identity_left(out), [])
+        sector = out[esp8266_seal.AT:esp8266_seal.AT + stores.SECTOR]
+        self.assertTrue(esp8266_seal.binds(sector, esp8266_seal.chip_id(scrub.MADE_UP_MAC),
+                                             emulator_flash.emulated_flash_id(0x400000)))
+
+    def test_anything_left_above_the_first_megabyte_stops_it(self):
+        flash = with_codes(on_map(self.flash, 4), 0x103000, b"an energy history")
+        kept = scrub._known_places
+        with mock.patch.object(scrub, "_known_places", lambda *given: [*kept(*given), range(0x103000, 0x121000)]), \
+                self.assertRaisesRegex(scrub.Missed, "what is not known at 0x103000"):
+            scrub.scrub(flash)
+
+    def test_the_sdks_wifi_is_taken_out_where_the_map_keeps_it(self):
+        out, _ = scrub.scrub(on_map(with_sdk_wifi(self.flash), 4))
+        self.assertEqual([value in out for value in (SDK_SSID, SDK_PASSWORD, *SAVED[0])], [False] * 4)
 
     def test_every_other_map_is_refused_and_a_header_that_names_none(self):
+        self.assertEqual([layout.size_map for layout in scrub.LAYOUTS], [2, 4])
         for size_map in esp8266_boot.SIZE_MAPS:
-            flash = on_map(self.flash, size_map)
-            if esp8266_boot.layout(flash) == scrub.LAYOUT:
-                self.assertEqual(flash, self.flash)
-                continue
-            with self.subTest(size_map=size_map), self.assertRaisesRegex(scrub.Missed, "is laid out for"):
-                scrub.scrub(flash)
+            if esp8266_boot.layout_of(size_map) not in scrub.LAYOUTS:
+                with self.subTest(size_map=size_map), self.assertRaisesRegex(scrub.Missed, "is laid out for"):
+                    scrub.scrub(on_map(self.flash, size_map))
         for what, header in (("no such map", b"\xe9\x03\x03\x70"), ("no boot loader", b"\xff" * 4)):
             with self.subTest(what), self.assertRaisesRegex(scrub.Missed, "does not say how its memory is laid out"):
                 scrub.scrub(with_codes(self.flash, 0, header))
 
+    def test_a_flash_cut_short_or_longer_than_its_map_is_refused(self):
+        whole = on_map(self.flash, 4)
+        for flash, size in ((whole[:0x200000], 0x200000), (whole[:0x100000], 0x100000),
+                            (self.flash * 2, 0x200000)):
+            with self.subTest(size=size), self.assertRaisesRegex(scrub.Missed, f"is {size:,} bytes, not the"):
+                scrub.scrub(flash)
+
     def test_a_copy_is_as_long_as_the_flash(self):
-        self.assertEqual(len(scrub.scrub(self.flash)[0]), len(self.flash))
+        for size_map in (2, 4):
+            flash = on_map(self.flash, size_map)
+            self.assertEqual(len(scrub.scrub(flash)[0]), len(flash))
 
 
 # The SDK's own Wi-Fi, another network than the stores': the station's, with
@@ -924,15 +954,16 @@ class PlacesTests(unittest.TestCase):
         spoilt = ea_image(irom=remnant.ljust(0x100, b"\x11"))[:-1] + b"!"
         without_user2 = with_codes(self.flash, 0x81000, b"\xff" * 0x1000)
         # Each of these at once, as each is a sector of its own.
-        for clean, left in (
-                (self.flash, {0xF4000: self.TASMOTA, 0xF5000: self.TASMOTA, 0xF7000: self.TASMOTA, 0xFB000: self.TASMOTA,
+        for size_map, clean, left in (
+                (2, self.flash, {0xF4000: self.TASMOTA, 0xF5000: self.TASMOTA, 0xF7000: self.TASMOTA, 0xFB000: self.TASMOTA,
                                  0x72000: remnant, 0xE0000: remnant, 0x7A100: remnant, 0x7B000: bytes(torn)}),
-                (without_user2, {0x81000: spoilt, 0xFB000: self.ESPHOME, 0x7B000: bytes(gone)})):
-            with self.subTest(at=[hex(at) for at in left]):
+                (2, without_user2, {0x81000: spoilt, 0xFB000: self.ESPHOME, 0x7B000: bytes(gone)}),
+                (4, without_user2, {0x81000: spoilt, 0xF4000: self.TASMOTA, 0xFB000: self.ESPHOME})):
+            with self.subTest(size_map=size_map, at=[hex(at) for at in left]):
                 flash = clean
                 for at, data in left.items():
                     flash = with_codes(flash, at, data)
-                out, wanted = self.scrubbed(flash), self.scrubbed(clean)
+                out, wanted = self.scrubbed(on_map(flash, size_map)), on_map(self.scrubbed(clean), size_map)
                 self.assertEqual([hex(at) for at in range(0, len(out), 0x1000) if out[at:at + 0x1000] != wanted[at:at + 0x1000]],
                                  [])
 

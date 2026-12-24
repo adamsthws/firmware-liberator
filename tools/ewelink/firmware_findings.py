@@ -71,6 +71,15 @@ def sonoff_sdk(app: bytes) -> Finding | None:
 
 
 @detector
+def meter_calibration(app: bytes) -> Finding | None:
+    """The factory's calibration of an ESP8266's meter, a record of its own in the flash."""
+    if b"AT+C76CALIBRATION" in app:
+        return Finding("meter calibration", "keeps its factory's in clear at 0x7C000 or 0x7D000, as the POW R2's does "
+                       "(devices/sonoff-powr2/research.md): numbers that name no one, so left in a copy sent")
+    return None
+
+
+@detector
 def overheat_lock(app: bytes) -> Finding | None:
     """A task that watches a temperature input and stops updates while it reads hot."""
     if b"TEMP_EVENT" in app and b"TEMPERATURE_CHECK" in app:

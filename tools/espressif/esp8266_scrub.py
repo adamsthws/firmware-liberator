@@ -16,10 +16,11 @@ again for the instance's chip). Seen in the emulator
 whatever the model: what a Tasmota or ESPHome it ran before left - its settings,
 with a network and an MQTT password in clear, or the end of an app larger than
 Sonoff's - the helper's own record and Wi-Fi sector, the timers some versions
-write at 0x80000 as they restart, a store torn or gone.
+write at 0x80000 as they restart, a store torn or gone, an energy history.
 Nobody knows all that a flash may hold, so nothing is kept for not having been
-found to name its owner. Only a whole flash laid out as every kind's is scrubbed
-(LAYOUT, _held): 1 MB. Kept are:
+found to name its owner. Only a whole flash laid out in one of two ways is
+scrubbed (LAYOUTS, _held): 1 MB, or 4 MB with the first megabyte the same but
+for its last sectors, which are at the 4 MB's end. Kept are:
 
 - **boot.bin's sector and each app that is whole** (whole_apps), ending in its
   own CRC-32: Sonoff's and this project's published code. An app that is not is
@@ -86,10 +87,10 @@ from tools.espressif import (esp8266_boot, esp8266_image, esp8266_sdk as sdk, es
 from tools.espressif.esp8266_sdk import MADE_UP_ROUTER, setup_name
 
 SECTOR = stores.SECTOR
-# The one layout a flash is scrubbed in, every kind's today: what is kept where
-# is known of it alone. Another in images.LAYOUTS is not taken until what is
-# kept on it can be taken out here too.
-LAYOUT = images.LAYOUTS["esp8266-1m"]
+# The layouts a flash is scrubbed in, size map 2's (1 MB) and 4's (4 MB): what
+# is kept where is known of these alone. One more in images.LAYOUTS is not
+# taken until what is kept on it can be taken out here too.
+LAYOUTS = (images.LAYOUTS["esp8266-1m"], images.LAYOUTS["esp8266-4m"])
 # The sectors Sonoff's stores are kept in (esp8266_stores), each holding a
 # record its firmware reads, or nothing.
 STORE_SECTORS = stores.SECTORS
@@ -157,8 +158,8 @@ STORE_FIELDS = {
 
 def _held(flash: bytes) -> None:
     """Missed unless `flash` is whole, the size its header's map names, and
-    laid out as LAYOUT: cut short, the SDK's fields would be written past its
-    end; on another, what is kept where is not known."""
+    laid out as one of LAYOUTS: cut short, the SDK's fields would be written
+    past its end; on another, what is kept where is not known."""
     try:
         named = esp8266_boot.layout(flash)
     except ValueError as exc:
@@ -167,7 +168,7 @@ def _held(flash: bytes) -> None:
     if named.size != len(flash):
         raise Missed(f"the device's memory is {len(flash):,} bytes, not the {named.size:,} its start-up code says, "
                      "so where it keeps what is yours is not known")
-    if named != LAYOUT:
+    if named not in LAYOUTS:
         raise Missed(f"the device's memory is laid out for {named.size:,} bytes with its second firmware at "
                      f"0x{named.user2:x}, not as the devices this tool can anonymise are, so where it keeps what is "
                      "yours is not known")
