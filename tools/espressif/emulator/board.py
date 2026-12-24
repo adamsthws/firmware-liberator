@@ -779,7 +779,8 @@ WRITE = 'printf %s "$2" > "$1.part" && mv "$1.part" "$1"'
 
 def buttons(container: str) -> emulator_buttons.Buttons:
     """The buttons of the device in the emulator's `container`, to press from
-    this computer: its run folder's buttons file, through docker exec."""
+    this computer: its run folder's buttons file, through docker exec, a
+    whole press in one, held by the container's clock (emulator_buttons)."""
     path = str(RUN / emulator_buttons.FILE)
 
     def read() -> str:
@@ -791,7 +792,13 @@ def buttons(container: str) -> emulator_buttons.Buttons:
         # exec -i once never passed its input's end on, and cat waited for good.
         subprocess.run(["docker", "exec", container, "sh", "-c", WRITE, "sh", path, text],
                        capture_output=True, text=True, check=True)
-    return emulator_buttons.Buttons(read, write)
+
+    def press_there(pin: int, seconds: float, times: int) -> None:
+        # This checkout's module as an argument, as `write` has its text: the container's may be another release's.
+        source = Path(emulator_buttons.__file__).read_text(encoding="utf-8")
+        subprocess.run(["docker", "exec", container, "python3", "-I", "-c", source, path, str(pin), str(seconds),
+                        str(times)], capture_output=True, text=True, check=True)
+    return emulator_buttons.Buttons(read, write, press_there)
 
 
 def outputs(container: str) -> list[int]:

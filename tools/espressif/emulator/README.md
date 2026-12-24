@@ -470,7 +470,7 @@ every second.
   so it can be set before a power cycle.
 - **The buttons and wall switches**, while the run's `buttons` file names
   them ([docs/emulator.md](../../../docs/emulator.md#buttons-and-wall-switches)):
-  read with the outputs every 0.1 s (`tools/repo/emulator_buttons.py`, which
+  read every `POLL` (`tools/repo/emulator_buttons.py`, which
   the Beken board follows the same way), each pin named set low through the
   monitor's `qom-set` (`patches/0007`), and one no longer named set back to
   its idle level, high but where `HELD_LOW` holds it low. A pin named as QEMU

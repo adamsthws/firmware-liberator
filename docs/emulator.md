@@ -622,6 +622,11 @@ device's is; the S20's button is GPIO0:
 echo 0 > captures/emulation/esp8266/state/buttons
 ```
 
+The checks hold a press by one clock, in one `docker exec`
+(`emulator_buttons.press`), as the first command above does: one to press and
+another to let go lasts as long as a busy computer takes to start the second,
+and some firmware then takes it for a long press.
+
 A pin still named when the device starts again is held from its start, as a
 button held while the device is plugged in. Which pins a device's buttons and
 switches are is its board's `inputs()`
@@ -634,8 +639,7 @@ On a TH Elite it then follows the dry contact (`ContactDevice.problem`): the
 contact's pin must go with the relay, pressed, switched over the network, and
 after a power cut with the relay on and off, a Tasmota's two left apart before
 each cut so that only following puts them right; and go back to it once the
-contact is switched by itself or the button pressed twice, both presses in one
-`docker exec`, which Tasmota's console must say it took for a double press.
+contact is switched by itself or the button pressed twice, which Tasmota's console must say it took for a double press.
 Then, separated by the firmware's own setting, neither moves the other, and
 after a power cut the contact is off on ESPHome and as it was on Tasmota.
 A latching relay, the TH Elite 20A's with its contact and the POW Elite 20A's

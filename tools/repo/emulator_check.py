@@ -492,16 +492,11 @@ def pins_problem(kind: kinds.Kind, instance: int, firmware: str, log: Path) -> s
             device = (ContactDevice if kind.contact_follows else LatchingDevice)(
                 f"127.0.0.1:{8080 + instance}", firmware, note, pins, lambda: board.outputs(container))
             button = board.inputs(kind)["buttons"][0]
-            # In one docker exec: with one for each change the two presses
-            # come too far apart to be a double press.
-            held = f"echo {button} > {board.RUN}/{emulator_buttons.FILE}; sleep {DOUBLE_PRESS}; " \
-                   f": > {board.RUN}/{emulator_buttons.FILE}"
             return device.problem(
                 lambda: device.press(board.buttons(container), button),
                 lambda: subprocess.run(["docker", "exec", container, fault_suite.DEVICE_CMD, "restart"],
                                        capture_output=True, check=False),
-                lambda: subprocess.run(["docker", "exec", container, "sh", "-c",
-                                        f"{held}; sleep {DOUBLE_PRESS}; {held}"], capture_output=True, check=False))
+                lambda: board.buttons(container).press(button, DOUBLE_PRESS, times=2))
     finally:
         subprocess.run(["docker", "stop", container], capture_output=True, check=False)
 

@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """The buttons and wall switches on an emulated device's board, pressed and let
 go while its firmware runs, the same way in both emulators.
 
@@ -13,10 +14,23 @@ its start, as a button held while the device is plugged in.
 
 A check presses them through `Buttons` (each board.py's `buttons()` makes one
 for its emulator); a board follows the file through `Follower`.
+
+A press is held and let go by one process, by its own clock (in_file): this
+one, where the file is this computer's own, or where it is in a container,
+this module run there whole, by the one docker exec:
+
+    python3 -I -c SOURCE PATH PIN SECONDS TIMES
+
+With a docker exec to press and another to let go, how long a press lasted was
+how long a loaded machine took to start the second: over 0.6 s at a load of 9,
+which a firmware timing a click takes for a long press. Standard library only,
+as it runs in the emulator's image.
 """
 
 from __future__ import annotations
 
+import os
+import sys
 import time
 from pathlib import Path
 from typing import Callable, Iterable
@@ -45,10 +59,13 @@ def text_of(pins: Iterable[int]) -> str:
 
 class Buttons:
     """An emulator's buttons file, as a check presses them: `read` gives its
-    text ("" while there is none), `write` replaces it whole."""
+    text ("" while there is none), `write` replaces it whole. Where each of
+    those is a process of its own, `press_there` makes a whole press() - a
+    pin, the seconds and the times - in one, where the file is."""
 
-    def __init__(self, read: Callable[[], str], write: Callable[[str], None]) -> None:
-        self.read, self.write = read, write
+    def __init__(self, read: Callable[[], str], write: Callable[[str], None],
+                 press_there: Callable[[int, float, int], None] | None = None) -> None:
+        self.read, self.write, self.press_there = read, write, press_there
 
     def held(self) -> frozenset[int]:
         return pins_of(self.read())
@@ -59,11 +76,34 @@ class Buttons:
     def release(self, *pins: int) -> None:
         self.write(text_of(self.held() - set(pins)))
 
-    def press(self, pin: int, seconds: float = PRESS) -> None:
-        """`pin` held for `seconds`, at least long enough for the board to see it, then let go."""
-        self.hold(pin)
-        time.sleep(max(seconds, 2 * POLL))
-        self.release(pin)
+    def press(self, pin: int, seconds: float = PRESS, times: int = 1) -> None:
+        """`pin` held for `seconds`, at least long enough for the board to see
+        it, then let go; `times` of them, let go as long before the next."""
+        seconds = max(seconds, 2 * POLL)
+        if self.press_there is not None:
+            self.press_there(pin, seconds, times)
+            return
+        for n in range(times):
+            if n:
+                time.sleep(seconds)
+            self.hold(pin)
+            time.sleep(seconds)
+            self.release(pin)
+
+
+def in_file(path: Path) -> Buttons:
+    """The buttons whose file is `path`, on this computer."""
+    def read() -> str:
+        try:
+            return path.read_text(encoding="utf-8")
+        except OSError:
+            return ""
+
+    def write(text: str) -> None:
+        part = path.with_name(path.name + ".part")
+        part.write_text(text, encoding="utf-8")
+        os.replace(part, path)
+    return Buttons(read, write)
 
 
 class Follower:
@@ -100,3 +140,7 @@ class Follower:
             hold(pin)
         for pin in sorted(released):
             release(pin)
+
+
+if __name__ == "__main__":
+    in_file(Path(sys.argv[1])).press(int(sys.argv[2]), float(sys.argv[3]), int(sys.argv[4]))

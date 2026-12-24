@@ -563,6 +563,25 @@ class ButtonTests(unittest.TestCase):
             self.assertEqual(path.read_text(encoding="utf-8"), "9\n32\n")
             self.assertEqual([item.name for item in Path(folder).iterdir()], ["buttons"])
 
+    def test_a_press_is_one_docker_exec_that_holds_it_by_the_containers_clock(self):
+        # With one to press and another to let go, it lasted as long as a
+        # loaded machine took to start the second: over 0.6 s at a load of 9.
+        with mock.patch.object(board.subprocess, "run") as ran:
+            board.buttons("autoflash-emu-81").press(9, 0.2, times=2)
+        ((command,), how), = ran.call_args_list
+        self.assertEqual(command[:4], ["docker", "exec", "autoflash-emu-81", "python3"])
+        self.assertEqual(command[-4:], ["/run/autoflash-emu/buttons", "9", "0.2", "2"])
+        self.assertTrue(how["check"], "a press never made is an error, not the firmware's")
+        self.assertNotIn("input", how)
+        # That command as the container runs it: held twice and let go between, what else was held kept.
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "buttons"
+            path.write_text("32 9", encoding="utf-8")
+            began = time.monotonic()
+            subprocess.run([sys.executable, *command[4:-4], str(path), *command[-3:]], check=True)
+            self.assertGreaterEqual(time.monotonic() - began, 3 * 0.2)
+            self.assertEqual(path.read_text(encoding="utf-8"), "32\n")
+
 
 class EndTests(unittest.TestCase):
     """How QEMU's end reaches the serial log, the supervisor's "restarted

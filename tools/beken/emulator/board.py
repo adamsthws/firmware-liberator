@@ -24,7 +24,6 @@ follows on bekensim's control port.
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -122,16 +121,4 @@ BACKLOG_CYCLES = 2.0
 def buttons(state: Path) -> emulator_buttons.Buttons:
     """The buttons of the device whose state folder is `state` (folders.state),
     to press from this computer: its buttons file."""
-    path = state / emulator_buttons.FILE
-
-    def read() -> str:
-        try:
-            return path.read_text(encoding="utf-8")
-        except OSError:
-            return ""
-
-    def write(text: str) -> None:
-        part = path.with_name(path.name + ".part")
-        part.write_text(text, encoding="utf-8")
-        os.replace(part, path)
-    return emulator_buttons.Buttons(read, write)
+    return emulator_buttons.in_file(state / emulator_buttons.FILE)

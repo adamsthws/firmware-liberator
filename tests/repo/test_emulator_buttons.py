@@ -45,6 +45,21 @@ class ButtonsTests(unittest.TestCase):
         self.assertEqual(self.file.writes, ["9\n32\n", "32\n"])
         self.assertGreater(slept.call_args.args[0], buttons.POLL)
 
+    def test_pressed_twice_let_go_between_as_long_as_held(self):
+        with mock.patch.object(buttons.time, "sleep") as slept:
+            self.buttons.press(9, seconds=0.2, times=2)
+        self.assertEqual(self.file.writes, ["9\n32\n", "32\n"] * 2)
+        self.assertEqual([call.args[0] for call in slept.call_args_list], [0.2] * 3)
+
+    def test_a_press_made_where_the_file_is_is_made_there_whole(self):
+        there = []
+        elsewhere = buttons.Buttons(self.file.read, self.file.write, lambda *press: there.append(press))
+        with mock.patch.object(buttons.time, "sleep") as slept:
+            elsewhere.press(9, seconds=0.3)
+            elsewhere.press(9, seconds=0.01, times=2)
+        self.assertEqual(there, [(9, 0.3, 1), (9, 2 * buttons.POLL, 2)])
+        self.assertEqual(self.file.writes, [])
+        slept.assert_not_called()
 
     def test_a_press_as_the_firmware_sees_it_is_a_short_one_on_every_esphome(self):
         # Held 0.4 s, and seen up to 0.1 s longer, a press was always the POW
