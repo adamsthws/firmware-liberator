@@ -364,11 +364,11 @@
         "esphome": "2026.10.0",
         "esp_idf": "5.5.6",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "inputs_sha256": "c6873b3993f2e3db46baeda6f00dc03ebfcd76eef1f09c3a286f61c84d3f66d9",
-        "built": "2026-12-08 21:42:15 +0000",
+        "inputs_sha256": "2eecdb773eda792e4ef116e91af62b321e978f303bec53b0c7867e8bd368bf3f",
+        "built": "2026-12-24 10:02:17 +0000",
         "earlier_builds": [],
-        "size": 907904,
-        "sha256": "4dc2b4a6190066275fbedc0d25746c284331fafa6d491053da8ebb171fe3fe91"
+        "size": 907136,
+        "sha256": "f3ce47ebb48d03077bcd96e3231ab053fbe736f5b34e2aafa00fcb257612c97a"
       }
     },
     "sonoff-th-elite-16a": {

@@ -19,9 +19,12 @@ energy`, `Yearly energy` and `Total energy`, counted from the meter's energy,
 are kept through restarts and updates; the first three start again each day,
 month and year.
 
-The relay latches: each of its two pins is pulsed for half a second,
-interlocked with the other. This config does not read its state back, so what
-is shown is what it was last told ([ESPHome's page](https://devices.esphome.io/devices/sonoff-pow-elite-20a/)
+The relay latches: a short pulse on one of its two pins turns it on, and one
+on the other off, never both at once
+([`latching-relay.yaml`](../shared-esphome/latching-relay.yaml)). Each command's
+pulse is over before the next command, or an update, can begin, so the last
+pulse is for what it was last told. This config does not read its state back,
+so that is what is shown ([ESPHome's page](https://devices.esphome.io/devices/sonoff-pow-elite-20a/)
 works it out from the meter's voltage and current instead, untried with this
 config). The relay is off after a first start, and otherwise as
 last told before a power cut, unless you set its power-on state to `On` or

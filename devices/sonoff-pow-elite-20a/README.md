@@ -61,16 +61,19 @@ GPIO4 and `Relay_b2` on GPIO2, and Tasmota pulses the higher for on.
 
 Its firmware reads GPIO21 and GPIO23 at start-up to know which board it runs
 on, and on a POWR320D's, GPIO21 low and GPIO23 high, pulses GPIO2 for on and
-GPIO4 for off, as its published pins say, with limits of 21 A and 5000 W
-([the POW Elite 16A's page](../sonoff-pow-elite/README.md#which-relay-sonoffs-firmware-drives),
-which has the three boards it knows). In 1.2.0, the version its test copy
-runs, the pulse lasts 75 FreeRTOS ticks (`vTaskDelay(75)`), then both pins go
-low. With GPIO21 high it takes a third board, whose relay it drives the same
-way, with higher limits: so the emulator, which shows the relay and not the
-limits, cannot tell the two apart. On its board there, switched through the
-cloud stub, 1.2.0 pulsed GPIO4 at start-up and for off and never raised
-GPIO13 (the board looks at its pins every 0.1 s, too seldom to catch every
-pulse).
+GPIO4 for off, as its published pins say, with limits of 21 A and 5000 W ([the
+POW Elite 16A's
+page](../sonoff-pow-elite/README.md#which-relay-sonoffs-firmware-drives), which
+has the three boards it knows). In 1.2.0, the version its test copy runs, the
+pulse lasts 75 FreeRTOS ticks (`vTaskDelay(75)`), then both pins go low. A tick
+is a millisecond: in the emulator, its pins read a hundred times a second and
+its button pressed ten times (24 December 2026), 1.2.0 pulsed GPIO2 each time
+for on, and GPIO4 for off and at start-up, for 66 to 80 ms, never both
+together, and never raised GPIO13. This project's ESPHome pulses for 75 ms too,
+and Tasmota for 40 unless you set `SetOption45`. With GPIO21 high the firmware
+takes a third board, whose relay it drives the same way, with higher limits: so
+the emulator, which shows the relay and not the limits, cannot tell the two
+apart.
 
 ## Files
 

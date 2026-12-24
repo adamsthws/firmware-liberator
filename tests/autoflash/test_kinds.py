@@ -1469,8 +1469,7 @@ class SiblingTests(unittest.TestCase):
 
     def test_the_pow_elite_20as_esphome_pulses_the_pair_as_its_template_has_it(self):
         config = (ROOT / kinds.SONOFF_POW_ELITE_20A.folder / "esphome.yaml").read_text(encoding="utf-8")
-        self.assertRegex(config, r"(?m)^    id: relay_on_pin\n    internal: true\n    pin: GPIO2\n")
-        self.assertRegex(config, r"(?m)^    id: relay_off_pin\n    internal: true\n    pin: GPIO4\n")
+        self.assertRegex(config, r"(?m)^  latching_relay: .*vars: \{relay: relay, on_pin: GPIO2, off_pin: GPIO4\}\}$")
         code = "\n".join(line.split("#", 1)[0] for line in config.splitlines())
         self.assertNotRegex(code, r"GPIO_?(NUM_)?13\b")
 

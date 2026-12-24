@@ -64,6 +64,9 @@ packages:
   base: !include ../shared-esphome/base.yaml
   wifi: !include ../shared-esphome/wifi-esp32.yaml
   relay: !include {file: ../shared-esphome/relay.yaml, vars: {relay: relay, name: "Relay", default: "false", countdown: "Countdown"}}
+  # The relay latches: a pulse on GPIO2 turns it on, a pulse on GPIO4 off, as
+  # Sonoff's firmware pulses them (devices/sonoff-pow-elite-20a/README.md).
+  latching_relay: !include {file: ../shared-esphome/latching-relay.yaml, vars: {relay: relay, on_pin: GPIO2, off_pin: GPIO4}}
   meter_report: !include ../shared-esphome/meter-report.yaml
   energy: !include {file: ../shared-esphome/energy-totals.yaml, vars: {energy: energy, id_end: "", name_end: ""}}
   power_reading: !include {file: ../shared-esphome/power-reading.yaml, vars: {id_end: ""}}
@@ -71,30 +74,7 @@ packages:
   overload: !include {file: ../shared-esphome/overload.yaml, vars: {relay: relay, id_end: "", name_end: "", max: "4600", default: "4600"}}
   derived: !include {file: ../shared-esphome/derived-power.yaml, vars: {voltage: voltage, current: current, id_end: "", name_end: ""}}
 
-# The relay latches: a pulse on GPIO2 turns it on, a pulse on GPIO4 off, as
-# Sonoff's firmware pulses them. Never both at once: each is interlocked with
-# the other, off at start, and on for half a second at most.
 switch:
-  - platform: gpio
-    id: relay_on_pin
-    internal: true
-    pin: GPIO2
-    restore_mode: ALWAYS_OFF
-    interlock: [relay_off_pin]
-    interlock_wait_time: 100ms
-    on_turn_on:
-      - delay: 500ms
-      - switch.turn_off: relay_on_pin
-  - platform: gpio
-    id: relay_off_pin
-    internal: true
-    pin: GPIO4
-    restore_mode: ALWAYS_OFF
-    interlock: [relay_on_pin]
-    interlock_wait_time: 100ms
-    on_turn_on:
-      - delay: 500ms
-      - switch.turn_off: relay_off_pin
   # It cannot be read back, so this says what it was last told.
   - platform: template
     id: relay
@@ -102,11 +82,11 @@ switch:
     assumed_state: true
     optimistic: true
     turn_on_action:
-      - switch.turn_on: relay_on_pin
       - output.turn_on: relay_led
+      - script.execute: {id: relay_pulse, turn_on: true}
     turn_off_action:
-      - switch.turn_on: relay_off_pin
       - output.turn_off: relay_led
+      - script.execute: {id: relay_pulse, turn_on: false}
     # Every reading is sent for a few seconds after a switch
     # (devices/shared-esphome/meter-report.yaml).
     on_state:

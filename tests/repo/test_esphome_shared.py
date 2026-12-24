@@ -208,15 +208,24 @@ class LatchingRelayTests(unittest.TestCase):
     INCLUDE = "  latching_relay: !include {{file: ../shared-esphome/latching-relay.yaml, " \
               "vars: {{relay: relay, on_pin: GPIO{on}, off_pin: GPIO{off}}}}}\n"
 
-    def test_the_th_elite_20as_is_pulsed_by_it_on_its_templates_pins_and_by_nothing_else(self):
+    def test_each_is_pulsed_by_it_on_its_templates_pins_and_by_nothing_else(self):
         from tools.espressif.emulator import board
-        config = configs()[kinds.SONOFF_TH_ELITE.key]
-        pins = board.relay_pins(kinds.SONOFF_TH_ELITE)
-        self.assertEqual(config.count(self.INCLUDE.format(**{name: pins[name] for name in ("on", "off")})), 1)
-        relay = item(config, "relay")
-        for way, on in (("on", "true"), ("off", "false")):
-            self.assertIn(f"- script.execute: {{id: relay_pulse, turn_on: {on}}}\n", actions(relay, f"turn_{way}_action"))
-            self.assertNotRegex(section(config, "switch") + section(config, "output"), rf"GPIO{pins[way]}\b")
+        latching = {}
+        for device, config in configs().items():
+            pins = board.relay_pins(kinds.find(device))
+            with self.subTest(device=device):
+                self.assertEqual("latching-relay.yaml" in config, "on" in pins)
+            if "on" in pins:
+                latching[device] = config, pins
+        self.assertEqual(set(latching), {kinds.SONOFF_TH_ELITE.key, kinds.SONOFF_POW_ELITE_20A.key})
+        for device, (config, pins) in latching.items():
+            with self.subTest(device=device):
+                self.assertEqual(config.count(self.INCLUDE.format(on=pins["on"], off=pins["off"])), 1)
+                relay = item(config, "relay")
+                for way, on in (("on", "true"), ("off", "false")):
+                    self.assertIn(f"- script.execute: {{id: relay_pulse, turn_on: {on}}}\n",
+                                  actions(relay, f"turn_{way}_action"))
+                    self.assertNotRegex(section(config, "switch") + section(config, "output"), rf"GPIO{pins[way]}\b")
 
     def test_a_pulse_is_begun_and_ended_in_one_call(self):
         # Ended by a delay action, on ESPHome's loop, one an update came
@@ -231,6 +240,8 @@ class LatchingRelayTests(unittest.TestCase):
         page = (ROOT / kinds.SONOFF_TH_ELITE.folder / "README.md").read_text(encoding="utf-8")
         self.assertIn("pulses for 75 ms, ", page)
         self.assertIn("ends, 75 ms after it began", page)
+        page = (ROOT / kinds.SONOFF_POW_ELITE_20A.folder / "README.md").read_text(encoding="utf-8")
+        self.assertIn("pulses for 75 ms too,", page)
 
 
 class RelayTests(unittest.TestCase):
