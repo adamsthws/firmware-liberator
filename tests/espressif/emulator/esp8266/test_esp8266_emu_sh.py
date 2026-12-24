@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -491,8 +492,22 @@ class ComputerTests(unittest.TestCase):
                                        "PATH": f"{tmp}/bin:{os.environ['PATH']}"})
             self.assertEqual(done.returncode, 0, done.stderr)
             asked = calls.read_text(encoding="utf-8").splitlines()
+            if "--no-api" not in options:
+                # The API's watcher outlives the script (emulator-room.sh's local_api_goes_with): its last
+                # call is waited for, or it writes `calls` into the folder as it is removed (seen).
+                deadline = time.monotonic() + 30
+                while not self.api_gone(asked) and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                    asked = calls.read_text(encoding="utf-8").splitlines()
+                self.assertTrue(self.api_gone(asked), asked)
             joins = (state / "joins").read_text(encoding="utf-8")
             return asked, next(line for line in asked if line.startswith("run --rm -i")), joins, str(state)
+
+    @staticmethod
+    def api_gone(asked):
+        """Whether the API's watcher has waited for the computer and removed the API: its last call."""
+        waited = [at for at, line in enumerate(asked) if line.startswith("wait ")]
+        return bool(waited) and "rm -f autoflash-esp8266-emu-4-api" in asked[waited[-1]:]
 
     def test_the_computer_is_the_beken_emulators_on_the_devices_network(self):
         _, computer, joins, state = self.run_computer("--no-api")
