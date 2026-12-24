@@ -20,11 +20,15 @@
     {
       "text": "2026-12-24: reviewed (Opus 5.6), attached: 1 bug in a new test, 3 should-fix, 5 nits; no way found for it to end 0 with a test lost, nor to kill a process not its own in any ordinary case. Fix round next, then landing.",
       "timestamp": "2026-12-24T17:44:17Z"
+    },
+    {
+      "text": "2026-12-24: landed, b4c3277cb and 21c6fa7a1. A run that loses a worker ends within moments, not 0, naming its test and what killed it; with no -j, no more workers than the free memory holds. Its tests hold it, shown to fail on the old runner. Unit 8767 OK at the landed commit.",
+      "timestamp": "2026-12-24T18:13:04Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "tests/run.py hangs at its end with a worker dead, on the test VMs",
   "type": "bug",
-  "updated_at": "2026-12-24T17:44:17Z"
+  "updated_at": "2026-12-24T18:13:04Z"
 }
