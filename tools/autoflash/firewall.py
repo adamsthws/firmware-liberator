@@ -167,6 +167,12 @@ def firewall_hint(ctx: Context) -> list[str]:
     return lines
 
 
+def say_never_fetched(ctx: Context) -> None:
+    """Shown wherever the device asked this computer for none of a file it was
+    told to fetch: that it never reached it, and what to do (firewall_hint)."""
+    prompts.section("The firmware was not delivered", firewall_hint(ctx))
+
+
 def never_fetched(ctx: Context, delivered: Any) -> bool:
     """Whether a send through eWeLink (`delivered`, an ota_push.Delivery) that
     reached the device - it was sent, unrefused - had none of the file asked
@@ -176,7 +182,7 @@ def never_fetched(ctx: Context, delivered: Any) -> bool:
     switching the device off and on mends; this one is not."""
     if delivered.complete or delivered.bytes_served or delivered.error:
         return False
-    prompts.section("The firmware was not delivered", firewall_hint(ctx))
+    say_never_fetched(ctx)
     return True
 
 

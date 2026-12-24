@@ -248,7 +248,7 @@ def read_out(ctx: Context, chip: chips.Chip, name: str, version: str, device_id:
         if said:
             raise StoppedPartWay(readout_device.STOPPED_PART_WAY.format(served=0, size=wrapped.stat().st_size,
                                                                  why="; ".join(said)))
-        prompts.section("The firmware was not delivered", firewall.firewall_hint(ctx))
+        firewall.say_never_fetched(ctx)
         raise StoppedPartWay(readout_device.FETCHED_NONE.format(size=wrapped.stat().st_size))
     ctx.state.set_input(readout_device.STATE_KEY, "sent")
     return read_through(ctx, find_bridge(ctx, sent=code == 0))
