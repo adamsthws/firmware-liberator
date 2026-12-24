@@ -59,6 +59,7 @@ is rebuilt and named. Earlier files are in `git log --all -- artifacts/`.
 | `esphome-sonoff-rf-imprintable-2026.10.0-1.bin` | ESPHome for the Sonoff RF, the same way | `26efa91678d0fc8d921d3b2e5542d7052828b5629d3f95466ad9b3bc466d73e5` |
 | `esphome-sonoff-4chr3-imprintable-2026.10.0-1.bin` | ESPHome for the 4CH R3, the same way | `ee1be8299625c03d7ec137a257ca7847a9871116f5ca2e84eff530166cd0d904` |
 | `esphome-sonoff-4ch-imprintable-2026.10.0-1.bin` | ESPHome for the 4CH, the same way | `f4e7d396da2db6b0ebf9a2e5a348815c8d9824df2ac1edd045726b3a269badc5` |
+| `esphome-sonoff-l1-imprintable-2026.10.0-1.bin` | ESPHome for the L1, the same way | `6219c0e5d80c4fded95d2966b4e4489212adc40a544b7e3ea651c4843de71edb` |
 | `sonoff-s60-partition-table.bin` | [Sonoff's partition table](#sonoffs-partition-tables) of the S60, and of every device on its layout | `f63f66bbf23b9e291c7eb5dcf24be820190dacf4bf52af515d9664526a4f4daf` |
 | `sonoff-nspanel-partition-table.bin` | Sonoff's partition table of the NSPanel: the S60's without its unused `reserve` entry | `3c6436bcbd529015fcb3fd98565b7753199910b3dba30c9d6ccce77d08e09d70` |
 | `sonoff-th-elite-partition-table.bin` | Sonoff's partition table of the TH Elite, with a larger NVS and smaller app slots | `36d7dc76c5d2459ea174e48aaa19ff93dcb8130c43b124bba409d78b9c01c1b6` |

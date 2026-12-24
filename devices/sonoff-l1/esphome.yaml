@@ -1,0 +1,172 @@
+# ESPHome for the Sonoff L1 (an ESP8285 by its sources, 1 MB), on Arduino.
+#
+# The conversion tool installs this pre-built (artifacts/README.md says how it
+# is built), with no Wi-Fi and no passwords in it: it writes the device's own
+# Wi-Fi into the two placeholders in devices/shared-esphome/wifi-esp32.yaml
+# (tools/autoflash/imprint.py). The installer writes the image raw from its
+# high link, as it writes Tasmota: Arduino's eboot in the first sector, then the
+# app from 0x1000. What every device has is in devices/shared-esphome/, which
+# Home Assistant fetches with this config when it adopts the device
+# (dashboard_import) and builds it there.
+#
+# Its pins are those of Tasmota's Sonoff L1 template
+# (devices/sonoff-l1/README.md): the LED, and the serial line to a second
+# chip, which drives the strip, hears its remote and runs its effects, on
+# firmware of its own. A conversion leaves that chip as it is.
+
+esphome:
+  # Named as every firmware the conversion installs is, whatever the device.
+  name: esphome
+  friendly_name: esphome
+  comment: Sonoff-L1
+  name_add_mac_suffix: true
+  project:
+    name: liberator.sonoff-l1
+    version: "2026.10.0-1"
+
+# Adopting the device in Home Assistant's ESPHome builder takes this config as
+# a package. update_firmware.py writes the release.
+dashboard_import:
+  package_import_url: github://adamsthws/firmware-liberator/devices/sonoff-l1/esphome.yaml@v4.0.0
+  import_full_config: false
+
+# 1 MB, no filesystem: ESPHome's preferences take the sector at 0xFB000, in
+# front of the SDK's radio calibration and parameters
+# (devices/sonoff-l1/esphome.md).
+esp8266:
+  board: esp01_1m
+  # The light's state is written to flash, as on every other device. On an
+  # ESP8266 ESPHome keeps it in RTC memory otherwise, which a power cut loses.
+  restore_from_flash: true
+
+# The serial port is the LED chip's: a log written there would reach it.
+logger:
+  baud_rate: 0
+
+status_led:
+  pin:
+    number: GPIO13
+    inverted: true
+
+# What every device has (devices/shared-esphome/README.md), then this one's own.
+# wifi-esp32.yaml for an ESP8266 too: the tool writes its placeholders whatever
+# the Espressif chip, and this one's Sonoff store is not one ESPHome can read.
+# No relay.yaml: it has no relay.
+packages:
+  base: !include ../shared-esphome/base.yaml
+  wifi: !include ../shared-esphome/wifi-esp32.yaml
+
+# The LED chip, at the speed Sonoff's own firmware and Tasmota speak to it at.
+uart:
+  id: led_chip
+  tx_pin: GPIO1
+  rx_pin: GPIO3
+  baud_rate: 19200
+
+# ESPHome has no component for this chip: the light writes to an output that
+# does nothing, and the interval below tells the chip.
+light:
+  - platform: rgb
+    id: strip
+    name: "Light"
+    red: unused
+    green: unused
+    blue: unused
+    # As it was when the power went, off on a first start.
+    restore_mode: RESTORE_DEFAULT_OFF
+    # The chip is told where to end, not each step on the way.
+    default_transition_length: 0s
+
+output:
+  - platform: template
+    id: unused
+    type: float
+    write_action: []
+
+interval:
+  # The light and the chip kept the same. What the chip says of the strip, after
+  # its remote changed it or a line from here did, sets the light: AT+UPDATE=
+  # with the names used below, ended by ESC. Its answer to a line, AT+RESULT=,
+  # names none of them. Then, where the light is not as the chip has it, the chip
+  # is told all of it, as Tasmota's driver does (xlgt_05_sonoff_l1.ino).
+  - interval: 50ms
+    then:
+      - lambda: |-
+          // What the light is to show, in one number: bit 31 on, its brightness
+          // (1 to 100, a number of its own to the chip) in bits 24 to 30, then
+          // its red, green and blue.
+          auto wanted = []() -> uint32_t {
+            const auto &light = id(strip).remote_values;
+            const float full = light.get_color_brightness() * 255;
+            return (light.is_on() ? 1u << 31 : 0) | std::max(1L, lroundf(light.get_brightness() * 100)) << 24 |
+                   lroundf(light.get_red() * full) << 16 | lroundf(light.get_green() * full) << 8 |
+                   lroundf(light.get_blue() * full);
+          };
+          // What the chip was last told, or said, in the same form, so that it
+          // is told nothing twice, nor what it said itself: 0 not known.
+          static uint32_t told = 0;
+          static uint32_t told_at = 0;
+          static std::string said;
+          uint8_t byte;
+          while (id(led_chip).available() && id(led_chip).read_byte(&byte)) {
+            if (byte != 0x1b) {
+              if (said.size() < 200) {
+                said += (char) byte;
+              }
+              continue;
+            }
+            const std::string line = said;
+            said.clear();
+            if (line.find("AT+UPDATE=") == std::string::npos) {
+              continue;
+            }
+            // A change of yours the chip is not told yet stands: what it says
+            // may be its answer to the one before. It is told yours after.
+            if (told != wanted()) {
+              told = 0;
+              continue;
+            }
+            // Its number for `name`, -1 where the line has none.
+            auto number = [&line](const char *name) {
+              const size_t at = line.find(name);
+              return at == std::string::npos ? -1 : atoi(line.c_str() + at + strlen(name));
+            };
+            const int red = number("\"colorR\":"), green = number("\"colorG\":"), blue = number("\"colorB\":");
+            const int bright = number("\"bright\":"), most = std::max(red, std::max(green, blue));
+            auto call = id(strip).make_call();
+            if (line.find("\"switch\":\"off\"") != std::string::npos) {
+              call.set_state(false);
+            } else if (line.find("\"switch\":\"on\"") != std::string::npos && bright > 0 && bright <= 100 &&
+                       most > 0 && most <= 255 && std::min(red, std::min(green, blue)) >= 0) {
+              call.set_state(true);
+              call.set_brightness(bright / 100.0f);
+              // ESPHome keeps a colour with its strongest part full, and how
+              // strong that is beside it.
+              call.set_rgb(red / (float) most, green / (float) most, blue / (float) most);
+              call.set_color_brightness(most / 255.0f);
+            } else {
+              continue;
+            }
+            call.perform();
+            told = wanted();
+          }
+          // Not before the chip has started, for which Tasmota gives it 0.9 s,
+          // nor within 280 ms of the last line's start: up to 70 to send it at
+          // this speed, then the 200 Tasmota gives the chip to take one. What
+          // changes meanwhile goes as it is by then, the last state always.
+          const uint32_t state = wanted();
+          if (state == told || millis() < 2000 || millis() - told_at < 280) {
+            return;
+          }
+          told = state;
+          told_at = millis();
+          // Mode 1 is one steady colour. No "sensitive" or "speed", which are the
+          // music mode's: with them some chips take no colour in mode 1
+          // (devices/sonoff-l1/research.md). Its sequence is of milliseconds.
+          char text[160];
+          snprintf(text, sizeof(text),
+                   "AT+UPDATE=\"sequence\":\"%lu\",\"switch\":\"%s\",\"light_type\":1,"
+                   "\"colorR\":%d,\"colorG\":%d,\"colorB\":%d,\"bright\":%d,\"mode\":1\x1b",
+                   (unsigned long) told_at, state >> 31 ? "on" : "off", (int) (state >> 16 & 255),
+                   (int) (state >> 8 & 255), (int) (state & 255), (int) (state >> 24 & 127));
+          id(led_chip).write_str(text);

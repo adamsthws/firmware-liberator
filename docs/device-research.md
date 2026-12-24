@@ -122,6 +122,10 @@ What was found out about one device is kept with its files, in its
   is, its pins, by source, Itead's drawing of the first one's board, its rating,
   relays that switch by themselves with wires added to its buttons, its Sonoff
   firmware, and its check in the ESP8266 emulator, on 3.8.2 and 3.4.1.
+- [Sonoff L1](../devices/sonoff-l1/research.md): its pins, by source, the
+  second chip that lights its strip and what each firmware says to it, the L1s
+  said to have another maker's chip, what its Sonoff firmware keeps, its
+  ESPHome, and its check in the ESP8266 emulator.
 
 The emulators most of it was found with are described in
 [emulator.md](emulator.md) and

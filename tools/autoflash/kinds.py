@@ -105,9 +105,11 @@ ESPHOME_CONFIGS = "devices/*/esphome*.yaml"
 # template's pins alone say what each does (Kind.tasmota_base); Sonoff 4CH
 # Pro, whose buttons a second chip presses (support_button_v4.ino); Sonoff
 # Bridge, whose driver sends and learns radio codes through a second chip on
-# the serial line (xdrv_06_snfbridge.ino); and Sonoff iFan02, whose driver
-# gives a fan its speeds (xdrv_22_sonoff_ifan.ino: FanSpeed, its relays 2 to 4).
-TASMOTA_BASIC, TASMOTA_4CHPRO, TASMOTA_BRIDGE, TASMOTA_IFAN02 = 1, 23, 25, 44
+# the serial line (xdrv_06_snfbridge.ino); Sonoff iFan02, whose driver gives
+# a fan its speeds (xdrv_22_sonoff_ifan.ino: FanSpeed, its relays 2 to 4); and
+# Sonoff L1, whose driver has a second chip on the serial line light a strip
+# (xlgt_05_sonoff_l1.ino).
+TASMOTA_BASIC, TASMOTA_4CHPRO, TASMOTA_BRIDGE, TASMOTA_IFAN02, TASMOTA_L1 = 1, 23, 25, 44, 70
 
 # Tasmota's code for Switch1 in a template (Switch1 to Switch8 follow), and its
 # SwitchMode 3, PUSHBUTTON: the relay switched once as the switch is pressed,
@@ -1177,6 +1179,23 @@ SONOFF_RFBRIDGE433 = replace(SONOFF_S20, key="sonoff-rfbridge433", name="Sonoff 
                              tasmota_base=TASMOTA_BRIDGE, has_relay=False, esphome_saved_entities=0,
                              serial_radio=True)
 
+# The L1, an RGB light strip and its controller, on an ESP8285
+# (devices/sonoff-l1/): eWeLink's product model L1, matched whole, as the L1
+# Lite's and others' names start with it, its firmware a build of its own
+# (FWTRX-TA85) that calls itself PSF-BTA-GL. Some L1s have another maker's chip,
+# by Blakadder's page: one on any other firmware model is not on this kind's
+# (on_its_firmware). It has no relay. A second chip drives the strip and hears
+# its remote, on firmware of its own that a conversion leaves alone, told what
+# to show in text over the ESP's serial line, GPIO1 and 3. Its pins are those
+# of the Sonoff L1 template in Tasmota's TEMPLATES.md, on Tasmota's own module
+# for it (TASMOTA_L1), whose driver alone speaks to that chip: LED GPIO13
+# (inverted), and no button. Its ESPHome saves its light, the room of six.
+SONOFF_L1 = replace(SONOFF_S20, key="sonoff-l1", name="Sonoff L1", short="L1", product=re.compile(r"L1"),
+                    stock_model="PSF-BTA-GL", example_product_model="L1",
+                    tasmota_gpio=(0, 3200, 0, 3232, 0, 0, 0, 0, 0, 320, 0, 0, 0, 0),
+                    tasmota_base=TASMOTA_L1, has_relay=False, esphome_saved_entities=6,
+                    serial_light=True)
+
 
 def _sonoff_m5(gang: int, gpio: tuple[int, ...]) -> Kind:
     """An M5 wall switch of so many gangs: one firmware, wired each its own way.
@@ -1236,7 +1255,8 @@ EVERY = (SONOFF_S60, SONOFF_S61, SONOFF_POW_ELITE, SONOFF_POW_ELITE_20A, SONOFF_
          SONOFF_TX3C,
          SONOFF_RF,
          SONOFF_4CHR3,
-         SONOFF_4CH)
+         SONOFF_4CH,
+         SONOFF_L1)
 # Every kind the tool converts.
 READY = tuple(kind for kind in EVERY if kind.ready)
 # Being worked on: not converted yet. For the emulator, this variable has the

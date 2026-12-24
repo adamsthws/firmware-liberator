@@ -517,12 +517,12 @@ class MainTests(unittest.TestCase):
         apps = {"PSA-B01-GL": APP + b"PSA-B01-GL\0\0ITA-GZ1-GL\0\0", "PSF-B01-GL": APP + b"PSF-B01-GL\0\0",
                 "PSF-B04-GL": APP + b"PSF-B04-GL\0\0", "PSF-BD1-GL": APP + b"PSF-BD1-GL\0\0",
                 "PSA-BHA-GL": APP + b"PSA-BHA-GL\0\0",
-                "PSF-BRA-GL": APP + b"PSF-BRA-GL\0\0",
+                "PSF-BRA-GL": APP + b"PSF-BRA-GL\0\0", "PSF-BTA-GL": APP + b"PSF-BTA-GL\0\0",
                 "ITA-GZ1-GL": APP + b"the 3.8.1 PSA-B01-GL\0\0ITA-GZ1-GL\0\0"}
         fetched = {flash.DONOR.file: donor(), flash.PSA_USER1.file: apps["PSA-B01-GL"],
                    flash.PSF_USER1.file: apps["PSF-B01-GL"], flash.B04_USER1.file: apps["PSF-B04-GL"],
                    flash.BD1_USER1.file: apps["PSF-BD1-GL"], flash.BRA_USER1.file: apps["PSF-BRA-GL"],
-                   flash.ITA_USER1.file: apps["ITA-GZ1-GL"],
+                   flash.ITA_USER1.file: apps["ITA-GZ1-GL"], flash.BTA_USER1.file: apps["PSF-BTA-GL"],
                    flash.DUALR2_DONOR.file: donor(mac=bytes.fromhex("58cf79040506"),
                                                   factory={**FACTORY, "device_model": "PSF-B04-GL"}),
                    flash.BASICR2_DONOR.file: donor(mac=bytes.fromhex("58cf79070809")),
@@ -646,6 +646,11 @@ class MainTests(unittest.TestCase):
         self.assertEqual(flash.release(kinds.SONOFF_RFBRIDGE433),
                          flash.Release("3.6.2", flash.BRA_USER1, flash.BRA_USER2))
         self.assertIs(flash.donor(kinds.SONOFF_RFBRIDGE433), flash.DONOR)
+
+    def test_the_l1s_release_is_its_own_models_on_the_s26r2s_flash(self):
+        from tools.autoflash import kinds
+        self.assertEqual(flash.release(kinds.SONOFF_L1), flash.Release("3.4.3", flash.BTA_USER1, flash.BTA_USER2))
+        self.assertIs(flash.donor(kinds.SONOFF_L1), flash.DONOR)
 
     def test_the_basics_release_is_its_own_models_on_the_s26r2s_flash(self):
         # Not the S20's 3.8.2, though each app names both models.

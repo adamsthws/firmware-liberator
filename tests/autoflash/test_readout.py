@@ -1729,7 +1729,7 @@ class ChooseTests(unittest.TestCase):
                               ("RFBRIDGE433", kinds.SONOFF_RFBRIDGE433), ("TH10R2", kinds.SONOFF_TH10R2),
                               ("BASIC", kinds.SONOFF_BASIC), ("TX3C", kinds.SONOFF_TX3C),
                               ("RF", kinds.SONOFF_RF), ("4CHR3", kinds.SONOFF_4CHR3),
-                              ("4CH", kinds.SONOFF_4CH)):
+                              ("4CH", kinds.SONOFF_4CH), ("L1", kinds.SONOFF_L1)):
             with self.subTest(product):
                 device = record(product, kind.stock_model)
                 self.assertIs(readout.kind_of(device), kind)
@@ -1740,7 +1740,10 @@ class ChooseTests(unittest.TestCase):
                     self.assertFalse(readout.reads_out(device))
         for product, stock in (("OTHER", kinds.SONOFF_S20.stock_model), ("OTHER", kinds.SONOFF_S26R2.stock_model),
                                ("MINIR2", kinds.SONOFF_MINI.stock_model),
-                               ("RFBRIDGE", kinds.SONOFF_RFBRIDGE433.stock_model)):
+                               ("RFBRIDGE", kinds.SONOFF_RFBRIDGE433.stock_model),
+                               ("L1 LITE", kinds.SONOFF_L1.stock_model),
+                               # An L1 with another maker's chip, whatever it reports.
+                               ("L1", "PSF-OTHER-GL")):
             with self.subTest(stock):
                 device = record(product, stock)
                 listed = readout.kind_of(device)

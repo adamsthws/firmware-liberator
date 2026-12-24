@@ -107,6 +107,9 @@ class WaysTests(unittest.TestCase):
         # The RF Bridge 433's one button, and no relay.
         self.assertEqual(check.board_inputs(kinds.SONOFF_RFBRIDGE433), {"buttons": (0,), "switches": (), "pushed": ()})
         self.assertEqual(check.relay_pins(kinds.SONOFF_RFBRIDGE433), {})
+        # The L1 has neither.
+        self.assertEqual(check.board_inputs(kinds.SONOFF_L1), {"buttons": (), "switches": (), "pushed": ()})
+        self.assertEqual(check.relay_pins(kinds.SONOFF_L1), {})
 
 
 class IdentityTests(unittest.TestCase):

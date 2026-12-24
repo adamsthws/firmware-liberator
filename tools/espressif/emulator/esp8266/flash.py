@@ -219,6 +219,14 @@ BRA_USER1 = Published(BRA_FILE.format(1), "498922fabfc2ab967d0be7ef9181da541c91a
                       f"{public_dump.OTA_FIRMWARE}/{BRA_FILE.format(1)}")
 BRA_USER2 = Published(BRA_FILE.format(2), "a060be53c80e3f20078d1866c9b3f97c45f620ef7c2472b56138822f7fbe9599",
                       f"{public_dump.OTA_FIRMWARE}/{BRA_FILE.format(2)}")
+# Sonoff's 3.4.3 for the L1 (FWTRX-TA85), whose firmware calls itself
+# PSF-BTA-GL, as FlashDumps publishes it: byte for byte the two files eWeLink
+# offers an L1 (docs/espressif-research.md, "The L1's build").
+BTA_FILE = "SONOFF_L1-PSF-BTA-GL_(FWTRX-TA85)_ESP8266_v3.4.3_user{}.bin"
+BTA_USER1 = Published(BTA_FILE.format(1), "22e152eeb72ff01b7d5f07662b7e9bd424f672e274c2272685dcd98d60901844",
+                      f"{public_dump.OTA_FIRMWARE}/{BTA_FILE.format(1)}")
+BTA_USER2 = Published(BTA_FILE.format(2), "4e744221e7da496b569f8f2f01e25e590ca03119c25151421ed4be70dd3f63f8",
+                      f"{public_dump.OTA_FIRMWARE}/{BTA_FILE.format(2)}")
 # A real Dual R2's whole flash (an ESP8285), on 3.4.1, the file Sonoff then
 # published for the 4CH Pro: its own stores and radio calibration, its boot.bin
 # the S26R2's. Its factory record holds no uiid (stub_device).
@@ -273,7 +281,8 @@ RELEASES = {"PSA-B01-GL": Release("3.8.2", PSA_USER1, PSA_USER2),
             "PSF-B04-GL": Release("3.8.2", B04_USER1, B04_USER2),
             "PSF-BD1-GL": Release("3.8.1", BD1_USER1, BD1_USER2),
             "PSA-BHA-GL": Release("3.6.3", BHA_USER1, BHA_USER2),
-            "PSF-BRA-GL": Release("3.6.2", BRA_USER1, BRA_USER2)}
+            "PSF-BRA-GL": Release("3.6.2", BRA_USER1, BRA_USER2),
+            "PSF-BTA-GL": Release("3.4.3", BTA_USER1, BTA_USER2)}
 
 
 def release(kind: kinds.Kind) -> Release:

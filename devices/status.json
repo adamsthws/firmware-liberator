@@ -45,6 +45,7 @@
   "sonoff-rf": "readout-wanted",
   "sonoff-4chr3": "readout-wanted",
   "sonoff-4ch": "readout-wanted",
+  "sonoff-l1": "readout-wanted",
   "sonoff-mini-1gsp": "not-supported",
   "sonoff-mini-2gs": "not-supported",
   "sonoff-minir4m": "not-supported",

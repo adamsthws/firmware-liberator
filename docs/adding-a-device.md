@@ -159,8 +159,9 @@ Stop, record what you found on its page, and keep it listed, where:
   from the ESP's lines, as on the iFan02, needs Tasmota's own module for it
   (`tasmota_base`), any setting it needs (`tasmota_options`), an ESPHome
   that drives what the second chip expects, and a check that reads it
-  (`fan_speeds`, or `serial_radio` for a chip that sends radio codes, as on
-  the RF Bridge 433); build those first, each in a commit of its own
+  (`fan_speeds`, `serial_radio` for a chip that sends radio codes, as on
+  the RF Bridge 433, or `serial_light` for one that drives a light, as on the
+  L1); build those first, each in a commit of its own
   ([the iFan02's](../devices/sonoff-ifan02/research.md)).
 
 ## An Espressif device
@@ -296,9 +297,10 @@ to follow: the latest commit adding one shows every file it touches.
    whole. Where it differs from the S20, it sets its own:
    `tasmota_gpio`, `tasmota_base`, `tasmota_options`, `esphome_saved_entities`
    (what its ESPHome saves: a relay's state and power-on choice are two, a
-   fan's four), `fan_speeds`, `has_relay` (with no relay its config includes
-   no `relay.yaml`, and the tool knows its ESPHome by its `comment` alone) and
-   `serial_radio` (a radio chip on its serial line). The test that each made-from kind changes only
+   fan's four, a light that restores its state six), `fan_speeds`, `has_relay` (with no relay its config includes
+   no `relay.yaml`, and the tool knows its ESPHome by its `comment` alone),
+   `serial_radio` (a radio chip on its serial line) or `serial_light` (a chip
+   there that drives its light). The test that each made-from kind changes only
    what it must lists what it may. A device eWeLink offers no version from
    3.4.0 on, as the POW, is not made a kind this way: the tool reads nothing
    older (`sonoff_from`,

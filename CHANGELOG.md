@@ -494,6 +494,14 @@ check.
   first 4CH. Its page says what to keep off its outputs, and that interlock and
   inching stop once it is converted
   ([its page](devices/sonoff-4ch/README.md#what-to-connect)).
+- The Sonoff L1 (eWeLink's `L1`), an RGB light strip with an infrared remote,
+  is now **Readout wanted**, read out as the S20 is, on a build of Sonoff's
+  firmware of its own (`PSF-BTA-GL`). Shown in the emulator with the 3.4.3
+  eWeLink offers it, on the S26R2's published flash. A second chip lights the
+  strip, which the tool leaves alone. Its pins are Tasmota's for the L1. Its
+  page says what stops once it is converted, and that some L1s are said to have
+  another maker's chip, which cannot be
+  ([its page](devices/sonoff-l1/README.md#where-it-stops)).
 - A readout of a device on the RF Bridge 433's Sonoff firmware
   (`PSF-BRA-GL`) sends nothing known to hold a radio code its remotes and
   sensors taught it: all of the copy but its firmware, the settings the tool

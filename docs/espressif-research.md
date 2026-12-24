@@ -1795,6 +1795,21 @@ That covers what a Tasmota it ran before kept too: its learnt keys are raw
 bytes in its settings (`rf_code`, in 0xF4000 to 0xFBFFF), so 0xFB000 is erased
 with the rest and the firmware makes its calibration again.
 
+### The L1's build
+
+Sonoff's firmware for the L1 light strip is another build, `FWTRX-TA85`, which
+calls itself `PSF-BTA-GL`; eWeLink offers an `L1` its 3.4.3. FlashDumps
+publishes it, at the commit `public_dump.COMMIT` pins, as
+`SONOFF_L1-PSF-BTA-GL_(FWTRX-TA85)_ESP8266_v3.4.3_user1.bin` and
+`..._user2.bin` (442,276 bytes each, `BTA_USER1` and `BTA_USER2` in
+[`flash.py`](../tools/espressif/emulator/esp8266/flash.py)): byte for byte the
+two files offered to one whose first stage was sent in (compared 24 December
+2026). It keeps its stores under the S20's key. It drives no light itself: it
+passes what eWeLink says to a second chip on its serial line, as text
+(`AT+UPDATE=`), and what that chip says to eWeLink. What it says there, and
+what it keeps, is in
+[the L1's research](../devices/sonoff-l1/research.md#its-sonoff-firmware).
+
 ### The POW's build
 
 Sonoff's firmware for the first POW is another build, `FWSW-01P`, the

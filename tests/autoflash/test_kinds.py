@@ -361,6 +361,33 @@ class KnownByTests(unittest.TestCase):
                 self.assertIs(kinds.for_account(product, "PSA-BHA-GL", among=kinds.EVERY), own)
                 self.assertIs(kinds.for_account("TH16R2", own.stock_model, among=kinds.EVERY), kind)
 
+    def test_the_l1_is_its_kind_by_its_product_model_alone(self):
+        kind = kinds.SONOFF_L1
+        for product in ("L1", "l1"):
+            for stock in ("PSF-BTA-GL", ""):
+                with self.subTest(product=product, stock=stock):
+                    self.assertIs(kinds.for_account(product, stock, among=kinds.EVERY), kind)
+        self.assertTrue(kind.product_model_decides)
+        self.assertNotIn(kind, kinds.READY)
+        self.assertIsNone(kinds.for_account("L1", "PSF-BTA-GL"))
+        # The L1 Lite, however it is written, the later strips, as
+        # devices/listed.json and SonoffLAN name them, other lights, and its name
+        # run on.
+        for other in ("L1 LITE", "L1-LITE", "L1LITE", "L1 Lite", "L2", "L3", "L3-5M-P", "L1R2", "L10", "XL1", "B1",
+                      "L", "Spider Z", "", "OTHER"):
+            with self.subTest(other):
+                for stock in ("PSF-BTA-GL", ""):
+                    self.assertIsNone(kinds.for_account(other, stock, among=kinds.EVERY))
+        # One with another chip, on another firmware model, is not on its firmware.
+        self.assertTrue(kind.on_its_firmware("PSF-BTA-GL"))
+        for stock in ("OPL-LED-01", "PSF-B04-GL", "", None):
+            with self.subTest(stock=stock):
+                self.assertFalse(kind.on_its_firmware(stock))
+        self.assertTrue(kind.names_its_tasmota("Sonoff-L1"))
+        for name in ("Sonoff-L1 Lite", "Sonoff-L2", "Sonoff L1 Lite"):
+            with self.subTest(name):
+                self.assertFalse(kind.names_its_tasmota(name))
+
     def test_the_rf_bridge_is_its_kind_by_its_product_model_alone(self):
         kind = kinds.SONOFF_RFBRIDGE433
         for product in ("RFBRIDGE433", "RFBridge433"):
@@ -557,6 +584,11 @@ class KnownByTests(unittest.TestCase):
             # Bridge module; its ESPHome saving no entity.
             (kinds.SONOFF_RFBRIDGE433, kinds.SONOFF_S20,
              {"tasmota_gpio", "stock_model", "tasmota_base", "has_relay", "esphome_saved_entities", "serial_radio"}),
+            # The L1, on a build of its own (PSF-BTA-GL): no relay, a chip on its
+            # serial line that drives its light, its template on Tasmota's
+            # Sonoff L1 module; its ESPHome saving its light.
+            (kinds.SONOFF_L1, kinds.SONOFF_S20,
+             {"tasmota_gpio", "stock_model", "tasmota_base", "has_relay", "esphome_saved_entities", "serial_light"}),
             # The TH10 R2, the TH16 R2's in all but its name.
             (kinds.SONOFF_TH10R2, kinds.SONOFF_TH16R2, set()),
             # The first Basic, on the S20's build, which names its model too: the
@@ -676,6 +708,56 @@ class KnownByTests(unittest.TestCase):
                                  r"      mode: INPUT_PULLUP\n      inverted: true\n")
         # The button the emulator's check presses (emulator_check.Device.learn).
         self.assertIn('  - platform: template\n    name: "Learn"\n    on_press:\n      - rf_bridge.learn\n', config)
+
+    def test_the_l1s_template_is_the_one_tasmota_publishes_for_it(self):
+        # Tasmota 16.0.0's TEMPLATES.md's, whole but for its name: on its Sonoff
+        # L1 module, whose driver alone speaks to the chip that drives the strip.
+        template = json.loads(kinds.SONOFF_L1.tasmota_template())
+        self.assertEqual({key: value for key, value in template.items() if key != "NAME"},
+                         {"GPIO": [0, 3200, 0, 3232, 0, 0, 0, 0, 0, 320, 0, 0, 0, 0], "FLAG": 0, "BASE": 70})
+        self.assertEqual(kinds.SONOFF_L1.tasmota_settings(), ())
+
+    def test_the_l1s_esphome_is_on_its_templates_pins(self):
+        from tools.espressif.emulator.board import TEMPLATE_GPIOS
+        kind = kinds.SONOFF_L1
+        pins = {code: gpio for gpio, code in zip(TEMPLATE_GPIOS[kind.chip], kind.tasmota_gpio)}
+        serial_tx, serial_rx, led = 3200, 3232, 320
+        config = (ROOT / kind.folder / "esphome.yaml").read_text(encoding="utf-8")
+        self.assertIn(f"\nuart:\n  id: led_chip\n  tx_pin: GPIO{pins[serial_tx]}\n  rx_pin: GPIO{pins[serial_rx]}\n"
+                      "  baud_rate: 19200\n", config)
+        # Its log kept off that line.
+        self.assertIn("\nlogger:\n  baud_rate: 0\n", config)
+        self.assertIn(f"\nstatus_led:\n  pin:\n    number: GPIO{pins[led]}\n    inverted: true\n", config)
+        # The light the emulator's check switches (emulator_check.Device.switch_light).
+        self.assertIn('\nlight:\n  - platform: rgb\n    id: strip\n    name: "Light"\n', config)
+
+    def test_the_l1s_esphome_loses_no_change_to_what_its_chip_says(self):
+        config = (ROOT / kinds.SONOFF_L1.folder / "esphome.yaml").read_text(encoding="utf-8")
+        code = re.sub(r"(?m)^ *//.*\n", "", config[config.index("\ninterval:\n"):])
+        # In this order: a line of the chip's is read; while a change is not
+        # told yet, it sets nothing, and what the chip shows is not known; else
+        # it sets the light, which is not told back; then, 280 ms after the last
+        # line at the soonest, the light as it is by then is told.
+        steps = ("id(led_chip).read_byte(&byte)",
+                 "if (told != wanted()) {\n              told = 0;\n              continue;\n            }\n",
+                 "call.perform();\n            told = wanted();\n",
+                 "const uint32_t state = wanted();\n"
+                 "          if (state == told || millis() < 2000 || millis() - told_at < 280) {\n"
+                 "            return;\n          }\n          told = state;\n          told_at = millis();\n",
+                 "id(led_chip).write_str(text);")
+        for step in steps:
+            self.assertEqual(code.count(step), 1, step)
+        self.assertEqual(sorted(steps, key=code.index), list(steps))
+        # The one place that writes to it, and with neither word that some
+        # chips take no colour with, in a line that is not the music mode's.
+        self.assertEqual(config.count("write_str("), 1)
+        for word in ("sensitive", "speed"):
+            self.assertNotIn(f'\\"{word}\\"', code)
+
+    def test_only_a_kind_on_the_l1_module_has_a_light_a_chip_on_its_serial_line_drives(self):
+        for kind in kinds.EVERY:
+            with self.subTest(kind.key):
+                self.assertEqual(kind.serial_light, kind.tasmota_base == kinds.TASMOTA_L1)
 
     def test_only_a_kind_on_the_bridge_module_has_a_radio_chip_on_its_serial_line(self):
         for kind in kinds.EVERY:
