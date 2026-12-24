@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-24T12:32:58Z",
+  "description": "Sonoff's firmware can keep two relays from being on together (interlock, lock) and switch a relay off after a time (inching, pulses). A conversion drops both, and the pages only warn. Known: what 3.8.2 does with each and where an ESP8266 keeps them (devices/sonoff-4chr3/research.md); the Dual R3's 1.6.1 holds the name pulses, and lock was not found in it. Tasmota has Interlock and PulseTime. Order: the Dual R3 as two relays on Tasmota first, then its ESPHome, then the ESP8266 devices with several relays. Done when: the Dual R3's inching, set in the eWeLink app, is read from its Sonoff backup, and its Tasmota does the same after the conversion, seen on the pins in the emulator; a value that cannot be read or does not fit is said and never guessed; and the page says what is carried. Maintainer's decision 2026-12-24: go ahead.",
+  "id": "fw-liberator-fjk",
+  "labels": [
+    "espressif"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "Interlock and inching set in the eWeLink app are carried across, first to Tasmota on the Dual R3",
+  "type": "feature",
+  "updated_at": "2026-12-24T12:32:58Z"
+}
