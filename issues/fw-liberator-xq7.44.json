@@ -11,9 +11,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "Landed 94d32fa8b. The check passed whole on 3.6.3 and 3.5.0; full suite 8379 tests, exit 0, on a VM. It differs from the TH16 R2 in its relay alone, 10 A by sources that name the TH10, none an R2; its page warns of that and of auto mode. Left open, on its pages: no real board seen.",
+      "timestamp": "2026-12-24T01:12:17Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "TH10R2: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-24T00:09:33Z"
+  "updated_at": "2026-12-24T01:12:17Z"
 }
