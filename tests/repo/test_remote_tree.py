@@ -18,6 +18,7 @@ import sys
 import tempfile
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
@@ -201,6 +202,33 @@ class SentTreeTests(unittest.TestCase):
         self.send()
         self.send("u")
         self.assertEqual((self.home / remote_tree.tree("u") / "file.txt").read_text(encoding="utf-8"), "two")
+
+    def test_two_sends_at_once_each_take_what_they_sent(self):
+        # One file for both had the first take the second's, or find it gone.
+        top = self.home.parent
+        (top / "bin").mkdir()
+        waits = top / "bin/git"
+        waits.write_text(f"""#!/bin/sh
+case " $* " in *" fetch "*) : > {top}/fetching; while [ ! -e {top}/go ]; do sleep 0.02; done;; esac
+exec {shutil.which("git")} "$@"
+""", encoding="utf-8")
+        waits.chmod(0o755)
+        self.send("before")   # the trees' repository made
+        self.commit("three")
+        with ThreadPoolExecutor(1) as pool:
+            first = pool.submit(self.send, "t", {"PATH": f"{top}/bin:{os.environ['PATH']}"})
+            try:
+                until = time.monotonic() + 30
+                while not (top / "fetching").exists() and not first.done() and time.monotonic() < until:
+                    time.sleep(0.02)
+                self.assertTrue((top / "fetching").exists())
+                self.send("u")
+            finally:
+                (top / "go").touch()
+            first.result(timeout=60)
+        self.checked_out("three", "t")
+        self.checked_out("three", "u")
+        self.assertEqual(list((self.home / remote_tree.TREES).glob(".incoming*")), [])
 
     def test_a_lightweight_tag_on_a_commit_sent_before_reaches_the_tree(self):
         # As this repository's release tags are: a bundle of what the other

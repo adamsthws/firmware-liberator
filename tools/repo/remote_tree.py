@@ -640,8 +640,9 @@ def send(remote: Remote, name: str, ref: str) -> None:
     # tag (git archive), in either family.
     bundle = subprocess.run(["git", "bundle", "create", "-", *bundle_range(ref, probed, set(have.split())), "--tags"],
                             cwd=ROOT, capture_output=True, check=True).stdout
-    remote.run(f'cat > {TREES}/.incoming.bundle && git -C {REPO} fetch -q "$HOME/{TREES}/.incoming.bundle" '
-               f'"+{ref}:refs/trees/{name}" "+refs/tags/*:refs/tags/*" && rm -f {TREES}/.incoming.bundle', stdin=bundle,
+    # A file of its own, as two sessions may send at once: gone however this ends.
+    remote.run(f'file=$(mktemp "$HOME/{TREES}/.incoming.XXXXXX") && trap \'rm -f "$file"\' EXIT && cat > "$file" '
+               f'&& git -C {REPO} fetch -q "$file" "+{ref}:refs/trees/{name}" "+refs/tags/*:refs/tags/*"', stdin=bundle,
                doing="fetching what was sent")
     # A bundle leaves out a lightweight tag (each release's) on a commit the
     # other machine had already: each is set there by hand.
