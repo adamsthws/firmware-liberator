@@ -9,9 +9,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "Built (01cecf42d on branch rf, in review). A second chip reads the remotes and presses the ESP8266's button line, and by the schematic and the 3.8.1 app no remote code is in the ESP8266's flash. The check passed whole on 3.8.1 and on another build's 3.4.1. SetOption1 1, which it gives Tasmota, is to go unless owners' reports call for it.",
+      "timestamp": "2026-12-24T06:03:28Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "RF: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-24T05:06:16Z"
+  "updated_at": "2026-12-24T06:03:28Z"
 }
