@@ -9,9 +9,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "Listed, and its file and updater read (a82459303, docs/espressif-research.md): the updater wants both records, the radio's firmware and the app, sends the radio its part only where the file's is newer, and checks CRCs alone; the app is laid out for 2 MB, one file for both slots. A route looks possible, not with today's tool: it needs the two-record file, an installer for 2 MB, and where the identity is kept, not found yet. Next: that, and the app run in the emulator on a 2 MB flash.",
+      "timestamp": "2026-12-24T08:57:35Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "ZBBridge: whether its ESP8266 (the Wi-Fi side of the gateway) takes the ESP8266 route",
   "type": "research",
-  "updated_at": "2026-12-23T19:34:08Z"
+  "updated_at": "2026-12-24T08:57:35Z"
 }
