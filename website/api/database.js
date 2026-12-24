@@ -3,8 +3,11 @@
 // never by CI, as D1 permissions reach every database in the account: it
 // runs each file in migrations/ it has not run yet, in the order of their
 // names, and records each in d1_migrations, as wrangler would.
-// - A migration, once committed, is never changed: a change is a new file,
-//   with the next number (0002_..., ...).
+// - A migration the live database has is never changed: a change is a new
+//   file, with the next number (0002_..., ...). Until the live database has
+//   it, the newest is one file that takes every change waiting with it, not
+//   one file for each (tools/repo/database.py "SELECT name FROM
+//   d1_migrations" says which it has).
 // - One value a row is a column of that row's table, NULL where it has
 //   none, so a report's every field is read from the report's own row. A
 //   table of its own is for many rows to one (report_stages), or a group of
@@ -25,7 +28,7 @@
 
 // The newest migration this code needs (test/database.test.mjs holds it to
 // the newest file in migrations/).
-export const LATEST_MIGRATION = "0012_too_old.sql";
+export const LATEST_MIGRATION = "0007_reports_of_4_0_0.sql";
 
 // Whether the database has every migration this code needs, asked at most
 // once a minute in a Worker: false until `apply` has run the newest, so a

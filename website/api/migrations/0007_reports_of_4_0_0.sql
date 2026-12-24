@@ -1,0 +1,112 @@
+-- What the reports of 4.0.0 say that earlier ones do not: each a column of the
+-- run's report (reports) or the readout's (readout_reports), NULL where the
+-- report gave none or came from a tool that sends no such field.
+
+-- What the helper said a run's home network asks to join (a run's report's
+-- "home_wifi", tools/autoflash/report_data.py home_wifi), as columns of the
+-- report, each NULL where the report gave none - a run that ran no helper -
+-- or came from a tool that sends no such field:
+-- - `home_wifi_security`: 'open', 'wep', 'wpa', 'wpa2', 'wpa2/wpa3',
+--   'wpa2-pmf', 'wpa3-only', or 'unknown' where the helper could not tell;
+--   never the network's name.
+-- - `home_wifi_chip`: the device's chip ('esp32', 'esp32c3', 'bk7238',
+--   'esp8266').
+-- - `home_wifi_refused`: 1 where the run was refused for it, the firmware it
+--   goes to (the report's `firmware`) not known to join a network that asks
+--   it - WPA3 alone, or protected management frames required
+--   (tools/autoflash/wifi_security.py JOINS) - else 0. Which it was is the
+--   row's `home_wifi_security`. The nightly job emails the maintainer
+--   yesterday's refusals by chip, firmware and security (alerts.js).
+ALTER TABLE reports ADD COLUMN home_wifi_security TEXT;
+ALTER TABLE reports ADD COLUMN home_wifi_chip TEXT;
+ALTER TABLE reports ADD COLUMN home_wifi_refused INTEGER;
+
+-- What an ESP8266 run found of the device's boot.bin, and which way it went on
+-- from it (a run's report's "esp8266_boot", tools/autoflash/report_data.py
+-- esp8266_boot), as columns of the report, each NULL where the report gave
+-- none - a run on another chip, or one that read no boot.bin - or came from a
+-- tool that sends no such field:
+-- - `esp8266_boot_version`: the version boot.bin prints ('1.7(5d6f877)'), or
+--   NULL where it holds none.
+-- - `esp8266_boot_sha256`: its sector 0's SHA-256, its flash settings masked
+--   (tools/espressif/esp8266_boot.py sector_hash), as PROBE_TESTED there
+--   knows a boot.bin by. The same on every device with that boot.bin.
+-- - `esp8266_boot_plan`: 'high' (the helper moved to its high link) or
+--   'option-a' (left where Sonoff's updater put it); NULL before the run chose.
+-- - `esp8266_boot_reason`: why (tools/autoflash/routes/esp8266/helper.py
+--   REASONS): 'probed', 'fell-back', 'unlisted', 'parameter', 'layout'.
+--   The nightly job emails the maintainer each boot.bin first seen the day
+--   before left on option A for any reason but 'probed' (alerts.js), to try
+--   next.
+ALTER TABLE reports ADD COLUMN esp8266_boot_version TEXT;
+ALTER TABLE reports ADD COLUMN esp8266_boot_sha256 TEXT;
+ALTER TABLE reports ADD COLUMN esp8266_boot_plan TEXT;
+ALTER TABLE reports ADD COLUMN esp8266_boot_reason TEXT;
+
+-- Which way an ESP8266 run took official Tasmota on (a run's report's
+-- "esp8266_tasmota", tools/autoflash/report_data.py esp8266_tasmota), as
+-- columns of the report, each NULL where the report gave none - a run on
+-- another chip, or one that wrote no Tasmota - or came from a tool that sends
+-- no such field:
+-- - `esp8266_tasmota_route`: 'direct' (the full build written from the
+--   installer's high link) or 'via-lite' (Tasmota lite written, which then
+--   took the full build as its own update).
+-- - `esp8266_tasmota_reason`: why (tools/autoflash/routes/esp8266/tasmota.py
+--   REASONS): 'fits', 'option-a' (the installer left on option A, which the
+--   report's esp8266_boot says why), 'outgrown' (the full build ends past the
+--   installer's high link).
+-- - `esp8266_tasmota_room`: how many bytes in front of the installer's high
+--   link the full build ends, negative where it ends past it. The same on
+--   every device for one release of the tool and of Tasmota.
+--   The nightly job emails the maintainer each way through lite first seen
+--   the day before (alerts.js): an outgrown full build first of all.
+ALTER TABLE reports ADD COLUMN esp8266_tasmota_route TEXT;
+ALTER TABLE reports ADD COLUMN esp8266_tasmota_reason TEXT;
+ALTER TABLE reports ADD COLUMN esp8266_tasmota_room INTEGER;
+
+-- Where this project's ESPHome was written from on an ESP8266, and how much
+-- room it left there (a run's report's "esp8266_esphome",
+-- tools/autoflash/report_data.py esp8266_esphome), as columns of the report,
+-- each NULL where the report gave none - a run on another chip, or one that
+-- checked no ESPHome - or came from a tool that sends no such field:
+-- - `esp8266_esphome_route`: 'high' (written from the installer's high link)
+--   or 'user2' (option A: from user2, the installer moved there first where
+--   it was in user1); NULL too where the image was refused before the
+--   installer was sent.
+-- - `esp8266_esphome_room`: how many bytes in front of that link ESPHome
+--   ends - for a refused image, in front of user2's start - negative where
+--   it ends past it and the run was refused. The same on every device for
+--   one release of the tool.
+ALTER TABLE reports ADD COLUMN esp8266_esphome_route TEXT;
+ALTER TABLE reports ADD COLUMN esp8266_esphome_room INTEGER;
+
+-- How a Beken device a readout stopped part way had left on its reader, in
+-- place of Sonoff's firmware, was put back (a readout's report's "put_back",
+-- tools/autoflash/report_data.py put_back), as columns of the readout's
+-- report, each NULL where the report gave none - a device not found on the
+-- reader, or left there as its owner stopped the readout - or came from a
+-- tool that sends no such field:
+-- - `put_back_source`: where its Sonoff firmware came from
+--   (tools/autoflash/readout_beken.py PUT_BACK_SOURCES): 'backup' (this
+--   computer's backup of it), 'kept-file' (the offered file kept before the
+--   reader went in), 'offered' (eWeLink's offer now), 'public-copy' (the last
+--   resort). NULL too where it came to none.
+-- - `put_back_outcome`: how it ended (PUT_BACK_OUTCOMES): 'back' (online
+--   again), 'not-online' (put back, not seen online yet), 'still-on-reader',
+--   'none-found' (none of its firmware anywhere), 'ewelink-not-answering'
+--   (none on the computer, and eWeLink could not be asked).
+--   The nightly job emails the maintainer the day before's, counted
+--   (alerts.js).
+ALTER TABLE readout_reports ADD COLUMN put_back_source TEXT;
+ALTER TABLE readout_reports ADD COLUMN put_back_outcome TEXT;
+
+-- Whether eWeLink offers a device turned down as its Sonoff version is before
+-- those the tool reads one that it reads (a run's and a readout's report's
+-- "too_old", tools/autoflash/report_data.py too_old), as a column of the
+-- report: 'offered', 'not-offered' or 'not-said' (eWeLink did not say what it
+-- offers); NULL for a device not turned down for its version, or from a tool
+-- that sends no such field. The version is the report's `stock_version`. The
+-- nightly job emails the maintainer each kind, version and answer first
+-- reported the day before (alerts.js).
+ALTER TABLE reports ADD COLUMN too_old TEXT;
+ALTER TABLE readout_reports ADD COLUMN too_old TEXT;
