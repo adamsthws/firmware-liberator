@@ -16,11 +16,15 @@
     {
       "text": "Correction: Tasmota's fault can be fixed after all. The review ran the tool's own wall-switch rule through Tasmota's Backlog, which queues a press made in the 0.5 s wait: 8 of 8 ended stopped, where the rule of today ended the wrong way 8 of 8. Also left to do: an end to the travel that does not need ESPHome's main loop (an update that stalls after its handshake held an output on for 9 s of a 3 s travel), the position written as the cover stops, and the tool stopping the cover before it sends an update.",
       "timestamp": "2026-12-24T03:38:24Z"
+    },
+    {
+      "text": "Fixed on both firmwares (2665285e8, 55ba76ec2, 4e4ce1158, d5c0bad70 on branch dualr3-motor), in a last review. Tasmota's rules now go through its Backlog in all three wall-switch modes: hold to run was the worst, a motor left running with neither switch held. ESPHome's motor has an end of its own that no update can hold off, its position is kept each second, and the tool stops it before sending an update. Left, said on its page: over MQTT Tasmota loses a second command sent within 0.5 s, a stop too.",
+      "timestamp": "2026-12-24T05:54:34Z"
     }
   ],
   "priority": 0,
   "status": "in_progress",
   "title": "Dual R3 motor ESPHome: open, close, open in quick succession runs the motor the wrong way",
   "type": "bug",
-  "updated_at": "2026-12-24T03:38:24Z"
+  "updated_at": "2026-12-24T05:54:34Z"
 }
