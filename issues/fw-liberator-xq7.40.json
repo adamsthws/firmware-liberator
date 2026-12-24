@@ -2,6 +2,7 @@
   "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-24T11:15:22Z",
   "created": "2026-12-23T19:34:03Z",
   "description": "Sonoff iFan04 (eWeLink product IFAN04), firmware model PSF-BFB-GL. A first stage shows 3.6.0, offered 3.6.1. The iFan02's kind and fan package (c6a3841f6, 16e24e1f1) are the ones to compare with; its firmware model is another. eWeLink's offered file is held (both slots), so the check can run on it. Not listed yet, so it needs a page. Steps, as docs/adding-a-device.md says: its pins from a source, or inferred and said to be; a kind; its ESPHome; the emulator check on the offered version, and on an earlier public one if there is one; its page and research. Done when: its status is readout-wanted, its readout proven in the emulator, with tests.",
   "id": "fw-liberator-xq7.40",
@@ -20,7 +21,7 @@
     }
   ],
   "priority": 3,
-  "status": "in_progress",
+  "status": "closed",
   "title": "IFAN04: Readout wanted, its readout proven in the emulator",
   "type": "task",
   "updated_at": "2026-12-24T11:15:22Z"
