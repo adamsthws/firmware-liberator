@@ -13,11 +13,15 @@
     {
       "text": "Built (73eaeac65 on branch tx3c, in review). The check passed whole on 3.8.2 and 3.5.1. Its Tasmota is given SetOption1 1, as owners of the earlier T1 reported touches nobody made and lost settings (Tasmota #5449, #5917): the maintainer had kept that option to the iFan02, so it waits for a decision, and with it the TX2C and TX1C.",
       "timestamp": "2026-12-24T05:47:42Z"
+    },
+    {
+      "text": "Settled: SetOption1 1 is dropped, kept to the iFan02 as the maintainer had it. The review read the issues cited: #5449's lost settings were restarts by an exception since fixed, and #5917's owner had the option set already. Tasmota's own remedy for touches nobody made (SetOption1 1, SetOption13 0, SetOption40 10) goes on the page as something an owner can type. Nothing changes for the TX1C and TX2C but a warning on their pages.",
+      "timestamp": "2026-12-24T05:51:04Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "TX3C: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-24T05:47:42Z"
+  "updated_at": "2026-12-24T05:51:04Z"
 }
