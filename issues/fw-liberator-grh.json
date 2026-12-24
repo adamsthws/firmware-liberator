@@ -281,11 +281,15 @@
     {
       "text": "2026-12-24: fix round 12 built, 10 commits on branch grh-review12, all findings fixed. The corrupt fault now lands in what the step moves (all three suites); end:deviceoff-30 added on both firmwares; both W2 doubles back; the lists say what is left out and why. Lists 765/612/675/87, seven left out (five fw-liberator-f41, two fw-liberator-0cj). Unit 8670 OK. Review round 13 next, before landing.",
       "timestamp": "2026-12-24T14:21:22Z"
+    },
+    {
+      "text": "2026-12-24: review round 13 (Opus 5.6) of grh-review12, attached: 1 bug (the end check's 'somebody waited' is read from the whole run, so a fault that missed the check can pass), 6 should-fix, 4 nits. No other way found for a scenario to pass without its fault landing. Not landed; fix round 13 next.",
+      "timestamp": "2026-12-24T14:32:19Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-24T14:21:22Z"
+  "updated_at": "2026-12-24T14:32:19Z"
 }
