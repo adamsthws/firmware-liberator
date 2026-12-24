@@ -331,11 +331,15 @@
     {
       "text": "2026-12-24: espressif-landing reviewed (Opus 5.6), attached: 1 bug (a move carried on elsewhere that must stop and ask is given PASS before anything is judged, a brick included; older than the branch, only on the kinds that cannot take that move), 4 should-fix, 5 nits. No other way found for a fault outside its step to pass; the gate loses nothing. Fix round next, then the proof, with the five runs the review adds.",
       "timestamp": "2026-12-24T22:10:57Z"
+    },
+    {
+      "text": "2026-12-24: espressif-landing's fix round done (eight commits, cba644250), all ten findings answered. The bug's search found more verdicts given before the device was judged, on the Beken and ESP8266 runner too (a brick where a write cut never came was a plain FAIL; a crash hidden by any FAIL with a name of its own): BRICK now comes first, then an unexpected error. A lost watch can no longer act after its undo. Unit 8928 OK; the emulator runs show each. As it touched all three suites' verdicts, a short review of the round, then the proof.",
+      "timestamp": "2026-12-24T23:31:11Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-24T22:10:57Z"
+  "updated_at": "2026-12-24T23:31:11Z"
 }
