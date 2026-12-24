@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-24T14:06:45Z",
@@ -9,8 +9,8 @@
     "espressif"
   ],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Inching on the other ESP32 devices: whether a conversion drops it, and carrying it across",
   "type": "bug",
-  "updated_at": "2026-12-24T14:06:45Z"
+  "updated_at": "2026-12-24T14:21:48Z"
 }
