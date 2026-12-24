@@ -40,6 +40,8 @@ neither keeps a copy:
   on (`start_plan`).
 - **`esp8266_stores.py`** - the settings and factory stores Sonoff's ESP8266
   firmware keeps, read and written as it does, under the key its app carries.
+- **`esp8266_record.py`** - the clear record it kept up to 3.0.1 instead, read
+  and written; and which of the two a flash holds.
 - **`esp8266_tasmota.py`** - when a Tasmota update may start: once Tasmota
   has erased its power-cycle counter, which lies where the update is staged.
 

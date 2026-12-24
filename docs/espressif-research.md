@@ -1965,7 +1965,7 @@ take a file was not seen: neither is published.
 Sonoff's ESP8266 firmware has kept a device's Wi-Fi and identity in two
 ways. Up to 3.0.1, one packed record holds them **in clear**; from 3.4.0 on,
 the encrypted stores do ([`esp8266_stores.py`](../tools/espressif/esp8266_stores.py)),
-the only ones this tool and its installer read. Found on 24 December 2026 in
+the only ones a conversion, a readout and the installer read. Found on 24 December 2026 in
 every build below: which each keeps is told by whether its app carries the
 stores' key and the names of their fields, and those marked "run" kept it so
 in the emulator, joining the network their record named and registering at the
@@ -2018,7 +2018,11 @@ Read from the POW's 2.6.1 (its loader at `0x40230710`, its saver at
 | 0x16C | its address once resolved, then bytes not understood |
 
 It is 0x1C0 bytes on 2.6.1; 2.9.0 and 3.0.1 write more after it, not looked
-into. There is no factory record at 0xF9000 or 0xFA000: both sectors are
+into. On 1.6.0's flash it ends at 0x174, the rest of its sector erased.
+[`esp8266_record.py`](../tools/espressif/esp8266_record.py) reads and writes it,
+and says which of the two a flash keeps. The records of the
+public flashes on 1.6.0, 2.9.0 and 3.0.1, read and written again by it, came out
+byte for byte the same up to 0x170, what is not understood after it left out. There is no factory record at 0xF9000 or 0xFA000: both sectors are
 erased. What the device sets as it runs is at 0x7C000 to 0x7E000, and the
 CA it trusts at 0x7F000, on 1.6.0 and later.
 
