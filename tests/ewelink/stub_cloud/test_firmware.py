@@ -87,7 +87,7 @@ class KindTests(unittest.TestCase):
                ("4CHPROR2", kinds.SONOFF_4CHPROR2),
                ("MINI", kinds.SONOFF_MINI), ("TH16R2", kinds.SONOFF_TH16R2),
                ("RFBRIDGE433", kinds.SONOFF_RFBRIDGE433), ("TH10R2", kinds.SONOFF_TH10R2),
-               ("BASIC", kinds.SONOFF_BASIC))
+               ("BASIC", kinds.SONOFF_BASIC), ("TX3C", kinds.SONOFF_TX3C))
         for product, kind in own:
             with self.subTest(product):
                 self.assertIs(firmware.kind_of(kind.stock_model, product), kind)

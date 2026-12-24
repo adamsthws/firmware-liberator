@@ -193,7 +193,8 @@
     "sonoff-th16r2": "Sonoff TH16 R2",
     "sonoff-rfbridge433": "Sonoff RF Bridge 433",
     "sonoff-th10r2": "Sonoff TH10 R2",
-    "sonoff-basic": "Sonoff Basic"
+    "sonoff-basic": "Sonoff Basic",
+    "sonoff-tx3c": "Sonoff TX 3-gang"
   },
   "convertedKinds": [
     "sonoff-s60",
@@ -245,7 +246,8 @@
       "TH16R2",
       "RFBRIDGE433",
       "TH10R2",
-      "BASIC"
+      "BASIC",
+      "TX3C"
     ],
     "names": [
       "G1",
@@ -420,6 +422,7 @@
           "sonoff-rfbridge433",
           "sonoff-th10r2",
           "sonoff-basic",
+          "sonoff-tx3c",
           null
         ]
       },
@@ -886,6 +889,7 @@
         "sonoff-rfbridge433",
         "sonoff-th10r2",
         "sonoff-basic",
+        "sonoff-tx3c",
         null
       ]
     },

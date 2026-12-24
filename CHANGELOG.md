@@ -405,6 +405,14 @@ check.
   Its pins are those of Itead's own schematic. A `BASIC` on another firmware
   model counts as a device the tool has not seen, and is sent nothing
   ([its page](devices/sonoff-basic/README.md#where-it-stops)).
+- The Sonoff TX 3-gang (eWeLink's `TX3C`), a three-gang touch wall switch, is
+  now **Readout wanted**, read out as the S20 is, on the Dual R2's build of
+  Sonoff's firmware (`PSF-B04-GL`). Shown in the emulator with the 3.8.2
+  eWeLink offers it and with a 3.5.1, on the S26R2's published flash. Its pins
+  are Blakadder's templates for the TX three-gang; that the `TX3C` is that
+  switch is read from its name. Its page says what is known of touches nobody
+  made on such switches
+  ([its page](devices/sonoff-tx3c/README.md#touches-nobody-made)).
 - A readout of a device on the RF Bridge 433's Sonoff firmware
   (`PSF-BRA-GL`) sends nothing known to hold a radio code its remotes and
   sensors taught it: all of the copy but its firmware, the settings the tool

@@ -38,6 +38,7 @@
   "sonoff-rfbridge433": "readout-wanted",
   "sonoff-th10r2": "readout-wanted",
   "sonoff-basic": "readout-wanted",
+  "sonoff-tx3c": "readout-wanted",
   "sonoff-mini-1gsp": "not-supported",
   "sonoff-mini-2gs": "not-supported",
   "sonoff-minir4m": "not-supported",

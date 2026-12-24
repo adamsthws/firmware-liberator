@@ -102,6 +102,10 @@ What was found out about one device is kept with its files, in its
   `BASIC` is, Itead's schematic, its Sonoff firmware, the S20's but for its
   version, a public flash on 1.6.0, and its check in the ESP8266 emulator, on
   3.8.1 and on another build's 3.4.1.
+- [Sonoff TX 3-gang](../devices/sonoff-tx3c/research.md): its pins, by source,
+  its relays' ratings, the second chip sources give the earlier T1, touches
+  nobody made, its Sonoff firmware's fourth channel, and its check in the
+  ESP8266 emulator, on 3.8.2 and 3.5.1.
 
 The emulators most of it was found with are described in
 [emulator.md](emulator.md) and

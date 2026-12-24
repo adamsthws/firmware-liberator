@@ -186,8 +186,8 @@ ITA_USER2 = Published(ITA_FILE.format(2), "f929cc822099fcfbc1a993dcb7ca19c99e017
                       f"{public_dump.OTA_FIRMWARE}/{ITA_FILE.format(2)}")
 # Sonoff's 3.8.2 for the Dual R2 (FWSWES-0485), whose firmware calls itself
 # PSF-B04-GL, as FlashDumps publishes it: the two files eWeLink offers a Dual
-# R2, and the 4CH Pro R2 and R3 and TX2C on that model (offers reported to the
-# tool, docs/espressif-research.md "The Dual R2's build").
+# R2, and other devices on that model (offers reported to the tool,
+# docs/espressif-research.md "The Dual R2's build").
 B04_FILE = "SONOFF_Dual-R2-TwoGang_(FWSWES-0485)_ESP8266_v3.8.2_user{}.bin"
 B04_USER1 = Published(B04_FILE.format(1), "5efdd3b3bb8f864ca143bf9970229d765a2e13476eca6c4df7ccd1e5a11b285c",
                       f"{public_dump.OTA_FIRMWARE}/{B04_FILE.format(1)}")

@@ -1726,7 +1726,7 @@ class ChooseTests(unittest.TestCase):
                               ("4CHPROR2", kinds.SONOFF_4CHPROR2),
                               ("MINI", kinds.SONOFF_MINI), ("TH16R2", kinds.SONOFF_TH16R2),
                               ("RFBRIDGE433", kinds.SONOFF_RFBRIDGE433), ("TH10R2", kinds.SONOFF_TH10R2),
-                              ("BASIC", kinds.SONOFF_BASIC)):
+                              ("BASIC", kinds.SONOFF_BASIC), ("TX3C", kinds.SONOFF_TX3C)):
             with self.subTest(product):
                 device = record(product, kind.stock_model)
                 self.assertIs(readout.kind_of(device), kind)
@@ -1752,10 +1752,8 @@ class ChooseTests(unittest.TestCase):
                     reader.answers.assert_not_called()
 
     def test_of_the_devices_on_the_dual_r2s_firmware_only_the_dual_r2_is_read_out_whole_as_its_kind(self):
-        # Its PSF-B04-GL is the 4CH Pro R2's and R3's, TX2C's and iFan02's
-        # too: only the product model DUALR2 makes a device the Dual R2's kind,
-        # TX2C the TX two-gang's, 4CHPROR3 the 4CH Pro R3's, IFAN02 the iFan02's
-        # and 4CHPROR2 the 4CH Pro R2's.
+        # Its PSF-B04-GL is other devices' too: only the product model DUALR2
+        # makes a device the Dual R2's kind, and each other's its own.
         from tools.autoflash import kinds
         kind, name = kinds.SONOFF_DUALR2, SimpleNamespace(name=kinds.SONOFF_DUALR2.wrapper_model)
         device = record("DUALR2", kind.stock_model)
@@ -1770,6 +1768,7 @@ class ChooseTests(unittest.TestCase):
                 self.assertIsNone(readout.kind_of(other))
                 self.assertFalse(readout.reads_out(other))
         self.assertIs(readout.kind_of(record("TX2C", kind.stock_model)), kinds.SONOFF_TX2C)
+        self.assertIs(readout.kind_of(record("TX3C", kind.stock_model)), kinds.SONOFF_TX3C)
         self.assertIs(readout.kind_of(record("4CHPROR3", kind.stock_model)), kinds.SONOFF_4CHPROR3)
         self.assertIs(readout.kind_of(record("IFAN02", kind.stock_model)), kinds.SONOFF_IFAN02)
         self.assertIs(readout.kind_of(record("4CHPROR2", kind.stock_model)), kinds.SONOFF_4CHPROR2)

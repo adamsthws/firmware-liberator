@@ -179,6 +179,7 @@ class FromStockTests(Esp8266TestCase):
         self.assertIn(kinds.SONOFF_TH10R2, on_esp8266)
         self.assertIn(kinds.SONOFF_RFBRIDGE433, on_esp8266)
         self.assertIn(kinds.SONOFF_BASIC, on_esp8266)
+        self.assertIn(kinds.SONOFF_TX3C, on_esp8266)
         for kind in on_esp8266:
             other = next(model for model in ("PSA-B01-GL", "PSF-B01-GL") if model != kind.stock_model)
             with self.subTest(kind.key):

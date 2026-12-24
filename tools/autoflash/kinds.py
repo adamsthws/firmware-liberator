@@ -949,11 +949,11 @@ SONOFF_S55R1 = replace(SONOFF_S20, key="sonoff-s55r1", name="Sonoff S55", short=
                        tasmota_gpio=(32, 1, 0, 1, 1, 0, 0, 0, 224, 320, 0, 0, 0, 0))
 # The Dual R2, an ESP8285 with two relays (devices/sonoff-dualr2/): another
 # build of Sonoff's 3.8.2 (FWSWES-0485), whose firmware calls itself
-# PSF-B04-GL, as the 4CH Pro R2 and R3's, TX2C's and iFan02's do: only
-# eWeLink's product model, DUALR2, says it is a Dual R2. Wired as Tasmota's
-# own Sonoff Dual R2 module (tasmota_template.h), as Blakadder's template and
-# ESPHome's page have it: the case's button GPIO10, relays GPIO12 and GPIO5,
-# LED GPIO13 (inverted), GPIO1 and 3 free. The header's GPIO0 and GPIO9 are
+# PSF-B04-GL, as other devices' does: only eWeLink's product model, DUALR2,
+# says it is a Dual R2. Wired as Tasmota's own Sonoff Dual R2 module
+# (tasmota_template.h), as Blakadder's template and ESPHome's page have it:
+# the case's button GPIO10, relays GPIO12 and GPIO5, LED GPIO13 (inverted),
+# GPIO1 and 3 free. The header's GPIO0 and GPIO9 are
 # relay 1's and relay 2's buttons on Sonoff's firmware, which Tasmota's
 # module leaves free: here Switch1 and Switch2, push buttons
 # (push_button_switches), as a template cannot give relay 1 a second button
@@ -975,6 +975,23 @@ SONOFF_TX2C = replace(SONOFF_S20, key="sonoff-tx2c", name="Sonoff TX 2-gang", sh
                       product=re.compile(r"TX2C"), stock_model="PSF-B04-GL", example_product_model="TX2C",
                       tasmota_gpio=(32, 1, 1, 1, 0, 225, 33, 0, 224, 320, 0, 0, 0, 0),
                       esphome_saved_entities=4)
+# The TX series three-gang touch wall switch, eWeLink's product model TX3C
+# (devices/sonoff-tx3c/): reporting PSF-B04-GL, the name the Dual R2's
+# firmware, FWSWES-0485, calls itself, told apart by its product model alone.
+# Its pins are Blakadder's templates' for the TX three-gang (T0 US, T3 EU and
+# T3 US), in Tasmota's TEMPLATES.md too: touch panels 1 to 3 GPIO0, 9 and 10,
+# relays 1 to 3 GPIO12, 5 and 4, LED GPIO13 (inverted) as Tasmota's Wi-Fi LED,
+# GPIO1 and 3 free. Those are the buttons and relays that firmware's
+# four-channel build switches first; its fourth's pins, GPIO14 and 15, the
+# templates leave unused. They are on Tasmota's Sonoff T1 3CH module, whose
+# code differs from Sonoff Basic's, which this is on, only for an LED that
+# follows the relays (support_tasmota.ino, 16.0.0). No source with pins names
+# the product model TX3C: that it is the TX three-gang they describe is read
+# from its name.
+SONOFF_TX3C = replace(SONOFF_S20, key="sonoff-tx3c", name="Sonoff TX 3-gang", short="TX3C",
+                      product=re.compile(r"TX3C"), stock_model="PSF-B04-GL", example_product_model="TX3C",
+                      tasmota_gpio=(32, 1, 0, 1, 226, 225, 33, 34, 224, 576, 0, 0, 0, 0),
+                      esphome_saved_entities=6)
 # The 4CH Pro R3, four relays on an ESP8285 (devices/sonoff-4chpror3/):
 # eWeLink's product model 4CHPROR3, its firmware calling itself PSF-B04-GL,
 # the Dual R2's (FWSWES-0485), told apart by its product model alone. Its
@@ -1136,7 +1153,8 @@ EVERY = (SONOFF_S60, SONOFF_S61, SONOFF_POW_ELITE, SONOFF_POW_ELITE_20A, SONOFF_
          SONOFF_TH16R2,
          SONOFF_RFBRIDGE433,
          SONOFF_TH10R2,
-         SONOFF_BASIC)
+         SONOFF_BASIC,
+         SONOFF_TX3C)
 # Every kind the tool converts.
 READY = tuple(kind for kind in EVERY if kind.ready)
 # Being worked on: not converted yet. For the emulator, this variable has the

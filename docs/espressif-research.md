@@ -1563,21 +1563,17 @@ read. A device whose firmware calls itself `ITA-GZ1-GL` is not always a Basic
 ### The Dual R2's build
 
 Another build of 3.8.2, `FWSWES-0485`, serves a group of devices whose
-firmware calls itself `PSF-B04-GL`: the Dual R2 (product model `DUALR2`),
-the 4CH Pro R2 (`4CHPROR2`,
-[its research](../devices/sonoff-4chpror2/research.md)) and R3 (`4CHPROR3`,
-[its research](../devices/sonoff-4chpror3/research.md)), the TX 2-gang
-(`TX2C`, [its research](../devices/sonoff-tx2c/research.md)) and, going by
-its firmware model, the iFan02 (`IFAN02`,
-[its research](../devices/sonoff-ifan02/research.md)).
+firmware calls itself `PSF-B04-GL`: the Dual R2 (product model `DUALR2`) and
+each other device whose page gives that as its stock model
+([the list of devices](../devices/README.md)).
 FlashDumps publishes it, at the commit `public_dump.COMMIT` pins, as
 `SONOFF_Dual-R2-TwoGang_(FWSWES-0485)_ESP8266_v3.8.2_user1.bin` and
 `..._user2.bin` (456,884 bytes each, `B04_USER1` and `B04_USER2` in
 [`flash.py`](../tools/espressif/emulator/esp8266/flash.py)): each names
 `PSF-B04-GL` alone, and holds the same `ca-17727.cer` and the stores' key
 the S20's does. Offers reported to the tool show eWeLink offering a real
-Dual R2 on `PSF-B04-GL` exactly these two files, and the 4CH Pro R2 and R3
-and TX2C on that model the same 3.8.2 offer; none was reported for an
+Dual R2 on `PSF-B04-GL` exactly these two files, and other devices on that
+model the same 3.8.2 (each one's research says so); none was reported for an
 iFan02. On the iFan02 a second chip, a GD32F130C8T6, drives the relays
 from the ESP8285's lines
 ([its page](../devices/sonoff-ifan02/README.md#the-device)), the fan's
@@ -1586,6 +1582,8 @@ Tasmota's own iFan02 module and an ESPHome with a fan
 ([its research](../devices/sonoff-ifan02/research.md#tasmotas-ifan02-module)).
 On the 4CH Pro R2 a second chip, an STM32, does the like, for four plain
 relays ([its research](../devices/sonoff-4chpror2/research.md#its-second-chip)).
+On the earlier T1, by Tasmota's page, one presses the ESP8285's button lines
+([the TX 3-gang's research](../devices/sonoff-tx3c/research.md#its-second-chip)).
 
 One build serves them all, and it has served them all before: a real Dual
 R2's whole flash is public (`IoT/ESP8266/ESP8285_WS-05H1-aka-Sonoff_Dual_R2.bin`,
@@ -1606,8 +1604,8 @@ flash, read on 9 December 2026:
 A third public flash, `IoT/ESP8266/Sonoff-2gang-RF-WS-EU-2C.bin`, a 2-gang
 wall switch on 3.5.1, also names `PSF-B04-GL` and `FWSWES-0485`, its
 factory `uiid` -1, its seal bound to flash id `51 40 14`. Which product it
-is has not been settled. Its user1's 3.5.1 is the app the TX 2-gang's
-second emulator check ran
+is has not been settled. Its user1's 3.5.1 is the app the TX 2-gang's and
+the TX 3-gang's second emulator checks ran
 ([the TX 2-gang's research](../devices/sonoff-tx2c/research.md#in-the-emulator)).
 
 The 3.8.2 holds no STM32 or other second chip's strings, as Tasmota's page
