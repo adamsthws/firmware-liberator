@@ -294,7 +294,24 @@ def readout_payload(report_id: str, became: Became, seconds: float) -> dict[str,
         # Whether its identity could be rebuilt from its account record, as
         # outcomes alone (identity_check): None where its memory was not read.
         "identity_check": identity_check.valid(became.identity_check),
+        "put_back": put_back(became),
     }
+
+
+def put_back(became: Became) -> dict[str, Any] | None:
+    """How a Beken device a readout stopped part way had left on its reader
+    was put back on Sonoff's firmware (readout_beken.PUT_BACK): from which of
+    PUT_BACK_SOURCES, None where it came to none, and how it ended, one of
+    PUT_BACK_OUTCOMES. None for a device not found on it, or left there as
+    the person stopped the readout: no failure of the tool's. A conversion
+    that puts one back ends before its first stage, and sends no report."""
+    from tools.autoflash import readout_beken   # it builds on the routes
+    found = became.put_back or {}
+    source, ended = found.get("source"), found.get("outcome")
+    if ended not in readout_beken.PUT_BACK_OUTCOMES or (
+            became.outcome == CANCELLED and ended == readout_beken.ON_READER):
+        return None
+    return {"source": source if source in readout_beken.PUT_BACK_SOURCES else None, "outcome": ended}
 
 
 def stock_check(found: Any) -> str | None:

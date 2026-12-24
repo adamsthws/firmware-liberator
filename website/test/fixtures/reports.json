@@ -271,6 +271,16 @@
       "python": {"version": "3.12.4", "source": "portable"},
       "seconds": 40, "converted_here": 0, "stopped": {"step": "read", "question": "go-ahead"},
       "stock_check": "cannot-tell"
+    },
+    {
+      "format": 1, "id": "4123456789abcdef", "proof": "1794000000:198", "tag": "user",
+      "tool": "4.0.0", "kind": "readout", "result": "accepted", "error": null, "family": "beken",
+      "device": "sonoff-s61", "model": "S61STPF", "stock_model": "SN-BK7238-S60-01", "stock_version": "1.0.4",
+      "whole": true, "device_hash": "d5b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1",
+      "os": {"family": "linux", "version": "Ubuntu 24.04.5 LTS", "arch": "x86-64"},
+      "python": {"version": "3.12.3", "source": "venv"},
+      "seconds": 410, "converted_here": 0, "stopped": null, "stock_check": null, "identity_check": null,
+      "put_back": {"source": "backup", "outcome": "back"}
     }
   ],
   "readoutInvalid": [
@@ -293,6 +303,11 @@
     {"why": "an identity check's value, not its outcome", "set": {"identity_check": {"platform": "ais",
       "fields": {"deviceid_matches": "1000abcdef"}}}},
     {"why": "an identity check's field no check names", "set": {"identity_check": {"platform": "ais",
-      "fields": {"deviceid": "yes"}}}}
+      "fields": {"deviceid": "yes"}}}},
+    {"why": "a place put back from that no word names", "set": {"put_back": {"source": "192.0.2.10", "outcome": "back"}}},
+    {"why": "how a putting back ended as true or false", "set": {"put_back": {"source": "backup", "outcome": true}}},
+    {"why": "a putting back that does not say how it ended", "set": {"put_back": {"source": "backup"}}},
+    {"why": "a putting back with a key the schema does not name", "set": {"put_back": {"source": "backup",
+      "outcome": "back", "version": "1.0.4"}}}
   ]
 }

@@ -127,6 +127,10 @@ check.
   the device, still on the reader. Where no Sonoff firmware for it can be had,
   the readout now fails and says what to do; stopped, or not gone ahead with,
   it says how to go back.
+- The report of a readout that finds a Beken device left on a readout's reader
+  says where its Sonoff firmware was put back from (your computer's backup,
+  the file kept, eWeLink or the public copy) and whether that worked, each as
+  a word: nothing of yours ([what the tool sends](docs/what-the-tool-sends.md)).
 - The readouts page now says that a Beken device's relay is not held on while
   its memory is read, so what it switches is expected to lose power until
   Sonoff's firmware is back ([readouts](docs/readouts.md#what-happens-to-your-device)).

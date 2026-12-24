@@ -684,6 +684,42 @@
           "fields"
         ],
         "additionalProperties": false
+      },
+      "put_back": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "backup",
+              "kept-file",
+              "offered",
+              "public-copy",
+              null
+            ]
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "back",
+              "not-online",
+              "still-on-reader",
+              "none-found",
+              "ewelink-not-answering"
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "outcome"
+        ],
+        "additionalProperties": false
       }
     },
     "required": [

@@ -1867,6 +1867,20 @@ class OffTheReaderTests(unittest.TestCase):
                 self.assertEqual(self.stages[-4:], ["4 Fetching the eWeLink firmware", "complete",
                                                     "5 Restoring Sonoff's firmware", "complete"])
 
+    def test_how_it_was_put_back_is_in_its_readouts_report_and_never_in_the_nexts(self):
+        from tools.autoflash import report_data
+        noted = {"source": readout_beken.FROM_PUBLIC, "outcome": readout_beken.BACK}
+
+        def put_back(ctx, host, kind):
+            ctx.state.set_input(readout_beken.PUT_BACK, noted)
+            return self.put_back(ctx, host, kind)
+        self.back.side_effect = put_back
+        readout.ask_wanted.return_value = readout.Wanted(False, "enough")
+        for found in (noted, None):   # the second, on Sonoff's firmware again
+            self.readout()
+            sent = report_data.readout_payload("a" * 16, readout.readouts(self.ctx)[-1], 1.0)
+            self.assertEqual(sent["put_back"], found)
+
     def test_one_on_sonoffs_firmware_ends_as_it_did(self):
         self.on_reader = set()
         readout.ask_wanted.return_value = readout.Wanted(False, "limit")

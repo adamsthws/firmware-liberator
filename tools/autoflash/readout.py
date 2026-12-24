@@ -269,6 +269,7 @@ class Became:
     question: str | None = None   # the question one was stopped at (report_data.QUESTION_WORDS)
     stock_check: str | None = None   # what the check of Sonoff's firmware found (arrival.still_on_sonoff)
     identity_check: dict[str, Any] | None = None   # its outcomes alone (tools/espressif/identity_check.py)
+    put_back: dict[str, Any] | None = None   # one left on the reader: how it was put back (readout_beken.PUT_BACK)
     report_id: str | None = None   # its report's, once kept to send (report_upload.send_readout)
     too_old: str = ""           # what to say of one not read for its Sonoff version alone (too_old_says)
 
@@ -542,8 +543,9 @@ def run(ctx: Context, device: dict[str, Any], address: str | None = None, batch:
     # Its own report, sent as it ends however it ends: one a readout.
     report_upload.begin_readout(ctx)
     started, waited = time.monotonic(), output.waited()
-    # Each readout's own check of Sonoff's firmware, never one before it.
+    # Each readout's own check of Sonoff's firmware, and putting back, never one before it.
     ctx.state.set_input(arrival.STOCK_CHECK, None)
+    ctx.state.set_input(readout_beken.PUT_BACK, None)
     try:
         said = run_off_the_reader(ctx, device, address, batch)
     except NothingWritten as exc:
@@ -575,6 +577,7 @@ def run(ctx: Context, device: dict[str, Any], address: str | None = None, batch:
             this.step = _under_way
         _under_way = None
         this.stock_check = ctx.state.input(arrival.STOCK_CHECK)
+        this.put_back = ctx.state.input(readout_beken.PUT_BACK)
         report_upload.send_readout(ctx, this, time.monotonic() - started - (output.waited() - waited))
     output.stage_end("complete")
     return "\n".join(filter(None, (said, this.too_old)))

@@ -33,8 +33,8 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from tools.autoflash import (failures, join, kinds, offers, readout, records, report, report_data,  # noqa: E402
-                             report_upload, routes)
+from tools.autoflash import (failures, join, kinds, offers, readout, readout_beken, records, report,  # noqa: E402
+                             report_data, report_upload, routes)
 from tools.autoflash.routes import arrival  # noqa: E402
 from tools.autoflash.routes.esp8266 import esphome as esp8266_esphome  # noqa: E402
 from tools.autoflash.routes.esp8266 import helper as esp8266_helper, tasmota as esp8266_tasmota  # noqa: E402
@@ -153,7 +153,11 @@ def schema() -> dict[str, Any]:
                                         "question": question})),
             "stock_check": stock_check,
             "identity_check": identity,
-        }, optional=("stopped", "stock_check", "identity_check")),
+            # How a Beken device left on a readout's reader was put back on
+            # Sonoff's firmware (report_data.put_back): sent from 4.0.0.
+            "put_back": nullable(record({"source": nullable(words(*readout_beken.PUT_BACK_SOURCES)),
+                                         "outcome": words(*readout_beken.PUT_BACK_OUTCOMES)})),
+        }, optional=("stopped", "stock_check", "identity_check", "put_back")),
         **record({
             **shared,
             "kind": words("run"),

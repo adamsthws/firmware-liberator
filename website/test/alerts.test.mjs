@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { alert, alertLines, BOOT_LEFT, isKnownProduct, PRODUCTS_NAMED, STORE_WARN, VIA_LITE } from "../api/alerts.js";
+import { alert, alertLines, BOOT_LEFT, isKnownProduct, PRODUCTS_NAMED, PUT_BACK_ENDED, PUT_BACK_FROM, STORE_WARN,
+  VIA_LITE } from "../api/alerts.js";
 import { DOWNLOADS_STALE_NIGHTS, TOKEN_FIX } from "../api/downloads.js";
 import { LIST_JUMP, LIST_STALE_DAYS } from "../api/networks.js";
 import { OFFER_FETCH_ALERT_DAYS } from "../api/offered.js";
@@ -401,6 +402,42 @@ test("ESP8266 runs taking Tasmota through lite are told the night after each way
 // asked of; from the sender `by` (a readout's, a device's or an address's).
 const READOUT_SAMPLE = JSON.parse(readFileSync(new URL("./fixtures/reports.json", import.meta.url), "utf8"))
   .readoutValid[0];
+
+// A readout's report of a device found on the reader, kept as the API keeps one, on `day`.
+let putBacks = 0;
+async function putBackReported(bindings, day, put_back, { held = null, ...changes } = {}) {
+  putBacks += 1;
+  const made = { ...READOUT_SAMPLE, ...changes, id: `b${putBacks.toString(16).padStart(15, "0")}`, put_back };
+  await bindings.DB.batch(writes(bindings.DB, made, null, day, held));
+}
+
+test("devices found on a readout's reader are told the night after, counted by how they were put back", async () => {
+  const bindings = env();
+  const day = "2026-11-09";
+  await putBackReported(bindings, day, { source: "backup", outcome: "back" });
+  assert.deepEqual(await alertLines(bindings.DB, TODAY, LIMITS), [
+    "1 readout on 2026-11-09 found a Beken device on the reader that one stopped part way had left in place of "
+      + "Sonoff's firmware: 1 back online (from their computer's backup). One still on the reader is put back by its "
+      + "next readout, where its firmware can be had (tools/autoflash/readout_beken.py, put_back)."]);
+  await putBackReported(bindings, day, { source: "backup", outcome: "back" });
+  await putBackReported(bindings, day, { source: "public-copy", outcome: "still-on-reader" });
+  await putBackReported(bindings, day, { source: null, outcome: "none-found" });
+  await putBackReported(bindings, day, null);   // not found on it: not told
+  await putBackReported(bindings, "2026-11-08", { source: "offered", outcome: "back" });   // told the night before
+  await putBackReported(bindings, day, { source: "offered", outcome: "back" }, { tag: "dev" });
+  await putBackReported(bindings, day, { source: "offered", outcome: "back" }, { held: "words no report would hold" });
+  const [line, ...more] = await alertLines(bindings.DB, TODAY, LIMITS);
+  assert.match(line, /^4 readouts on 2026-11-09 found /);
+  assert.ok(line.includes(": 2 back online (from their computer's backup); 1 still on the reader, none of its firmware "
+    + "found; 1 still on the reader (from the public copy, the last resort). "), line);
+  assert.deepEqual(more, []);
+  assert.deepEqual(await alertLines(bindings.DB, "2026-11-11", LIMITS), []);
+  // Every word the report may give, worded.
+  const { source, outcome } = schema.readout.properties.put_back.properties;
+  assert.deepEqual(Object.keys(PUT_BACK_FROM), source.enum.filter((word) => word !== null));
+  assert.deepEqual(Object.keys(PUT_BACK_ENDED), outcome.enum);
+});
+
 let sightings = 0;
 const SEEN_IN = {
   readout: (bindings, day, model, by, { review = "pending" }) => bindings.DB.db.prepare(`INSERT INTO readouts (id,

@@ -87,9 +87,13 @@ stages people choose to stop at, and which devices people want supported next: s
   read - the device's kind, its model and
   the name and version
   of its Sonoff firmware, whether its whole memory was read, and how long it
-  took. A device whose Sonoff firmware is too old for the tool to read is told
-  by these: its version, and that its memory was not read. Never the readout
-  itself, nor its reference.
+  took. For a Beken device that an earlier readout, stopped part way, had left
+  on the tool's reader, also where its Sonoff firmware was put back from (your
+  computer's backup, the file kept before the reader went in, eWeLink or the
+  public copy) and whether that worked, each as a word: it tells the project
+  whether such devices get back. A device whose Sonoff firmware is too old for
+  the tool to read is told by these: its version, and that its memory was not
+  read. Never the readout itself, nor its reference.
 - **Before a readout, the question whether one is wanted:** the device's
   model and the name and version of its Sonoff firmware, and the device as a
   report names it, so the website counts how many devices of each model

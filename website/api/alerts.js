@@ -28,7 +28,9 @@
 // fall back to user1), first reported so yesterday: one to try in the
 // emulator next. And each way ESP8266 runs took official Tasmota
 // through lite, first reported yesterday: a full build outgrowing the
-// installer's high link before every run goes that way. And each product
+// installer's high link before every run goes that way. And yesterday's Beken
+// devices found on a stopped readout's reader, by how they were put back on
+// Sonoff's firmware. And each product
 // model the project has no page for (report-schema.json's knownProducts),
 // first counted as seen yesterday in readouts, reports, addresses' devices or
 // devices asked of: it wants listing.
@@ -142,6 +144,7 @@ export async function alertLines(db, today, limits) {
   lines.push(...await wifiSecurityRefusalLines(db, yesterday));
   lines.push(...await bootLeftLines(db, yesterday));
   lines.push(...await viaLiteLines(db, yesterday));
+  lines.push(...await putBackLines(db, yesterday));
   lines.push(...await unlistedProductLines(db, yesterday));
   return lines;
 }
@@ -187,6 +190,44 @@ async function unlistedProductLines(db, yesterday) {
     + `page for ${unlisted.length === 1 ? "was" : "were"} first counted as seen on ${yesterday}: ${named.join(", ")}`
     + `${unlisted.length > PRODUCTS_NAMED ? ", and more" : ""}. Run python3 tools/repo/readouts.py unlisted for `
     + "every one still without, and list each (devices/README.md, Devices listed without a kind)."];
+}
+
+// Where a device's Sonoff firmware was put back from, and how that ended, each
+// (tools/autoflash/readout_beken.py PUT_BACK_SOURCES and PUT_BACK_OUTCOMES) as
+// the nightly email words it; a test holds them to the report's schema.
+export const PUT_BACK_FROM = {
+  "backup": "from their computer's backup",
+  "kept-file": "from the file kept before the reader went in",
+  "offered": "from eWeLink's offer now",
+  "public-copy": "from the public copy, the last resort",
+};
+export const PUT_BACK_ENDED = {
+  "back": "back online",
+  "not-online": "put back, not seen online yet",
+  "still-on-reader": "still on the reader",
+  "none-found": "still on the reader, none of its firmware found",
+  "ewelink-not-answering": "still on the reader, none of its firmware on the computer and eWeLink not answering",
+};
+
+// Yesterday's Beken devices found on the reader a readout stopped part way had
+// left in place of Sonoff's firmware (a readout's report's put_back,
+// reports.js), by people's readouts alone, as one line counting them by how
+// they were put back and from what: told each night there were any, as one
+// still on the reader has no Sonoff firmware until it is.
+async function putBackLines(db, yesterday) {
+  const { results } = await db.prepare(`SELECT put_back_source AS source, put_back_outcome AS outcome, count(*) AS n
+    FROM readout_reports
+    WHERE day = ? AND put_back_outcome IS NOT NULL AND tag = 'user' AND quarantined = 0
+    GROUP BY put_back_source, put_back_outcome ORDER BY n DESC, outcome, source`).bind(yesterday).all();
+  if (!results.length) {
+    return [];
+  }
+  const readouts = results.reduce((sum, row) => sum + row.n, 0);
+  return [`${readouts} ${readouts === 1 ? "readout" : "readouts"} on ${yesterday} found a Beken device on the reader `
+    + "that one stopped part way had left in place of Sonoff's firmware: "
+    + `${results.map((row) => `${row.n} ${PUT_BACK_ENDED[row.outcome]}${row.source ? ` (${PUT_BACK_FROM[row.source]})` : ""}`)
+      .join("; ")}. One still on the reader is put back by its next readout, where its firmware can be had `
+    + "(tools/autoflash/readout_beken.py, put_back)."];
 }
 
 // Each reason an ESP8266 run took official Tasmota through lite

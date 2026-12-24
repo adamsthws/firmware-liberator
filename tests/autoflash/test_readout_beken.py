@@ -1,5 +1,6 @@
 """A readout of a Beken device: the stock firmware found in the offered file,
 the round trip driven through the proven helpers, nothing sent without PROCEED."""
+import contextlib
 import tempfile
 import time
 import unittest
@@ -313,6 +314,41 @@ class RoundTripTests(unittest.TestCase):
         back.assert_called_once()
         self.assertIn("could not be kept as a backup", rb.output.tell.call_args.args[0])
 
+    def test_one_left_on_the_reader_and_read_out_notes_how_it_was_put_back_and_one_just_sent_it_nothing(self):
+        def ends(back=True, state=None):
+            def wait(ctx, *_args, **_kwargs):
+                if state:
+                    ctx.state.set_input(rb.STATE_KEY, state)
+                return back
+            return wait
+        self.found.source = rb.FROM_KEPT
+        for left, wait, ended in ((True, ends(), rb.BACK), (True, ends(False), rb.NOT_ONLINE),
+                                  (True, ends(False, rb.REPLACED), rb.ON_READER), (False, ends(), None),
+                                  (True, KeyboardInterrupt, rb.NOT_ONLINE)):
+            self.ctx.state.set_input(rb.PUT_BACK, None)
+            self.ctx.state.set_input(rb.STATE_KEY, rb.LEFT if left else None)
+            with self.subTest(left=left, ended=ended), mock.patch.object(rb.prompts, "warning_box"), \
+                    mock.patch.object(rb.prompts, "require_word", return_value=True), \
+                    mock.patch.object(rb, "deliver_readout"), \
+                    mock.patch.object(rb, "wait_for_openbeken", return_value="192.0.2.60"), \
+                    mock.patch.object(rb.openbeken, "info", return_value={}), \
+                    mock.patch.object(rb, "read_whole_flash", return_value=b"\xff" * rb.WHOLE_FLASH), \
+                    mock.patch.object(rb.records, "save_beken_backup", return_value=(None, False)), \
+                    mock.patch.object(rb, "revert_to_sonoff"), \
+                    mock.patch.object(rb, "wait_for_sonoff", side_effect=wait), \
+                    contextlib.suppress(KeyboardInterrupt):
+                self.round_trip()
+            self.assertEqual(self.ctx.state.input(rb.PUT_BACK), ended and {"source": rb.FROM_KEPT, "outcome": ended})
+
+    def test_one_left_on_the_reader_whose_read_is_cut_off_is_noted_still_on_it(self):
+        self.ctx.state.set_input(rb.STATE_KEY, rb.LEFT)
+        with mock.patch.object(rb.prompts, "warning_box"), \
+                mock.patch.object(rb.prompts, "require_word", return_value=True), \
+                mock.patch.object(rb.openbeken, "info", return_value={}), \
+                mock.patch.object(rb, "read_whole_flash", side_effect=rb.Abort(rb.LOST)), self.assertRaises(rb.Abort):
+            self.round_trip()
+        self.assertEqual(self.ctx.state.input(rb.PUT_BACK), {"source": rb.FROM_OFFER, "outcome": rb.ON_READER})
+
     def test_a_device_found_on_the_reader_as_the_readout_began_is_sent_nothing_though_a_look_misses_it(self):
         self.ctx.state.set_input(rb.STATE_KEY, rb.LEFT)   # openbeken.is_readout says no, as one look may
         with mock.patch.object(rb.prompts, "warning_box"), \
@@ -618,6 +654,51 @@ class PutBackTests(unittest.TestCase):
         self.assertIs(found, self.found)
         rb.wait_for_sonoff.assert_called_once_with(self.ctx, "1000abcdef", host="192.0.2.60")
         self.assertIn("Sonoff's firmware 1.0.2 is back", said)
+
+    def noted(self):
+        found = self.ctx.state.input(rb.PUT_BACK)
+        return found["source"], found["outcome"]
+
+    def test_each_source_is_noted_for_the_report(self):
+        file = self.file(self.S61)
+        for source in rb.PUT_BACK_SOURCES:
+            backup = ((rbl.pack(s61_app(), name="app", version="1.0.2"), "1.0.2", layouts.BEKEN_4M)
+                      if source == rb.FROM_BACKUP else None)
+            rb.records.offered_kept.return_value = file.data if source == rb.FROM_KEPT else None
+            self.offer(*([file] if source == rb.FROM_OFFER else []))
+            rb.public_copies.fetch.side_effect = None if source == rb.FROM_PUBLIC else rb.public_copies.Unavailable("none")
+            rb.public_copies.fetch.return_value = file.data
+            rb.revert_to_sonoff.reset_mock()
+            with self.subTest(source), mock.patch.object(rb.images, "backup_copy", return_value=backup):
+                self.put_back()
+                self.assertEqual(self.noted(), (source, rb.BACK))
+
+    def test_how_it_ended_is_noted_for_the_report(self):
+        rb.wait_for_sonoff.return_value = False
+        with mock.patch.object(rb, "saved_stock", return_value=self.found):
+            for on_reader, ended in ((True, rb.ON_READER), (False, rb.NOT_ONLINE)):
+                rb.openbeken.is_readout.return_value = on_reader
+                rb.put_back(self.ctx, "192.0.2.60")
+                self.assertEqual(self.noted(), (rb.FROM_OFFER, ended))
+            rb.wait_for_sonoff.side_effect = KeyboardInterrupt   # written, and the wait stopped
+            with self.assertRaises(KeyboardInterrupt):
+                rb.put_back(self.ctx, "192.0.2.60")
+            self.assertEqual(self.noted(), (rb.FROM_OFFER, rb.NOT_ONLINE))
+            rb.revert_to_sonoff.side_effect = rb.Abort("the readout firmware would not fetch it")
+            with self.assertRaises(rb.Abort):
+                rb.put_back(self.ctx, "192.0.2.60")
+            self.assertEqual(self.noted(), (rb.FROM_OFFER, rb.ON_READER))
+
+    def test_none_to_put_back_is_noted_apart_from_ewelink_not_answering(self):
+        self.left_alone("found neither")
+        self.assertEqual(self.noted(), (None, rb.NONE_FOUND))
+        self.ask.side_effect = rb.Abort("no answer")
+        self.left_alone("still on the readout firmware")
+        self.assertEqual(self.noted(), (None, rb.NOT_ANSWERED))
+        self.ctx.account_devices.side_effect = lambda: None
+        rb.note_put_back(self.ctx, rb.BACK)
+        self.left_alone("could not be asked for it")
+        self.assertEqual(self.noted(), (None, rb.NOT_ANSWERED))
 
     def test_one_still_on_the_readout_firmware_is_said_to_be(self):
         rb.wait_for_sonoff.return_value = False

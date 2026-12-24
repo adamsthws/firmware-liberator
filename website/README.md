@@ -388,6 +388,24 @@ python3 tools/repo/database.py "SELECT esp8266_esphome_route, esp8266_esphome_ro
   WHERE esp8266_esphome_room IS NOT NULL AND tag = 'user' GROUP BY 1, 2 ORDER BY runs DESC"
 ```
 
+### A Beken device left on a readout's reader
+
+A readout of a Beken device puts a reader in place of Sonoff's firmware; one
+stopped part way leaves it there, and the next readout puts Sonoff's back
+(`tools/autoflash/readout_beken.py`). That readout's report says from what,
+and how it ended (`put_back`, in `readout_reports`' columns
+`put_back_source` and `put_back_outcome`; `PUT_BACK_SOURCES` and
+`PUT_BACK_OUTCOMES` there say each word); nothing for a device not found on
+the reader, or left there as its owner stopped the readout, nor from 3.3.1
+or before. A conversion that finds a device on the reader puts it back too,
+but ends before its first stage, and so sends no report: those are not
+counted. The nightly email counts the day before's (`api/alerts.js`).
+
+```sh
+python3 tools/repo/database.py "SELECT put_back_outcome, put_back_source, count(*) AS readouts FROM readout_reports
+  WHERE put_back_outcome IS NOT NULL AND tag = 'user' GROUP BY 1, 2 ORDER BY readouts DESC"
+```
+
 ### A product model with no page
 
 Every product model seen should have a page: a kind's, or one listed in

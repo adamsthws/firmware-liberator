@@ -162,8 +162,9 @@ const STAGES = `INSERT OR IGNORE INTO report_stages (id, stage, seconds, busy, t
   FROM json_each(?2)`;
 const READOUT = `INSERT OR IGNORE INTO readout_reports (id, day, tag, tool, result, error, family, device, model,
   stock_model, stock_version, whole, device_hash, os_family, os_version, os_arch, python_version, python_source, seconds,
-  converted_here, quarantined, step, question, stock_check, identity_check_platform)
-  VALUES (${Array(25).fill("?").join(", ")})`;
+  converted_here, quarantined, step, question, stock_check, identity_check_platform,
+  put_back_source, put_back_outcome)
+  VALUES (${Array(27).fill("?").join(", ")})`;
 // The identity check's outcomes (a report's identity_check), one row a field,
 // from its `fields` as JSON: none from a report that gave no check.
 const IDENTITY = `INSERT OR IGNORE INTO identity_checks (id, field, outcome)
@@ -217,7 +218,9 @@ export function writes(db, report, hash, day, held = null) {
       report.model, report.stock_model, report.stock_version, flag(report.whole), hash, report.os.family, report.os.version,
       report.os.arch, report.python.version, report.python.source, report.seconds, report.converted_here,
       Number(held !== null), report.stopped?.step ?? null, report.stopped?.question ?? null,
-      report.stock_check ?? null, report.identity_check?.platform ?? null);
+      report.stock_check ?? null, report.identity_check?.platform ?? null,
+      // How one left on the reader was put back (alerts.js tells the maintainer of each).
+      report.put_back?.source ?? null, report.put_back?.outcome ?? null);
     const statements = [statement, ...identity(db, report)];
     return held === null ? statements : [...statements, db.prepare(HOLD).bind(report.id, day, held)];
   }

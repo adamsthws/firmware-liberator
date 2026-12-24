@@ -500,6 +500,27 @@ class ReadoutPayloadTests(unittest.TestCase):
         self.assertIsNone(self.payload(identity_check={"platform": "ais", "fields": {"deviceid": "1000abcdef"}})
                           ["identity_check"])
 
+    def test_how_a_device_left_on_the_reader_was_put_back_is_sent_in_words_alone(self):
+        from tools.autoflash import readout_beken as beken
+        schema = report_schema.current()["readout"]
+        self.assertIsNone(self.payload()["put_back"], "not found on it")
+        for source in (*beken.PUT_BACK_SOURCES, None):
+            for ended in beken.PUT_BACK_OUTCOMES:
+                found = {"source": source, "outcome": ended}
+                sent = self.payload(put_back=found)
+                self.assertEqual(sent["put_back"], found)
+                self.assertEqual(report_schema.validate(schema, {**sent, "proof": "1794000000:198"}), [])
+        self.assertEqual(self.payload(put_back={"source": "192.0.2.10", "outcome": beken.BACK})["put_back"],
+                         {"source": None, "outcome": beken.BACK})
+        self.assertIsNone(self.payload(put_back={"source": beken.FROM_BACKUP, "outcome": "well"})["put_back"])
+
+    def test_a_device_the_person_left_on_the_reader_is_no_failure_to_put_it_back(self):
+        from tools.autoflash import readout_beken as beken
+        for ended, sent in ((beken.ON_READER, None), (beken.NOT_ONLINE, beken.NOT_ONLINE)):   # the latter: put back first
+            found = self.payload(outcome=report_data.CANCELLED,
+                                 put_back={"source": beken.FROM_OFFER, "outcome": ended})["put_back"]
+            self.assertEqual((found or {}).get("outcome"), sent)
+
     def test_what_is_not_as_the_tool_writes_it_is_sent_as_not_known(self):
         sent = self.payload(product="a product", model="", version="v1", mac=None, whole=None)
         self.assertEqual([sent[key] for key in ("model", "stock_model", "stock_version", "device_hash", "whole", "device")],
