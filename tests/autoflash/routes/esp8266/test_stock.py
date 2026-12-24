@@ -145,11 +145,26 @@ class FromStockTests(Esp8266TestCase):
             stock.step_identify(ctx)
         self.assertIsNone(ctx.state.input("device_kind"))
 
+    def test_b1_turns_down_a_kind_named_by_its_product_on_another_firmware(self):
+        # Taken by its product model, it would get as far as B2, which sends it nothing.
+        for kind in (kind for kind in kinds.EVERY if kind.family == "esp8266"):
+            other = next(model for model in ("PSA-B01-GL", "PSF-B01-GL") if model != kind.stock_model)
+            with self.subTest(kind.key):
+                ctx = self.context(device_kind=None)
+                ctx.account_devices = lambda kind=kind, other=other: [
+                    {**self.DEVICE, "productModel": kind.example_product_model, "extra": {"model": other}}]
+                records.remember_device(MAC, ewelink_id="1001234abc")
+                with mock.patch.object(stock.prompts, "section"), \
+                        self.assertRaisesRegex(errors.Abort, f"{other}, which this tool does not convert yet"):
+                    stock.step_identify(ctx)
+                self.assertIsNone(ctx.state.input("device_kind"))
+
     def test_b2_sends_a_kind_named_by_its_product_on_another_firmware_nothing(self):
         # A kind's product model finds it whatever the firmware calls itself
         # (kinds.for_account): one on another firmware than its kind's, an
-        # S26R2 or a PS-16 calling itself an S20's say, is sent nothing - nor
-        # a readout, which sends through this step too (readout_esp8266).
+        # S26R2 or a PS-16 calling itself an S20's say, is turned down before
+        # this step, by B1 and by a readout (readout.listed_as); were it not,
+        # it would be sent nothing here either.
         on_esp8266 = [kind for kind in kinds.EVERY
                       if kind.family == "esp8266" and kind.product_model_decides and kind.stock_model]
         self.assertIn(kinds.SONOFF_S26R2, on_esp8266)

@@ -35,7 +35,9 @@ the firmware name that kind's own firmware has: a variant sharing its product
 model, a Matter version say, counts as a device the tool has not seen. The
 [BASICR4](../devices/sonoff-basicr4/README.md) is why. Its partition table is
 where earlier bridges did not look, and a bridge sent to it would have
-stopped there and left it unable to start until it was opened. A new device
+stopped there and left it unable to start until it was opened. An ESP8266
+kind's firmware has no such name: there the model the firmware calls itself
+(`PSF-B01-GL`, say) has to be the kind's. A new device
 moves on to the second stage once its first readout is understood and its
 readout proven in the emulator. The owner types PROCEED before anything is
 sent.

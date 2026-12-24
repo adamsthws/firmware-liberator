@@ -1453,6 +1453,14 @@ file holds its version (`1.5.5`) as a string, but not its model, which it
 reads from the device and sends as `"model":"%s"`: one ESP8266 file can serve
 several models.
 
+So the only name learned for an ESP8266 device is one in the public files'
+names, found by its product model, and it can be another device's. On 24
+December 2026 that list gave `TX1C` the HiLink TX1C's `HWA-X31-GL`,
+`RFBRIDGE433` `FWRF-BG85` and `S26R1` `FWSW-01`, and no other ESP8266 kind's
+product a name. The tool goes by none of them: it tells an ESP8266 kind by the
+product model and the model the firmware calls itself (`readout.listed_as`).
+Every other kind the tool reads in full was given its own name or none.
+
 An ESP8266 device's update comes as two files, `user1.bin` and `user2.bin`:
 the same app linked for each half of a 1 MB flash (`0x1000` and `0x81000`),
 in the SDK's `ea` image format, each ending with Espressif's CRC-32. The

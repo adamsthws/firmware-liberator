@@ -35,7 +35,7 @@ def step_identify(ctx: Context) -> dict[str, Any]:
         raise Abort(str(exc)) from exc
     product = str(device.get("productModel") or "").strip().upper()
     kind = kinds.for_account(product, identity["model"])
-    if kind is None or kind.family != "esp8266":
+    if kind is None or kind.family != "esp8266" or not kind.on_its_firmware(identity["model"]):
         raise Abort(kinds.refusal("the device", product, identity["model"]))
     ctx.state.set_input("device_kind", kind.key)
     ctx.state.set_input("stock_version", identity["version"])

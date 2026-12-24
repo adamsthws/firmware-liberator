@@ -307,6 +307,14 @@ class Kind:
         product = normalised(product_model)
         return any(pattern.fullmatch(product) for pattern in self.not_products)
 
+    def on_its_firmware(self, stock_model: str | None) -> bool:
+        """Whether a device this kind's product model names, its firmware
+        calling itself `stock_model`, may be on this kind's firmware. A kind
+        with a wrapper_model is told by that name instead; one without, an
+        ESP8266's, by its stock_model alone, as eWeLink gives one product
+        model to devices on several firmwares."""
+        return bool(self.wrapper_model) or stock_model == self.stock_model
+
     @property
     def only_product(self) -> str:
         """Its product model where it has only one (POWR316D), so knowing the

@@ -7,7 +7,8 @@ it, fetched as Sonoff's own updater would fetch it; nothing is sent to the
 device. A device the tool has not seen, or one on another firmware now,
 gets that alone. The second reads its whole memory, and only on a listed kind
 whose status says it is proven not to leave the device unable to start (kinds.Status.reads_out), under the firmware
-name that kind's own firmware has: an Espressif device through the bridge,
+name that kind's own firmware has, or, where it has none, on the model that
+firmware calls itself (listed_as): an Espressif device through the bridge,
 which leaves Sonoff's firmware where it is (readout_espressif.py); an ESP8266
 device through this tool's installer, beside Sonoff's firmware in the same
 way (readout_esp8266.py); a Beken device through a readout OpenBeken, which
@@ -445,10 +446,18 @@ class Reader(Protocol):
 READERS: dict[str, Reader] = {"espressif": readout_espressif, "esp8266": readout_esp8266, "beken": readout_beken}
 
 
+def listed_as(product: str, stock_model: str) -> kinds.Kind | None:
+    """The kind listed, ready or not, for a device eWeLink knows as `product`,
+    its firmware as `stock_model`. None too for one a kind's product model
+    names on a firmware that is not the kind's (Kind.on_its_firmware): the
+    tool has not seen it, and it gets the first stage alone."""
+    kind = kinds.for_account(product, stock_model, among=kinds.EVERY)
+    return kind if kind is not None and kind.on_its_firmware(stock_model) else None
+
+
 def kind_of(device: dict[str, Any]) -> kinds.Kind | None:
-    """The kind listed for the account's record of `device`, ready or not."""
-    return kinds.for_account(str(device.get("productModel") or ""),
-                             str((device.get("extra") or {}).get("model") or ""), among=kinds.EVERY)
+    """The kind listed for the account's record of `device` (listed_as)."""
+    return listed_as(str(device.get("productModel") or ""), str((device.get("extra") or {}).get("model") or ""))
 
 
 # How long a device is looked for by its hardware address before its address
@@ -729,9 +738,12 @@ def _run(ctx: Context, device: dict[str, Any], address: str | None, batch: Batch
         output.log_only(f"    Firmware name: {problem}")
     known = kinds.for_account(asked.product, asked.model)
     # Ready or not: a readout's second stage is for any kind listed whose status allows it.
-    listed = kinds.for_account(asked.product, asked.model, among=kinds.EVERY)
-    if learned is None and listed is not None and listed.status.reads_out:
+    listed = listed_as(asked.product, asked.model)
+    if listed is not None and listed.status.reads_out and (learned is None or not listed.wrapper_model):
         # A kind the tool knows: its own name for it, as a conversion sends.
+        # An ESP8266 kind's always: its files name no firmware, so a name
+        # learned is only the public file list's, by its product model, and may
+        # be another device's (the HiLink TX1C's, for a TX1C).
         learned = READERS[listed.family].learned_of(listed)
     ctx.state.set_input("stock_version", asked.version)
     ctx.state.set_input("product_model", asked.product)

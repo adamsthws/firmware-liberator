@@ -557,7 +557,7 @@ class LocateTests(unittest.TestCase):
         from tools.autoflash import kinds
         for kind in (kinds.SONOFF_S61, kinds.SONOFF_S20, kinds.SONOFF_S60):
             with self.subTest(kind.key):
-                self.assertIs(readout.kind_of({"productModel": kind.example_product_model}), kind)
+                self.assertIs(readout.kind_of(record(kind.example_product_model, kind.stock_model)), kind)
         self.assertIsNone(readout.kind_of(DEVICE))
 
     def test_each_family_has_one_reader_of_the_same_calls(self):

@@ -5,6 +5,7 @@ restarted into Sonoff's firmware, and the copy anonymised before it is sent."""
 import dataclasses
 import hashlib
 import json
+import os
 import unittest
 from unittest import mock
 
@@ -20,6 +21,18 @@ from tools.ewelink import firmware_name
 S20 = kinds.SONOFF_S20
 AS_S20 = account.Asked("3.8.2", S20.stock_model, "S20", [], {}, "1000abcdef")
 DEVICE = record("S20", S20.stock_model)
+# Every ESP8266 kind the tool reads in full, by its product model.
+READ_OUT = {kind.example_product_model: kind for kind in kinds.EVERY
+            if kind.family == "esp8266" and kind.status.reads_out}
+# Names in the public file list that a product model of theirs, or one near
+# it, finds (firmware_name.name_listed), as listed.
+PUBLIC_FILES = [
+    "SONOFF_Basic-R2-S26_(FWSW-0185)_ESP8266_v3.8.2_user1.bin",
+    "SONOFF_RFBridge433_(FWRF-BG85)_ESP8266_v3.6.2_user1.bin",
+    "SONOFF_S26R1-SV_(FWSW-01)_ESP8266_v3.8.2_user1.bin",
+    "SONOFF_TX1C-HW_(HWA-X31-GL)_ESP8266_v1.1.0_user1.bin",
+]
+LEARN = firmware_name.learn   # which ReadoutTests stands in for
 LAYOUT = images.LAYOUTS[S20.layout]
 FLASH = device()
 INFO = {"name": "autoflash helper 5.0.0", "chip": "esp8266", "chip id": "0x0e8e07", "flash id": "0x1440ef",
@@ -353,6 +366,80 @@ class ReadoutTests(unittest.TestCase):
                     self.assertEqual(self.run_it(self.reading(), record(product, kind.stock_model)), "done")
                 self.assertEqual(self.events, ["sent", "found", "read", "kept", "back"])
                 self.assertEqual(self.ctx.state.input("device_kind"), kind.key)
+
+    def as_ewelink_says(self, product: str, stock_model: str) -> dict:
+        """eWeLink's record of a device it knows as `product`, its firmware as
+        `stock_model`, saying the same when asked; its firmware name looked
+        for as on a real run, in the public list's own names."""
+        asked = account.Asked("3.8.2", stock_model, product, [], {}, "1000abcdef")
+        real = {name: value for name, value in os.environ.items() if name != "AUTOFLASH_EWELINK_API_BASE"}
+        for patch in (mock.patch.object(account, "ask_account", return_value=asked),
+                      mock.patch.dict(os.environ, real, clear=True),
+                      mock.patch.object(firmware_name, "learn", LEARN),
+                      mock.patch.object(firmware_name, "public_files", return_value=PUBLIC_FILES)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        return record(product, stock_model)
+
+    def test_each_kind_is_read_in_full_whatever_the_public_list_names_its_product(self):
+        for product, kind in {**READ_OUT, "S26R1": kinds.SONOFF_S26}.items():
+            with self.subTest(product):
+                self.events = []
+                start_run(self)
+                self.assertEqual(self.run_it(self.reading(), self.as_ewelink_says(product, kind.stock_model)), "done")
+                self.assertEqual(self.events, ["sent", "found", "read", "kept", "back"])
+                manifest = readout.offer.call_args.args[1]
+                self.assertEqual((manifest["read"], manifest["firmware_name"], manifest["chip"]), (True, "", "ESP8266"))
+
+    def test_the_public_list_names_some_of_them_as_another_device(self):
+        # What the test above is for: each of these was refused a full readout by it.
+        for product, name in (("TX1C", "HWA-X31-GL"), ("RFBRIDGE433", "FWRF-BG85"), ("S26R1", "FWSW-01")):
+            with self.subTest(product):
+                self.assertEqual(firmware_name.name_listed(PUBLIC_FILES, product, ""), name)
+
+    def test_one_on_a_firmware_that_is_not_its_kinds_gets_the_first_stage_alone_unasked(self):
+        # eWeLink gives one product model to devices on several firmwares: a
+        # device on one its kind's is not is one the tool has not seen.
+        for product, kind in READ_OUT.items():
+            for other in sorted({each.stock_model for each in READ_OUT.values()} - {kind.stock_model}) + ["SN-NEW-01", ""]:
+                with self.subTest(product, on=other):
+                    self.events = []
+                    start_run(self)
+                    device = self.as_ewelink_says(product, other)
+                    self.assertFalse(readout.reads_out(device))
+                    self.assertEqual(self.run_it(self.reading(), device), "done")
+                    self.assertEqual(self.events, [])
+                    prompts.require_word.assert_not_called()
+                    prompts.warning_box.assert_not_called()
+                    manifest, files = readout.offer.call_args.args[1:3]
+                    self.assertEqual((manifest["read"], manifest["model"], manifest["stock_model"], files),
+                                     (False, product, other, None))
+                    self.assertEqual(readout.ask_wanted.call_args.args[3], "first")
+
+    def test_one_ewelink_then_says_is_on_another_firmware_is_sent_nothing_either(self):
+        # Its account's record named the kind's; asked, eWeLink says another.
+        self.as_ewelink_says("S20", kinds.SONOFF_S26R2.stock_model)
+        self.assertEqual(self.run_it(self.reading()), "done")
+        self.assertEqual(self.events, [])
+        prompts.require_word.assert_not_called()
+
+    def test_among_several_one_on_another_firmware_does_not_stop_the_rest(self):
+        other = {**record("BASICR2", S20.stock_model), "deviceid": "1000fedcba", "name": "Porch"}
+        said = {"1000fedcba": account.Asked("3.8.2", S20.stock_model, "BASICR2", [], {}, "1000fedcba"),
+                DEVICE["deviceid"]: AS_S20}
+
+        def push(ctx):   # as B2 checks the device just before it sends (helper_steps.send_installer)
+            self.assertEqual(ctx.state.input("device_kind"), S20.key)
+            self.events.append("sent")
+        for patch in (*self.reading(), mock.patch.object(readout.runs, "hold_device"),
+                      mock.patch.object(stock, "step_push", side_effect=push),
+                      mock.patch.object(account, "ask_account", side_effect=lambda ctx, deviceid, *_: said[deviceid])):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.assertEqual(readout.run_all(self.ctx, [DEVICE, other]), "done\ndone")
+        self.assertEqual(self.events, ["sent", "found", "read", "kept", "back"])
+        self.assertEqual([(call.args[1]["model"], call.args[1]["read"]) for call in readout.offer.call_args_list],
+                         [("BASICR2", False), ("S20", True)])   # the first stage's go first
 
     def test_a_dual_r2_is_read_in_full_as_its_own_kind(self):
         # Its firmware's model, PSF-B04-GL, is other devices' too: its product model says it is a Dual R2.
