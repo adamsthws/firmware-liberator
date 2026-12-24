@@ -14,11 +14,15 @@
     {
       "text": "2026-12-24: to run again with this fix, besides the five left out: outages that passed only because a run asked for the device to be switched off and on (L2 outage-15, -30, double-outage-30; X3 outage-5, -180, double-outage-30; W2 from lite outage-5, -15, -120, double-outage-30; sonoff\u003etasmota:W1:outage-120; unprobed\u003etasmota:W1:outage-180; tasmota\u003esonoff:R1:outage-180), and F4's outage-15 to -180 and its double, which passed only in the tool's fourth run, Tasmota having restarted itself some 20 minutes on. The end check's outages on Tasmota may come NOT-FIRED on an S20, whose check is over in 0.2 s: they may need cutting from inside the emulator, as end:deviceoff-30 is.",
       "timestamp": "2026-12-24T14:21:20Z"
+    },
+    {
+      "text": "2026-12-24, CORRECTION: the list above leaves out B2: all five outage lengths and the double, on both routes (12 scenarios), passed only after two or three switches off and on. So Sonoff's own firmware does not stay joined after an outage in the emulator either, not only Tasmota and ESPHome: these are to run again too.",
+      "timestamp": "2026-12-24T14:32:20Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "bekensim: a joined ESP8266 station joins the Wi-Fi again after the access point was off",
   "type": "bug",
-  "updated_at": "2026-12-24T14:21:20Z"
+  "updated_at": "2026-12-24T14:32:20Z"
 }
