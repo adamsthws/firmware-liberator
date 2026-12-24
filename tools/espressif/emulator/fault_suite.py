@@ -2784,9 +2784,11 @@ class Scenario:
             self.ex("sh", "-c", off)
             fault_verdicts.note_corrupted(self.notes, shown, chosen, self.current_events(since, headers) or [], end)
         elif fault == "second":
-            # A second window, same command, while this one works.
+            # A second window, same command, while this one works; marked as
+            # the suite's (emulator_stats.mark).
             out = sh("docker", "exec", "-u", f"{os.getuid()}:{os.getgid()}", "-w", "/work",
-                     "-e", "HOME=/tmp", "-e", "AUTOFLASH_EMU_SUITE",   # the suite's (emulator_stats.mark) "-e", f"AUTOFLASH_EMULATOR_URL=http://localhost:{8080 + self.n}",
+                     "-e", "HOME=/tmp", "-e", "AUTOFLASH_EMU_SUITE",
+                     "-e", f"AUTOFLASH_EMULATOR_URL=http://localhost:{8080 + self.n}",
                      "-e", "AUTOFLASH_EMULATOR_SUDO_PASSWORD=autoflash",
                      # A readout asks eWeLink for the device before it holds it.
                      *(arg for key, value in (STUB_ENV.items() if STUB_CLOUD else ()) for arg in ("-e", f"{key}={value}")),

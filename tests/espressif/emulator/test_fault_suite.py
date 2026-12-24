@@ -2787,6 +2787,18 @@ class ScenarioTests(unittest.TestCase):
                 sc.note_ctrl_c()
                 self.assertEqual("ctrl_c_ignored" in sc.notes, ignored)
 
+    def test_a_second_run_is_given_the_emulators_address_as_the_first_is(self):
+        """A comment part way along its line had swallowed the setting."""
+        sc = self.scenario("second", "run")
+        sc.target = "tasmota"
+        refused = mock.Mock(returncode=2, stdout="another run is converting this device", stderr="")
+        with mock.patch.object(fs, "sh", return_value=refused) as sh:
+            sc.fault("second", "run", 0, None)
+        given = sh.call_args.args
+        self.assertTrue(sc.notes["second_refused"])
+        for setting in ("AUTOFLASH_EMU_SUITE", f"AUTOFLASH_EMULATOR_URL=http://localhost:{8080 + sc.n}"):
+            self.assertEqual(given[given.index(setting) - 1], "-e")
+
     def test_each_fault_that_cannot_start_is_noted(self):
         for fault, arg in (("deviceoff", 0), ("crash", "1"), ("cancel", "switch"), ("ctrlc", "once"),
                            ("hangup", "1"), ("sleep", 0), ("pcoff", 0), ("weak", 0), ("lossy", 0),
