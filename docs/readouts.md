@@ -244,6 +244,16 @@ computer:
   way the tool does not know, the copy is not sent
   ([`tools/espressif/esp8266_scrub.py`](../tools/espressif/esp8266_scrub.py)
   says what is kept, and why).
+- **On a Beken device (the S61), everything the tool does not know to name no
+  one** too, by a list of its own
+  ([`RULES`](../tools/beken/scrub.py)). Kept are the firmware, where it is whole,
+  the meter's and the radio's factory calibration, how the relay is set (its
+  state, power-on state and inching), its light, its overload limits, and what
+  the factory gave the device ([below](#what-is-left)). So your eWeLink
+  account's key, timers, tariff, time zone, update times and energy history go,
+  with everything Matter keeps: the homes it was added to and the names given it,
+  its certificates and their key, and its serial number. The code that pairs it
+  over Matter is replaced by one the Matter project publishes for its examples.
 - **An RF bridge's learnt remotes and sensors**: anyone who had the radio
   code of one could send it. On a device whose Sonoff firmware is the RF
   Bridge 433's (`PSF-BRA-GL`), the tool erases what the firmware notes as it runs
@@ -271,23 +281,27 @@ too short to tell from bytes that only happen to match it is taken out of
 its setting alone. Then, whatever the chip, every file about to be sent is
 searched for every one of those values in all those forms: a readout it
 finds any of them left in is not sent
-([`tools/autoflash/anonymise.py`](../tools/autoflash/anonymise.py)). An ESP32
-or ESP32-C3 device's is searched a second way too, which does not rely on what
-was taken out: each place known to hold something of yours is looked at, and
-anything shaped like a key, a hardware address, an email address, a phone
+([`tools/autoflash/anonymise.py`](../tools/autoflash/anonymise.py)). An
+ESP32, ESP32-C3 or Beken device's is searched a second way too, which does not
+rely on what was taken out: each place known to hold something of yours is
+looked at, and anything shaped like a key, a hardware address, an email address, a phone
 number, a place or a network's name stops the copy, wherever it is
-([`tools/espressif/scrub_check.py`](../tools/espressif/scrub_check.py)). An
-ESP8266 device's is looked at place by place too: anything the tool does not
-know where it is stops the copy. The
-device is back on its Sonoff firmware before then, so a readout stopped
+([`tools/espressif/scrub_check.py`](../tools/espressif/scrub_check.py),
+[`tools/beken/scrub_check.py`](../tools/beken/scrub_check.py)). An ESP8266
+device's is looked at place by place too: anything the tool does not know where
+it is stops the copy. The device is back on its Sonoff firmware before then, so a readout stopped
 there leaves it working as before.
 
-Sonoff's firmware itself, code Sonoff publishes, is left as it is. On a Beken
-device so is a password a firmware keeps where the tool does not know to look;
-the readout is kept private either way. A Beken device's
-factory record is left alone too: it holds
-the device's own encrypted factory credentials, not yours, and the Sonoff
-firmware does not start if the record is changed at all.
+### What is left
+
+Sonoff's firmware itself, code Sonoff publishes, is left as it is.
+
+**A Beken device's copy still says which device it is.** What the factory gave
+it is left alone: the record with its hardware address, its eWeLink
+credentials, encrypted, and what decrypts them. They are the device's, not
+yours, and none of your account is in them, but whoever has the copy could work
+out the device's eWeLink ID and key as its firmware does. The Sonoff firmware
+does not start if any of it is changed at all.
 
 The emulator needs only how the device's memory is laid out, never which
 device it is, and answers for eWeLink itself, so the copy never reaches

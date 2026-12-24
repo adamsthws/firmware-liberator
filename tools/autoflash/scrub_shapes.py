@@ -26,6 +26,17 @@ def plain(value: Any) -> Any:
     return value if isinstance(value, (int, float)) and abs(value) < 10 ** 9 else None
 
 
+# What one place changed in a copy is counted by: an ESP32's settings entry's size.
+PLACE, SECTOR = 32, 0x1000
+
+
+def places_changed(before: bytes, after: bytes) -> int:
+    """How many places of a flash (PLACE bytes each) differ in its copy."""
+    return sum(before[at:at + PLACE] != after[at:at + PLACE] for sector in range(0, len(before), SECTOR)
+               if before[sector:sector + SECTOR] != after[sector:sector + SECTOR]
+               for at in range(sector, min(sector + SECTOR, len(before)), PLACE))
+
+
 # A value read back: whether it names nobody -----------------------------------
 
 NOTHING = b"\0\xff"
@@ -65,7 +76,9 @@ FIELDS: dict[bytes, tuple[str, Callable[[bytes], bool]]] = {
     b"sha256": ("the device's license hash", nobody), b"flashCipher": ("the device's cipher key", nobody),
     b"PID": ("its product number", nobody), b"ssid": ("a Wi-Fi network's name", stars),
     b"passwd": ("a Wi-Fi password", stars),
+    b"newpassword": ("a password", stars), b"newPassword": ("a password", stars),
     **{name: (what, lambda _value: False) for name, what in (
+        (b"tariff", "a tariff"), (b"label", "a name given it"),
         (b"bssid", "a router's MAC"), (b"timeZone", "a time zone"), (b"timers", "timers"),
         (b"lat", "a location"), (b"lon", "a location"), (b"lng", "a location"), (b"city", "a location"),
         (b"upgradeSequence", "a time"), (b"lastUpdateTime", "a time"))},

@@ -34,7 +34,8 @@ class ShapeTests(unittest.TestCase):
                  "the device's cipher key": ("flashCipher",), "its product number": ("PID",),
                  "a Wi-Fi network's name": ("ssid",), "a Wi-Fi password": ("passwd",), "a router's MAC": ("bssid",),
                  "a time zone": ("timeZone",), "timers": ("timers",), "a location": ("lat", "lon", "lng", "city"),
-                 "a time": ("upgradeSequence", "lastUpdateTime")}
+                 "a time": ("upgradeSequence", "lastUpdateTime"), "a password": ("newpassword", "newPassword"),
+                 "a tariff": ("tariff",), "a name given it": ("label",)}
         self.assertEqual({name.encode() for some in names.values() for name in some}, set(scrub_shapes.FIELDS))
         for what, some in names.items():
             for name in some:
@@ -47,6 +48,16 @@ class ShapeTests(unittest.TestCase):
                       b'{"pulse0time":500,"thresholdP1":3680000,"model":"E32-2SW-P0"}'):
             with self.subTest(value):
                 self.assertEqual(set(scrub_shapes.left_in(value)), set())
+
+
+class PlacesTests(unittest.TestCase):
+    def test_each_place_that_differs_is_counted_once(self):
+        before = bytes(0x2100)
+        after = bytearray(before)
+        for at in (0, 31, 32, 0xFFF, 0x1000, 0x20FF):
+            after[at] = 1
+        self.assertEqual(scrub_shapes.places_changed(before, bytes(after)), 5)
+        self.assertEqual(scrub_shapes.places_changed(before, before), 0)
 
 
 class PlainTests(unittest.TestCase):

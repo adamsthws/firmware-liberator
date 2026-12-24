@@ -61,16 +61,6 @@ class Family:
         return anonymised
 
 
-def outside(flash: bytes, needle: bytes, kept: list[range]) -> bool:
-    """Whether `needle` is in `flash` anywhere but starting in `kept`."""
-    at = flash.find(needle)
-    while at >= 0:
-        if not any(at in area for area in kept):
-            return True
-        at = flash.find(needle, at + 1)
-    return False
-
-
 # The chip's MAC, as its eFuses hold it (made up, as every MAC in a test).
 MAC = "12:34:56:0a:0b:0c"
 # And an ESP32-C3's unique number.
@@ -175,17 +165,20 @@ class BekenTests(unittest.TestCase):
             layout="beken-4m"), {"deviceid": "1000abcdef"})
 
     def test_the_packed_readout_holds_none_of_the_identity(self):
-        from tools.beken import scrub
         packed = self.family.packed()
         self.assertEqual(set(packed), {"manifest.json", "flash.bin", "info.txt"})
-        for secret in (beken_flash.PASSWORD, beken_flash.SSID, beken_flash.APIKEY, b"1000abcdef"):
-            self.assertFalse(outside(packed["flash.bin"], secret, list(scrub.FIRMWARE)), secret)
+        for secret in (beken_flash.PASSWORD, beken_flash.OLD_PASSWORD, beken_flash.SSID, beken_flash.APIKEY,
+                       beken_flash.TIMER, beken_flash.SERIAL, b"1000abcdef"):
+            for name, body in packed.items():
+                self.assertNotIn(secret, body, name)
         # The factory record is the device's own, kept as it was.
         self.assertIn(beken_flash.FACTORY, packed["flash.bin"])
 
     def test_a_copy_the_scrub_missed_is_never_sent(self):
         with self.assertRaisesRegex(Abort, "so it was not sent: the copy still holds .*apiKey"):
             self.family.packed(self.family.planted(beken_flash.APIKEY, 0x3F0000))
+        with self.assertRaisesRegex(Abort, "so it was not sent: the copy still holds something the tool does not know"):
+            self.family.packed(self.family.planted(b"Kitchen lamp", 0x1E5000))
 
 
 class ManifestTests(unittest.TestCase):

@@ -406,9 +406,9 @@ def rule_for(space: str, key: str) -> Rule | None:
 
 def scrub(flash: bytes, taken: Taken | None = None) -> tuple[bytes, int]:
     """`flash` with nothing in it but what is listed here, and how many places
-    (PLACE bytes each) that changed; what was taken out noted in `taken`, and
-    anything it holds already replaced too. ValueError where its partition
-    table is not found, as nothing says then what is where."""
+    that changed (scrub_shapes.places_changed); what was taken out noted in
+    `taken`, and anything it holds already replaced too. ValueError where its
+    partition table is not found, as nothing says then what is where."""
     to = Scrubbing(Taken() if taken is None else taken)
     out = bytearray(flash)
     stores = [(part.offset, part.size) for part in flashmap.nvs_partitions(flash)]
@@ -424,11 +424,7 @@ def scrub(flash: bytes, taken: Taken | None = None) -> tuple[bytes, int]:
     replace_taken(out, to.taken)
     for (start, size), entries in zip(stores, standing):
         nvs_store.clear_unused(out, start, size, entries)
-    return bytes(out), sum(flash[at:at + PLACE] != out[at:at + PLACE] for at in range(0, len(flash), PLACE))
-
-
-# What one place changed is counted by: an NVS entry's size.
-PLACE = nvs_store.ENTRY
+    return bytes(out), scrub_shapes.places_changed(flash, bytes(out))
 
 
 def _image_end(data: bytes) -> int | None:

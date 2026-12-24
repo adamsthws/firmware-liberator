@@ -310,9 +310,12 @@ the `0x1e1000` config offset) are in
   `captures/devices/<mac>/sonoff-backup/`, never overwriting a backup
   ([what it holds](openbeken/README.md#backing-up-the-device)).
   `python3 backup.py --device http://<device> --stock-rbl stock_app_1.0.2.rbl`
-- **`scrub.py`** takes your Wi-Fi name and password and the device's eWeLink
-  identity out of a copy of a whole flash before a readout leaves your
-  computer ([docs/readouts.md](../../docs/readouts.md)).
+- **`scrub.py`** takes what is yours out of a copy of a whole flash before a
+  readout leaves your computer: only what it lists is kept, and what the
+  firmware does not start without
+  ([docs/readouts.md](../../docs/readouts.md#what-is-taken-out)).
+  **`scrub_check.py`** then searches the copy, by itself, for anything of yours
+  still in it.
 - **[`openbeken/drv_autoflash.c`](openbeken/README.md)**, with each device's
   table for it, is **the mechanism the tool ships**: an OpenBeken driver that,
   on first boot, reads the stock EF40 credentials with `beken_hal_flash_read`
@@ -331,7 +334,8 @@ the `0x1e1000` config offset) are in
   flash dump, checking each node's CRC. It shows `wifi-ssid`/`wifi-pass`,
   `elecCalibCoef` and the rest. `python3 ef40_dump.py <flash.bin>`
 - **`ef40.py`** is the EF40 reader and writer library. `parse_store()` reads
-  KV40 nodes; `provision()` writes synthetic `wifi-ssid`/`wifi-pass` nodes,
+  KV40 nodes, `live()` those the firmware would find, by each one's status, and
+  `build()` lays a store out anew; `provision()` writes synthetic `wifi-ssid`/`wifi-pass` nodes,
   for building a provisioned test dump, since the public dump holds no Wi-Fi
   to join.
 - **`obk_config.py`** builds an OpenBeken `mainConfig_t` blob carrying given

@@ -124,5 +124,47 @@ class ProvisionTests(unittest.TestCase):
         self.assertEqual(data[self.REGION[1] - 44:self.REGION[1]], ef40.encode_node("wifi-ssid", "HomeNet"))
 
 
+class StoreTests(unittest.TestCase):
+    """A store as EasyFlash finds its values, and laid out anew."""
+    VALUES = {b"name": b"value", b"empty": b"", b"long": bytes(range(256)) * 8, b"longer": b"x" * 3000, b"last": b"KV40"}
+
+    def test_a_store_built_is_found_whole_by_both_readers(self):
+        store = ef40.build(self.VALUES, 0x4000)
+        self.assertEqual(len(store), 0x4000)
+        self.assertEqual(ef40.live(store), self.VALUES)
+        self.assertEqual(ef40.parse_store(store, (0, len(store))), {k.decode(): v for k, v in self.VALUES.items()})
+
+    def test_its_sectors_are_full_in_use_and_empty_as_easyflash_marks_them(self):
+        # The three as a real store has them (docs/beken-research.md).
+        store = ef40.build(self.VALUES, 0x4000)
+        self.assertEqual([store[at:at + 20].hex() for at in range(0, 0x4000, 0x1000)], [
+            "00000000ffffffff45463430ffffffffffffffff", "0000ff00ffffffff45463430ffffffffffffffff",
+            "00ffff00ffffffff45463430ffffffffffffffff", "00ffff00ffffffff45463430ffffffffffffffff"])
+        self.assertEqual(store[20:32], b"\0\0" + b"\xff" * 6 + b"KV40")
+
+    def test_values_that_leave_no_sector_empty_or_do_not_fit_one_are_refused(self):
+        for values, size in ((self.VALUES, 0x2000), ({b"k": b"x" * 4100}, 0x4000)):
+            with self.assertRaises(ValueError):
+                ef40.build(values, size)
+
+    def test_of_a_name_the_node_written_stands_then_one_being_replaced(self):
+        def node(value: bytes, status: int) -> bytes:
+            return b"\0" * status + b"\xff" * (8 - status) + ef40.encode_node("k", value)[:-8]
+        for nodes, stands in (
+                ([(b"old", 3), (b"new", 2)], b"new"), ([(b"new", 2), (b"old", 3)], b"new"),
+                ([(b"old", 3), (b"new", 1)], b"old"), ([(b"one", 2), (b"two", 2)], b"two"),
+                ([(b"gone", 4)], None), ([(b"never", 0)], None)):
+            store = b"\xff" * 20 + b"".join(node(value, status) for value, status in nodes)
+            with self.subTest(nodes):
+                self.assertEqual(ef40.live(store).get(b"k"), stands)
+                self.assertEqual([each.value for each in ef40.nodes(store)], [value for value, _status in nodes])
+
+    def test_a_node_whose_checksum_fails_is_found_but_does_not_stand(self):
+        store = bytearray(ef40.build({b"k": b"value"}, 0x2000))
+        store[store.index(b"value")] ^= 1
+        self.assertEqual(ef40.live(bytes(store)), {})
+        self.assertEqual([node.status for node in ef40.nodes(bytes(store))], [ef40.BEGUN])
+
+
 if __name__ == "__main__":
     unittest.main()

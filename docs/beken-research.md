@@ -234,13 +234,24 @@ per-device secrets are left out):
 | `elec_region`, `elec_dst_hour` | 1/20 B | the meter's region and daylight saving | maybe |
 | `wifi-ssid` / `wifi-pass` | ≤32/≤64 B | the Wi-Fi credentials, in plain text (a provisioned device only; absent on this dump) | yes: they carry the Wi-Fi across |
 | `ssid` / `pass` | 34/66 B | the same, obfuscated in an encoding not yet decoded | unknown |
-| `apiKey`, `app-apikey`, `domain`, `secureCertSha256`, `factory`, `user` | - | the eWeLink cloud identity and certificates, each device's own | no (the cloud is dropped) |
+| `apiKey`, `app-apikey`, `domain`, `secureCertSha256`, `factory`, `user` | - | the eWeLink cloud identity and certificates, each device's own (`user` is EasyFlash's own, the word `user`) | no (the cloud is dropped) |
+| `timerI0` to `timerI23` | JSON | a timer made in the app, each whole: `i`, `enabled`, `type`, `at` (`31 7 * * 1,2`), `do` | no |
 | `timerInfo`, `timer&revision`, `outlet&protect`, `lan&info`, `ota&*`, `recordInfo`, `fabric&list`, `RecoverFlag`, `fc_rssi`, `port` | - | timers and other eWeLink state | mostly no |
 
 The `factory` value is the device's own factory credentials, encrypted (base64
 of ciphertext), and the stock firmware does not start with it changed in any
 way, as booting copies of an S61 in the emulator, each with one setting taken
 out, showed ([`tools/beken/scrub.py`](../tools/beken/scrub.py) keeps it so).
+What decrypts it is the SDK table's KEY partition, 4 KB at `0x3ed000`: with
+that page erased, or only a part of it, the S61's 1.0.2 stops before `factory?`
+on its serial port, everything else as it was. So a copy with both holds the
+device's eWeLink id and key for whoever runs it.
+
+A timer set through [the stub](cloud-stub.md) is kept as `timerI<n>`: the app's
+`{"updates": [{"i": 1, "enabled": true, "type": "repeat", "at": "31 7 * * 1,2",
+"do": {"switches": [...]}}], "end": true}` as an update's params, `i` below 24
+(24 December 2026, the S61's 1.0.2 in the emulator). `lan&info` keeps only
+`encrypt`: a new LAN password sent it was not in the flash.
 
 A node's format, checked against real nodes:
 
@@ -249,6 +260,14 @@ A node's format, checked against real nodes:
   len = 20 + name_len + value_len + 8
   crc = zlib.crc32( bytes from the name_len field through the end of value )   # standard crc32
 ```
+
+The 8 bytes before a node are its status, one more of them made 0 at each step:
+`00 ff` begun, `00 00 ff` written, `00 00 00 ff` being replaced, and the fourth
+made 0 deleted, its name and value still there until its sector is erased. What
+the trailer above shows is the next node's. A sector's first 20 bytes are its
+own status (`00 ff ff` empty, `00 00 ff` in use, `00 00 00` full, then whether it
+has nodes deleted), `EF40`, and 8 spare ones. A store laid out anew so, with the
+values kept alone (`ef40.build`), is read by the firmware as its own.
 
 As the region is raw, nodes can be written in place: valid `wifi-ssid` and
 `wifi-pass` nodes appended to the write sector (`0x3e3000`) parse with the
@@ -261,7 +280,30 @@ emulator the firmware reads them only once it is past
 
 A second EasyFlash V4 store, the CHIP/ENV one: boot and reboot counters
 (`chip-counters.*`), `chip-factory.uniqueId`, and Matter globals (`g/*`). The
-public dump has no `f/1/n` fabric or NOC in it.
+public dump has no `f/1/n` fabric or NOC in it. Emptied, the firmware makes it
+again and comes online.
+
+### Matter's factory data at `0x3fe000`
+
+Two sectors, given each device at the factory. The first holds four blocks,
+each the magic `98 00 43 55`, 4 bytes, a length and that many encrypted bytes:
+by the names the firmware has, its attestation certificates and their key. The
+S61's 1.0.2 comes online with all four erased. The second, at `0x3ff000`, is one
+record in the clear, without which it stops at `normal mode`:
+
+| Offset | Field |
+|---|---|
+| 0, 4 | the magic; a CRC-32 of bytes 8 to 0x15c, begun at 0 and not inverted at the end |
+| 8, 0xc | the discriminator, and how often the pairing code is hashed (10000), u32 |
+| 0x14, 0x44 | the salt, and the pairing code's verifier, as base64 |
+| 0xcc, 0x10c | the maker's name, and the product's, 64 bytes each |
+| 0x14c | the serial number, 16 characters |
+
+Read from its bytes and by which of them the firmware needs, booting copies in
+the emulator (24 December 2026). A verifier that is no point of its curve stops
+the firmware too, so a readout's copy has one made for the passcode the Matter
+SDK's examples publish. A second record behind it, at `0x3ff15c`, with 14 digits, is
+not needed.
 
 ### Wi-Fi credentials
 

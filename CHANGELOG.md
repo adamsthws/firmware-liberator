@@ -197,6 +197,12 @@ check.
   the BASICR4 and MINIR4, Wi-Fi networks it was on before with their passwords,
   your time zone and its history ([what is taken
   out](docs/readouts.md#what-is-taken-out)).
+- A readout of a Beken device (the S61) sends only its firmware, the settings
+  known to name no one, and what its factory gave it, which its firmware does not
+  start without. Up to 3.3.0 a copy also held, where the device had them, your
+  timers, tariff and energy history, and Matter's certificates, pairing code and
+  the homes and names it was given ([what is taken
+  out](docs/readouts.md#what-is-taken-out)).
 - A Wi-Fi field cleared by its first letter alone, or with a longer name's end
   left after a shorter one, is taken out whole from a readout of any device;
   before, what was left in it was sent.

@@ -6,9 +6,23 @@ Node: "KV40"(4) | len u32 | crc32 u32 | name_len(1)+0xff*3 | value_len u32 |
   len = 20 + name_len + value_len + 8
   crc = zlib.crc32(bytes from the name_len field [+12] through end of value)
 The app KV store spans 0x3e0000-0x3ebfff (active sector 0x3e3000); read raw.
+
+The 8 bytes before each node are its status, one more of them made 0 at each
+step of its life: so a value replaced stays, only marked deleted, until its
+sector is erased. A sector starts with its own status, its magic and 8 spare
+bytes; no node reaches into the next.
 """
+from __future__ import annotations
+
 import struct
 import zlib
+from dataclasses import dataclass
+
+SECTOR = 0x1000
+SECTOR_MAGIC = b"EF40"
+SECTOR_HEADER = 20
+# A node's status: the place, from 1, of the last of its bytes made 0.
+UNWRITTEN, BEGUN, WRITTEN, BEING_REPLACED, DELETED = range(5)
 
 APP_STORE = (0x3e0000, 0x3ec000)
 
@@ -37,6 +51,64 @@ def parse_store(data, region=APP_STORE):
         if zlib.crc32(blob[j + 12:j + 20 + name_len + value_len]) & 0xffffffff != crc:
             continue
         out[name.decode("latin1")] = value
+    return out
+
+
+@dataclass(frozen=True)
+class Node:
+    """One node as it is in a store, whatever its status."""
+    name: bytes
+    value: bytes
+    status: int
+
+
+def nodes(store: bytes) -> list[Node]:
+    """Every node in `store` whose lengths fit, in any status, one half
+    written or replaced since among them, its checksum good or not."""
+    found, at = [], store.find(b"KV40")
+    while at >= 0:
+        if at + 20 <= len(store):
+            name_len, value_len = store[at + 12], struct.unpack_from("<I", store, at + 16)[0]
+            end = at + 20 + name_len + value_len
+            if 0 < name_len <= 64 and value_len <= 0x2000 and end <= len(store):
+                status = max((step + 1 for step, byte in enumerate(store[max(at - 8, 0):at]) if byte == 0), default=0)
+                sound = zlib.crc32(store[at + 12:end]) == struct.unpack_from("<I", store, at + 8)[0]
+                name = at + 20
+                found.append(Node(store[name:name + name_len], store[name + name_len:end], status if sound else BEGUN))
+        at = store.find(b"KV40", at + 4)
+    return found
+
+
+def live(store: bytes) -> dict[bytes, bytes]:
+    """The values EasyFlash finds in `store`: of each name the node written, or
+    the one being replaced where the power went before its next was."""
+    found: dict[bytes, Node] = {}
+    for node in nodes(store):
+        if node.status in (WRITTEN, BEING_REPLACED) and (
+                node.name not in found or node.status <= found[node.name].status):
+            found[node.name] = node
+    return {name: node.value for name, node in found.items()}
+
+
+def build(values: dict[bytes, bytes], size: int) -> bytes:
+    """A store of `size` bytes holding `values` and nothing else, as EasyFlash
+    lays one out: each sector filled in turn, the rest marked empty."""
+    sectors, room = [b""], SECTOR - SECTOR_HEADER
+    for name, value in values.items():
+        node = b"\0\0" + b"\xff" * 6 + encode_node(name, value)[:-8]
+        if len(node) > room:
+            raise ValueError(f"{name!r} is longer than a sector")
+        if len(sectors[-1]) + len(node) > room:
+            sectors.append(b"")
+        sectors[-1] += node
+    # EasyFlash keeps one sector empty, to move what it still needs into.
+    if len(sectors) * SECTOR >= size:
+        raise ValueError(f"the values do not fit the store's {size:#x} bytes")
+    out = b""
+    for at in range(size // SECTOR):
+        held = sectors[at] if at < len(sectors) else b""
+        used = b"\0\0\0" if at < len(sectors) - 1 else b"\0\0\xff" if held else b"\0\xff\xff"
+        out += (used + b"\0\xff\xff\xff\xff" + SECTOR_MAGIC + b"\xff" * 8 + held).ljust(SECTOR, b"\xff")
     return out
 
 

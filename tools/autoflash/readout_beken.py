@@ -41,7 +41,7 @@ from tools.autoflash.readout_device import LEFT, REPLACED, STATE_KEY, Read
 from tools.autoflash.routes import arrival, helper_steps, public_copies
 from tools.autoflash.routes.beken import images, onward
 from tools.autoflash.runs import ROOT
-from tools.beken import fota_wrap, layouts, rbl, scrub
+from tools.beken import fota_wrap, layouts, rbl, scrub, scrub_check
 from tools.checks.waits import wait_until
 from tools.ewelink import offered_firmware, ota_push
 from tools.ewelink.get_device_key import CALLS, own_time
@@ -466,11 +466,13 @@ def restore(ctx: Context, found: Stock, got: Read, device: dict[str, Any]) -> bo
 
 
 def anonymise(ctx: Context, got: Read, taken: Taken) -> tuple[dict[str, bytes], int]:
-    """The flash read, its Wi-Fi and eWeLink identity taken out
-    (tools/beken/scrub.py), noted in `taken`; and how many places were. Not
-    its MAC: the factory record holds it, and Sonoff's firmware does not
-    start with that record changed in any way (tools/beken/scrub.py)."""
+    """The flash read, with nothing in it of the owner's or the device's alone
+    (tools/beken/scrub.py), each value taken out noted in `taken`, with the
+    family's own search of the copy (scrub_check.py); and how many places were
+    changed. Not its MAC: the factory record holds it, and Sonoff's firmware
+    does not start with that record changed in any way (tools/beken/scrub.py)."""
     flash, changed = scrub.scrub(got.flash, taken)
+    taken.checks.append(scrub_check.left)
     return {"flash.bin": flash}, changed
 
 
