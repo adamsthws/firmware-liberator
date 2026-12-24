@@ -17,11 +17,15 @@
     {
       "text": "Review: sound. Sonoff's interlock and inching stop once a device is converted, which the pages of the 4CH Pro R3, Dual R2, TX 2-gang and 3-gang, and the Dual R3 as relays, do not say, and the 4CH Pro R2's only in part: being added, before this lands.",
       "timestamp": "2026-12-24T07:56:44Z"
+    },
+    {
+      "text": "Landed d514133d5 (six devices' pages say that interlock and inching stop with Sonoff's firmware) and 8ed8eaf72. The check passed whole on 3.8.2 and 3.4.1; full suite exit 0 at each commit, on VMs. Seen in the emulator: a readout keeps both settings and moves no relay, but a relay inching would switch off stays on past its time, which its page and docs/readouts.md say. What carrying the two across would take: on Tasmota, Interlock and PulseTime, on motor.py's pattern; on ESPHome, a second image or a setting of our own.",
+      "timestamp": "2026-12-24T08:29:28Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "4CHR3: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-24T07:56:44Z"
+  "updated_at": "2026-12-24T08:29:28Z"
 }
