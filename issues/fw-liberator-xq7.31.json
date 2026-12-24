@@ -18,11 +18,15 @@
     {
       "text": "Fixed after review (2376600fa and 63ce6dd71 on the branch). 2376600fa is every Beken device's: a readout keeps the offered Sonoff firmware on disk before its reader goes in, so that a rerun offered nothing can still put it back; shown on the S61 in the emulator. In a last review.",
       "timestamp": "2026-12-24T00:44:19Z"
+    },
+    {
+      "text": "Last review: the Type E's commit is sound. The Beken put-back needs two things first, both on main today: the offered file is not held to the firmware's name before it is put back, and a rerun of a cut-off readout that the website turns down ends before Sonoff's firmware is back. Being fixed on the branch.",
+      "timestamp": "2026-12-24T00:50:51Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "WS01TPE-E: Readout wanted, on the Beken route as the Type F is",
   "type": "task",
-  "updated_at": "2026-12-24T00:44:19Z"
+  "updated_at": "2026-12-24T00:50:51Z"
 }
