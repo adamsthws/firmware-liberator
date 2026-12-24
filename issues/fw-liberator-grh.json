@@ -327,11 +327,15 @@
     {
       "text": "2026-12-24: the Espressif suite's landing check is built, branch espressif-landing (7 commits, 0ca347d4d). Every fault there is held to its step by the judge the other two suites use, and its first moment comes inside the emulator: 0.00 to 0.06 s after its point at the short steps. 92 scenarios on the stand-in cloud: 91 PASS, 1 EXPECTED-BRICK, none MISTIMED; with the watch made 8 s late none of 17 passed. Beken and ESP8266 lists identical; S60 lists two shorter at D5. No image change. Unit 8914 OK. Review next, then the proof.",
       "timestamp": "2026-12-24T22:02:55Z"
+    },
+    {
+      "text": "2026-12-24: espressif-landing reviewed (Opus 5.6), attached: 1 bug (a move carried on elsewhere that must stop and ask is given PASS before anything is judged, a brick included; older than the branch, only on the kinds that cannot take that move), 4 should-fix, 5 nits. No other way found for a fault outside its step to pass; the gate loses nothing. Fix round next, then the proof, with the five runs the review adds.",
+      "timestamp": "2026-12-24T22:10:57Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-24T22:02:55Z"
+  "updated_at": "2026-12-24T22:10:57Z"
 }
