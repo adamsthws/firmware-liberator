@@ -153,11 +153,15 @@
     {
       "text": "FLAKE 2026-12-23 | scenario: TH Elite 20A on Tasmota, emulator check's new contact step | test VM, its emulator slots full | th-dry-contact, before 349161b8d (fw-liberator-z7m) | one 0.3 s button press missed; the step now presses up to three times",
       "timestamp": "2026-12-24T00:23:34Z"
+    },
+    {
+      "text": "FLAKE 2026-12-23 | any run on one test VM about 23:55 UTC | out of memory, load 76, no swap | several sessions' emulators at once | runs there then may have failed falsely",
+      "timestamp": "2026-12-24T00:23:35Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-24T00:23:34Z"
+  "updated_at": "2026-12-24T00:23:35Z"
 }
