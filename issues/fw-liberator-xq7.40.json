@@ -9,9 +9,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "Built (33b0d2db6, 2cc0ab369, c923ee009, 0e887ab58 on branch ifan04, in review). The ESP8285 drives the relays itself; each speed switches the relays Sonoff's 3.5.0 and 3.6.1 switch, seen on the pins. No remote's code reaches it by its app; the scrub fails closed for its firmware all the same. Its check passed whole on 3.6.1 and 3.5.0, two mutations failed as wanted.",
+      "timestamp": "2026-12-24T09:55:34Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "IFAN04: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-24T08:10:47Z"
+  "updated_at": "2026-12-24T09:55:34Z"
 }
