@@ -57,11 +57,15 @@
     {
       "text": "Work paused 2026-12-24 at the maintainer's word once the proofs now running come back (24 kinds and the fault suite's gate, on 9b61dbe14). Then, when work resumes: land that branch if they pass, rebased over 57799e6b9 (firmware.json and SHA256SUMS on both sides; the installer's files must stay the proven bytes), and go on with step F.",
       "timestamp": "2026-12-24T19:49:18Z"
+    },
+    {
+      "text": "Resumed 2026-12-24. Of the 24 kinds' checks on the final installer 23 pass; the TH16 R2's failed once and is being looked into. Then the fault suite's gate.",
+      "timestamp": "2026-12-24T21:23:17Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "One new ESP8266 installer: flashes laid out for more than 1 MB, and Sonoff's earlier settings",
   "type": "feature",
-  "updated_at": "2026-12-24T19:49:18Z"
+  "updated_at": "2026-12-24T21:23:17Z"
 }
