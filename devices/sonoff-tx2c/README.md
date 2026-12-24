@@ -122,6 +122,20 @@ kind's `tasmota_base`), where for Blakadder's templates, on the T1 2CH module, i
 it while both are off
 ([`support_tasmota.ino`](https://github.com/arendst/Tasmota/blob/v16.0.0/tasmota/tasmota_support/support_tasmota.ino#L1370-L1376)).
 
+### Touches nobody made
+
+**Do not connect a motor, a heater or anything else that is unsafe if it starts
+or stops with nobody there.** On Tasmota, relays of the earlier T1 wall
+switches, two-gangs among them, have switched with nobody near, their owners
+reported ([Tasmota #5449](https://github.com/arendst/Tasmota/issues/5449), 2019
+to 2022), and so have some three-gangs' on Sonoff's own firmware. Tasmota's
+author closed it as a hardware matter. Of the TX two-gang, that issue has two
+owners of a `T2EU2C`: one had such touches on Tasmota but not on Sonoff's
+firmware, the other none on one newly fitted. Several owners said they ended
+with Tasmota 8.1; the owner of a T3 EU had them on 9.3.1. No source seen says
+whether they happen on the Tasmota the tool installs, or on this project's
+ESPHome.
+
 ## Files
 
 - **Tasmota**: the official release, given the template in

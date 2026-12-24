@@ -87,6 +87,19 @@ relay is off, to find the switch in the dark
 the module a template is on taken from its base as `support.ino`'s
 `SetModuleType` does).
 
+### Touches nobody made
+
+**Do not connect a motor, a heater or anything else that is unsafe if it starts
+or stops with nobody there.** Owners of the earlier T1 wall switches, one-gangs
+among them, had relays switch on Tasmota with nobody touching them
+([Tasmota #5449](https://github.com/arendst/Tasmota/issues/5449), 2019 to 2022),
+and some with a three-gang on Sonoff's own firmware too. Tasmota's author closed
+it as a hardware matter. Two owners there wrote of a TX one-gang, a `T2EU1C`:
+one's did it on Tasmota but not on Sonoff's firmware, the other's, newly fitted,
+had not. Several owners said it ended with Tasmota 8.1, but one with a T3 EU had
+it still on 9.3.1. Whether it happens on the Tasmota the tool installs, or on
+this project's ESPHome, no source seen says.
+
 ## Files
 
 - **Tasmota**: the official release, given the template in
