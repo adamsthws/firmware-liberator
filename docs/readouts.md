@@ -227,39 +227,40 @@ computer:
     a crash's record;
   - whatever an earlier value left behind, whatever setting it was;
   - in `efuse.bin`, the chip's unique number and any keys in it.
+- **Whatever the tool does not know, on an ESP8266 device**: it keeps of the
+  memory's copy only what it knows by its place, and erases the rest whatever is
+  in it. Kept are the Sonoff firmware, those of its settings that are on a list
+  (as above), its chip seal,
+  the Wi-Fi chip's own parameters, each byte of them one seen on other devices or
+  made up, and what the firmware notes as it runs, such as whether the relay is
+  on, where no text and no part of the hardware address is in it. So what goes
+  is what a Tasmota or ESPHome it ran before left, with a network and an MQTT
+  password in clear, the record of a conversion, and the timers some Sonoff
+  versions leave there as they restart
+  ([when they do](espressif-research.md#its-timers-over-a-restart-esp8266)).
+  If anything else is left, or
+  the firmware it starts is not whole, or its memory is cut short or laid out in a
+  way the tool does not know, the copy is not sent
+  ([`tools/espressif/esp8266_scrub.py`](../tools/espressif/esp8266_scrub.py)
+  says what is kept, and why).
 - **An RF bridge's learnt remotes and sensors**: anyone who had the radio
   code of one could send it. On a device whose Sonoff firmware is the RF
-  Bridge 433's (`PSF-BRA-GL`), the tool erases every part of the memory's
-  copy but its firmware, the settings it knows (as above), its chip seal and
-  its Wi-Fi chip's own parameters, rather than look for the codes; if anything
-  is left there, or the firmware it starts is not whole, the copy is not sent.
-  None of what is kept is known to hold a code
+  Bridge 433's (`PSF-BRA-GL`), the tool erases what the firmware notes as it runs
+  too, where the codes are, rather than look for them. None of what is kept is known to hold a code
   ([what that rests on](espressif-research.md#the-rf-bridge-433s-build)).
   The device and your backup keep them.
 - **What an iFan04's firmware keeps in clear**: on a device whose Sonoff
-  firmware is the iFan03's and iFan04's (`PSF-BFB-GL`), the same parts are
+  firmware is the iFan03's and iFan04's (`PSF-BFB-GL`), the same is
   erased. The versions seen keep only its power-on settings and what was on
   there, but they hold code to keep a Wi-Fi name and password beside them, and
   not every version was seen
   ([more](espressif-research.md#the-ifan04s-build)). It keeps no code of your
   remote.
-- **The timers you made in eWeLink**: some versions of Sonoff's firmware for an
-  ESP8266 device leave them in its memory as they restart. The part they are
-  left in is erased in the copy of every ESP8266 device
-  ([when they are](espressif-research.md#its-timers-over-a-restart-esp8266)).
-- **On an ESP8266 device** also any network the chip's own Wi-Fi settings
-  keep and the run record a conversion may have left are cleared, as is any
-  part of its settings the tool cannot read; and the Sonoff identity a
-  conversion kept in Tasmota's or ESPHome's settings has its values taken
-  out, even where Sonoff's own copy of them cannot be read, and one
-  damaged or cut short is erased with the setting that holds it - or,
-  where that would reach past it or into what your device needs to start
-  (its firmware, its chip seal, its radio's settings), the copy is not
-  sent. Nor is that of a memory larger than the 1 MB the devices it reads
-  have, or cut short: Sonoff's firmware may keep more of yours there, which
-  the tool does not know to take out
-  ([`tools/espressif/esp8266_scrub.py`](../tools/espressif/esp8266_scrub.py)
-  says what is taken out, and why).
+- **Networks an ESP8266 device kept besides**: those the Wi-Fi chip's own
+  settings hold, with the keys made from their passwords, are cleared, as is a
+  copy of its settings that is damaged or no longer used. What that one names is
+  searched for like the rest, as it may be a network you had before; where it
+  does not read, the readout is not sent.
 
 Each value is taken out of the setting that holds it whatever its length,
 and every other copy of it goes too - as it is, JSON-escaped, in hex and in
@@ -274,13 +275,15 @@ or ESP32-C3 device's is searched a second way too, which does not rely on what
 was taken out: each place known to hold something of yours is looked at, and
 anything shaped like a key, a hardware address, an email address, a phone
 number, a place or a network's name stops the copy, wherever it is
-([`tools/espressif/scrub_check.py`](../tools/espressif/scrub_check.py)). The
+([`tools/espressif/scrub_check.py`](../tools/espressif/scrub_check.py)). An
+ESP8266 device's is looked at place by place too: anything the tool does not
+know where it is stops the copy. The
 device is back on its Sonoff firmware before then, so a readout stopped
 there leaves it working as before.
 
-Sonoff's firmware itself, code Sonoff publishes, is left as it is. On an
-ESP8266 or Beken device so is a password a firmware keeps where the tool does
-not know to look; the readout is kept private either way. A Beken device's
+Sonoff's firmware itself, code Sonoff publishes, is left as it is. On a Beken
+device so is a password a firmware keeps where the tool does not know to look;
+the readout is kept private either way. A Beken device's
 factory record is left alone too: it holds
 the device's own encrypted factory credentials, not yours, and the Sonoff
 firmware does not start if the record is changed at all.

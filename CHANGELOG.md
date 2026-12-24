@@ -537,6 +537,16 @@ check.
   (`PSF-BFB-GL`) has the same erased, as that firmware holds code to keep a
   Wi-Fi name and password in clear
   ([what is taken out](docs/readouts.md#what-is-taken-out)).
+- A readout of an ESP8266 device that once ran a Sonoff version up to 3.0.1
+  no longer sends two things that version left in its Wi-Fi chip's settings,
+  which an update keeps: your router's hardware address, and a key made from
+  the device id ([what is taken out](docs/readouts.md#what-is-taken-out)).
+- A readout of an ESP8266 device sends only the parts of its memory the tool
+  knows, on every model, and erases the rest of the copy: before, what a Tasmota
+  or ESPHome you had on it left there was sent as it was, a Wi-Fi password and an
+  MQTT one in it. A damaged or older copy of its settings is read before it goes,
+  so what it alone names is searched for in the readout; where it does not read,
+  the readout is not sent.
 - A readout of an ESP8266 device no longer sends the timers you made in
   eWeLink, which some versions of Sonoff's firmware leave in its memory as
   they restart themselves after a long time offline

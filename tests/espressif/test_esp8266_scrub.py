@@ -16,8 +16,8 @@ from tests.espressif.test_esp8266_stores import FALSE_KEY, KEY, app
 from tools.autoflash import anonymise, helper_protocol, kinds, names, run_record
 from tools.beken import aes
 from tools.autoflash.routes.esp8266 import images, sonoff
-from tools.espressif import (esp8266_boot, esp8266_identity, esp8266_image, esp8266_scrub as scrub, esp8266_seal,
-                             esp8266_stores as stores, sonoff_identity)
+from tools.espressif import (esp8266_boot, esp8266_identity, esp8266_image, esp8266_scrub as scrub,
+                             esp8266_sdk as sdk, esp8266_seal, esp8266_stores as stores, sonoff_identity)
 from tools.espressif.emulator.esp8266 import flash as emulator_flash
 
 # The emulator's made-up identity for its instance 7, its account's key and
@@ -62,11 +62,12 @@ def device() -> bytes:
     out[images.TAIL_END - len(wifi):images.TAIL_END] = wifi
     pmk = hashlib.pbkdf2_hmac("sha1", PASSWORD.encode(), SSID.encode(), 4096, 32)
     params = esp8266_boot.live_params(bytes(out))
-    out[params + 0x100:params + 0x120] = pmk
+    out[params + 0x700:params + 0x720] = pmk
     extra = (IDENTITY.mac.upper().encode() + b" " + base64.b64encode(IDENTITY.deviceid.encode()) + b" "
              + IDENTITY.apikey.encode().hex().encode() + b" " + MAC[::-1])
     out[0x7A100:0x7A100 + len(extra)] = extra
-    return with_app(bytes(out), esp8266_boot.USER1)   # its app ending in its CRC, as Sonoff's do
+    # Its app ending in its CRC, and started, as Sonoff's updater leaves it.
+    return starting(with_app(bytes(out), esp8266_boot.USER1), user2=False)
 
 
 def forms_of(value: str) -> list[bytes]:
@@ -134,7 +135,7 @@ class ScrubTests(unittest.TestCase):
 
     def test_none_of_its_identity_is_left_in_any_form(self):
         self.assertEqual(identity_left(self.after), [])
-        self.assertGreater(self.changed, 10)
+        self.assertGreater(self.changed, 7)
 
     def test_its_stores_still_read_made_up_and_its_crcs_hold(self):
         for copies in (stores.SETTINGS, stores.FACTORY):
@@ -148,9 +149,8 @@ class ScrubTests(unittest.TestCase):
         self.assertEqual((settings["staSsid"], settings["staPwd"]), ("*" * len(SSID), "*" * len(PASSWORD)))
         self.assertEqual((settings["staBssid"], settings["sapSsid"]), (scrub.MADE_UP_ROUTER, "ITEAD-1000000000"))
         self.assertEqual(settings["distorHost"], emulator_flash.rewrite_nvs.DISPATCH[0])   # eWeLink's, kept
-        self.assertEqual(settings["timers"], [{"name": "l000 0000000000"}])   # a field not known: made up
-        self.assertEqual(settings["counter"], 40000)   # a number not known: made up, still a number
-        self.assertEqual(settings["sapPwd"], scrub.SETUP_PASSWORD)
+        self.assertEqual({"timers", "counter"} & settings.keys(), set())   # not known, so left out
+        self.assertEqual(settings["sapPwd"], sdk.SETUP_PASSWORD.decode())
 
     def test_an_app_with_what_is_no_key_before_its_key_leaves_nothing_either(self):
         # Read under FALSE_KEY, no store would be, nor what is in it searched for.
@@ -168,27 +168,13 @@ class ScrubTests(unittest.TestCase):
     def test_the_timers_kept_over_a_restart_are_erased_on_every_device(self):
         # As 3.4.3 writes them (docs/espressif-research.md), clear JSON.
         timers = b'\x55\x00\x40\x00\x01\x00\x00\x00{"switch":"on","mode":1,"colorR":255}\0'
-        flash = bytearray(self.before)
-        flash[scrub.TIMERS.start:scrub.TIMERS.stop] = bytes(0x230) + timers + bytes(0x1000 - 0x230 - len(timers))
-        out, _ = scrub.scrub(bytes(flash), macs=[IDENTITY.mac])
-        self.assertEqual(out[scrub.TIMERS.start:scrub.TIMERS.stop], b"\xff" * 0x1000)
-        self.assertEqual(out, scrub.scrub(self.before, macs=[IDENTITY.mac])[0], "nothing else changed")
-        # Left, whatever is there, nothing is sent.
-        with mock.patch.object(scrub, "_erased", return_value=0), self.assertRaisesRegex(scrub.Missed, "its timers"):
-            scrub.scrub(bytes(flash), macs=[IDENTITY.mac])
-
-    def test_no_app_reaches_the_timers(self):
-        # An app in either slot, as long as Sonoff's updater writes one.
-        user2 = esp8266_boot.layout(self.before).user2
-        self.assertLessEqual(esp8266_boot.USER1 + scrub.STOCK_SLOT, scrub.TIMERS.start)
-        self.assertLessEqual(scrub.TIMERS.stop, user2)
+        out, _ = scrub.scrub(with_codes(self.before, 0x80230, timers), macs=[IDENTITY.mac])
+        self.assertEqual(out, self.after)
 
     def test_the_seal_is_made_for_the_made_up_mac_and_the_same_flash_chip(self):
         sector = self.after[esp8266_seal.AT:esp8266_seal.AT + 0x1000]
         self.assertTrue(esp8266_seal.binds(sector, esp8266_seal.chip_id(scrub.MADE_UP_MAC), FLASH_ID))
-        before = self.before[esp8266_seal.AT:esp8266_seal.AT + 0x1000]
-        self.assertEqual([a for a, (x, y) in enumerate(zip(before, sector)) if x != y],
-                         [at for at in esp8266_seal.OFFSETS if before[at] != sector[at]])
+        self.assertTrue(esp8266_seal.erased(esp8266_seal.with_word(sector, 0xFFFFFFFF)), "nothing else in its sector")
 
     def test_the_params_hold_the_made_up_mac_and_the_boot_parameter_is_kept(self):
         made = bytes.fromhex(scrub.MADE_UP_MAC.replace(":", ""))
@@ -199,9 +185,9 @@ class ScrubTests(unittest.TestCase):
         self.assertIn(names.default_network(scrub.MADE_UP_MAC, "esp8266").encode(), self.after)
 
     def test_the_apps_and_boot_bin_are_untouched(self):
-        user2 = esp8266_boot.layout(self.before).user2
-        for at, size in ((0, 0x1000), (esp8266_boot.USER1, len(APP)), (user2, len(ea_image()))):
-            self.assertEqual(self.after[at:at + size], self.before[at:at + size])
+        self.assertEqual(self.after[:0x1000], self.before[:0x1000])
+        for app_at in scrub.apps(self.before):
+            self.assertEqual(self.after[app_at.start:app_at.stop], self.before[app_at.start:app_at.stop])
 
     def test_the_copy_is_sealed_for_the_chip_it_names_throughout(self):
         # What Sonoff's firmware reads as it starts names one chip, the
@@ -223,7 +209,7 @@ class ScrubTests(unittest.TestCase):
         self.assertEqual(emulator_flash.sealed_for(bytes(real))[1], OTHER_FLASH_ID)
         # The made-up MAC as text where the scrub left it, in the factory record's own case: nobody's.
         text = bytearray(self.after)
-        text[0x7A300:0x7A300 + len(scrub.MADE_UP_MAC)] = scrub.MADE_UP_MAC.encode()
+        text[0x7B300:0x7B300 + len(scrub.MADE_UP_MAC)] = scrub.MADE_UP_MAC.encode()
         for copy in (self.after, bytes(real), bytes(text)):
             with self.subTest(flash_id=emulator_flash.sealed_for(copy)[1]):
                 device = emulator_flash.from_readout(copy, emulator_flash.made_up(8))
@@ -254,16 +240,60 @@ class ScrubTests(unittest.TestCase):
         out, _ = scrub.scrub(bytes(odd))
         self.assertEqual(esp8266_seal.word(out[esp8266_seal.AT:esp8266_seal.AT + 0x1000]), 0)
 
+    def test_a_seal_is_read_by_the_chips_own_mac_alone(self):
+        # One that reads as sealed for the router's or the factory record's MAC, not the chip's.
+        size, seal = len(self.before), range(esp8266_seal.AT, esp8266_seal.AT + 0x1000)
+        sealed = esp8266_seal.with_word(self.before[seal.start:seal.stop], esp8266_seal.chip_id(ROUTER) ^ FLASH_ID)
+        self.assertIsNone(esp8266_seal.flash_id(sealed, esp8266_seal.chip_id(IDENTITY.mac), size))
+        self.assertEqual(esp8266_seal.flash_id(sealed, esp8266_seal.chip_id(ROUTER), size), FLASH_ID)
+        blank = bytearray(self.before)
+        for params in esp8266_boot.layout(self.before).params:
+            blank[params + esp8266_boot.PARAMS_STATION_MAC:params + esp8266_boot.PARAMS_STATION_MAC + 6] = b"\xff" * 6
+        for what, flash in (("the router's", with_codes(self.before, seal.start, sealed)),
+                            ("the factory record's, the chip's not known", bytes(blank))):
+            with self.subTest(what):
+                out, _ = scrub.scrub(flash, macs=[IDENTITY.mac])
+                self.assertEqual(esp8266_seal.word(out[seal.start:seal.stop]), 0)
+        # The live parameters' first, the other copy's where those have none.
+        live = esp8266_boot.live_params(self.before) + esp8266_boot.PARAMS_STATION_MAC
+        out, _ = scrub.scrub(with_codes(self.before, live, b"\xff" * 6))
+        self.assertTrue(esp8266_seal.binds(out[seal.start:seal.stop], esp8266_seal.chip_id(scrub.MADE_UP_MAC), FLASH_ID))
+
+    def test_a_seal_not_the_made_up_macs_or_anything_beside_it_stops_it(self):
+        sector = self.after[esp8266_seal.AT:][:0x1000]
+        for what, put in (("another MAC's", esp8266_seal.with_word(sector, esp8266_seal.chip_id(ROUTER) ^ FLASH_ID)),
+                          ("as it was", self.before[esp8266_seal.AT:][:0x1000]), ("filler", sector[:0x200] + b"x")):
+            with self.subTest(what):
+                self.assertIn("the chip seal", self.left(with_codes(self.after, esp8266_seal.AT, put)))
+        # Another chip's, unchanged, that reads as one for the made-up MAC by chance.
+        near = esp8266_seal.sealed(esp8266_seal.chip_id("12:34:56:ab:00:01"), FLASH_ID)
+        flash = with_codes(self.before, esp8266_seal.AT, near)
+        self.assertIsNotNone(esp8266_seal.flash_id(near, esp8266_seal.chip_id(scrub.MADE_UP_MAC), len(flash)))
+        self.assertEqual(scrub.family_leftovers(with_codes(self.after, esp8266_seal.AT, near), flash, scrub.Taken(), KEY,
+                                                scrub.apps(flash)), ["the chip seal"])
+
+    def left(self, copy: bytes) -> list[str]:
+        """What the last look at `copy` finds, with nothing noted."""
+        return scrub.family_leftovers(copy, self.before, scrub.Taken(), KEY, scrub.apps(self.before))
+
     def test_a_field_missed_stops_it_loudly_naming_what_not_its_value(self):
-        # Nothing replaced past the stores: the search after finds each copy left.
-        with mock.patch.object(anonymise, "replace_all", return_value=0):
-            with self.assertRaises(scrub.Missed) as raised:
-                scrub.scrub(self.before)
-        self.assertIn("deviceid", str(raised.exception))
+        # Kept as they were, though every value was noted: the search finds each.
+        def left(module: object, name: str, value: object):
+            return mock.patch.object(module, name, return_value=value)
+
+        seal = self.before[esp8266_seal.AT:][:0x1000]
+        with left(scrub.sdk, "cleared", self.before[-0x4000:]), self.assertRaises(scrub.Missed) as raised:
+            scrub.scrub(self.before, macs=[IDENTITY.mac])
         self.assertIn("a MAC", str(raised.exception))
-        self.assertNotIn(IDENTITY.deviceid, str(raised.exception))
-        with mock.patch.object(scrub, "_seal", return_value=0), self.assertRaisesRegex(scrub.Missed, "chip seal"):
+        self.assertNotIn(IDENTITY.mac[-8:].replace(":", "").upper(), str(raised.exception))
+        with left(scrub, "_seal", seal), self.assertRaisesRegex(scrub.Missed, "chip seal"):
             scrub.scrub(self.before)
+        with left(scrub, "_between", []), self.assertRaises(scrub.Missed) as raised:
+            scrub.scrub(self.before)
+        for what in ("a store's record as it was", "what is not known at 0x7a000", "what is not known at 0x7b000",
+                     "what is not known at 0xf5000"):
+            self.assertIn(what, str(raised.exception))
+        self.assertNotIn(IDENTITY.deviceid, str(raised.exception))
 
     def kept(self, form: str) -> tuple[bytes, list[int]]:
         """The device's flash keeping the factory record as a conversion
@@ -289,133 +319,61 @@ class ScrubTests(unittest.TestCase):
         return bytes(kept), sorted(kept_at.where.start for kept_at in sonoff_identity.whole_records(bytes(kept))
                                    if kept_at.where.start >= 0xF4000)
 
-    def test_an_identity_a_conversion_kept_is_made_up_in_either_form_even_with_the_stores_torn(self):
-        # Its id, key and MAC are found in the record itself, and the record
-        # written again where it was, in its form, with them made up.
-        for form, as_text, count in (("esphome", False, 1), ("tasmota", True, 2)):
+    def test_an_identity_a_conversion_kept_is_erased_in_either_form_and_searched_for(self):
+        for form, count in (("esphome", 1), ("tasmota", 2)):
             with self.subTest(form):
                 kept, where = self.kept(form)
                 self.assertEqual(len(where), count)
-                out, _ = scrub.scrub(kept, macs=[IDENTITY.mac])
+                taken = scrub.Taken()
+                out, _ = scrub.scrub(kept, macs=[IDENTITY.mac], taken=taken)
                 self.assertEqual(identity_left(out), [])
-                again = [found for found in sonoff_identity.whole_records(out) if found.where.start >= 0xF4000]
-                self.assertEqual([(found.where.start, found.as_text) for found in again],
-                                 [(at, as_text) for at in where])
-                made = again[0].identity.factory
-                self.assertEqual((made["device_model"], made["uiid"]), ("PSA-B01-GL", "6"))
-                self.assertNotEqual(made["deviceid"], IDENTITY.deviceid)
-                self.assertNotEqual(made["factory_apikey"], IDENTITY.apikey)
-                self.assertNotIn(IDENTITY.mac, (made["sta_mac"], made["sap_mac"]))
-                self.assertEqual(len(made["deviceid"]), len(IDENTITY.deviceid))
-
-    def test_a_kept_identity_left_whole_with_a_value_taken_out_stops_it(self):
-        # Its fields taken but the record not written again, nor spoilt by
-        # the replacements, so whole: this family's search finds it.
-        kept, where = self.kept("tasmota")
-        self.assertIn(images.RECORD_AT - 0x1000 + 0xC00, where)
+                self.assertEqual(sonoff_identity.whole_records(out), [])
+        # Another's, which nothing else in the flash names.
+        other = sonoff_identity.to_record(sonoff_identity.from_factory({
+            "deviceid": "1000fedcba", "factory_apikey": "00000000-1111-2222-3333-444444444444",
+            "device_model": "PSA-B01-GL"}))
         taken = scrub.Taken()
-        taken.value(IDENTITY.apikey, scrub.made_up(IDENTITY.apikey), "factory_apikey")
-        self.assertIn(f"a kept Sonoff identity at 0x{where[0]:x}",
-                      scrub.family_leftovers(kept, kept, taken, KEY, scrub.apps(kept)))
-        # Not written again, the replacements spoil it: then it is erased.
-        with mock.patch.object(scrub, "_kept_again", return_value=[]):
-            out, _ = scrub.scrub(kept, macs=[IDENTITY.mac])
-        for at in where:
-            self.assertEqual(out[at:at + 512], b"\xff" * 512, hex(at))
+        scrub.scrub(with_codes(self.before, 0xFB000, other), taken=taken)
+        self.assertLessEqual({b"1000fedcba", b"00000000-1111-2222-3333-444444444444"}, set(taken.values))
 
-    def test_a_kept_identity_not_whole_is_erased_with_what_holds_it_no_value_left(self):
-        # Another identity than the stores' (instance 8's), so nothing but
-        # the record names its values: none of them is left, in any form.
+    def test_a_kept_identity_not_whole_is_erased_wherever_it_is(self):
+        # Another identity than the stores' (instance 8's), so nothing but the record names its values.
         other = emulator_flash.made_up(8)
         found = sonoff_identity.from_factory({"device_model": "PSA-B01-GL", "deviceid": other.deviceid,
                                               "factory_apikey": other.apikey, "sta_mac": other.mac,
                                               "sap_mac": other.mac, "uiid": "6"})
-        record, text = sonoff_identity.to_record(found), sonoff_identity.to_text(found)
-        damaged, damaged_text = bytearray(record), bytearray(text)
+        damaged, text = bytearray(sonoff_identity.to_record(found)), sonoff_identity.to_text(found)
         damaged[-3] ^= 1
-        damaged_text[20] = ord("A") if damaged_text[20] != ord("A") else ord("B")
-        esphome, rule3 = range(0xFB000, 0xFB200), range(0xF4C00, 0xF4E00)
         esp32 = sonoff_identity.to_record(sonoff_identity.from_account(
             {"deviceid": other.deviceid, "devicekey": other.apikey, "extra": {"model": "S60TPF", "uiid": 190}},
             ("disp.example.test", 443), encrypted=False))
-        cases = {
-            # A body changed, its CRC no longer good: in ESPHome's preferences.
-            "damaged body": (0xFB200 - len(record), bytes(damaged), esphome),
-            # Torn: its header says more than is there, to the end of
-            # ESPHome's preferences (past them: refused, not erased).
-            "torn tail": (0xFB200 - len(record), record[:-10], esphome),
-            # Its text changed, in Rule3 of an older copy of Tasmota's settings.
-            "damaged text": (rule3.start, bytes(damaged_text), rule3),
-            # Its text without its prefix, three bytes into Rule3.
-            "unprefixed base64": (rule3.start + 3, text[len(sonoff_identity.TEXT_PREFIX):], rule3),
-            # An ESP32's record, which no ESP8266 keeps, whole: its sector.
-            "an esp32's": (0xF5000, esp32, range(0xF5000, 0xF6000)),
-            # Elsewhere: its sector.
-            "elsewhere": (0x7A400, bytes(damaged), range(0x7A000, 0x7B000)),
-        }
-        values = [other.deviceid, other.apikey, other.mac, other.mac.replace(":", "")]
-        for name, (at, data, held) in cases.items():
+        app_end = scrub.apps(self.before)[0].stop
+        for name, at, data in (("damaged", 0xFB100, bytes(damaged)), ("unprefixed", 0xF4C03, text[9:]),
+                               ("an esp32's", 0xF5000, esp32), ("beside the app", app_end, bytes(damaged)),
+                               ("in the seal's sector", 0xF8300, bytes(damaged))):
             with self.subTest(name):
-                flash = bytearray(self.before)
-                flash[at:at + len(data)] = data
-                if name == "an esp32's":   # whole, its values are taken, wherever else they are
-                    flash[0x7A800:0x7A800 + len(other.deviceid)] = other.deviceid.encode()
-                out, _ = scrub.scrub(bytes(flash), macs=[IDENTITY.mac])
-                left = [value for value in values for form in anonymise.text_forms(value.encode()) if form in out]
-                self.assertEqual(left, [])
-                self.assertEqual(identity_left(out), [])
-                self.assertEqual(out[held.start:held.stop], b"\xff" * len(held))
-                self.assertEqual(scrub.traces(out, scrub.apps(out)), [])
-                if held.stop <= 0xFB200 and held.start >= 0xFB000:
-                    self.assertEqual(out[0xFB200:0xFC000], self.before[0xFB200:0xFC000], "the rest of it kept")
+                self.assertEqual(scrub.scrub(with_codes(self.before, at, data), macs=[IDENTITY.mac])[0],
+                                 scrub.scrub(self.before if at != 0xFB100 else with_codes(
+                                     self.before, 0xFB000, b"\xff" * 0x1000), macs=[IDENTITY.mac])[0])
 
     def test_a_trace_of_one_left_stops_it(self):
-        out = bytearray(scrub.scrub(self.before)[0])
         for trace in (b"SonoffID", b"SonoffID:", base64.urlsafe_b64encode(b"SonoffID\x02\x00")[:10]):
             with self.subTest(trace=trace):
-                copy = bytearray(out)
-                copy[0x7A900:0x7A900 + len(trace)] = trace
-                self.assertIn("a kept Sonoff identity, not whole or an ESP32's, at 0x7a900",
-                              scrub.family_leftovers(bytes(copy), self.before, scrub.Taken(), KEY,
-                                                     scrub.apps(self.before)))
-
-    def test_what_holds_a_trace_is_never_erased_where_the_device_needs_it_nor_past_it(self):
-        # Refused, nothing sent, rather than erased: the app's last sector, a
-        # bare magic just past its end; the chip seal's sector; and a record
-        # whose header's length is garbage, which would run on into the
-        # radio's init data at 0xFC000 - each bounded where it is, by
-        # erasing what is untouched elsewhere.
-        app = scrub.apps(self.before)[0]
-        self.assertTrue(app.stop % stores.SECTOR, "the app ends within its last sector")
-        header = sonoff_identity.HEADER.pack(sonoff_identity.MAGIC, 2, 16, 0)
-        cases = {
-            "the app's last sector": (app.stop, header, f"the app at 0x{app.start:x}"),
-            "the seal's sector": (0xF8020, header, "the chip seal's sector"),
-            "a garbage length": (0xFB800, sonoff_identity.HEADER.pack(sonoff_identity.MAGIC, 2, 0xFFFF, 0),
-                                 "runs on past what would hold it"),
-        }
-        for name, (at, data, said) in cases.items():
-            with self.subTest(name):
-                flash = bytearray(self.before)
-                flash[at:at + len(data)] = data
-                with self.assertRaisesRegex(scrub.Missed, said):
-                    scrub.scrub(bytes(flash), macs=[IDENTITY.mac])
-                with self.assertRaises(scrub.Missed):
-                    scrub._traces_erased(bytearray(flash), scrub.apps(self.before))
-
-    def test_a_text_record_reaches_as_far_as_its_text_though_it_begins_with_the_magic(self):
-        # Not as far as the bytes after "SonoffID" say, read as a header.
-        kept, where = self.kept("tasmota")
-        whole = next(found.where for found in sonoff_identity.whole_records(kept) if found.where.start == where[0])
-        for trace in (sonoff_identity.MAGIC, sonoff_identity.TEXT_PREFIX):
-            with self.subTest(trace=trace):
-                self.assertEqual(scrub._extent(kept, where[0], trace), whole)
+                self.assertIn("a kept Sonoff identity", self.left(with_codes(self.after, 0x7A900, trace)))
 
     def test_stores_it_cannot_read_stop_it(self):
         without = bytearray(self.before)
         without[esp8266_boot.USER1:esp8266_boot.USER1 + len(APP)] = b"\xff" * len(APP)
         with self.assertRaisesRegex(scrub.Missed, "key"):
             scrub.scrub(bytes(without))
+
+
+def calibration() -> bytes:
+    """The radio's calibration, as its shape tells it (made up)."""
+    out = bytearray(b"\x21" * scrub.CALIBRATION_SIZE)
+    out[:4], table = scrub.CALIBRATION_HEAD, scrub.CALIBRATION_TABLE
+    out[scrub.CALIBRATION_TABLE_AT:scrub.CALIBRATION_TABLE_AT + len(table)] = table
+    return bytes(out).ljust(stores.SECTOR, b"\xff")
 
 
 def on_map(flash: bytes, size_map: int) -> bytes:
@@ -478,26 +436,43 @@ SDK_SAVED_PMK = 0x3E4
 
 def with_sdk_wifi(flash: bytes) -> bytes:
     """`flash` with the SDK's Wi-Fi in both parameter copies, as NONOS SDK 2.x
-    keeps it (esp8266_scrub.SDK_STATION, SDK_SAVED)."""
+    keeps it (esp8266_sdk.STATION, SDK_SAVED)."""
     out = bytearray(flash)
-    station, *saved = (scrub.SDK_STATION, *scrub.SDK_SAVED)
+    station, *saved = (sdk.STATION, *sdk.SAVED)
     pmk = hashlib.pbkdf2_hmac("sha1", SDK_PASSWORD, SDK_SSID, 4096, 32)
     for params in esp8266_boot.layout(flash).params:
         for network, (name, password) in zip((station, *saved), ((SDK_SSID, SDK_PASSWORD), *SAVED)):
             out[params + network.length:params + network.length + 4] = len(name).to_bytes(4, "little")
             out[params + network.name:params + network.name + 32] = name.ljust(32, b"\0")
             out[params + network.password:params + network.password + 64] = password.ljust(64, b"\0")
-        out[params + scrub.SDK_BSSID - 1:params + scrub.SDK_BSSID + 6] = b"\1" + bytes.fromhex(SDK_ROUTER.replace(":", ""))
-        for at in (scrub.SDK_PMK, SDK_SAVED_PMK):
+        out[params + sdk.STATION_BSSID:params + sdk.STATION_BSSID + 1 + 6] = b"\1" + bytes.fromhex(SDK_ROUTER.replace(":", ""))
+        for at in (sdk.PMKS[0], SDK_SAVED_PMK):
             out[params + at:params + at + 32] = pmk
     return bytes(out)
 
 
-class SdkWifiTests(unittest.TestCase):
+class SdkTests(unittest.TestCase):
+    """The SDK's own sectors, taken out by their place (esp8266_sdk.py)."""
+
     @classmethod
     def setUpClass(cls):
         cls.before = with_sdk_wifi(device())
         cls.after, _ = scrub.scrub(cls.before)
+
+    def params(self, *put: tuple[int, bytes]) -> bytes:
+        """The live parameters of the copy of the flash with each of `put` at
+        its place in both; the last look at that flash itself finds something,
+        whatever was noted."""
+        flash = self.before
+        for at in esp8266_boot.layout(flash).params:
+            for place, data in put:
+                flash = with_codes(flash, at + place, data)
+        self.assertNotEqual(sdk.left(flash), [])
+        out, _ = scrub.scrub(flash)
+        self.assertEqual(sdk.left(out), [])
+        first, second = (out[at:at + sdk.SECTOR] for at in esp8266_boot.layout(out).params)
+        self.assertEqual(first[8:], second[8:])
+        return first
 
     def test_the_sdks_own_network_is_taken_out_wherever_it_is(self):
         pmk = hashlib.pbkdf2_hmac("sha1", SDK_PASSWORD, SDK_SSID, 4096, 32)
@@ -507,59 +482,213 @@ class SdkWifiTests(unittest.TestCase):
 
     def test_its_fields_are_starred_whatever_their_length(self):
         for params in esp8266_boot.layout(self.after).params:
-            for network, (name, password) in zip(scrub.SDK_SAVED, SAVED):
+            for network, (name, password) in zip(sdk.SAVED, SAVED):
                 at = params + network.name
                 self.assertEqual(self.after[at:at + 32], (b"*" * len(name)).ljust(32, b"\0"))
                 at = params + network.password
                 self.assertEqual(self.after[at:at + 64], (b"*" * len(password)).ljust(64, b"\0"))
-            self.assertEqual(self.after[params + scrub.SDK_PMK:params + scrub.SDK_PMK + 32], bytes(32))
 
-    def test_the_pmks_field_is_zeroed_whatever_it_holds(self):
-        # A PMK no name and password here make, so found by its place alone.
-        flash = bytearray(self.before)
-        for params in esp8266_boot.layout(self.before).params:
-            flash[params + scrub.SDK_PMK:params + scrub.SDK_PMK + 32] = bytes(range(0xA0, 0xC0))
-        after, _ = scrub.scrub(bytes(flash))
-        for params in esp8266_boot.layout(after).params:
-            self.assertEqual(after[params + 0x78:params + 0x98], bytes(32))
+    def test_a_field_cleared_by_its_first_byte_goes_whole_and_what_is_left_is_searched_for(self):
+        for network in (sdk.STATION, *sdk.SAVED, sdk.AP):
+            with self.subTest(at=hex(network.name)):
+                out = self.params((network.length, bytes(4)), (network.name, b"\0yHomeNetwork".ljust(32, b"\0")),
+                                  (network.password, b"\0y-secret-password".ljust(64, b"\0")))
+                self.assertEqual(out[network.name:network.name + 32], bytes(32))
+                self.assertEqual(out[network.password:network.password + 64], bytes(64))
+        taken = scrub.Taken()
+        scrub.scrub(with_codes(self.before, 0xFE010, b"\0yHomeNetwork".ljust(32, b"\0")), taken=taken)
+        self.assertIn(b"yHomeNetwork", taken.values)
 
-    def test_an_sdk_network_left_stops_it(self):
-        with mock.patch.object(scrub, "_sdk_wifi", return_value=0), self.assertRaisesRegex(scrub.Missed, "SDK"):
+    def test_what_follows_the_setup_networks_name_and_password_goes(self):
+        out = self.params((sdk.AP.name, b"ESP_0A0B0C\0d-old-ap-name".ljust(32, b"\0")),
+                          (sdk.AP.password, b"12345678\0my-ap-secret".ljust(64, b"\0")))
+        self.assertEqual(out[sdk.AP.name:sdk.AP.name + 32], b"ESP_ABCDEF".ljust(32, b"\0"))
+        self.assertEqual(out[sdk.AP.password:sdk.AP.password + 64], b"12345678".ljust(64, b"\0"))
+        taken = scrub.Taken()
+        for at, text in ((sdk.AP.name, b"Anna's lamp"), (sdk.AP.password, b"another-one")):
+            scrub.scrub(with_codes(self.before, 0xFD000 + at, text + b"\0"), taken=taken)
+            self.assertIn(text, taken.values)
+        out = self.params((sdk.AP.password, b"another-one".ljust(64, b"\0")))
+        self.assertEqual(out[sdk.AP.password:sdk.AP.password + 64], (b"*" * 11).ljust(64, b"\0"))
+
+    def test_the_setup_networks_name_is_made_again_or_made_up(self):
+        for given, made in ((f"ITEAD-{IDENTITY.deviceid}".encode(), b"ITEAD-1000000000"),
+                            (b"ITEAD-1000fedcba", b"ITEAD-1000000000"), (b"tasmota-ABCDEF-3567", b"t000000-000000-0000")):
+            with self.subTest(given):
+                out = self.params((sdk.AP.name, given.ljust(32, b"\0")))
+                self.assertEqual(out[sdk.AP.name:sdk.AP.name + 32], made.ljust(32, b"\0"))
+
+    def test_every_key_is_zeroed_by_its_place_and_searched_for(self):
+        # One no name and password here make, as its network's are gone.
+        key = bytes(range(0xA0, 0xC0))
+        for at in (0x78, 0x115, 0x3E4, 0x404, 0x424, 0x444, 0x464):
+            with self.subTest(at=hex(at)):
+                self.assertEqual(self.params((at, key))[at:at + 32], bytes(32))
+        taken = scrub.Taken()
+        scrub.scrub(with_codes(self.before, 0xFD000 + sdk.PMKS[-1], key), taken=taken)
+        self.assertIn(key, taken.values)
+
+    def test_the_routers_mac_is_made_up_where_the_sdk_keeps_it(self):
+        router, made = bytes.fromhex("1234560e0d0c"), bytes.fromhex(sdk.MADE_UP_ROUTER.replace(":", ""))
+        out = self.params((sdk.LAST_BSSID, router), (sdk.STATION_BSSID, b"\1" + router))
+        self.assertEqual((out[sdk.LAST_BSSID:sdk.LAST_BSSID + 6], out[sdk.STATION_BSSID:sdk.STATION_BSSID + 7]),
+                         (made, b"\1" + made))
+        seen = sdk.STATION_BSSIDS_SEEN[2]   # as the public flashes have it, no MAC
+        self.assertEqual(self.params((sdk.LAST_BSSID, router), (sdk.STATION_BSSID, seen))[sdk.STATION_BSSID:][:7], seen)
+
+    def test_a_byte_never_seen_at_its_place_is_made_one_that_was(self):
+        places = {**{at: (0xFF,) for at in (0x0A, 0x98, 0x334, 0x380, 0x49A, 0x700, 0xFFF)}, **sdk.REST}
+        out = self.params(*((at, b"\x41") for at in places))
+        self.assertEqual({at: out[at] for at in places}, {at: seen[0] for at, seen in places.items()})
+        out = self.params(*((at, bytes(seen[-1:])) for at, seen in sdk.REST.items()), (0x700, b"\x41"))
+        self.assertEqual({at: out[at] for at in sdk.REST}, {at: seen[-1] for at, seen in sdk.REST.items()})
+        self.assertEqual(self.params((2, b"ab\0cde"))[:8][2:], b"\xff" * 6)   # no address of an app
+        self.assertEqual(self.params((0, b"\x24"))[0], 0xFC)
+        self.assertEqual(self.params((sdk.STATION.length, b"Anna"))[sdk.STATION.length:][:4], bytes(4))
+
+    def test_the_sdks_check_of_its_parameters_is_made_again(self):
+        flag = esp8266_boot.layout(self.before).flag
+        words = b"".join(word.to_bytes(4, "little") for word in (0x1C, 0x20, 0x20, 0x55, 0x66))
+        flash = with_codes(self.before, flag, b"\0\xff\xff\xff" + sdk.MAGIC + words + sdk.END_MAGIC + b"\xff\xff!")
+        self.assertIn("what is not known beside the SDK's parameters", sdk.left(flash))
+        out = scrub.scrub(flash)[0]
+        sums = [0xEF, 0xEF]
+        for n, at in enumerate(esp8266_boot.layout(out).params):
+            for byte in out[at:at + 0x20]:
+                sums[n] ^= byte
+        self.assertEqual(out[flag:flag + 0x40], b"\0\xff\xff\xff" + sdk.MAGIC + words[:12] + b"".join(
+            value.to_bytes(4, "little") for value in sums) + sdk.END_MAGIC + b"\xff" * 0x20)
+        for spoilt in (with_codes(out, flag + 0x14, bytes([sums[0] ^ 1])), with_codes(out, flag, b"\7"),
+                       with_codes(out, flag + 0x20, b"x"), with_codes(out, flag + 8, b"Anna")):
+            self.assertEqual(sdk.left(spoilt), ["what is not known beside the SDK's parameters"])
+        self.assertEqual(scrub.scrub(with_codes(flash, flag, b"\7"))[0][flag], 1)
+        self.assertEqual(scrub.scrub(with_codes(flash, flag + 4, b"none"))[0][flag + 1:flag + 0x40], b"\xff" * 0x3F)
+
+    def test_the_init_data_is_espressifs(self):
+        at = esp8266_boot.layout(self.before).init_data
+        other = bytearray(sdk.INIT)
+        for place, seen in sdk.INIT_SEEN.items():
+            other[place] = seen[0]
+        for given, made in ((bytes(other), bytes(other)), (b"another firmware's settings".ljust(200, b"!"), sdk.INIT)):
+            out = scrub.scrub(with_codes(self.before, at, given))[0]
+            self.assertEqual(out[at:at + sdk.SECTOR], made.ljust(sdk.SECTOR, b"\xff"))
+        for spoilt in (with_codes(out, at + 9, b"!"), with_codes(out, at + 200, b"!")):
+            self.assertEqual(sdk.left(spoilt), ["what is not the radio's in its init data"])
+
+    def test_what_is_left_in_each_place_stops_it(self):
+        found = {(sdk.STATION.name, b"home"): "the SDK's Wi-Fi", (sdk.SAVED[4].password + 60, b"home"): "the SDK's Wi-Fi",
+                 (sdk.SAVED[1].length, b"home"): "the SDK's Wi-Fi", (sdk.AP.length, b"home"): "the setup network's name",
+                 (sdk.AP.name, b"ITEAD-1000ab"): "the setup network's name",
+                 (sdk.AP.name + 28, b"home"): "the setup network's name",
+                 (sdk.AP.password + 20, b"home"): "the setup network's password",
+                 **{(at + 5, b"\x55"): "the SDK's Wi-Fi keys" for at in sdk.PMKS},
+                 (sdk.STATION_BSSID, bytes.fromhex("011234560a0b0c")): "a router's MAC",
+                 (sdk.LAST_BSSID, bytes.fromhex("1234560a0b0c")): "a router's MAC",
+                 (sdk.MAC, bytes.fromhex("1234560a0b0c")): "the chip's MAC",
+                 (0, b"\x24"): "what is not known in the SDK's parameters", (3, b"\1"): "what is not known in the SDK's parameters",
+                 (0x700, b"x"): "what is not known in the SDK's parameters"}
+        for (at, data), what in found.items():
+            for params in esp8266_boot.layout(self.after).params:
+                with self.subTest(at=hex(params + at)):
+                    self.assertIn(what, scrub.family_leftovers(with_codes(self.after, params + at, data), self.before,
+                                                               scrub.Taken(), KEY, scrub.apps(self.before)))
+
+    def test_left_as_it_was_it_stops_it(self):
+        with mock.patch.object(scrub.sdk, "cleared", return_value=self.before[-0x4000:]), \
+                self.assertRaisesRegex(scrub.Missed, "SDK's Wi-Fi"):
             scrub.scrub(self.before)
 
 
 class StoreAreaTests(unittest.TestCase):
-    def test_a_store_sector_it_cannot_read_is_erased(self):
-        odd = bytearray(device())
-        odd[0x78000:0x78010] = b"\x01\x00\x00" + b"not a record" + b"\0"   # a header that is no record's
+    """A store the scrub does not write again: erased, what it held searched
+    for in the rest of the copy, or the copy refused."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.flash = device()
+        cls.settings = {**stores.read(stores.current(cls.flash, stores.SETTINGS), KEY),
+                        "staSsid": "another-network", "staPwd": "another-made-up-password"}
+
+    def erased(self, at: int, sector: bytes, *held: bytes) -> bytes:
+        """The copy of the flash with `sector` at `at`, which must be erased in
+        it, and each of what it `held` searched for."""
+        taken = scrub.Taken()
+        out, _ = scrub.scrub(with_codes(self.flash, at, sector), taken=taken)
+        self.assertEqual(out[at:at + stores.SECTOR], b"\xff" * stores.SECTOR, hex(at))
+        self.assertEqual([value for value in held if value not in taken.values], [])
+        return out
+
+    def test_what_an_erased_store_held_is_searched_for(self):
+        sector = stores.written(self.settings, KEY)
+        torn, marked, headless = bytearray(sector), bytearray(sector), bytearray(sector)
+        torn[stores.HEADER.size + 200] ^= 1
+        marked[0] = 0
+        headless[:stores.HEADER.size] = b"\xff" * stores.HEADER.size
+        cut = sector[:0x100].ljust(stores.SECTOR, b"\xff")
+        for what, spoilt in (("a byte of it wrong", torn), ("marked gone", marked), ("its header lost", headless),
+                             ("cut short", cut)):
+            for at in (0x78000, 0x79000):
+                with self.subTest(what, at=hex(at)):
+                    self.erased(at, bytes(spoilt), b"another-network", b"another-made-up-password")
+
+    def test_what_settings_not_all_utf_8_held_is_searched_for(self):
+        name, password = b"caf\xe9-network", b"caf\xe9-made-up-password"
+        body = json.dumps({**self.settings, "staSsid": "SSID", "staPwd": "PWD"}).encode()
+        body = aes.cbc_encrypt(KEY, stores.IV, body.replace(b"SSID", name).replace(b"PWD", password))
+        sector = stores.HEADER.pack(1, stores.crc16_kermit(body), len(body)) + body + b"\0"
+        self.erased(0x78000, sector.ljust(stores.SECTOR, b"\xff"), name, password)
+
+    def test_a_store_that_does_not_read_is_refused(self):
         other = bytes(range(100, 132))   # a record under a key the app does not carry
-        odd[0xF9000:0xFA000] = stores.written({"deviceid": IDENTITY.deviceid}, other)
-        out, _ = scrub.scrub(bytes(odd))
-        for at in (0x78000, 0xF9000):
-            self.assertEqual(out[at:at + stores.SECTOR], b"\xff" * stores.SECTOR, hex(at))
+        name_lost = bytearray(stores.written(self.settings, KEY))
+        plain = json.dumps(self.settings, separators=(",", ":"))
+        name_lost[stores.HEADER.size + plain.index("another-network") // aes.BLOCK * aes.BLOCK] ^= 1
+        for what, at, sector in (("no record", 0x78000, b"\x01\x00\x00not a record\0"),
+                                 ("another key", 0xF9000, stores.written({"deviceid": IDENTITY.deviceid}, other)),
+                                 ("the network's name lost", 0x78000, bytes(name_lost))):
+            with self.subTest(what), self.assertRaisesRegex(scrub.Missed, f"settings hold at 0x{at:x} does not read"):
+                scrub.scrub(with_codes(self.flash, at, sector))
+
+    def test_a_store_sector_that_holds_nothing_is_erased(self):
+        self.erased(0xF9000, bytes(stores.SECTOR))
+
+    def test_a_setting_not_known_is_left_out_and_one_not_of_its_shape_made_up(self):
+        settings = {**self.settings, "timers": [{"name": "the lamp by the door", "at": 7}], "zone": 5, "on": True,
+                    "otaVer": "my own words", "sapChannel": [1, "x1"]}
+        flash = with_codes(self.flash, 0x79000, stores.written(settings, KEY))
+        taken = scrub.Taken()
+        out = stores.read(scrub.scrub(flash, taken=taken)[0][0x79000:0x7A000], KEY)
+        self.assertEqual(list(out), [name for name in settings if name in scrub.STORE_FIELDS])
+        self.assertEqual((out["otaVer"], out["sapChannel"]), ("m0 000 00000", [0, "x0"]))
+        self.assertIn(b"the lamp by the door", taken.values)
+
+    def test_the_setup_networks_name_is_made_again_whosever_id_is_in_it(self):
+        for name, made in (("ITEAD-1000fedcba", "ITEAD-1000000000"), ("Anna's lamp", "A000'0 0000")):
+            with self.subTest(name):
+                flash = with_codes(self.flash, 0x79000, stores.written({**self.settings, "sapSsid": name}, KEY))
+                self.assertEqual(stores.read(scrub.scrub(flash)[0][0x79000:0x7A000], KEY)["sapSsid"], made)
+
+    def test_a_field_not_made_up_stops_it_whatever_was_noted(self):
+        copy = scrub.scrub(self.flash)[0]
+        made = stores.read(copy[0x79000:0x7A000], KEY)
+        code = scrub.apps(self.flash)
+        self.assertEqual(scrub.family_leftovers(copy, self.flash, scrub.Taken(), KEY, code), [])
+        for name, value in (("staSsid", "home"), ("staPwd", "secret"), ("sapPwd", "another"), ("deviceid", "1000ab0000"),
+                            ("sapSsid", "ITEAD-1000ab0000"), ("staBssid", "12:34:56:0a:0b:0c"), ("sta_mac", "12-34-56-0A-0B-0C"),
+                            ("distorHost", "home.example.test"), ("device_model", "Anna's lamp"), ("otaVer", "words"),
+                            ("uiid", [7]), ("other", ""), ("zone", 0), ("distorLastIp", "192.0.2.7")):
+            with self.subTest(name):
+                sector = stores.written({**made, name: value}, KEY)
+                self.assertEqual(scrub.family_leftovers(with_codes(copy, 0x79000, sector), self.flash, scrub.Taken(), KEY,
+                                                        code), ["a store at 0x79000"])
+        after = copy[0x79000:0x7A000][:-16] + b"something after "
+        self.assertEqual(scrub.family_leftovers(with_codes(copy, 0x79000, after), self.flash, scrub.Taken(), KEY, code),
+                         ["a store at 0x79000"])
 
     def test_a_store_sector_left_unread_stops_it(self):
-        flash = device()
-        out = bytearray(scrub.scrub(flash)[0])
-        out[0xFA000:0xFA010] = b"\x07" * 16
-        self.assertIn("a store at 0xfa000 that does not read",
-                      scrub.leftovers(bytes(out), flash, scrub.Taken(), KEY, scrub.apps(flash)))
-
-
-class EscapedTests(unittest.TestCase):
-    def test_a_copy_escaped_longer_than_what_replaces_it_keeps_the_flash_its_size(self):
-        # A password whose JSON-escaped copy is longer than its stars' (a
-        # non-ASCII letter, escaped \\u00e9): starred in place, not shrunk.
-        password = "caf\u00e9-made-up-secret".encode()
-        out = bytearray(device())
-        params = esp8266_boot.layout(bytes(out)).params[0]
-        at = params + scrub.SDK_STATION.password
-        out[at:at + 64] = password.ljust(64, b"\0")
-        escaped = json.dumps(password.decode())[1:-1].encode()
-        out[0x7A200:0x7A200 + len(escaped)] = escaped
-        after, _ = scrub.scrub(bytes(out))
-        self.assertEqual(len(after), len(out))
-        self.assertNotIn(escaped, after)
+        out = with_codes(scrub.scrub(self.flash)[0], 0xFA000, b"\x07" * 16)
+        self.assertEqual(scrub.family_leftovers(out, self.flash, scrub.Taken(), KEY, scrub.apps(self.flash)),
+                         ["a store at 0xfa000"])
 
 
 # An owner's name for a device or a network, in several scripts.
@@ -570,35 +699,27 @@ class AnyScriptTests(unittest.TestCase):
     """A name with no ASCII letter in it, in a setting not known: made up as
     any other is."""
 
-    def test_a_name_in_a_setting_not_known_is_made_up_and_every_copy_of_it(self):
+    def test_a_name_in_a_setting_not_known_is_searched_for(self):
         flash = bytearray(device())
         settings = stores.read(stores.current(bytes(flash), stores.SETTINGS), KEY)
-        settings.update({f"name{n}": name for n, name in enumerate(NAMES)}, channels=list(NAMES), lanPwd=NAMES[0])
+        settings.update({f"name{n}": name for n, name in enumerate(NAMES[1:])}, channels=list(NAMES[:2]), lanPwd=NAMES[0])
         for at in stores.SETTINGS:
             flash[at:at + stores.SECTOR] = stores.written(settings, KEY)
-        copies = b"|".join(form for name in NAMES for form in anonymise.text_forms(name.encode()))
-        flash[0x7A200:0x7A200 + len(copies)] = copies
-        out, _ = scrub.scrub(bytes(flash))
-        made = stores.read(stores.current(out, stores.SETTINGS), KEY)
-        zeros = ["0" * len(name.encode()) for name in NAMES]
-        self.assertEqual([made[f"name{n}"] for n in range(len(NAMES))], zeros)
-        self.assertEqual((made["channels"], made["lanPwd"]), (zeros, zeros[0]))
-        for name in NAMES:
-            for form in anonymise.text_forms(name.encode()):
-                self.assertNotIn(form, out)
+        taken = scrub.Taken()
+        out, _ = scrub.scrub(bytes(flash), taken=taken)
+        self.assertEqual(stores.read(stores.current(out, stores.SETTINGS), KEY)["lanPwd"], "0" * len(NAMES[0].encode()))
+        self.assertLessEqual({name.encode() for name in NAMES}, set(taken.values))
 
     def test_one_left_in_a_record_stops_it(self):
         # Within the record it is JSON-escaped, and the record encrypted.
         flash = device()
-        out = bytearray(scrub.scrub(flash)[0])
-        settings = stores.read(stores.current(bytes(out), stores.SETTINGS), KEY)
+        out = scrub.scrub(flash)[0]
+        settings = stores.read(stores.current(out, stores.SETTINGS), KEY)
         for name in NAMES:
             with self.subTest(name):
-                taken = scrub.Taken()
-                taken.value(name, scrub.made_up(name), "a name")
-                out[0x79000:0x7A000] = stores.written({**settings, "other": name}, KEY)
-                self.assertIn("a store's record at 0x79000",
-                              scrub.family_leftovers(bytes(out), flash, taken, KEY, scrub.apps(flash)))
+                copy = with_codes(out, 0x79000, stores.written({**settings, "other": name}, KEY))
+                self.assertEqual(scrub.family_leftovers(copy, flash, scrub.Taken(), KEY, scrub.apps(flash)),
+                                 ["a store at 0x79000"])
 
     def test_one_in_an_identity_a_conversion_kept_is_not_sent(self):
         for name in NAMES:
@@ -710,21 +831,14 @@ class RfBridgeTests(unittest.TestCase):
                 self.assertEqual(out[0xFC000:0xFD000], flash[0xFC000:0xFD000])
                 self.assertEqual(identity_left(out), [])
 
-    def test_a_code_found_is_replaced_in_what_is_kept(self):
-        flash = bytearray(with_codes(self.plain, 0x7C000, SEEN))
-        params = esp8266_boot.layout(bytes(flash)).params[0]
-        for at, form in ((0x600, CODE.encode()), (0x640, CODE.lower().encode()), (0x680, RAW)):
-            flash[params + at:params + at + len(form)] = form
-        out, _ = scrub.scrub(bytes(flash), model="PSF-BRA-GL")
-        self.assertEqual(out[params + 0x600:params + 0x612], b"2" + b"0" * 17)
-        self.assertEqual(out[params + 0x640:params + 0x652], b"2" + b"0" * 17)
-        self.assertEqual(out[params + 0x680:params + 0x689], b"\x20" + bytes(8))
-
     def test_anything_left_where_a_code_may_be_stops_it_whatever_was_found(self):
+        copy, code = scrub.scrub(self.plain, model="PSF-BRA-GL")[0], scrub.apps(self.plain)
+        self.assertEqual(scrub.family_leftovers(copy, self.plain, scrub.Taken(), KEY, code, True), [])
         for shape, (at, data) in SHAPES.items():
-            with self.subTest(shape), mock.patch.object(scrub, "_erased", return_value=0), \
-                    self.assertRaisesRegex(scrub.Missed, "may keep its owner's in, in clear"):
-                scrub.scrub(with_codes(scrub.scrub(self.plain, model="PSF-BRA-GL")[0], at, data), model="PSF-BRA-GL")
+            with self.subTest(shape):
+                left = with_codes(copy, at, data)
+                self.assertEqual(scrub.family_leftovers(left, self.plain, scrub.Taken(), KEY, code, True), [
+                    "the chip seal" if at // 0x1000 == 0xF8 else f"what is not known at 0x{at & ~0xFFF:x}"])
 
     def test_the_factory_record_and_a_kept_identity_name_the_model_where_nothing_else_does(self):
         for how in ("the factory record", "an identity a conversion kept"):
@@ -741,12 +855,6 @@ class RfBridgeTests(unittest.TestCase):
         out, _ = scrub.scrub(bytes(flash), model="PSF-BRA-GL")
         for at in stores.SECTORS:
             self.assertEqual(list(stores.read(out[at:at + stores.SECTOR], KEY)), known[at], hex(at))
-        with mock.patch.object(scrub, "_known", side_effect=lambda fields: fields):
-            left, _ = scrub.scrub(bytes(flash), model="PSF-BRA-GL")
-        named = [f"a store's record at 0x{at:x}" for at in stores.SECTORS]
-        for room, found in (([range(0x7A000, 0x7B000)], named), ([], [])):   # an RF bridge's, another model's
-            self.assertEqual(scrub.family_leftovers(left, bytes(flash), scrub.Taken(), KEY, scrub.apps(flash), room),
-                             found)
 
     def test_an_identity_kept_where_a_store_was_keeps_no_setting_not_known(self):
         kept = sonoff_identity.to_record(sonoff_identity.from_factory({
@@ -759,19 +867,21 @@ class RfBridgeTests(unittest.TestCase):
         user1, user2 = scrub.apps(self.plain)
         # A header that says its app is longer than its slot, a code within it, its CRC good.
         long = ea_image(irom=RAW.ljust(0x73000, b"\x11"))
-        for what, flash in (("its CRC does not hold", with_app(self.plain, user2.start, sound=False)),
-                            ("longer than its slot", with_codes(self.plain, user2.start, long))):
-            with self.subTest(what):
-                out, _ = scrub.scrub(flash, model="PSF-BRA-GL")
-                self.assertEqual(out[user2.start:0xF5000], b"\xff" * (0xF5000 - user2.start))
-                self.assertEqual(out[user1.start:user1.stop], flash[user1.start:user1.stop])
-                with self.assertRaisesRegex(scrub.Missed, "the app it starts, at 0x81000, is not whole"):
-                    scrub.scrub(starting(flash, user2=True), model="PSF-BRA-GL")
-        spoilt = with_app(self.plain, user1.start, sound=False)
-        with self.assertRaisesRegex(scrub.Missed, "the app it starts, at 0x1000, is not whole"):
-            scrub.scrub(spoilt, model="PSF-BRA-GL")
-        # Another model's is kept as it is.
-        self.assertEqual(scrub.scrub(spoilt)[0][user1.start:user1.stop], spoilt[user1.start:user1.stop])
+        for model in ("PSF-BRA-GL", "PSF-B01-GL"):
+            for what, flash in (("its CRC does not hold", with_app(self.plain, user2.start, sound=False)),
+                                ("longer than its slot", with_codes(self.plain, user2.start, long))):
+                with self.subTest(what, model=model):
+                    out, _ = scrub.scrub(flash, model=model)
+                    self.assertEqual(out[user2.start:0xF8000], b"\xff" * (0xF8000 - user2.start))
+                    self.assertEqual(out[user1.start:user1.stop], flash[user1.start:user1.stop])
+                    with self.assertRaisesRegex(scrub.Missed, "the app it starts, at 0x81000, is not whole"):
+                        scrub.scrub(starting(flash, user2=True), model=model)
+            spoilt = with_app(self.plain, user1.start, sound=False)
+            with self.assertRaisesRegex(scrub.Missed, "the app it starts, at 0x1000, is not whole"):
+                scrub.scrub(spoilt, model=model)
+            unknown = with_codes(spoilt, esp8266_boot.live_params(spoilt), b"\x04\x9f")
+            with self.assertRaisesRegex(scrub.Missed, "which it starts is not known"):
+                scrub.scrub(unknown, model=model)
 
     def test_a_flash_not_of_the_size_its_header_says_is_refused(self):
         # Size map 0 has the SDK's parameters, which are kept, at 0x7D000.
@@ -780,24 +890,98 @@ class RfBridgeTests(unittest.TestCase):
         with self.assertRaisesRegex(scrub.Missed, "not the 524,288 its start-up code says"):
             scrub.scrub(flash, model="PSF-BRA-GL")
 
-    def test_a_code_as_bytes_is_looked_for_as_digits_in_either_case(self):
-        forms = anonymise.text_forms(RAW)
-        self.assertIn(CODE.lower().encode(), forms)
-        self.assertIn(CODE.upper().encode(), forms)
-
-    def test_another_models_copy_keeps_what_is_there(self):
-        for shape, (at, data) in SHAPES.items():
-            # Its timers' sector and the helper's tail are erased on any model's.
-            if at not in scrub.TIMERS and at not in range(images.RECORD_AT, images.TAIL_END):
-                with self.subTest(shape):
-                    out, _ = scrub.scrub(with_codes(self.plain, at, data), macs=[IDENTITY.mac], model="PSF-B01-GL")
-                    self.assertEqual(out[at:at + len(data)], data)
-
 
 # The iFan04's record in clear, where its 3.5.0 and 3.6.1 were seen to keep it,
 # with the Wi-Fi name and password both hold code to put there.
 IFAN_WIFI = b'{"startup0":0,"last_sw_sta0":1,"repower_times":0,"ewSsid":"an old network","ewPwd":"its password"}\0'
 IFAN_PLACES = (0x7C00C, 0x7D00C, 0x7DC0C, 0x7E80C)
+
+
+class PlacesTests(unittest.TestCase):
+    """On every model only what is known by its place is kept."""
+    # As Tasmota keeps its settings, a network's and an MQTT server's names and passwords in one pool.
+    TASMOTA = (b"\x01\x16\x01\x00" + bytes(0x177) + b"old-home-wifi\0old-home-password\0mqtt.example.test\0mqttuser\0"
+               b"mqtt-secret\0").ljust(0x1000, b"\0")
+    # As ESPHome keeps a network, first in its preferences.
+    ESPHOME = b"old-home-wifi".ljust(33, b"\0") + b"old-home-password".ljust(65, b"\0")
+    # What the firmware keeps as it runs, as on the public flashes on 3.8.2, and a TH10's, whose sensor's type is in it.
+    RUNS = bytes.fromhex("000000000000000000000000000000f40100000100")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.flash = device()
+        cls.copy = scrub.scrub(cls.flash, macs=[IDENTITY.mac])[0]
+
+    def scrubbed(self, flash: bytes) -> bytes:
+        return scrub.scrub(flash, macs=[IDENTITY.mac])[0]
+
+    def test_what_another_firmware_left_is_erased_wherever_it_is(self):
+        torn = bytearray(stores.written({"staSsid": "old-home-wifi", "staPwd": "old-home-password"}, KEY))
+        torn[10] ^= 1
+        gone = bytearray(stores.written({"staSsid": "old-home-wifi"}, bytes(range(100, 132))))
+        gone[0] = 0
+        remnant = b"old-home-wifi\0old-home-password\0api-key"
+        spoilt = ea_image(irom=remnant.ljust(0x100, b"\x11"))[:-1] + b"!"
+        without_user2 = with_codes(self.flash, 0x81000, b"\xff" * 0x1000)
+        # Each of these at once, as each is a sector of its own.
+        for clean, left in (
+                (self.flash, {0xF4000: self.TASMOTA, 0xF5000: self.TASMOTA, 0xF7000: self.TASMOTA, 0xFB000: self.TASMOTA,
+                                 0x72000: remnant, 0xE0000: remnant, 0x7A100: remnant, 0x7B000: bytes(torn)}),
+                (without_user2, {0x81000: spoilt, 0xFB000: self.ESPHOME, 0x7B000: bytes(gone)})):
+            with self.subTest(at=[hex(at) for at in left]):
+                flash = clean
+                for at, data in left.items():
+                    flash = with_codes(flash, at, data)
+                out, wanted = self.scrubbed(flash), self.scrubbed(clean)
+                self.assertEqual([hex(at) for at in range(0, len(out), 0x1000) if out[at:at + 0x1000] != wanted[at:at + 0x1000]],
+                                 [])
+
+    def test_the_radios_calibration_is_kept_where_it_is_that(self):
+        kept = with_codes(self.flash, 0xFB000, calibration())
+        self.assertEqual(self.scrubbed(kept), with_codes(self.copy, 0xFB000, calibration()))
+        for what, sector in (("after it", with_codes(calibration(), 0x274, b"home")),
+                             ("its head", with_codes(calibration(), 0, b"home")),
+                             ("its table", with_codes(calibration(), 0x84, b"home"))):
+            with self.subTest(what):
+                self.assertEqual(self.scrubbed(with_codes(self.flash, 0xFB000, sector)), self.copy)
+                self.assertEqual(self.left(0xFB000, sector), ["what is not known at 0xfb000"])
+
+    def left(self, at: int, data: bytes, taken: scrub.Taken | None = None) -> list[str]:
+        """What the last look finds in the copy with `data` at `at`."""
+        return scrub.family_leftovers(with_codes(self.copy, at, data), self.flash, taken or scrub.Taken(), KEY,
+                                      scrub.apps(self.flash))
+
+    def test_what_the_firmware_keeps_as_it_runs_is_kept_where_it_names_no_one(self):
+        kept = with_codes(with_codes(with_codes(self.flash, 0x7C000, self.RUNS), 0x7D000, self.RUNS), 0x7E000, b"\1")
+        self.assertEqual(self.scrubbed(kept)[0x7C000:0x7F000], kept[0x7C000:0x7F000])
+        word = with_codes(kept, 0x7C020, b"new app \0")   # as its app has it
+        self.assertEqual(self.scrubbed(word)[0x7C000:0x7F000], word[0x7C000:0x7F000])
+        for what, data in (("timers", b'{"timers":[{"at":"0 7 * * 1"}]}'), ("UTF-8", "лампа".encode()),
+                           ("UTF-16", "home-wifi".encode("utf-16le")), ("the chip id", MAC[3:]),
+                           ("the chip id, reversed", MAC[:2:-1]), ("the MAC", MAC)):
+            self.assertEqual(self.scrubbed(with_codes(kept, 0x7D020, data))[0x7C000:0x7F000], b"\xff" * 0x3000, what)
+            for at in (0x7C020, 0x7D020, 0x7E020):
+                with self.subTest(what, at=hex(at)):
+                    taken = scrub.Taken()
+                    taken.mac(MAC, bytes.fromhex("123456abcdef"))
+                    self.assertEqual(self.left(at, data, taken), [f"what is not known at 0x{at & ~0xFFF:x}"])
+
+    def test_the_byte_that_says_which_settings_are_live_is_kept_alone(self):
+        for byte, left in ((0, 0), (1, 1), (0x41, 0xFF)):
+            out = self.scrubbed(with_codes(self.flash, 0x7A000, bytes([byte]) + b"more"))
+            self.assertEqual(out[0x7A000:0x7B000], bytes([left]).ljust(0x1000, b"\xff"))
+        self.assertEqual(self.left(0x7A000, b"\0home"), ["what is not known at 0x7a000"])
+
+    def test_its_copy_of_a_ca_is_kept_where_an_app_of_its_has_it(self):
+        ca = b"new app "
+        self.assertEqual(self.scrubbed(with_codes(self.flash, 0x7F000, ca + b"\0"))[0x7F000:0x7F009], ca + b"\0")
+        self.assertEqual(self.scrubbed(with_codes(self.flash, 0x7F000, b"another CA")), self.copy)
+        self.assertEqual(self.left(0x7F000, b"another CA"), ["what is not known at 0x7f000"])
+        flash = with_codes(self.flash, 0x7F000, ca)   # but on a model that keeps more in clear
+        out = scrub.scrub(flash, model="PSF-BRA-GL")[0]
+        self.assertEqual(out[0x7F000:0x80000], b"\xff" * 0x1000)
+        self.assertEqual(scrub.family_leftovers(with_codes(out, 0x7F000, ca), flash, scrub.Taken(), KEY,
+                                                scrub.apps(flash), True), ["what is not known at 0x7f000"])
 
 
 class IfanTests(unittest.TestCase):
@@ -826,45 +1010,23 @@ class IfanTests(unittest.TestCase):
 
     def test_one_left_there_stops_the_copy(self):
         flash = with_codes(starting(device(), user2=False), 0x7C000, IFAN_WIFI)
-        with mock.patch.object(scrub, "_erased", return_value=0), \
-                self.assertRaisesRegex(scrub.Missed, "may keep its owner's in, in clear"):
+        with mock.patch.object(scrub, "_between", return_value=[]), \
+                self.assertRaisesRegex(scrub.Missed, "what is not known at 0x7c000"):
             scrub.scrub(flash, model="PSF-BFB-GL")
 
 
 class MadeUpTests(unittest.TestCase):
-    def test_a_number_made_up_is_written_as_long(self):
-        for value in (48271, -123, -5, 0, 123.456, -0.25, 100.0, 1.5e+20, 5e-324, 0.30000000000000004):
+    def test_a_setting_is_made_up_of_its_own_type(self):
+        for value, made in ((48271, 0), (-5, 0), (5, 0), (5.5, 0.0), (True, True), (None, None), ("+44 20", "+00 00"),
+                            ({"front gate": [7, "x"]}, {"f0000 0000": [0, "x"]})):
             with self.subTest(value=value):
-                made = scrub._made_up_whole(value)
-                self.assertIs(type(made), type(value))
-                self.assertEqual(len(json.dumps(made)), len(json.dumps(value)))
-                self.assertEqual(repr(made).lstrip("-0.")[:1], repr(value).lstrip("-0.")[:1], "its first digit kept")
-                self.assertEqual(made < 0, value < 0, "its sign kept")
-        self.assertEqual(scrub._made_up_whole(-123), -100)
-        self.assertEqual(scrub._made_up_whole(123.456), 100.001)
-
-    def test_a_kept_identity_with_numbers_of_its_own_is_written_again_as_long(self):
-        factory = {"device_model": "PSA-B01-GL", "deviceid": IDENTITY.deviceid, "factory_apikey": IDENTITY.apikey,
-                   "sta_mac": IDENTITY.mac, "sap_mac": IDENTITY.mac, "uiid": "6", "offset": -123, "gain": 1.2345}
-        flash = bytearray(device())
-        sector = esp8266_identity.esphome_settings(sonoff_identity.from_factory(factory), S20_SAVED_WORDS)
-        flash[esp8266_identity.SETTINGS_AT:esp8266_identity.SETTINGS_AT + stores.SECTOR] = sector
-        out, _ = scrub.scrub(bytes(flash), macs=[IDENTITY.mac])
-        again = [found for found in sonoff_identity.whole_records(out) if found.where.start >= 0xF4000]
-        self.assertEqual(len(again), 1, "written again, not erased")
-        self.assertEqual((again[0].identity.factory["offset"], again[0].identity.factory["gain"]), (-100, 1.0001))
+                got = scrub._made_up_whole(value, scrub.Taken(), "a setting")
+                self.assertEqual((got, type(got)), (made, type(made)))
 
     def test_a_record_nested_too_deep_to_read_reads_as_none(self):
         body = aes.cbc_encrypt(KEY, stores.IV, b"[[[]]]")
         with mock.patch.object(scrub.json, "loads", side_effect=RecursionError):
             self.assertIsNone(scrub._read(body, KEY))
-
-
-class FormsTests(unittest.TestCase):
-    def test_one_macs_forms_replace_anothers_one_for_one(self):
-        old, new = scrub.mac_forms(MAC), scrub.mac_forms(bytes(6))
-        self.assertEqual([len(form) for form in old], [len(form) for form in new])
-        self.assertIn(IDENTITY.mac.upper().replace(":", "-").encode(), old)
 
 
 if __name__ == "__main__":

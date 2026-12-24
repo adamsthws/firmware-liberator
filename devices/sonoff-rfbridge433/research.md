@@ -103,12 +103,13 @@ who has a code can send it. That layout is known of 3.6.2 alone: no app of
 3.5.0, 3.6.0 or 3.6.1 was found, and the product `RFBRIDGE`'s 1.1.0 is on the
 same model. So in the copy it sends the tool does not look for codes to take
 out, but erases all that is not known to hold none
-(`clear_room` in
+(`_known_places` in
 [`esp8266_scrub.py`](../../tools/espressif/esp8266_scrub.py)):
 
 - **Kept:** boot.bin, the app in each slot, the settings and the factory
   record (each written again with only the fields known, made up), the chip
-  seal's word, the radio's init data and the SDK's parameters. An app not
+  seal's word, the radio's calibration where it has that shape, and the SDK's
+  sectors, each byte one known there. An app not
   whole - longer than its slot, or not ending in its own CRC - is erased, or
   the copy not sent where it is the one the bridge starts.
 - **Erased:** the rest, 0x7A000 to 0x80FFF among it, whatever is there. So
@@ -118,8 +119,7 @@ out, but erases all that is not known to hold none
 
 [What 3.6.2 writes where](../../docs/espressif-research.md#the-rf-bridge-433s-build)
 was read from its code. The parts kept could hold a code only if a version not
-seen writes one into them: one also found elsewhere in 3.6.2's shape is
-replaced there too, any other would not be found.
+seen writes one into them.
 
 Shown in the emulator (23 December 2026): a test copy with two made-up codes
 in its flash, in 3.6.2's shape at 0x7C000, in lower case after the app and as

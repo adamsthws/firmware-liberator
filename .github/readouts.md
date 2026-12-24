@@ -66,8 +66,9 @@ its Sonoff backup. The copy that is sent is anonymised first.
   radio codes it learnt is known of one firmware version alone; what is kept
   could hold one only if a version not seen writes it there. The same on an
   iFan03 or iFan04 (`PSF-BFB-GL`), whose firmware has code to keep a Wi-Fi
-  password in clear. On every ESP8266 device, the sector some versions leave
-  the owner's timers in is erased too.
+  password in clear. On every ESP8266 device nothing is kept but what is known
+  by its place (`_known_places` in `tools/espressif/esp8266_scrub.py`): what a
+  Tasmota or ESPHome left, and the owner's timers, go unread.
 - **On an ESP32, a list of what is sent** instead (`RULES` in `scrub.py`):
   the firmware images that are whole, the partition table, the boot
   selection, and each setting listed, held to its form. Every other setting,
@@ -80,7 +81,7 @@ its Sonoff backup. The copy that is sent is anonymised first.
   code. On a Beken device the `factory` record stays, as it holds the device's
   own factory credentials, encrypted, and the stock firmware does not start
   with it changed in any way.
-- **Not looked for on an ESP8266 or Beken device:** a password that a firmware
+- **Not looked for on a Beken device:** a password that a firmware
   keeps somewhere its settings do not show. The copy is private, and a
   question about it would only make an owner hesitate to send it.
 - **Searched for before it is sent:** every value taken out, in every form

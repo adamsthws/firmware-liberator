@@ -1937,11 +1937,12 @@ report (3.5.0, 3.6.0, 3.6.1) no app was found published, so where and how they
 keep the codes is not known, nor whether a timer's text can hold one.
 
 So a readout's copy of a flash of this model has no part read for codes: all
-of it is erased but boot.bin, the apps, the stores (written again), the seal's
-word, the radio's init data and the SDK's parameters, and a copy with anything
-else in it is not sent (`clear_room` in
-[`esp8266_scrub.py`](../tools/espressif/esp8266_scrub.py)). The stores are
-written again with only the fields it knows. An app is kept only where it is no
+of it is erased but what is known by its place on any model - boot.bin, the apps,
+the stores (written again), the seal's word, the radio's calibration and the
+SDK's sectors - and a copy with anything else in it is not sent (`_known_places`
+in [`esp8266_scrub.py`](../tools/espressif/esp8266_scrub.py)). What other models
+keep at 0x7C000 to 0x7FFFF goes too. The stores are
+written again with only the fields it knows, as on any model. An app is kept only where it is no
 longer than its slot and ends in its own CRC-32, as every Sonoff app and every
 build of the installer to hand did (36 images, on their own and in whole
 flashes, a few of them the emulator's, whose CRC its builder makes; 23 December
@@ -1952,8 +1953,8 @@ parameters are, or is not laid out as every kind's (`_held` there). What
 is kept could hold a code only if a version not seen writes one into it.
 
 That covers what a Tasmota it ran before kept too: its learnt keys are raw
-bytes in its settings (`rf_code`, in 0xF4000 to 0xFBFFF), so 0xFB000 is erased
-with the rest and the firmware makes its calibration again.
+bytes in its settings (`rf_code`, in 0xF4000 to 0xFBFFF), so 0xFB000 is kept only
+where it has the shape of the radio's calibration (`_is_calibration`).
 
 ### The L1's build
 
@@ -2007,7 +2008,7 @@ function that writes a network's name and password into that record (`ewSsid`,
 found published nowhere, and an update keeps what is in the record already. So
 a readout's copy of a flash of this model is treated as the RF Bridge 433's
 is: all of it erased but what is known to hold nothing of its owner's
-(`IN_CLEAR` and `clear_room` in
+(`IN_CLEAR` and `_known_places` in
 [`esp8266_scrub.py`](../tools/espressif/esp8266_scrub.py)).
 
 ### The POW's build
@@ -2188,13 +2189,30 @@ CA it trusts at 0x7F000, on 1.6.0 and later.
 
 1.6.0 to 3.0.1 also leave the home Wi-Fi **in the SDK's own parameters**,
 in clear: its name and password in the station's fields and in the first of
-the networks the SDK keeps, exactly where `esp8266_scrub.py` has them
-(`SDK_STATION`, `SDK_SAVED`). Sonoff's 3.8.2 does not write them, and does not
+the networks the SDK keeps, exactly where
+[`esp8266_sdk.py`](../tools/espressif/esp8266_sdk.py) has them (`STATION`,
+`SAVED`). Sonoff's 3.8.2 does not write them, and does not
 clear them either: they were still there after an update to it. The network's PMK
-is there twice, at 0x78 (`SDK_PMK`) and at 0x3E4 of each copy: made again from
+is there twice, at 0x78 and at 0x3E4 of each copy (`PMKS`): made again from
 the name and password on the public flashes on 1.6.0, 2.9.0 and 3.0.1, it is what
-both hold. The chip's own MAC is at 0x492 on 2.9.0 and 3.0.1; on 1.6.0, whose SDK
-is 2.0.0, that place is erased.
+both hold. Two more things there name the owner or the device (read off the same
+four flashes): at 0xAA (`LAST_BSSID`) the MAC of the router they last joined,
+which no other field held, the same on the two flashes from one network; and at
+0x115 the key of the device's own network, made from its name,
+`ITEAD-<device id>`, and `12345678`, so the device id can be found from it by
+trying ids.
+Every other byte of the two copies was one of a few on all nine public flashes
+of 1 MB read and on the emulator's (`REST`), and none of them differed between
+two devices on one version. The chip's own MAC is at 0x492 on 2.9.0 and 3.0.1;
+on 1.6.0, whose SDK is 2.0.0, that place is erased.
+
+**The SDK checks the first 32 bytes of each copy**, up to 16 of the network's
+name among them: the last sector holds, where the SDK wrote it, `aa 55 aa 55`,
+how often it has been written, the two lengths, then for each copy one byte, 0xEF
+XOR each of the 32, worked out from those flashes, where it held for each of
+the 16 copies that have one. Where it does not hold, the SDK says `system param
+error, use last saved param!`: so on scrubbed copies of the flashes on 2.9.0 and
+3.0.1, started in the emulator, until the scrub made it again, and not since.
 
 **An update to 3.8.2 turns the record into the stores.** Each of 1.6.0,
 2.6.0 (both builds), 2.6.1, 2.9.0 and 3.0.1, on a public flash above, its
@@ -2335,7 +2353,9 @@ firmware, its button switching its relay, the sector still erased.
 
 **A readout's copy is sealed for a chip of its own.** The scrub
 (`tools/espressif/esp8266_scrub.py`) makes the seal again for the made-up MAC
-with the device's own flash chip, and gives the SDK's parameters and the
+with the device's own flash chip, which it reads by the MAC in the SDK's
+parameters alone (another's, a router's say, can seem to give a chip's id), and
+gives the SDK's parameters and the
 factory record the same MAC, so everything Sonoff's firmware reads as it
 starts names one chip, and it is no real one. A seal still made for the
 device's chip would give the device's MAC away, since the chip id is half of
@@ -2424,8 +2444,9 @@ byte `E9` put into its own network's name, which that firmware kept through a
 start: the tool as it was stopped as the installer was to move (L1), and as it
 is it converted the copy to Tasmota. Given `--wifi` on such a copy of the
 S26R2's, it asked for the Wi-Fi there, once, and went on to ESPHome with what
-was typed. A readout's copy has such settings erased, as what is in them cannot
-be taken out.
+was typed. A readout's copy has such settings
+erased, once what they name is read, so that the rest of the copy can be
+searched for it.
 
 Paired, 3.8.2 asks `eu-disp.coolkit.cc` on port 443 over TLS 1.2, its
 pinned `ca-17727.cer` (712 bytes) the trust anchor, offering RSA key

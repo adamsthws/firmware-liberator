@@ -126,7 +126,8 @@ and sending to the API's own code beside it
   fields were as in the public S26R2 dump, which had never been given one -
   its name and password 0s, its BSSID erased. It joins with its own
   settings' network alone. The scrub takes out any the SDK keeps all the
-  same (`SDK_STATION` and `SDK_SAVED`), as Sonoff's own versions up to 3.0.1
+  same (`STATION` and `SAVED` in
+  `tools/espressif/esp8266_sdk.py`), as Sonoff's own versions up to 3.0.1
   leave one there, which an update to 3.8.2 does not clear
   ([seen](../../docs/espressif-research.md#sonoffs-earlier-record-esp8266)).
 - **What was sent.** The copy held none of the device's made-up identity -

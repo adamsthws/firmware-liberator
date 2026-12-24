@@ -486,8 +486,9 @@ class CopyTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from tests.espressif.emulator.esp8266.test_flash import APP, donor
+        from tests.espressif.test_esp8266_scrub import starting, with_app
         from tools.espressif import esp8266_scrub
-        cls.copy = esp8266_scrub.scrub(flash.built(donor(), APP, flash.made_up(4)))[0]
+        cls.copy = esp8266_scrub.scrub(starting(with_app(flash.built(donor(), APP, flash.made_up(4)), flash.USER1), False))[0]
 
     def setUp(self):
         folder = Path(tempfile.mkdtemp())

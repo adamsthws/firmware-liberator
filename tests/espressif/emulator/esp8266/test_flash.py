@@ -876,8 +876,9 @@ class MainTests(unittest.TestCase):
                 self.assertEqual(flash.main(["--trust-ca"]), 2)
 
     def test_it_makes_a_readouts_copy_an_instances_device_fetching_nothing(self):
+        from tests.espressif.test_esp8266_scrub import starting, with_app
         from tools.espressif import esp8266_scrub
-        copy = esp8266_scrub.scrub(flash.built(donor(), APP, flash.made_up(7)))[0]
+        copy = esp8266_scrub.scrub(starting(with_app(flash.built(donor(), APP, flash.made_up(7)), flash.USER1), False))[0]
         with tempfile.TemporaryDirectory() as directory, \
                 mock.patch.object(flash.public_dump, "fetched", side_effect=AssertionError("fetched")), \
                 mock.patch("sys.stdout"):
