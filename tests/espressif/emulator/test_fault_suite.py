@@ -5586,7 +5586,7 @@ class ReadoutAllScenarioTests(unittest.TestCase):
         self.assertIn("process.env.AUTOFLASH_LOCAL_READOUT_LIMIT",
                       (fs.REPO / "website/api/local.mjs").read_text(encoding="utf-8"))
 
-    def finish(self, judged, account="mixed", firmware="sonoff", code=0, bricked=False, landings=()):
+    def finish(self, judged, account="mixed", firmware="sonoff", code=0, bricked=False, landings=(), special=None):
         sc = self.scenario(account=account)
         sc.target, sc.landings = "sonoff", list(landings)
         sc.memory = mock.Mock(note=mock.Mock(return_value={}))
@@ -5597,7 +5597,7 @@ class ReadoutAllScenarioTests(unittest.TestCase):
                 mock.patch.object(sc, "bricked", return_value=bricked), mock.patch.object(fs, "run_logs", return_value=[]), \
                 mock.patch.object(sc, "screen_problems", return_value=[]), \
                 mock.patch.object(sc, "keep", side_effect=lambda results, verdict, left: verdict):
-            return sc.finish_readout_all([(code, "")], judged, None)
+            return sc.finish_readout_all([(code, "")], judged, special)
 
     def test_the_verdict(self):
         clean = {"problems": [], "429": 0}
@@ -5610,6 +5610,10 @@ class ReadoutAllScenarioTests(unittest.TestCase):
         self.assertEqual(self.finish([clean], code=1, firmware="", bricked=True), "BRICK")
         self.assertEqual(self.finish([clean], landings=[(fs.fault_points.Landing(), "crash", "read", 40, 0.0)]),
                          "NOT-FIRED")   # held to its step, as every fault is
+        # One whose fault never came proves nothing, but hides no failure.
+        for given, said in (({}, "NOT-REACHED"), ({"code": 1}, "FAIL-NOT-FINISHED"),
+                            ({"firmware": "installer"}, "FAIL-NOT-SONOFF")):
+            self.assertEqual(self.finish([clean], special="NOT-REACHED", **given), said)
         # The many account is for the API's limit: never reached, it proves nothing.
         self.assertEqual(self.finish([clean], account="many"), "NOT-FIRED")
         self.assertEqual(self.finish([clean, {"problems": [], "429": 1}], account="many"), "PASS")

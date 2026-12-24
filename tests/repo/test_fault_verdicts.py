@@ -1877,6 +1877,13 @@ printf ' action order 2: pedit action pipe\\n Sent 1500 bytes 1 pkt (dropped 0)\
             with self.subTest(said=said, over=over), mock.patch.object(fault_verdicts.time, "sleep"):
                 self.assertEqual(fault_verdicts.until_refused(lambda: next(words), lambda: next(ends)), refused)
 
+    def test_a_disk_no_file_was_refused_on_is_let_go_after_its_limit(self):
+        now = [1000.0]
+        with mock.patch.object(fault_verdicts.time, "monotonic", side_effect=lambda: now[0]), \
+                mock.patch.object(fault_verdicts.time, "sleep", side_effect=lambda s: now.__setitem__(0, now[0] + s)):
+            self.assertFalse(fault_verdicts.until_refused(lambda: "", lambda: now[0] > 1e6))
+        self.assertEqual(now[0], 1000.0 + fault_verdicts.DISKFULL_WAIT)
+
     def test_a_transfers_packets_alone_are_changed_its_own_way_and_a_still_steps_either_way(self):
         def ways(what):
             return {way for way, _, _ in fault_verdicts.corrupt_filters(what and {"what": what, "percent": 5})}

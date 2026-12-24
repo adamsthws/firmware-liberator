@@ -1157,9 +1157,10 @@ HARNESS_CAUSES = ("docker_failure", "admission", "emulator_never_up", "emulator_
 def brick_verdict(inside: bool) -> str:
     """The verdict of a device left unable to start, by every suite alike,
     whatever its fault: EXPECTED-BRICK where it was a power cut that landed
-    `inside` a brick window - a write no order of writes makes safe (the
-    bootloader's or the table's; an ESP8266's sector 0, or eboot's copy) -
-    done; BRICK anywhere else, never accepted (NEVER_ACCEPTED)."""
+    `inside` a brick window, and was meant to - a write no order of writes
+    makes safe (the bootloader's or the table's; an ESP8266's sector 0, or
+    eboot's copy) - done; BRICK anywhere else, or where it was meant for
+    another moment, never accepted (NEVER_ACCEPTED)."""
     return "EXPECTED-BRICK" if inside else "BRICK"
 
 

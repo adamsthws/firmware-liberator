@@ -3074,6 +3074,7 @@ class FaultAppliedTests(unittest.TestCase):
             fault_suite.inject(self.instance(tmp), "outage", 0, notes)
         self.assertEqual(run.call_count, 1)
         self.assertTrue(notes["not_applied"])
+        self.assertEqual(self.order, ["router on"])   # off already, in the end-of-run check
 
     def test_a_fallback_is_the_router_alone_off_long_enough(self):
         from unittest import mock
@@ -3637,9 +3638,10 @@ class ReadoutAllTests(unittest.TestCase):
 
     WANTED = '2026-11-17T10:00:01.000Z POST /v1/wanted 140 -> 200 {"wanted":true,"held":[]}'
 
-    def outcome(self, codes, requests, stored=True):
-        """readout_all_scenario with no fault, each run ending with `codes` in
-        turn, the API asked `requests` (lines) by each."""
+    def outcome(self, codes, requests, stored=True, fault="none", point_found="reached"):
+        """readout_all_scenario with no fault, or `fault` in the read, its point
+        `point_found`; each run ending with `codes` in turn, the API asked
+        `requests` (lines) by each."""
         from types import SimpleNamespace
         from unittest import mock
         digest = "a" * 64
@@ -3659,10 +3661,12 @@ class ReadoutAllTests(unittest.TestCase):
                 with open(state / "api/requests.log", "a", encoding="utf-8") as out:
                     out.write("".join(line + "\n" for line in lines))
                 return SimpleNamespace(returncode=code, wait=lambda timeout=None: code)
-            instance = SimpleNamespace(state=state, tool=tool, runs=lambda: [run])
-            sc = {"id": "x", "route": fault_suite.READOUT_ALL, "step": "start", "fault": "none", "arg": "mixed",
-                  "at": 40, "account": "mixed"}
+            instance = SimpleNamespace(state=state, tool=tool, runs=lambda: [run], all_events=list)
+            sc = {"id": "x", "route": fault_suite.READOUT_ALL, "step": "start" if fault == "none" else "read",
+                  "fault": fault, "arg": "mixed" if fault == "none" else 1, "at": 40, "account": "mixed"}
             with mock.patch.object(fault_suite, "finish"), mock.patch.object(fault_suite, "recover"), \
+                    mock.patch.object(fault_suite, "at_point", return_value=point_found), \
+                    mock.patch.object(fault_suite, "bring"), \
                     mock.patch.object(fault_suite, "sonoff_works", return_value=True), \
                     mock.patch.object(fault_suite.fault_verdicts, "readout_problems", return_value=[]):
                 found = fault_suite.readout_all_scenario(instance, sc, Path(tmp, "tool.log"), notes := {})
@@ -3678,6 +3682,15 @@ class ReadoutAllTests(unittest.TestCase):
         held = '2026-11-17T10:00:21.000Z POST /v1/wanted 140 -> 200 {"wanted":false,"why":"held","held":[]}'
         found, _ = self.outcome([0], [[held, held, self.WANTED, self.taken()]])
         self.assertEqual(found["verdict"], "PASS")
+
+    def test_one_whose_fault_never_came_proves_nothing_but_hides_no_failure(self):
+        held = '2026-11-17T10:00:21.000Z POST /v1/wanted 140 -> 200 {"wanted":false,"why":"held","held":[]}'
+        whole = [held, held, self.WANTED, self.taken()]
+        for found, stored, said in (("missed", True, "NOT-REACHED"), ("missed", False, "FAIL-NOT-STORED"),
+                                    ("reached", True, "PASS")):
+            with self.subTest(found=found, stored=stored):
+                outcome, _ = self.outcome([0], [whole], stored, fault="deviceoff", point_found=found)
+                self.assertEqual(outcome["verdict"], said)
 
     def test_run_again_until_one_finishes_each_judged_by_its_own_requests(self):
         held = '2026-11-17T10:00:21.000Z POST /v1/wanted 140 -> 200 {"wanted":false,"why":"held","held":[]}'

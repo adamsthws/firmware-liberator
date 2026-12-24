@@ -541,8 +541,8 @@ STARTS_AT = {"C3": ("phase", "backup"), "C3fb": ("began", "C3"), "F4rs": ("phase
 # after it. The device must start the helper again (or ESPHome or Safeboot,
 # once selected or its table written), and the run carry on; a cut inside
 # the bootloader or the table must leave the device unable to start
-# (EXPECTED-BRICK), and only a cut the serial output shows landed there is
-# judged so. A cut that landed elsewhere than its point is MISTIMED.
+# (EXPECTED-BRICK), and only a cut the flash shows landed there, and that was
+# meant to, is judged so. A cut that landed elsewhere than its point is MISTIMED.
 # Each route's, by what it writes.
 HELPER_WRITES = {"sonoff>esphome": ("D5w", "I1id", "I1hd", "I1sel"),
                  "sonoff>tasmota": ("D5w", "S1self", "S1id", "S1sb", "S1nvs", "S1tb"),
@@ -3879,8 +3879,9 @@ class Scenario:
     def finish_readout_all(self, results, judged, special):
         """A readout of every device's verdict: each run as
         fault_verdicts.readout_api_problems judges it, a finished run at the
-        end, and the device on working Sonoff firmware; in the many account, NOT-FIRED where the API never answered
-        429, as its limit was never reached."""
+        end, and the device on working Sonoff firmware; in the many account,
+        NOT-FIRED where the API never answered 429, as its limit was never
+        reached."""
         self.ended = True
         left = self.leftovers()
         bad_names = self.name_problems(self.target)

@@ -953,14 +953,12 @@ last, of a scenario nothing else failed, in every suite
 (`fault_verdicts.untried`): a device not converted, or unable to start, is
 FAIL or BRICK, whatever became of its fault. At the critical steps too, and
 in a readout's read, the router gives the device another address once the step
-is done
-(`readdress`, as the Beken suite's: `wifi-root readdress`): the device takes
-it when it next starts, and the tool must find it there by its MAC. It is
-NOT-FIRED unless the device moved; the suite's own checks follow
-it to its lease, and its turns at the real cloud shut it off at every address
-it may be at (both suites find it through `fault_verdicts.device_address`).
-Not after F4 or U5: nothing after them starts the device
-again (`READDRESS_NOT_AT`).
+is done (`readdress`, as the Beken suite's: `wifi-root readdress`): the device
+takes it when it next starts, and the tool must find it there by its MAC. It is
+NOT-FIRED unless the device moved; the suite's own checks follow it to its
+lease, and its turns at the real cloud shut it off at every address it may be
+at (both suites find it through `fault_verdicts.device_address`). Not after F4
+or U5: nothing after them starts the device again (`READDRESS_NOT_AT`).
 
 **Faults that take two things at once** (`composite_scenarios()`):
 
@@ -1040,19 +1038,20 @@ the write is `@inside`, once the helper says a sector of it is erased, and
 the power is cut inside the emulator the moment it does. A sector is written
 in less time than a look takes, so from the write's start the emulated
 device is run a moment at a time, held while the watch looks
-(`fault_points.Slowed`), for every `@during` and `@inside` alike. The device must then be unable to start:
-**EXPECTED-BRICK**, and only where the cut is shown to have landed inside the
-write - by the flash itself, read as the write's point begins and once the
-power is cut (`cut_in_flash`: the table's first entry, written last, not
-there yet; the bootloader not yet the one `firmware.json` pins), as the
-serial output's last line can be a moment behind. The bootloader's
-`@before` is as D5 begins: its write follows its own plan step's event by
-a request or two, sooner than a cut can come. Every power cut at the
-helper's writes is held to where it landed (`fault_points.where_cut`, and
-the flash for the bootloader and the table): one that came elsewhere than
+(`fault_points.Slowed`), for every `@during` and `@inside` alike. The device
+must then be unable to start: **EXPECTED-BRICK**, and only where the cut is
+shown to have landed inside the write, and was meant to - by the flash itself,
+read as the write's point begins and once the power is cut (`cut_in_flash`: the
+table's first entry, written last, not there yet; the bootloader not yet the
+one `firmware.json` pins), as the serial output's last line can be a moment
+behind. The bootloader's `@before` is as D5 begins: its write follows its own
+plan step's event by a request or two, sooner than a cut can come. Every power
+cut at the helper's writes is held to where it landed (`fault_points.where_cut`,
+and the flash for the bootloader and the table): one that came elsewhere than
 its point is MISTIMED if the device was converted, and any other brick is
-BRICK. A cut after any other write is after it by its point alone, the next
-step's event: the next write may have begun in the same moment.
+BRICK, one inside such a write that was meant for before it included. A cut
+after any other write is after it by its point alone, the next step's event:
+the next write may have begun in the same moment.
 
 **D5's record failing** (`D5:recordfail-once`, both routes from Sonoff's
 firmware, `--simulate-record-failure`): D5's first write of the device's
@@ -2015,7 +2014,7 @@ above):
 | NO-TRAFFIC | a packet was to be changed, in a step that moves no data, and it sent none that could be: a batch does not run it again |
 | FAIL | the device was not converted after four runs |
 | BRICK | not converted, and its serial output ends as a device that cannot start does: said before any other verdict on the tool, whatever its runs came to |
-| EXPECTED-BRICK | a BRICK from a power cut its flash shows landed inside the bootloader's or the partition table's write (`@inside`): the moment no order of writes can make safe, and a device then unable to start is right; a batch takes it as done, as a pass |
+| EXPECTED-BRICK | a BRICK from a power cut its flash shows landed inside the bootloader's or the partition table's write, and was meant to (`@inside`): the moment no order of writes can make safe, and a device then unable to start is right; a batch takes it as done, as a pass |
 | NEEDS-JOIN | not converted, the run asking for the device's own network to be joined: right only where the device really is on it, so each is looked at |
 | FAIL-UNEXPECTED | a run stopped with "something unexpected went wrong", or whose own outcome classes its stop a crash: an error the tool did not foresee and so a bug whatever the fault, even if the next run converts the device, and whatever else the scenario came to, an EXPECTED-BRICK too: only BRICK is said before it |
 | FAIL-CHECKS | the converting run's report says its end-of-run checks failed (below) |
@@ -2133,8 +2132,8 @@ was done 0.05 s later. Of 182 outages, weak networks, signals and computers
 off or asleep brought there, 55 began after D5 was done by the log's whole
 seconds, and the other 127 within 1.5 s of it, before or after it the log does
 not say: 162 of the 182 were passes, which show those faults at the first
-moment of S1, I1 or R1. Kills there did land in D5 (92 of 92). At every other step the kept
-logs show none that came after it.
+moment of S1, I1 or R1. Kills there did land in D5 (92 of 92). At every other
+step the kept logs show none that came after it.
 
 When faults were timed, with the helper on the stub from the S60's public
 dump, nine power cuts and crashes at the helper's writes of under a second
@@ -2315,13 +2314,14 @@ landed elsewhere included. One in a brick window that converted passes
 with a note that the window recovered. Any other scenario's device that
 cannot start (`bricked_now`, asked before each run and once its runs are
 done), and that of a write cut that never came, is BRICK, whatever its fault,
-as the Espressif suite judges it, and
-has no runs after; its container gone with it is its own end as well. Each run's waits, for the cut and
-for the device bricked, end at its RUN_LIMIT, the run then ended. A cut kept off (`deviceoff-600`) is a
-revive: the device switched off as the cut comes, inside the supervisor's
-5 s, and on again when the run asks, or unasked after 600 s or at the run's
-end, judged by the rule the Espressif suite's revive uses. Each such
-scenario keeps the device's flash journal (`flash.journal`) beside its log.
+as the Espressif suite judges it, and has no runs after; its container gone with
+it is its own end as well. Each run's waits, for the cut and for the device
+bricked, end at its RUN_LIMIT, the run then ended. A cut kept off
+(`deviceoff-600`) is a revive: the device
+switched off as the cut comes, inside the supervisor's 5 s, and on again when
+the run asks, or unasked after 600 s or at the run's end, judged by the rule
+the Espressif suite's revive uses. Each such scenario keeps the device's flash
+journal (`flash.journal`) beside its log.
 
 #### What it covers (Beken)
 
