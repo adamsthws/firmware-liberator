@@ -224,10 +224,10 @@ class Kind:
     # (tools/autoflash/dry_contact.py) and on ESPHome
     # (devices/shared-esphome/dry-contact.yaml), until its owner separates them.
     contact_follows: bool = False
-    # Whether its Sonoff firmware keeps inching, each relay's switching itself
-    # off after a time, as pulse<n>State and pulse<n>Time in its user settings:
-    # carried across to Tasmota (tools/autoflash/inching.py).
-    inching: bool = False
+    # How its Sonoff firmware keeps inching, a relay's switching itself back
+    # after a time: one of tools/autoflash/inching.py's FORMS, which carries it
+    # across to Tasmota; "" for a kind it is not carried across on.
+    inching: str = ""
     # Whether its stock firmware is Sonoff's ais SDK, which keeps its eWeLink
     # identity in records of its own (tools/espressif/ais_records.py), not the
     # frame_params tools/espressif/sonoff_identity.py keeps and rebuilds: it
@@ -437,6 +437,7 @@ SONOFF_S60 = Kind(
     esphome_legacy_friendly_name="Sonoff S60",
     calibrated_as_s60=True,
     example_product_model="S60TPG",
+    inching="either way",
 )
 
 SONOFF_S61 = Kind(
@@ -558,6 +559,7 @@ SONOFF_POW_ELITE = Kind(
     sensors=(),
     product_model_decides=True,
     example_product_model="POWR316D",
+    inching="either way",
 )
 
 SONOFF_POW_ELITE_20A = Kind(
@@ -587,6 +589,7 @@ SONOFF_POW_ELITE_20A = Kind(
     sensors=(),
     product_model_decides=True,
     example_product_model="POWR320D",
+    inching="either way",
 )
 
 SONOFF_POWR316 = Kind(
@@ -616,6 +619,7 @@ SONOFF_POWR316 = Kind(
     sensors=(),
     product_model_decides=True,
     example_product_model="POWR316",
+    inching="either way",
 )
 
 SONOFF_POWCT = Kind(
@@ -645,6 +649,7 @@ SONOFF_POWCT = Kind(
     has_relay=True,
     sensors=(),
     example_product_model="POWCT",
+    inching="either way",
 )
 
 SONOFF_NSPANEL = Kind(
@@ -675,6 +680,7 @@ SONOFF_NSPANEL = Kind(
     # emulator every classic-ESP32 ADC reads 0 (devices/sonoff-nspanel/research.md).
     sensors=(),
     example_product_model="NSPANEL",
+    inching="off only",
 )
 
 SONOFF_TH_ELITE = Kind(
@@ -706,6 +712,7 @@ SONOFF_TH_ELITE = Kind(
     product_model_decides=True,
     example_product_model="THR320D",
     contact_follows=True,
+    inching="either way",
 )
 
 SONOFF_TH_ELITE_16A = Kind(
@@ -739,6 +746,7 @@ SONOFF_TH_ELITE_16A = Kind(
     product_model_decides=True,
     example_product_model="THR316D",
     contact_follows=True,
+    inching="either way",
 )
 
 SONOFF_THR316 = Kind(
@@ -772,6 +780,7 @@ SONOFF_THR316 = Kind(
     sensors=("temperature", "humidity"),
     product_model_decides=True,
     example_product_model="THR316",
+    inching="either way",
 )
 
 # Known from eWeLink's public firmware for them, not from a dump of one: eWeLink's
@@ -813,6 +822,7 @@ SONOFF_BASICR4 = Kind(
     # port, and with no answer says "normal mode" and starts
     # (docs/espressif-research.md), then nothing more there.
     sonoff_started=r"normal mode",
+    inching="ais",
 )
 
 SONOFF_MINIR4 = Kind(
@@ -845,6 +855,7 @@ SONOFF_MINIR4 = Kind(
     product_model_decides=True,
     example_product_model="MINIR4",
     ais_sdk=True,
+    inching="ais",
 )
 
 SONOFF_DUALR3 = Kind(
@@ -872,7 +883,7 @@ SONOFF_DUALR3 = Kind(
     product_model_decides=True,
     example_product_model="DUALR3",
     motor_mode=True,
-    inching=True,
+    inching="off only",
 )
 
 

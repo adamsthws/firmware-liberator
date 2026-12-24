@@ -98,6 +98,22 @@ so it stops whenever that firmware is not running.
 - **For a heater**, do not count on any such rule alone: keep a thermostat or
   a cut-out of its own on it.
 
+## Inching
+
+Inching set in the eWeLink app - the relay switches itself off a set time after it
+comes on, or on after it goes off - is carried across **from Sonoff's firmware to
+Tasmota**, and the end of the run says so. It is not carried across to ESPHome.
+[What happens to your device](../../docs/what-happens.md#inching) says how to
+change it, and what the run says of a time it cannot carry.
+
+Two things are this device's own:
+
+- **The dry contact goes on following the main relay** when it switches itself.
+- **If auto mode was on**, a relay set to come on by itself is not carried across,
+  and the end of the run says so: auto mode stops with Sonoff's firmware
+  ([more](#auto-mode-stops-with-sonoffs-firmware)), so a heater would come back on
+  with nothing to turn it off. One set to go off by itself is carried across.
+
 ## Files
 
 - **Tasmota**: the official release, unchanged, given the template in

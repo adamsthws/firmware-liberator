@@ -46,7 +46,7 @@ import dataclasses
 import json
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable, TypeVar
 
 from tools.autoflash import esphome, kinds, output, records, tasmota_rules
 from tools.autoflash.device import DeviceError
@@ -55,6 +55,8 @@ from tools.espressif import flashmap, inspect_stock_nvs
 
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
+
+T = TypeVar("T")
 
 # deviceMode, as Sonoff's firmware reads it at start-up: 1 its relays. It
 # writes 2, a motor, over none or one outside 1 to 3, and 3 is a mode not
@@ -280,12 +282,18 @@ def sonoff_motor(settings: dict[str, Any] | None) -> bool | None:
 def backup_settings(ctx: Context) -> dict[str, Any] | None:
     """Sonoff's user settings in the device's backup on this computer; None
     without a backup, or one whose settings cannot be read."""
+    return read_backup(ctx, sonoff_settings)
+
+
+def read_backup(ctx: Context, read: Callable[[bytes], T | None]) -> T | None:
+    """What `read` finds in the flash of the device's Sonoff backup on this
+    computer; None without a backup, or one it cannot read."""
     mac = ctx.state.input("device_mac")
     backup = records.find_backup(mac) if mac else None
     if backup is None or backup.family != "espressif":
         return None
     try:
-        return sonoff_settings((backup.directory / "flash.bin").read_bytes())
+        return read((backup.directory / "flash.bin").read_bytes())
     except (OSError, ValueError, KeyError):
         return None
 

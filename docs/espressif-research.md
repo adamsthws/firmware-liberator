@@ -240,10 +240,7 @@ power-on for a relay then on. Its value is tenths of a second up to 111, and abo
 that the seconds and 100, up to 65535: so 11.5 s, and any half second after 12 s,
 has no value, and the tool gives the longest that is not longer, 11.1 s for 11.5.
 
-The user settings of other firmware Sonoff publishes hold more, by the names in
-them: `pulse%daction` beside the state and time in the S60's, the POW
-Elite's, the POWCT's, the TH Elite's and the M5's. What it does was not looked into;
-the tool reads none of theirs.
+What other firmware keeps is [below](#inching).
 
 #### Tasmota restarted while its motor runs
 
@@ -288,6 +285,92 @@ the output pins, the chip reset as a real one's software resets it
 - **What else `SetOption0` does**: nothing but save and restore the relays'
   states. The shutter keeps its position in a file of its own, written as it
   stops, not as it moves. `PowerOnState 0` needs no state saved.
+
+### Inching
+
+What each firmware keeps of eWeLink's inching, and does with it, set through
+[the cloud stub](cloud-stub.md) as the app sets it and watched on the relays' pins
+in the emulator on 24 December 2026. [`inching.py`](../tools/autoflash/inching.py)'s
+`FORMS` has each form, and carries it to Tasmota.
+
+| Firmware run | Its settings | Kept as | Takes | Switches |
+|---|---|---|---|---|
+| S60 1.2.0; POW Elite 1.0.0 and 1.2.0; POWCT 1.1.1 | `pulses`: `outlet`, `pulse`, `width`, `switch` | user settings: `pulse0state`, `pulse0time`, `pulse0action` (1 on, 2 off) | 500 to 3,599,500 ms | off or on |
+| TH Elite 1.0.2 and 1.3.0 | `pulseConfig`: `pulse`, `pulseWidth`, `switch` | the same | the same | off or on |
+| BASICR4 1.1.0, MINIR4 1.2.0 (the ais SDK) | `pulses`, as the S60's | the record `outlets`, `conf` | 500 to 86,399,500 ms | off or on |
+| NSPanel 1.3.2, two relays | `pulses`, without `switch` | user settings: `pulse0State`, `pulse0Time`, and `pulse1...` | 500 to 3,600,000 ms | off |
+| Dual R3 1.6.1, two relays | [above](#the-dual-r3s-inching) | the same | the same | off |
+
+- **`switch` is what the relay goes to by itself**, so inching has two ways. `off`:
+  the relay goes off that long after it comes on, and one switched off stays off.
+  `on`: it comes on that long after it goes off, and one switched on stays on. Both
+  over the network and by the button, within 0.1 s. A firmware that takes `switch`
+  refuses `pulses` without it (error 400).
+- **Set while the relay is the other way**, it switches back that time later; on the
+  NSPanel, as on the Dual R3, at once.
+- **After a power cut** the time starts as the firmware starts. One that goes off
+  does so where the power-on state had it come on. One that comes on does so that
+  long after the start where its power-on state is off, and at once where that is
+  on. With the last state kept and the relay off as the power went, it came on that
+  long after too, but once stayed off on the S60's 1.2.0.
+- **Told to come on while on**, the relay's time starts again on the BASICR4, the
+  MINIR4 and the NSPanel, as on Tasmota, and does not on the S60, POW Elite, POWCT
+  and TH Elite.
+- **The user settings** are the JSON in the NVS namespace `user_usual`, key
+  `content`. The POWCT's has inching in `channel_params`, key `content`, beside them,
+  so the tool looks in both, and says it could not read a backup with it in neither.
+- **None ever set** is `false`, 500 and 2 (the NSPanel's `false` and 1000), written
+  by the firmware itself; one cleared is `false`, with the time and action it was
+  cleared with.
+- **Other times**: whole steps of 500 ms alone. The S60's refuses any other, 1500.5
+  taken as 1500, but keeps `false` and 0 for a time of 0, below 0 or no number. The
+  ais SDK's takes 700 as 500 and 1501 as 1500.
+- **The ais record** is 68 bytes: the magic `0x55AA` and version 1, as its other
+  records, then 8 bytes for each of four outlets - inching in the second (0 none, 1
+  goes off, 2 comes on) and its time in the last four, little-endian - and 8 for
+  each one's power-on state and its delay. Four real ones read out, a BASICR4 and
+  three MINIR4s, 1.0.1 among them, hold a record of this layout with none set
+  (500 ms). They have no user settings: the test copies' are their donors', and say
+  nothing of this. That the four entries are outlets is inferred: both have one.
+- **The TH Elite's dry contact** moved with its relay each time, and **auto mode**
+  (`autoEnable` 1 in the user settings) kept inching as it was, both ways: with no
+  sensor in the emulator, the two were not seen to meet.
+- **The S60's overload protection comes first**: a relay it had turned off refused
+  to come on (error 400), and inching set to bring it on did not.
+- **Interlock**: `lock` is refused, or not answered, on the kinds with one relay.
+- **The M5's** firmware (1.3.0) names `pulse%dState`, `pulse%dTime` and
+  `pulse%daction`. Its test copy never starts its Wi-Fi, so it could not be tried,
+  and nothing is read of it.
+
+The firmware is the same for the POW Elite 20A and the POWR316 as for the POW Elite
+16A's 1.2.0, and for the TH Elite 16A and the TH Origin 16A as for the TH Elite
+20A's.
+
+On Tasmota, one that goes off is `PulseTime`
+([how it counts](#the-dual-r3s-inching)). One that comes on is that with
+`PowerOnState 5`, from its source (`SetPulseTimer`, `SetPowerOnState`, 16.0.0): each
+relay is off as the power comes back, and one with a `PulseTime` comes on that long
+after it goes off, after the power comes back, and after `PulseTime` is given. It is
+what Sonoff's does with its power-on state off. What differs:
+
+- It is one setting for every relay, so the tool gives it only to a device with no
+  other relay of its own. The TH Elites' second has no `PulseTime` and follows the
+  first.
+- It brings a relay back on that Tasmota's own limits (`MaxPower`) turned off. The
+  tool sets none.
+- On a TH with auto mode on, a heater would come back on with no thermostat, so the
+  tool leaves that one out.
+
+Set in Sonoff's firmware on the test copies of the S60, the POW Elites, the
+POWR316, the POWCT, the TH Elites, the TH Origin 16A, the BASICR4 and the MINIR4,
+which were then converted, each relay switched itself back on Tasmota within 0.3 s
+of its time, over the network, by its button and after a power cut (24 December
+2026), but once a second late, as a MINIR4 started in a busy emulator. Most were at
+3 s, both ways but on the POWR316 and the TH Origin 16A, which were tried going off;
+30.5 s became 30, 12.5 became 12 and 11.5 became 11.1. The TH Elites' dry contact
+followed each time, and an S60 with none set stayed on. The tool run again kept
+times changed in Tasmota since. The NSPanel's is inferred from the Dual R3's, whose form
+it has: no NSPanel can be converted yet.
 
 ### Moving a device from ESPHome or Tasmota
 

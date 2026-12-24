@@ -68,6 +68,14 @@ Blakadder's warning stands: **its circuit has no transformer, and its low-voltag
 side sits at mains potential (130 V measured on 240 V mains). Never touch or
 connect its pins with it on the mains.**
 
+## Inching
+
+Inching set in the eWeLink app - the relay switches itself off a set time after it
+comes on, or on after it goes off - is carried across **from Sonoff's firmware to
+Tasmota**, and the end of the run says so. It is not carried across to ESPHome.
+[What happens to your device](../../docs/what-happens.md#inching) says how to
+change it, and what the run says of a time it cannot carry.
+
 ## Files
 
 - **Tasmota**: the official release, unchanged, given the template in

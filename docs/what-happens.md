@@ -444,6 +444,48 @@ A meter's energy totals are kept less closely:
   itself: a power cut loses the day's energy so far, from today's and the
   total.
 
+### Inching
+
+Inching, set in the eWeLink app, has a relay switch itself back a set time after
+it is switched. On an ESP32 device it is carried across **from Sonoff's firmware
+to Tasmota**, from your device's Sonoff backup, and the end of the run says so:
+`Inching carried across: relay 1 goes off after 3 s.` It works as it did, however
+the relay is switched. A device with one relay can be set either way in the app:
+
+- **Off a time after it comes on.** On Tasmota this is `PulseTime1`.
+- **On a time after it goes off**, as for a router you switch off to start it
+  again. On Tasmota this is `PulseTime1` with `PowerOnState 5`. The relay comes on
+  by itself soon after the device arrives on Tasmota, if it is off, as it did on
+  Sonoff's firmware. After a power cut it stays off for that time, then comes on,
+  even if you had it come on at once in the app.
+
+**To change it** on Tasmota, type `PulseTime1` in its console with tenths of a
+second up to `111` (`PulseTime1 30` is 3 seconds), or 100 more than the seconds
+from `112` (`PulseTime1 130` is 30 seconds). `PulseTime1 0` turns it off. If yours
+comes on by itself, type `Backlog PulseTime1 0; PowerOnState 3` instead: with
+`PowerOnState 5` left on, the relay stays off after a power cut. The tool does not
+change either again if you run it once more on the device.
+
+- **A time Tasmota has no value for becomes the one just below it**, never a
+  longer one: 11.5 seconds becomes 11.1, and 30.5 becomes 30. Tasmota's longest is
+  18 hours and 10 minutes. The end of the run gives both.
+- **If the end of the run says it was not carried across**, the relay stays as it
+  is switched. Set it as the run tells you.
+- **On ESPHome it is not carried across**, nor on a device that goes from ESPHome
+  to Tasmota.
+- **Converted by 3.3.0 or earlier**, it was not carried across, and the tool does
+  not add it now: set it as above.
+- **With a very short time**, such as half a second, the relay can have switched
+  back before the end-of-run check reads a meter, which then says
+  `Switches (meter unchanged)`.
+- **If you set a limit of Tasmota's own that turns the relay off**, such as
+  `MaxPower`, do not have the relay come on by itself: it would come on again
+  after the limit turned it off. On Sonoff's S60 firmware a relay its overload
+  protection had turned off stayed off.
+
+What each firmware keeps, and how this was seen, is in
+[the research](espressif-research.md#inching).
+
 ## Changing firmware later
 
 A device this tool converted can move to any other firmware the tool installs

@@ -76,6 +76,14 @@ pins low, which drives GPIO13, as its published pins say. The firmware then
 drives the display's pins with nothing on them, and cannot tell a POWR316 from
 a POWR316D; only eWeLink's product model does.
 
+## Inching
+
+Inching set in the eWeLink app - the relay switches itself off a set time after it
+comes on, or on after it goes off - is carried across **from Sonoff's firmware to
+Tasmota**, and the end of the run says so. It is not carried across to ESPHome.
+[What happens to your device](../../docs/what-happens.md#inching) says how to
+change it, and what the run says of a time it cannot carry.
+
 ## Files
 
 - **Tasmota**: the official release, unchanged, given the template in

@@ -163,6 +163,19 @@ had none at all. Tasmota forgets that setting at every restart, so a power cut
 would undo it: have a rule give it each time, in a rule set you do not use,
 `Rule1 ON System#Init DO DhtDelay 500,40 ENDON`, then `Rule1 1`.
 
+## Inching
+
+Inching set in the eWeLink app - the relay switches itself off a set time after it
+comes on, or on after it goes off - is carried across **from Sonoff's firmware to
+Tasmota**, and the end of the run says so. It is not carried across to ESPHome.
+[What happens to your device](../../docs/what-happens.md#inching) says how to
+change it, and what the run says of a time it cannot carry.
+
+**If auto mode was on**, a relay set to come on by itself is not carried across, and
+the end of the run says so: auto mode stops with Sonoff's firmware
+([more](#auto-mode-stops-with-sonoffs-firmware)), so a heater would come back on
+with nothing to turn it off. One set to go off by itself is carried across.
+
 ## Files
 
 - **Tasmota**: the official release, unchanged, given the template in

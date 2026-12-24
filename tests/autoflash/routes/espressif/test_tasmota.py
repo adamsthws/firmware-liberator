@@ -347,7 +347,8 @@ class ConfigureStepTests(unittest.TestCase):
                                  uptime_seconds=lambda: 10, wait_for_reboot=lambda **kw: waits.append(kw) or 1.0,
                                  command=self.console(sent, clock=clock), is_safeboot=lambda: False,
                                  at_next_save=lambda commands, timeout=None: False)
-        state = SimpleNamespace(input=lambda key: {"product_model": "S60TPF", "device_kind": "sonoff-s60"}.get(key))
+        inputs = {"product_model": "S60TPF", "device_kind": "sonoff-s60"}
+        state = SimpleNamespace(input=inputs.get, set_input=inputs.__setitem__)
         ctx = SimpleNamespace(finder=SimpleNamespace(poll=lambda: "192.0.2.51"), device=device, state=state)
         with mock.patch.object(output, "say") as said, \
                 mock.patch.object(tasmota.time, "monotonic", side_effect=lambda: clock[0]):
@@ -374,7 +375,7 @@ class ConfigureStepTests(unittest.TestCase):
                                  at_next_save=lambda commands, timeout=None: False)
         inputs = {"product_model": "S60TPF", "device_mac": "12:34:56:ab:cd:ef", "device_kind": "sonoff-s60"}
         ctx = SimpleNamespace(finder=SimpleNamespace(poll=lambda: "192.0.2.51"), device=device,
-                              state=SimpleNamespace(input=inputs.get))
+                              state=SimpleNamespace(input=inputs.get, set_input=inputs.__setitem__))
         with mock.patch.object(output, "say"):
             result = tasmota.step_configure(ctx)
         # Its Wi-Fi kept awake too (SetOption127), taken as it rejoins after the restart.
@@ -486,7 +487,7 @@ class ConfigureStepTests(unittest.TestCase):
                                  at_next_save=lambda commands, timeout=None: hooked.append(commands) or True)
         inputs = {"product_model": "S60TPF", "device_mac": "12:34:56:ab:cd:ef", "device_kind": "sonoff-s60"}
         ctx = SimpleNamespace(finder=SimpleNamespace(poll=lambda: "192.0.2.51"), device=device,
-                              state=SimpleNamespace(input=inputs.get))
+                              state=SimpleNamespace(input=inputs.get, set_input=inputs.__setitem__))
         with mock.patch.object(output, "say"), mock.patch.object(tasmota, "back_after_reset") as back, \
              mock.patch.object(tasmota, "calibrate_tasmota_meter", return_value={"changed": True}), \
              mock.patch.object(output, "event") as told:
@@ -525,7 +526,7 @@ class ConfigureStepTests(unittest.TestCase):
                                  wait_for_reboot=lambda **_: 1.0, at_next_save=lambda commands, timeout=None: False)
         inputs = {"product_model": "S60TPF", "device_mac": "12:34:56:ab:cd:ef", "device_kind": "sonoff-s60"}
         ctx = SimpleNamespace(finder=SimpleNamespace(poll=lambda: "192.0.2.51"), device=device,
-                              state=SimpleNamespace(input=inputs.get))
+                              state=SimpleNamespace(input=inputs.get, set_input=inputs.__setitem__))
         with mock.patch.object(output, "say"):
             result = tasmota.step_configure(ctx)
         self.assertNotIn("Reset 4", sent)
@@ -1305,7 +1306,8 @@ class OfficialTasmotaAgainTests(unittest.TestCase):
         on_startup = [True]
         device = SimpleNamespace(wait_reachable=lambda **_: None, is_safeboot=lambda: on_startup[0],
                                  command=lambda c, timeout=None: None)
-        state = SimpleNamespace(input=lambda key: {"product_model": "S60TPF", "device_kind": "sonoff-s60"}.get(key))
+        inputs = {"product_model": "S60TPF", "device_kind": "sonoff-s60"}
+        state = SimpleNamespace(input=inputs.get, set_input=inputs.__setitem__)
         ctx = SimpleNamespace(finder=SimpleNamespace(poll=lambda: "192.168.60.50"), device=device, state=state)
 
         def installed(ctx_, app):

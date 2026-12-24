@@ -1,6 +1,7 @@
-"""The two records Sonoff's "ais" SDK keeps in NVS, the firmware of the BASICR4
-and MINIR4, where the S60's keeps frame_params: read from that firmware
-(ais_factory_data.c, ais_pair; tools/espressif/README.md).
+"""The records Sonoff's "ais" SDK keeps in NVS, the firmware of the BASICR4
+and MINIR4, where the S60's keeps frame_params and user_usual: read from that
+firmware (ais_factory_data.c, ais_pair; tools/espressif/README.md), the last by
+what it writes in the emulator.
 
 - The factory record (namespace "factory", blob "info"), written at the factory
   by AT+LICENSE_WRITE: the device's eWeLink identity, the chip it was made for,
@@ -8,6 +9,8 @@ and MINIR4, where the S60's keeps frame_params: read from that firmware
   factory mode.
 - The pair record (namespace "pair", blob "info"): the Wi-Fi it was paired
   with, and where it finds eWeLink. It counts as paired when the SSID is set.
+- The outlets record (namespace "outlets", blob "conf"): what is set for each
+  relay, its inching among it (docs/espressif-research.md#inching).
 
 Each starts with the magic and version aisFactoryLoadInfo and aisPairLoadInfo
 check, and holds NUL-padded text at fixed places. The MINIR4's 1.2.0 writes its
@@ -123,3 +126,18 @@ def pair_record(ssid: str, password: str, host: str, port: int) -> bytes:
     for name, value in (("host", host), ("ssid", ssid), ("password", password)):
         _put(record, PAIR_FIELDS, name, value)
     return bytes(record)
+
+
+OUTLETS_SIZE = 68
+OUTLET_PULSE = 5         # u8, the first relay's: one of the PULSE_ values
+OUTLET_PULSE_WIDTH = 8   # u32, in ms
+PULSE_NONE, PULSE_OFF, PULSE_ON = 0, 1, 2  # inching: none, off after the time, on after it
+
+
+def outlet_pulse(record: bytes) -> tuple[int, int] | None:
+    """The first relay's inching in an outlets record: which (PULSE_NONE,
+    PULSE_OFF or PULSE_ON, or a value not known) and its time in ms; None for
+    a record of any other layout."""
+    if len(record) != OUTLETS_SIZE or not record.startswith(HEADER):
+        return None
+    return record[OUTLET_PULSE], struct.unpack_from("<I", record, OUTLET_PULSE_WIDTH)[0]

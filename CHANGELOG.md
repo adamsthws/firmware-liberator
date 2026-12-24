@@ -543,6 +543,13 @@ check.
   was not. It does not go to ESPHome, and a device converted before is not given
   it: set `PulseTime1` and `PulseTime2` there yourself
   ([its page](devices/sonoff-dualr3/README.md#inching)).
+- **Inching goes with every other ESP32 device too, from Sonoff's firmware to
+  Tasmota**: the S60, POW Elite, POWCT, TH Elite, BASICR4 and MINIR4 lost it before,
+  and nothing said so. A relay you had switch itself off after a time still does,
+  and one you had come back on after a time, as for a router, does too, with
+  Tasmota's `PowerOnState 5`. That one is left out, and the end of the run says so,
+  on a TH with auto mode on. A device converted before is not given it
+  ([more](docs/what-happens.md#inching)).
 - The pages of the 4CH Pro R3 and R2, the Dual R2, and the TX 2-gang and 3-gang
   now say that inching and interlock, which keeps two relays from being on
   together, are not carried across: a relay you had switch off by itself stays
