@@ -17,11 +17,15 @@
     {
       "text": "Planned, attached. Settled by a prototype in the emulator: one build serves the 1 MB and the POW R2's 4 MB layout, putting Sonoff's firmware back on both, and reads the Wi-Fi of the earlier record (the B1's 2.6.0). Its decisions stand on their defaults: the tool tells the installer the layout where nothing in the flash names it; the version stays 5.0.0, as it is in no release; devices whose Sonoff firmware can be updated are still told to update first; a POW or B1 goes back only from its own backup until a real readout shows a real record; the energy history stays in the owner's backup. Eleven steps, two side by side at most; no step starts before the agents at work are fewer than two.",
       "timestamp": "2026-12-24T10:21:34Z"
+    },
+    {
+      "text": "Step B landed: d2e4df93f, a69efebf9, 1fdea1633. esp8266_record.py reads and writes Sonoff's earlier record and tells which form a flash keeps. Its bug fix was wider than planned: find_key could also take a false key before the real one, on about 1 network name in 100 with the S26R2's app; the Wi-Fi was then not found, and a readout's copy had its stores erased with their values never searched for elsewhere. For step E: the installer's own find_key (stock_esp8266.c) has the same fault and must go on past a false key, with a host test that puts one before the real key; on such a network it raises its own open network today. It takes the record only after the stores fail. For step C: kept before find_key; written needs every field read gives. For step D: a record written is 0 from 0x170 to 0x1BF and erased after; real ones run on to about 0x21C, and both copies are to be scrubbed. For step F: checked_app and flash_of must take an app with no key where the kind keeps the record.",
+      "timestamp": "2026-12-24T13:24:05Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "One new ESP8266 installer: flashes laid out for more than 1 MB, and Sonoff's earlier settings",
   "type": "feature",
-  "updated_at": "2026-12-24T10:21:34Z"
+  "updated_at": "2026-12-24T13:24:05Z"
 }
