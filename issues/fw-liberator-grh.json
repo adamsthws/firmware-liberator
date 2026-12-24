@@ -310,11 +310,15 @@
     {
       "text": "2026-12-24: plan for the Espressif suite's landing check attached (esp32-landing-plan.md). From 4,802 kept runs: the whole fault is at D5, whose point comes 0.05 s before the step ends, so every fault from outside there landed in the next step; at every other step in the lists none of the runs that could be bounded was late, and the rest had seconds to spare. CORRECTION of the note above: D4 is in no list now. Not to be trusted: 82 scenarios at D5 (S60 full list; outage, computer off, sleep, weak network, cancel, Ctrl-C, hang-up), and 24 power cuts there are unproven. Decisions on the plan's recommendations: D5's faults move to its start under new ids, so its old passes count for nothing by themselves; past passes at other steps are not run again; all four parts are built, not only the first ones. Build next.",
       "timestamp": "2026-12-24T19:02:08Z"
+    },
+    {
+      "text": "2026-12-24: the maintainer asked for a pause once the agents now running come back: nothing new is started and nothing lands after that until they say so. Running: the Espressif suite's landing check (branch espressif-landing); fw-liberator-0cj's suite and its fast restart (branch esp8266-checked-upload); a review of 0cj's first six commits. When taken up again: check and review espressif-landing, then prove it; fix what 0cj's review finds, review its new commits, land it with both cancel-new scenarios passing; then fw-liberator-f41; then the whole ESP8266 list in one run.",
+      "timestamp": "2026-12-24T19:53:07Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-24T19:02:08Z"
+  "updated_at": "2026-12-24T19:53:07Z"
 }
