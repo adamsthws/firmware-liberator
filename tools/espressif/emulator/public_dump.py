@@ -206,6 +206,17 @@ POW_ELITE_1_2_0 = Update("SONOFF_POWR316D_(FWSW-E32POWP-POWPRO-ESP32D0WDV3)_ESP3
                          "90a4d06b8bc59e1127bdeaefaf089323aecc426fc8f8406d9cb307abf1240946", 14,
                          "sonoff-pow-elite", "SN-ESP32D0-POWR3-01", 190)
 
+# eWeLink's 1.3.0 for the TH Elites and the TH Origin 16A on the THR320D's
+# public dump (1.0.2), its settings kept: the TH Elite 16A's copy, and the TH
+# Origin 16A's under a number of its own. The firmware drives every model's
+# relay alike, with no pin read to tell them apart, so each one's board is the
+# THR320D's (devices/sonoff-th-elite/README.md). What it does not show is a
+# real THR316D's or THR316's partition table, bootloader or factory data: none
+# has been read.
+TH_ELITE_1_3_0 = Update("SONOFF_THR320D_(FWSW-E32THR3-THR3-ESP32D0WDV3)_ESP32_v1.3.0_user1.bin",
+                        "ec8251c25abe772518acbe8fe7d72b9a73398a0e409c621b7336dfd5afde2d2f", 16,
+                        "sonoff-th-elite", "SN-ESP32D0-THR3-01")
+
 UPDATES = {
     # Built with the S60 bootloader's ESP-IDF (v4.4.2-dirty), but for a table at
     # 0xC000 (its load_partitions maps sector 0 and adds 0xC000): the S60's
@@ -233,15 +244,8 @@ UPDATES = {
        for gang in (1, 2, 3)},
     "sonoff-pow-elite-20a": dataclasses.replace(POW_ELITE_1_2_0, number=15),
     "sonoff-powr316": dataclasses.replace(POW_ELITE_1_2_0, number=17),
-    # The TH Elite 16A's: eWeLink's 1.3.0 for both TH Elites on the THR320D's
-    # public dump (1.0.2), its settings kept. Its firmware drives both models'
-    # relays alike, with no pin read to tell them apart, so its board is the
-    # THR320D's (devices/sonoff-th-elite/README.md). What it does not show is
-    # a real THR316D's partition table, bootloader or factory data: none has
-    # been read.
-    "sonoff-th-elite-16a": Update("SONOFF_THR320D_(FWSW-E32THR3-THR3-ESP32D0WDV3)_ESP32_v1.3.0_user1.bin",
-                                  "ec8251c25abe772518acbe8fe7d72b9a73398a0e409c621b7336dfd5afde2d2f", 16,
-                                  "sonoff-th-elite", "SN-ESP32D0-THR3-01"),
+    "sonoff-th-elite-16a": TH_ELITE_1_3_0,
+    "sonoff-thr316": dataclasses.replace(TH_ELITE_1_3_0, number=18),
 }
 
 
@@ -273,9 +277,11 @@ MOTOR_COPIES = {"sonoff-dualr3": {
 # (running_from): the copy differs from the first only in where each app is,
 # the other release kept in the other slot as on an updated device, and C2's
 # update writes the installer over it before the tool reads a backup.
-# "1.2.0", a POW Elite on Sonoff's 1.2.0 (POW_ELITE_1_2_0).
+# "1.2.0", a POW Elite on Sonoff's 1.2.0 (POW_ELITE_1_2_0). "1.0.2", a TH
+# Origin 16A on the firmware the THR320D's dump holds, the earlier one published.
 COPIES = {**MOTOR_COPIES, "sonoff-s60": {"ota0": dataclasses.replace(DUMPS["sonoff-s60"], number=0xF1, runs_from=0)},
-          "sonoff-pow-elite": {"1.2.0": POW_ELITE_1_2_0}}
+          "sonoff-pow-elite": {"1.2.0": POW_ELITE_1_2_0},
+          "sonoff-thr316": {"1.0.2": dataclasses.replace(DUMPS["sonoff-th-elite"], number=19)}}
 
 
 def identities(frame: dict, dump: Dump) -> dict[bytes, bytes]:

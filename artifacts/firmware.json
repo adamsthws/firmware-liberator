@@ -698,6 +698,21 @@
         "size": 453312,
         "sha256": "26efa91678d0fc8d921d3b2e5542d7052828b5629d3f95466ad9b3bc466d73e5"
       }
+    },
+    "sonoff-thr316": {
+      "esphome": {
+        "file": "artifacts/esphome-sonoff-thr316-imprintable-2026.10.0-1.bin",
+        "config": "devices/sonoff-thr316/esphome.yaml",
+        "version": "2026.10.0-1",
+        "esphome": "2026.10.0",
+        "esp_idf": "5.5.6",
+        "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
+        "inputs_sha256": "8480da49d834329d1fbc1a44aee079e98fe02c26ef10d2c538e202e11bf48c18",
+        "built": "2026-12-24 07:10:58 +0000",
+        "earlier_builds": [],
+        "size": 885776,
+        "sha256": "e8948b1680d3af32506b4362dc0f832d824f1b9053c993ff8415dd5de0e13023"
+      }
     }
   },
   "beken": {

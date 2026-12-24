@@ -38,8 +38,10 @@ has been read. A readout of a real one would show them.
 
 Sonoff's thermostat switch with a socket for a sensor and a display, the
 **THR316D**, rated 16 A. Its stock model, below, is also the THR320D's,
-whose main relay is a latching one on other pins: the tool takes a device for
-this one only where eWeLink calls it a THR316D.
+whose main relay is a latching one on other pins, and the
+[THR316's](../sonoff-thr316/README.md), which has no display and no dry
+contact: the tool takes a device for this one only where eWeLink calls it a
+THR316D.
 [Sonoff's post on the TH Elite](https://sonoff.tech/blogs/news/th-elite-smart-temperature-and-humidity-control-switch)
 says both are based on ESP32, and their firmware's name agrees.
 

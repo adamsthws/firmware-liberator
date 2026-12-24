@@ -261,6 +261,18 @@ factory-test command `AT+WIFI_RSSI?` cannot be reached over the network.
   zone too, and reads its name, `id`, without checking it is there: told a
   time zone without one, it read through a null pointer and restarted,
   every ten seconds or so, seen in the emulator.
+- **The TH Elite's 1.3.0** also leaves `sledOnline`, its LED's setting, out of
+  what it reports as it connects, where 1.0.2 gives it. After a return to
+  Sonoff's firmware the tool waits for the device to answer through eWeLink
+  (`answers` in [`relay.py`](../tools/ewelink/relay.py)): it asks for a meter's
+  readings, and of a device that sends none, that it keep `sledOnline` as last
+  reported. Asked for readings, this one sends its sensor's, which `answers`
+  does not take for an answer, and with no `sledOnline` in its record it is
+  asked nothing more. So the run from Tasmota back to Sonoff's firmware stops
+  at its last stage, saying the device is on the Wi-Fi but not in eWeLink,
+  while it is connected to the stub: seen on the TH Elite 16A's and the TH
+  Origin 16A's test copies (24 December 2026). Real eWeLink may still hold a
+  `sledOnline` from before, which has not been seen.
 
 #### The time zone's name
 

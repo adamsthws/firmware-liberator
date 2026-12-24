@@ -1462,15 +1462,25 @@ class ContactCheckTests(unittest.TestCase):
         tasmota.switch("contact", True)
         self.assertEqual(sent, ["Rule2 0", "Power2 ON"])
 
-    def test_a_kind_with_one_can_be_checked_before_it_is_ready_and_is_told_to_the_tool(self):
-        kind = kinds.SONOFF_TH_ELITE_16A
+    def test_every_kind_the_tool_reads_out_can_be_checked_and_none_it_does_not_support(self):
+        for kind in kinds.EVERY:
+            with self.subTest(kind.key):
+                self.assertEqual(kind in check.CHECKED, kind.status.reads_out or kind.ready)
+
+    def test_a_kind_can_be_checked_before_it_is_ready_and_is_told_to_the_tool(self):
+        for kind in (kinds.SONOFF_TH_ELITE_16A, kinds.SONOFF_THR316):
+            with self.subTest(kind.key):
+                self.check_before_ready(kind)
+
+    def check_before_ready(self, kind):
         self.assertFalse(kind.ready)
-        with mock.patch.dict(os.environ), mock.patch.object(check, "missing_packages", return_value=None), \
-                mock.patch.object(check, "check_public_dump", return_value=0) as ran, redirect_stdout(io.StringIO()):
-            os.environ.pop("AUTOFLASH_NOT_READY_YET", None)
-            self.assertEqual(check.main([kind.key]), 0)
-            self.assertEqual(os.environ["AUTOFLASH_NOT_READY_YET"], "1")
-        self.assertIs(ran.call_args.args[0], kind)
+        for runs, asked in (("check_public_dump", []), ("check_back", ["--back"])):
+            with mock.patch.dict(os.environ), mock.patch.object(check, "missing_packages", return_value=None), \
+                    mock.patch.object(check, runs, return_value=0) as ran, redirect_stdout(io.StringIO()):
+                os.environ.pop("AUTOFLASH_NOT_READY_YET", None)
+                self.assertEqual(check.main([kind.key, *asked]), 0)
+                self.assertEqual(os.environ["AUTOFLASH_NOT_READY_YET"], "1")
+            self.assertIs(ran.call_args.args[0], kind)
         self.assertNotIn(kind.key, keys(None))
 
 

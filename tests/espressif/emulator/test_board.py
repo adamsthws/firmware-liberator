@@ -279,6 +279,8 @@ class OutputsTests(unittest.TestCase):
     def test_the_th_elites_relays_and_their_contact(self):
         self.assertEqual(board.relay_pins(board.find_kind("sonoff-th-elite")), {"off": 19, "on": 22, "3": 4})
         self.assertEqual(board.relay_pins(board.find_kind("sonoff-th-elite-16a")), {"1": 21, "2": 4})
+        # The TH Origin has the 16A's relay and no contact.
+        self.assertEqual(board.relay_pins(board.find_kind("sonoff-thr316")), {"1": 21})
 
     def test_a_latching_relays_pins_are_read_often_enough_to_see_its_pulses(self):
         for key, poll in (("sonoff-th-elite", board.Board.COIL_POLL), ("sonoff-th-elite-16a", board.Board.RELAY_POLL)):
@@ -435,7 +437,8 @@ class BoardTests(unittest.TestCase):
                 self.assertIn(21, board.HELD_LOW.get(key, ()))
 
     def test_other_boards_leave_the_inputs_as_device_supervisor_sets_them(self):
-        for chip, kind in (("esp32c3", "sonoff-s60"), ("esp32", "sonoff-th-elite"), ("esp32", "sonoff-th-elite-16a")):
+        for chip, kind in (("esp32c3", "sonoff-s60"), ("esp32", "sonoff-th-elite"), ("esp32", "sonoff-th-elite-16a"),
+                           ("esp32", "sonoff-thr316")):
             with tempfile.TemporaryDirectory() as tmp:
                 args = board.Board(chip, board.find_kind(kind), Path(tmp), None).qemu_args()
             self.assertFalse([arg for arg in args if "gpio_in" in arg], kind)

@@ -421,6 +421,14 @@ check.
   receiver keeps the remotes taught to it and a second chip presses the button's
   pin for them: so a readout sends no code of one, and a remote is a button to
   Tasmota and ESPHome too ([its page](devices/sonoff-rf/README.md#your-remote)).
+- The Sonoff TH Origin 16A (eWeLink's `THR316`) is now **Readout wanted**: the
+  tool turns a conversion of it down and reads it out in full, as it does the
+  TH Elite 16A, whose Sonoff firmware it shares and whose relay it has, without
+  the display and the dry contact. Shown in the emulator with the 1.3.0 eWeLink
+  offers it and with 1.0.2, on the TH Elite 20A's published flash. If a heater
+  or a cooler is on it, read what to do before a readout: Sonoff's auto mode
+  stops while Sonoff's firmware does
+  ([its page](devices/sonoff-thr316/README.md#auto-mode-stops-with-sonoffs-firmware)).
 - A readout of a device on the RF Bridge 433's Sonoff firmware
   (`PSF-BRA-GL`) sends nothing known to hold a radio code its remotes and
   sensors taught it: all of the copy but its firmware, the settings the tool

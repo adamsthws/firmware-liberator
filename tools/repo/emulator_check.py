@@ -1560,13 +1560,12 @@ def check_esp8266(kind: kinds.Kind, numbers: list[str]) -> int:
 
 
 # The devices a check can be asked for: every one the tool converts, and those
-# not ready yet whose routes are built and proven in the emulator first: the
-# ESP8266's (tools/autoflash/routes/esp8266/__init__.py), an Espressif device
-# with a dry contact, which its firmware is seen to switch, and the Beken ones,
-# read out and turned down (the Beken fault_suite.READ_OUT_WAYS). Those are run
-# by hand: list, which CI's jobs come from, has only the ready ones.
-CHECKED = kinds.READY + tuple(kind for kind in kinds.NOT_READY_YET
-                              if kind.family in ("esp8266", "beken") or kind.contact_follows)
+# not ready yet that it reads out, whose routes are built and proven in the
+# emulator first: the ESP8266's (tools/autoflash/routes/esp8266/__init__.py),
+# the Espressif ones, converted as the ready ones are, and the Beken ones, read
+# out and turned down (the Beken fault_suite.READ_OUT_WAYS). Those are run by
+# hand: list, which CI's jobs come from, has only the ready ones.
+CHECKED = kinds.READY + tuple(kind for kind in kinds.NOT_READY_YET if kind.status.reads_out)
 # The emulators a device's check runs side by side: one for each way.
 SIDE_BY_SIDE = len(ESPRESSIF_WAYS)
 
@@ -1582,8 +1581,6 @@ def check_device(kind: kinds.Kind, instances: list[int] | None, motor: str = "")
         return check_beken(kind, numbers)
     if kind.family == "esp8266":
         return check_esp8266(kind, numbers)
-    if not kind.ready:   # which the tool turns down, in the emulator too, unless told
-        os.environ["AUTOFLASH_NOT_READY_YET"] = "1"
     claimed = emulator_cap.chosen("espressif", instances, SIDE_BY_SIDE, chip=kind.chip)
     return check_public_dump(kind, claimed, motor)
 
@@ -1621,6 +1618,8 @@ def main(argv: list[str] | None = None) -> int:
     if missing:
         print(missing, file=sys.stderr)
         return 2
+    if kind.family == "espressif" and not kind.ready:   # turned down in the emulator too, unless told
+        os.environ["AUTOFLASH_NOT_READY_YET"] = "1"
     if args.back:
         return check_back(kind, emulator_cap.chosen("espressif", given, 1, chip=kind.chip)[0])
     return check_device(kind, given, args.motor)

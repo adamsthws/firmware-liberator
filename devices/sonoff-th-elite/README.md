@@ -27,9 +27,9 @@ and whether a run leaving Tasmota came through its temporary layout table.
 ## The device
 
 Sonoff's thermostat switch with a socket for a sensor and a display, the
-**THR320D**. Its stock model, below, is also the [THR316D's](../sonoff-th-elite-16a/README.md),
-which is wired otherwise: the tool converts a device eWeLink calls a THR320D,
-and no other.
+**THR320D**. Its stock model, below, is also the [THR316D's](../sonoff-th-elite-16a/README.md)
+and the [THR316's](../sonoff-thr316/README.md), which are wired otherwise: the
+tool converts a device eWeLink calls a THR320D, and no other of them.
 
 | | |
 |---|---|
@@ -54,11 +54,13 @@ this project's ESPHome follows it.
 
 ### Which relay Sonoff's firmware drives
 
-Sonoff's firmware is the same for the THR320D and the
-[THR316D](../sonoff-th-elite-16a/README.md), and drives both models' relays
-on every switch, with no pin read to tell them apart:
+Sonoff's firmware is the same for the THR320D, the
+[THR316D](../sonoff-th-elite-16a/README.md) and the
+[THR316](../sonoff-thr316/README.md), which has no display and no dry contact.
+It drives every model's pins on every switch, with no pin read to tell them
+apart:
 
-- **On**: GPIO21 high, the THR316D's relay; GPIO22 high, then low again a
+- **On**: GPIO21 high, the THR316D's and THR316's relay; GPIO22 high, then low again a
   moment later, the THR320D's latching relay; GPIO4 high; GPIO16, the relay's
   LED, low.
 - **Off**: GPIO21 low; GPIO19 high, then low again; GPIO4 low; GPIO16 high.

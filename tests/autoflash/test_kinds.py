@@ -277,15 +277,15 @@ class KnownByTests(unittest.TestCase):
         self.assertNotIn(kind, kinds.READY)
         self.assertIsNone(kinds.for_account("TH16R2", "PSA-BHA-GL"))
         # The first TH16, as SonoffLAN's tests name it, the TH10, the TH
-        # Origins, as Blakadder's templates name them, and the TH16 R2's name
+        # Origin 20A, as Blakadder's template names it, and the TH16 R2's name
         # written otherwise, cut short or run on.
-        for other in ("TH16", "TH10", "THR316", "THR320", "TH16-R2", "TH16R", "TH16R2X", "TH16R3", ""):
+        for other in ("TH16", "TH10", "THR320", "TH16-R2", "TH16R", "TH16R2X", "TH16R3", ""):
             with self.subTest(other):
                 self.assertIsNone(kinds.for_account(other, "PSA-BHA-GL", among=kinds.EVERY))
                 self.assertIsNone(kinds.for_account(other, "", among=kinds.EVERY))
         # The other THs that are kinds stay their own, whatever model is given with them.
         for product, own in (("TH10R2", kinds.SONOFF_TH10R2), ("THR320D", kinds.SONOFF_TH_ELITE),
-                             ("THR316D", kinds.SONOFF_TH_ELITE_16A)):
+                             ("THR316D", kinds.SONOFF_TH_ELITE_16A), ("THR316", kinds.SONOFF_THR316)):
             with self.subTest(product):
                 self.assertIs(kinds.for_account(product, "PSA-BHA-GL", among=kinds.EVERY), own)
                 self.assertIs(kinds.for_account("TH16R2", own.stock_model, among=kinds.EVERY), kind)
@@ -343,15 +343,15 @@ class KnownByTests(unittest.TestCase):
         self.assertTrue(kind.product_model_decides)
         self.assertNotIn(kind, kinds.READY)
         self.assertIsNone(kinds.for_account("TH10R2", "PSA-BHA-GL"))
-        # The first TH10 and TH16, the TH Origins, and the TH10 R2's name
+        # The first TH10 and TH16, the TH Origin 20A, and the TH10 R2's name
         # written otherwise, cut short or run on.
-        for other in ("TH10", "TH16", "THR316", "THR320", "TH10-R2", "TH10R", "TH10R2X", "TH10R3", "XTH10R2", ""):
+        for other in ("TH10", "TH16", "THR320", "TH10-R2", "TH10R", "TH10R2X", "TH10R3", "XTH10R2", ""):
             with self.subTest(other):
                 self.assertIsNone(kinds.for_account(other, "PSA-BHA-GL", among=kinds.EVERY))
                 self.assertIsNone(kinds.for_account(other, "", among=kinds.EVERY))
         # The other THs that are kinds stay their own.
         for product, own in (("TH16R2", kinds.SONOFF_TH16R2), ("THR320D", kinds.SONOFF_TH_ELITE),
-                             ("THR316D", kinds.SONOFF_TH_ELITE_16A)):
+                             ("THR316D", kinds.SONOFF_TH_ELITE_16A), ("THR316", kinds.SONOFF_THR316)):
             with self.subTest(product):
                 self.assertIs(kinds.for_account(product, "PSA-BHA-GL", among=kinds.EVERY), own)
                 self.assertIs(kinds.for_account("TH10R2", own.stock_model, among=kinds.EVERY), kind)
@@ -657,7 +657,7 @@ class KnownByTests(unittest.TestCase):
         # which is plugged in.
         from tools.espressif.emulator.board import TEMPLATE_GPIOS
         for kind, pin in ((kinds.SONOFF_TH16R2, 14), (kinds.SONOFF_TH10R2, 14), (kinds.SONOFF_TH_ELITE, 25),
-                          (kinds.SONOFF_TH_ELITE_16A, 25)):
+                          (kinds.SONOFF_TH_ELITE_16A, 25), (kinds.SONOFF_THR316, 25)):
             with self.subTest(kind.key):
                 config = (ROOT / kind.folder / "esphome.yaml").read_text(encoding="utf-8")
                 self.assertRegex(config, rf"  - platform: dht\n(?:    id: \w+\n)?    pin: GPIO{pin}\n    model: SI7021\n")
@@ -1052,7 +1052,8 @@ class SiblingTests(unittest.TestCase):
     model alone tells them apart, and each is wired as its own."""
     # Each pair: the kind the tool converts, then the one it reads out only.
     PAIRS = ((kinds.SONOFF_POW_ELITE, kinds.SONOFF_POW_ELITE_20A), (kinds.SONOFF_POW_ELITE, kinds.SONOFF_POWR316),
-             (kinds.SONOFF_TH_ELITE, kinds.SONOFF_TH_ELITE_16A), (kinds.SONOFF_WS01, kinds.SONOFF_WS01_TYPE_E))
+             (kinds.SONOFF_TH_ELITE, kinds.SONOFF_TH_ELITE_16A), (kinds.SONOFF_TH_ELITE, kinds.SONOFF_THR316),
+             (kinds.SONOFF_WS01, kinds.SONOFF_WS01_TYPE_E))
 
     def test_each_is_found_by_its_own_product_model_never_its_siblings(self):
         for converted, sibling in self.PAIRS:
@@ -1152,6 +1153,49 @@ class SiblingTests(unittest.TestCase):
         self.assertRegex(sixteen, r"(?m)^  - id: relay\n    platform: gpio\n    name: \"Relay\"\n    pin: GPIO21\n")
         code = "\n".join(line.split("#", 1)[0] for line in sixteen.splitlines())
         self.assertNotRegex(code, r"GPIO_?(NUM_)?(19|22)\b")
+
+    def test_the_th_origin_16a_is_its_kind_by_its_product_model_alone(self):
+        # Its firmware calls itself what the TH Elites' does: only its product
+        # model says it is a TH Origin 16A.
+        kind, stock = kinds.SONOFF_THR316, "SN-ESP32D0-THR3-01"
+        for product in ("THR316", "thr316"):
+            for model in (stock, ""):
+                with self.subTest(product=product, model=model):
+                    self.assertIs(kinds.for_account(product, model, among=kinds.EVERY), kind)
+        # The TH Origin 20A, whose relay is wired otherwise, the first TH16 and
+        # TH10, and its name written otherwise, cut short or run on.
+        for other in ("THR320", "TH16", "TH10", "THR316X", "THR31", "THR-316", "TH-R316", "XTHR316", "THR316DX", ""):
+            with self.subTest(other):
+                self.assertIsNone(kinds.for_account(other, stock, among=kinds.EVERY))
+                self.assertIsNone(kinds.for_account(other, "", among=kinds.EVERY))
+        # The TH Elites and the TH R2s stay their own, and no firmware's name
+        # makes one the other.
+        for product, own in (("THR316D", kinds.SONOFF_TH_ELITE_16A), ("THR320D", kinds.SONOFF_TH_ELITE),
+                             ("TH16R2", kinds.SONOFF_TH16R2), ("TH10R2", kinds.SONOFF_TH10R2)):
+            with self.subTest(product):
+                self.assertIs(kinds.for_account(product, stock, among=kinds.EVERY), own)
+                self.assertIs(kinds.for_account("THR316", own.stock_model, among=kinds.EVERY), kind)
+                self.assertFalse(kind.names_its_tasmota(f"Sonoff-{product}"))
+                self.assertFalse(own.names_its_tasmota("Sonoff-THR316"))
+        self.assertTrue(kind.names_its_tasmota("Sonoff-THR316"))
+
+    def test_the_th_origin_16a_is_the_elite_16a_without_its_display_and_its_contact(self):
+        from tools.espressif.emulator.board import TEMPLATE_GPIOS
+        contact, display = 225, {9280, 9184, 9248, 9216}   # relay 2; TM1621's data, CS, read and write
+        origin, elite = kinds.SONOFF_THR316, kinds.SONOFF_TH_ELITE_16A
+        # Blakadder's Sonoff TH Origin 16A template, as Tasmota 16.0.0's TEMPLATES.md carries it.
+        self.assertEqual(list(origin.tasmota_gpio), [32, 0, 0, 0, 0, 0, 0, 0, 0, 321, 0, 576, 320, 0, 0, 0, 0, 224, 0, 0,
+                                                     0, 1, 0, 3840, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+        self.assertEqual(list(origin.tasmota_gpio), [0 if use in {contact, *display} else use for use in elite.tasmota_gpio])
+        self.assertTrue(elite.contact_follows)
+        self.assertFalse(origin.contact_follows)
+        pins = dict(zip(TEMPLATE_GPIOS["esp32"], origin.tasmota_gpio))
+        self.assertEqual(pins[21], 224)
+        # Its ESPHome too: the same relay, and none of the pins it has nothing on.
+        config = (ROOT / origin.folder / "esphome.yaml").read_text(encoding="utf-8")
+        self.assertRegex(config, r"(?m)^  - id: relay\n    platform: gpio\n    name: \"Relay\"\n    pin: GPIO21\n")
+        code = "\n".join(line.split("#", 1)[0] for line in config.splitlines())
+        self.assertNotRegex(code, r"tm1621|dry-contact|GPIO_?(NUM_)?(4|5|17|18|19|22|23)\b")
 
 
 class NotReadyYetTests(unittest.TestCase):

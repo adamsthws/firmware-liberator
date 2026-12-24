@@ -393,7 +393,8 @@ class Make(unittest.TestCase):
 class SiblingCopies(unittest.TestCase):
     """A kind whose firmware is its sibling's has a copy of its own made from
     the sibling's, under a MAC of its own."""
-    SIBLINGS = {"sonoff-pow-elite-20a": public_dump.POW_ELITE_1_2_0, "sonoff-powr316": public_dump.POW_ELITE_1_2_0}
+    SIBLINGS = {"sonoff-pow-elite-20a": public_dump.POW_ELITE_1_2_0, "sonoff-powr316": public_dump.POW_ELITE_1_2_0,
+                "sonoff-thr316": public_dump.TH_ELITE_1_3_0}
 
     def test_each_is_its_siblings_recipe_but_for_its_number(self):
         for key, theirs in self.SIBLINGS.items():
@@ -414,6 +415,11 @@ class SiblingCopies(unittest.TestCase):
         self.assertEqual((ours.file, ours.sha256), public_copies.COPIES["sonoff-th-elite-16a"])
         self.assertEqual((ours.donor, ours.stock_model), ("sonoff-th-elite", kinds.SONOFF_TH_ELITE_16A.stock_model))
         self.assertIn("sonoff-th-elite", public_dump.DUMPS)
+
+    def test_the_th_origins_1_0_2_is_the_20as_dump_as_it_is(self):
+        ours, theirs = public_dump.recipe("sonoff-thr316", "1.0.2"), public_dump.DUMPS["sonoff-th-elite"]
+        self.assertNotEqual(ours.number, theirs.number)
+        self.assertEqual(ours, dataclasses.replace(theirs, number=ours.number))
 
     def test_every_copy_has_a_mac_of_its_own(self):
         made = [*public_dump.DUMPS.values(), *public_dump.UPDATES.values(),
