@@ -24,11 +24,15 @@
     {
       "text": "ESPHome's step 1 landed: 57799e6b9. devices/shared-esphome/inching.yaml gives each relay of the ESP32 kinds that keep inching two settings, 'Relay inching' and 'Relay inching direction'; 11 images built again. Seen on the pins of four devices: both ways, over a power cut with each power-on state, a relay its overload turned off stays off, and a time running ends as an update begins. The check passes on all 11, the suite 8882 tests. Next, after fw-liberator-wag: the tool giving it from the Sonoff backup, moves between ESPHome and Tasmota, and the emulator's standing check.",
       "timestamp": "2026-12-24T19:48:57Z"
+    },
+    {
+      "text": "Paused 2026-12-24 at the maintainer's word. When work resumes: fw-liberator-wag, then steps 2 to 4 of the plan.",
+      "timestamp": "2026-12-24T19:49:19Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Interlock and inching set in the eWeLink app are carried across, first to Tasmota on the Dual R3",
   "type": "feature",
-  "updated_at": "2026-12-24T19:48:57Z"
+  "updated_at": "2026-12-24T19:49:19Z"
 }
