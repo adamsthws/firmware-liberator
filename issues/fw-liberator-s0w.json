@@ -12,11 +12,15 @@
     {
       "text": "2026-12-24: being fixed on branch unit-suite-lost-worker, with the number of workers held to the memory free.",
       "timestamp": "2026-12-24T16:40:35Z"
+    },
+    {
+      "text": "2026-12-24: cause found and reproduced: a Pool worker killed while idle holds the shared queue's lock, and Pool.terminate waits for it for ever. Fixed on branch unit-suite-lost-worker (3 commits, 7kp's workers too, and no more workers than the free memory holds). In review, then landing.",
+      "timestamp": "2026-12-24T17:39:30Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "tests/run.py hangs at its end with a worker dead, on the test VMs",
   "type": "bug",
-  "updated_at": "2026-12-24T16:40:35Z"
+  "updated_at": "2026-12-24T17:39:30Z"
 }
