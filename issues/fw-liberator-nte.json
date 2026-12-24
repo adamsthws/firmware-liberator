@@ -173,11 +173,15 @@
     {
       "text": "FLAKE 2026-12-24 | tests: test_emulator_room (temp folder not removed) and a test_emulator_stats test (hung 60 s) | test VMs | th-dry-contact (fw-liberator-z7m) | once each; passed on later runs",
       "timestamp": "2026-12-24T03:45:48Z"
+    },
+    {
+      "text": "FLAKE 2026-12-24 | tests: test_esp8266_emu_sh ComputerTests.test_its_readouts_go_to_the_api_beside_the_device | test VM | pow e02df0bc9 (fw-liberator-xq7.15) | temp dir ENOTEMPTY, fourth time (fw-liberator-l0g)",
+      "timestamp": "2026-12-24T04:10:39Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-24T03:45:48Z"
+  "updated_at": "2026-12-24T04:10:39Z"
 }
