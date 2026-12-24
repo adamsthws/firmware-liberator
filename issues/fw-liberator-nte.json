@@ -157,11 +157,15 @@
     {
       "text": "FLAKE 2026-12-23 | any run on one test VM about 23:55 UTC | out of memory, load 76, no swap | several sessions' emulators at once | runs there then may have failed falsely",
       "timestamp": "2026-12-24T00:23:35Z"
+    },
+    {
+      "text": "FLAKE 2026-12-24 | tests: test_esp8266_emu_sh ComputerTests.test_its_readouts_go_to_the_api_beside_the_device | s60vm2 (load ~25) | esp8266-fault-suite, first rebased tip f32b429e3 (fw-liberator-grh) | temp dir ENOTEMPTY; passed alone and in every later suite",
+      "timestamp": "2026-12-24T00:48:25Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-24T00:23:35Z"
+  "updated_at": "2026-12-24T00:48:25Z"
 }
