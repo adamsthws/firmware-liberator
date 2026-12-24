@@ -166,13 +166,16 @@ class SdkNetwork:
 # AP name at PARAMS_AP_SSID and its length before it match the public S26R2
 # dump's, as does a station never given a network: its name and password 0s,
 # its BSSID erased). The station's network; its BSSID, after a byte saying
-# whether it is set; then the 32 bytes after its password, unnamed there,
-# taken for its PMK by their size and place (inferred, not seen); and the
+# whether it is set; then its PMK, the 32 bytes after its password, unnamed
+# there (on public flashes on Sonoff's 1.6.0, 2.9.0 and 3.0.1 they are the PMK
+# its name and password make), zeroed whole whatever they hold: the first saved
+# network's is a copy at 0x3E4, taken out by its value (Taken.pmks); and the
 # networks the SDK keeps besides (wifi_station_ap_number_set, at most five),
 # the first named there, the four after it inferred from the 400 bytes that
 # follow, a network's 100 each. Sonoff's 3.8.2 writes none of them (the
-# emulator's parameters after it joined its network hold none), but another
-# firmware the device ran before may have.
+# emulator's parameters after it joined its network hold none), but its
+# versions up to 3.0.1 write the station's and the first of those besides,
+# as laid out here, and an update to 3.8.2 leaves them (seen in the emulator).
 SDK_STATION = SdkNetwork(0x0C, 0x10, 0x37)
 SDK_BSSID = 0x31
 SDK_PMK = 0x78

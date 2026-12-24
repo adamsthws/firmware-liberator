@@ -121,20 +121,39 @@ and sending to the API's own code beside it
   Sonoff's own stores from 0x78000, which its firmware writes again each
   time it starts, differed. A readout writes no run's record on the device,
   as a conversion's N1 does.
-- **The SDK's own Wi-Fi.** Sonoff's 3.8.2 kept no network in the SDK's
+- **The SDK's own Wi-Fi.** Sonoff's 3.8.2 wrote no network to the SDK's
   parameters: after it had joined the emulator's network, their station
   fields were as in the public S26R2 dump, which had never been given one -
   its name and password 0s, its BSSID erased. It joins with its own
   settings' network alone. The scrub takes out any the SDK keeps all the
-  same (`SDK_STATION` and `SDK_SAVED`, their layout from a reading of the
-  SDK's, not seen holding one), as another firmware run before may have
-  left one there.
+  same (`SDK_STATION` and `SDK_SAVED`), as Sonoff's own versions up to 3.0.1
+  leave one there, which an update to 3.8.2 does not clear
+  ([seen](../../docs/espressif-research.md#sonoffs-earlier-record-esp8266)).
 - **What was sent.** The copy held none of the device's made-up identity -
   its device id, keys, account key, home Wi-Fi name and password, MAC in any
   form, or the password's PMK - in the clear, in any encoding, or in any
   store decrypted under the app's key, and its chip seal no longer bound the
   emulated chip (`tools/espressif/esp8266_scrub.py`). The flash before held
   the MAC in the clear, and every one of them in its stores.
+
+## On Sonoff's earlier versions
+
+Real S20s were seen on 1.6.0 and 2.6.0, each offered 3.8.2. Both versions keep
+the Wi-Fi and the identity in
+[an earlier record](../../docs/espressif-research.md#sonoffs-earlier-record-esp8266)
+this tool does not read. No S20's flash on either is public, but a Sonoff
+Basic's on 1.6.0 and an S26's on 2.6.0 are, the latter on the S20's own build.
+Each, made an S20 with a made-up identity, was run in the emulator on 24
+December 2026:
+
+- **As it was**, a readout's installer went in through Sonoff's updater, could
+  not read the Wi-Fi and raised its own network. The device started its
+  Sonoff firmware again, still paired, once switched off and on, and nothing
+  of its memory was sent.
+- **Updated to 3.8.2** through its own updater, it came back still paired,
+  with the stores the tool reads. An update leaves boot.bin as it was: the
+  1.6.0 flash's is 1.6, not the 1.7 of every later flash seen, and its boot
+  parameter is of version 6.
 
 ## The emulator check
 

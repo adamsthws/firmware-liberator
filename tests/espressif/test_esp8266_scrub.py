@@ -394,6 +394,8 @@ class ScrubTests(unittest.TestCase):
 # password too short to look for anywhere else.
 SDK_SSID, SDK_PASSWORD, SDK_ROUTER = b"sdk-own-network", b"sdk-made-up-secret", "12:34:56:0a:0b:0c"
 SAVED = ((b"saved-network", b"saved-made-up-pw"), (b"Hm", b"pw1"))
+# Where Sonoff's versions up to 3.0.1 leave the PMK again.
+SDK_SAVED_PMK = 0x3E4
 
 
 def with_sdk_wifi(flash: bytes) -> bytes:
@@ -408,7 +410,8 @@ def with_sdk_wifi(flash: bytes) -> bytes:
             out[params + network.name:params + network.name + 32] = name.ljust(32, b"\0")
             out[params + network.password:params + network.password + 64] = password.ljust(64, b"\0")
         out[params + scrub.SDK_BSSID - 1:params + scrub.SDK_BSSID + 6] = b"\1" + bytes.fromhex(SDK_ROUTER.replace(":", ""))
-        out[params + scrub.SDK_PMK:params + scrub.SDK_PMK + 32] = pmk
+        for at in (scrub.SDK_PMK, SDK_SAVED_PMK):
+            out[params + at:params + at + 32] = pmk
     return bytes(out)
 
 
@@ -432,6 +435,15 @@ class SdkWifiTests(unittest.TestCase):
                 at = params + network.password
                 self.assertEqual(self.after[at:at + 64], (b"*" * len(password)).ljust(64, b"\0"))
             self.assertEqual(self.after[params + scrub.SDK_PMK:params + scrub.SDK_PMK + 32], bytes(32))
+
+    def test_the_pmks_field_is_zeroed_whatever_it_holds(self):
+        # A PMK no name and password here make, so found by its place alone.
+        flash = bytearray(self.before)
+        for params in esp8266_boot.layout(self.before).params:
+            flash[params + scrub.SDK_PMK:params + scrub.SDK_PMK + 32] = bytes(range(0xA0, 0xC0))
+        after, _ = scrub.scrub(bytes(flash))
+        for params in esp8266_boot.layout(after).params:
+            self.assertEqual(after[params + 0x78:params + 0x98], bytes(32))
 
     def test_an_sdk_network_left_stops_it(self):
         with mock.patch.object(scrub, "_sdk_wifi", return_value=0), self.assertRaisesRegex(scrub.Missed, "SDK"):

@@ -23,6 +23,13 @@ that same 3.8.2, as for every device on `PSF-B01-GL` that reported one
 (compared by their hashes, 9 December 2026): the two public files, which
 the emulator's check offers it too.
 
+**Earlier versions.** A first stage sent in shows one on 2.9.0. Of this build, real
+flashes on 2.6.0, 2.9.0 and 3.0.1 are public, and the update files of 2.6.1, and
+each version keeps the Wi-Fi and the identity in [an earlier record](../../docs/espressif-research.md#sonoffs-earlier-record-esp8266)
+this tool does not read. In the emulator each took an update to the 3.8.2
+above through its own updater, still paired, which made the stores the tool
+reads; the one on 2.6.0 was then read out whole.
+
 ## Its flash
 
 FlashDumps' `IoT/ESP8266/eWeLink_Sonoff_Basic_R2_ESP8285_1mb.bin`

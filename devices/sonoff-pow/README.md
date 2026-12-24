@@ -6,7 +6,10 @@
 
 ## Where it stops
 
-Not worked on yet ([what that means for a listed device](../README.md#devices-listed-without-a-kind)).
+Not worked on yet ([what that means for a listed device](../README.md#devices-listed-without-a-kind)). Two things hold it up ([research](research.md)):
+
+- **Its newest Sonoff firmware is an old one.** eWeLink offers it 2.6.1, which keeps its Wi-Fi and its identity where this tool and its installer do not read them, so the installer cannot join your Wi-Fi by itself, and a copy of its memory could not have them taken out.
+- **Its flash looks to be larger** than the 1 MB of every ESP8266 device the tool knows. No real one's has been seen.
 
 ## The device
 
@@ -14,12 +17,21 @@ A Wi-Fi switch with a power meter.
 
 | | |
 |---|---|
-| Chip | not known |
+| Chip | ESP8266 |
 | Stock model | `PSC-B01-GL` |
 | Product models | `POW` |
+| Sonoff firmware | 2.6.1, build `FWSW-01P` |
+| Meter | HLW8012: power on GPIO14, voltage and current on GPIO13, chosen by GPIO5 |
+| Relay | GPIO12 |
+| Status LED | GPIO15, lit when high |
+| Button | GPIO0 |
+
+Its chip and pins are [Itead's schematic's](research.md#its-board).
+
+**Danger: the board's ground is tied to the live wire.** Never touch the board, or connect a serial adapter to it, with the mains on.
 
 ## For a readout
 
 - **Closest route**: The ESP8266 route, as the [Sonoff S20](../sonoff-s20/README.md) uses it.
-- **Not known**: its chip, which [Tasmota's page](https://tasmota.github.io/docs/devices/Sonoff-Pow/) does not name, and how its meter would be calibrated.
-- **Sources**: [Tasmota's page for the POW](https://tasmota.github.io/docs/devices/Sonoff-Pow/)
+- **Not known**: its flash's size and layout, and whether its meter's calibration is each device's own ([the rest](research.md#questions-still-open)).
+- **Sources**: [Tasmota's page for the POW](https://tasmota.github.io/docs/devices/Sonoff-Pow/), and those in [its research](research.md).

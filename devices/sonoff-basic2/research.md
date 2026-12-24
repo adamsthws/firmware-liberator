@@ -51,6 +51,13 @@ The offer adds nothing to them: eWeLink offers firmware by model name, and
 offers the same file to the G1, a switch Itead says reaches eWeLink over
 GPRS ([espressif-research.md](../../docs/espressif-research.md#learning-the-firmware-name)).
 
+**Earlier versions.** One was seen on 2.6.0, and SonOTA's users name
+[2.6.0 to 3.4.1](https://github.com/mirko/SonOTA/wiki) on a "Sonoff Basic2".
+Up to 3.0.1 the build keeps the Wi-Fi and the identity in
+[an earlier record](../../docs/espressif-research.md#sonoffs-earlier-record-esp8266)
+this tool does not read, which an update to 3.8.2 turns into the stores it does:
+seen in the emulator on this build's 2.6.0, 2.6.1, 2.9.0 and 3.0.1.
+
 ## Its pins, inferred
 
 The tool gives it the S20's pins: button GPIO0, relay GPIO12, LED GPIO13

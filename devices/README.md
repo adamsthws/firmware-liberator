@@ -104,7 +104,7 @@ read from a name, or "not known", and a status of **Not supported yet**.
 | Device | Models | Chip |
 |---|---|---|
 | [Sonoff G1](sonoff-g1/README.md) | G1 | not known |
-| [Sonoff POW](sonoff-pow/README.md) | POW | not known |
+| [Sonoff POW](sonoff-pow/README.md) | POW | ESP8266 |
 | [Sonoff MINI ONE PM](sonoff-mini-1gsp/README.md) | MINI-1GSP, MINI-1GSP-TEST | ESP32-C6 |
 | [Sonoff MINI-2GS](sonoff-mini-2gs/README.md) | MINI-2GS | ESP32-C3 |
 | [Sonoff MINI Extreme Matter](sonoff-minir4m/README.md) | MINIR4M | ESP32-C3 |

@@ -1696,6 +1696,135 @@ That covers what a Tasmota it ran before kept too: its learnt keys are raw
 bytes in its settings (`rf_code`, in 0xF4000 to 0xFBFFF), so 0xFB000 is erased
 with the rest and the firmware makes its calibration again.
 
+### The POW's build
+
+Sonoff's firmware for the first POW is another build, `FWSW-01P`, the
+device's settings naming it `PSC-B01-GL`; eWeLink offers a POW its 2.6.1.
+FlashDumps publishes it, at the commit `public_dump.COMMIT` pins, as
+`eWeLink_Sonoff-Pow_(FWSW-01P)_ESP8266_v2.6.1_user1.bin` and
+`..._user2.bin` (426,980 bytes each): byte for byte the two files offered to
+a POW whose first stage was sent in (compared 24 December 2026). Though the
+newest offered, it still keeps
+[the earlier record](#sonoffs-earlier-record-esp8266), and it keeps an energy
+history above the first megabyte of flash. What it keeps where, and how its
+meter is read, is in [the POW's research](../devices/sonoff-pow/research.md).
+
+### Sonoff's earlier record (ESP8266)
+
+Sonoff's ESP8266 firmware has kept a device's Wi-Fi and identity in two
+ways. Up to 3.0.1, one packed record holds them **in clear**; from 3.4.0 on,
+the encrypted stores do ([`esp8266_stores.py`](../tools/espressif/esp8266_stores.py)),
+the only ones this tool and its installer read. Found on 24 December 2026 in
+every build below: which each keeps is told by whether its app carries the
+stores' key and the names of their fields, and those marked "run" kept it so
+in the emulator, joining the network their record named and registering at the
+stub with its id and key.
+
+| Version | Build | Keeps | Where it is published |
+|---|---|---|---|
+| 1.5.5 | for `ITA-GZ1-GL` | the record, run | a pair of update files, still served where a log posted in 2017 says, each with the SHA-256 it gives; not linked, as the log shows what may be someone's keys, device ids and Wi-Fi name |
+| 1.6.0 | for `ITA-GZ1-GL` | the record, run | a whole flash, [andreaskuster](https://github.com/andreaskuster/Original-Sonoff-Firmware) at 8bd0f9a1 |
+| 1.8.1 | `FWSW-01`, the S20's | the record, run | FlashDumps |
+| 2.6.0 | `FWSW-01` | the record, run | an S26's whole flash, public but not linked: one beside it holds its owner's Wi-Fi |
+| 2.6.0 | `FWSW-0185`, the BASICR2's | the record, run | two whole flashes, published beside that S26's, so not linked |
+| 2.6.0 | `FWLED-LB85`, the B1's | the record, run | FlashDumps |
+| 2.6.1 | `FWSW-0185` | the record, run | [a link posted in 2019](https://github.com/mirko/SonOTA/issues/164), which still gives both files |
+| 2.6.1 | `FWSW-01P`, the POW's | the record, run | FlashDumps |
+| 2.7.0 | `FWTRX-TA` | the record, run | FlashDumps |
+| 2.9.0 | `FWSW-0185` | the record, run | a whole flash, [anson-vandoren](https://github.com/anson-vandoren/sonoff_firmware) at e2a3bb2f |
+| 3.0.1 | `FWSW-0185` | the record, run | whole flashes, the same place |
+| 3.0.1 | `FWSW-01`, for `PSA-B11-GL` | the record, run | FlashDumps |
+| 3.4.0 | `FWLED-LA85` | the stores, run | FlashDumps |
+| 3.4.1 to 3.8.2 | every one FlashDumps publishes | the stores; several run | FlashDumps |
+
+**No public build of 3.1 to 3.3 was found**, nor of 2.0 to 2.5 (searched:
+FlashDumps at the pinned commit and at bac3548c, GitHub's code, issues and
+repositories, and the web), so which of the two 3.1 to 3.3 keep is not known.
+Real devices are on 3.3.0: first stages sent in show
+[an S55R1](../devices/sonoff-s55r1/research.md#its-sonoff-firmware) and
+[MINIs](../devices/sonoff-mini/research.md#its-sonoff-firmware) on it.
+A few builds number their versions their own way: the POWR3's 1.2.1 keeps the
+stores, and the HiLink TX1C's 1.1.0, a camera's 1.1.2 and an EVVboard's 1.3.0
+hold the record's word and none of the stores' names. A door opener's 3.5.0
+(`FWDB-DB85`) has the stores' names, but not the key this tool knows.
+
+**The record** is at 0x78000 or 0x79000, the first byte of 0x7A000 saying
+which is live (0 the first); a save writes the other copy, then that byte.
+Read from the POW's 2.6.1 (its loader at `0x40230710`, its saver at
+`0x40230814`), and found laid out so on the public flashes on 1.6.0, 2.6.0,
+2.9.0 and 3.0.1:
+
+| Offset | What |
+|---|---|
+| 0, 32 | the home Wi-Fi's name and password (the SDK's `station_config`) |
+| 103 | the model, as `PSF-B01-GL` |
+| 124, 135 | the device id, and its key |
+| 172, 178 | the station's MAC and the soft AP's, the factory's, which on these flashes are not the chip's own, in the SDK's parameters |
+| 184 | the soft AP's address, 10.10.7.1 |
+| 196 | the SDK's `softap_config`: `ITEAD-<device id>`, `12345678` |
+| 0x130 | the word `0x17EAD000`, once the factory has written it |
+| 0x134, 0x168 | the dispatch server's name, and its port |
+| 0x16C | its address once resolved, then bytes not understood |
+
+It is 0x1C0 bytes on 2.6.1; 2.9.0 and 3.0.1 write more after it, not looked
+into. There is no factory record at 0xF9000 or 0xFA000: both sectors are
+erased. What the device sets as it runs is at 0x7C000 to 0x7E000, and the
+CA it trusts at 0x7F000, on 1.6.0 and later.
+
+1.6.0 to 3.0.1 also leave the home Wi-Fi **in the SDK's own parameters**,
+in clear: its name and password in the station's fields and in the first of
+the networks the SDK keeps, exactly where `esp8266_scrub.py` has them
+(`SDK_STATION`, `SDK_SAVED`). Sonoff's 3.8.2 does not write them, and does not
+clear them either: they were still there after an update to it. The network's PMK
+is there twice, at 0x78 (`SDK_PMK`) and at 0x3E4 of each copy: made again from
+the name and password on the public flashes on 1.6.0, 2.9.0 and 3.0.1, it is what
+both hold. The chip's own MAC is at 0x492 on 2.9.0 and 3.0.1; on 1.6.0, whose SDK
+is 2.0.0, that place is erased.
+
+**An update to 3.8.2 turns the record into the stores.** Each of 1.6.0,
+2.6.0 (both builds), 2.6.1, 2.9.0 and 3.0.1, on a public flash above, its
+identity made up, was sent its model's 3.8.2 as the eWeLink app sends one
+(`esp8266-emu.sh upgrade`), took it through its own updater, and came back
+online as 3.8.2 with its own id and key: still paired. Both copies of the
+settings and of the factory record were then sound, holding the same Wi-Fi,
+id, key and model, and the record gone. 3.4.0, started on a flash
+holding the record, turned it into the stores the same way. The settings
+an update leaves can hold erased bytes in `otaSeq` and `otaVer`, which no JSON
+reader takes; the next update command, the tool's installer among
+them, writes them properly.
+
+**What a readout of a device on such a version did** (24 December 2026, run on
+1.6.0, 2.6.0 and 2.9.0 in the emulator):
+
+- Sonoff's updater took the update command and put the installer in the spare
+  slot, which started, chose Sonoff's firmware again for the next start,
+  found no Wi-Fi it could read, and raised its own open network. After about
+  200 seconds the tool asked for that network to be joined.
+- Switched off and on there, the device started its Sonoff firmware, online
+  with its own id and key, and the readout stopped, saying so.
+- With the network joined, on 2.6.0, the whole flash was read and kept
+  as the backup on the computer; then the scrub refused it ("no app on the
+  device holds the key its stores are kept under"), so **nothing of it was
+  sent**: the API beside the emulator was asked only whether a readout was
+  wanted, by model and version. The device came back paired once
+  switched off and on. The scrub refuses each of the seven public flashes
+  read here that hold the record, for the same reason.
+- Once updated to 3.8.2, the one on 2.6.0 was read out whole, the copy
+  holding none of its Wi-Fi, id, keys or MAC.
+
+**The [chip seal](#the-chip-seal-esp8266) is not on every flash.** It is on those
+on 1.6.0, on 2.6.0 of `FWSW-01` and on 2.9.0. On the four of `FWSW-0185` on 2.6.0
+and 3.0.1 its sector is erased: those versions start without it, and so did
+3.8.2 of that build after an update.
+
+**How these were run.** Each flash had its owner's values replaced before it
+was started: the id, key, MACs, network and server in each copy of the record,
+the SDK's parameters and every other place they were found, the CA the stub's,
+the chip seal made for the emulated chip. bekensim's ROM lacks one function
+the builds on NONOS SDK 2.0.0 (1.5.5, 1.6.0, 1.8.1) call as their radio
+starts, `uart_div_modify` (`0x400039d8`): those three ran with the one
+address in the app that names it changed to a `ret.n` of the app's own.
+
 ### The chip seal (ESP8266)
 
 Sonoff's ESP8266 firmware keeps a sector at `0xF8000` that binds the flash to
