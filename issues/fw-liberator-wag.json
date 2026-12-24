@@ -12,11 +12,15 @@
     {
       "text": "Paused 2026-12-24 at the maintainer's word, before anything was built. To do: the threshold written as it is set; every other guarding setting listed and looked at; the images that include overload.yaml built again (S60, POW Elite, POW Elite 20A, POWR316, POWCT, Dual R3 with its motor's, S61, WS01TPF-E if pinned) and checked. Branch esphome-overload-saved, at 57799e6b9, no change on it.",
       "timestamp": "2026-12-24T19:49:18Z"
+    },
+    {
+      "text": "Resumed 2026-12-24.",
+      "timestamp": "2026-12-24T21:23:17Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "ESPHome: an overload threshold is lost where the power is cut within a minute of setting it",
   "type": "bug",
-  "updated_at": "2026-12-24T19:49:18Z"
+  "updated_at": "2026-12-24T21:23:17Z"
 }
