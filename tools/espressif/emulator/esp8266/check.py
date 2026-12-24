@@ -469,7 +469,13 @@ WIFI_UP = "mode : sta({mac})"
 def copy_judged(serial: str, mac: str) -> str | None:
     """What is wrong with how the kept copy started, by its serial output:
     boot.bin must start user1 - Sonoff's app - once, and the app put its
-    Wi-Fi up with `mac`, the chip's. None if nothing."""
+    Wi-Fi up with `mac`, the chip's. None if nothing. On firmware that keeps
+    the earlier record (Kind.sonoff_keeps), once until its Wi-Fi is up: with
+    no network there to join, as here, it then restarts itself after a while,
+    on a flash no scrub has touched too (seen of the B1's 2.6.0)."""
+    up = WIFI_UP.format(mac=mac)
+    if STATS_DEVICE.sonoff_keeps == "record":
+        serial = "".join(serial.partition(up)[:2])
     slots = SLOT_STARTED.findall(serial)
     if not slots:
         return "boot.bin started no app"
@@ -477,7 +483,7 @@ def copy_judged(serial: str, mac: str) -> str | None:
         return f"boot.bin started user{slots[-1]}, not Sonoff's app in user1"
     if len(slots) > 1:
         return f"the kept copy restarted {len(slots) - 1} times as Sonoff's firmware started (its chip seal?)"
-    if WIFI_UP.format(mac=mac) not in serial:
+    if up not in serial:
         return f"Sonoff's firmware on the kept copy never put its Wi-Fi up as {mac}"
     return None
 

@@ -373,6 +373,19 @@ class EarlierRecordTests(unittest.TestCase):
         self.assertEqual(out[flash.RUNNING[0]:flash.RUNNING[0] + 4], b"its.")
         self.assertEqual(flash.from_readout(bytes(copy), flash.made_up(7)), bytes(copy), "its own instance's again")
 
+    def test_a_flash_its_firmware_ran_on_names_its_own_network_and_is_sealed_for_the_same_chip(self):
+        # The B1's 2.6.0 leaves its own network's name in the SDK's parameters, in place of the SDK's.
+        def ran(built: bytes) -> bytes:
+            out, name = bytearray(built), b"ITEAD-1000000000\0"   # as a readout's scrub makes it up
+            for at in esp8266_boot.layout(built).params:
+                out[at + esp8266_boot.PARAMS_AP_SSID:at + esp8266_boot.PARAMS_AP_SSID + len(name)] = name
+            return bytes(out)
+        copy = ran(flash.built(readable_donor(), RECORD_APP, flash.made_up(7), model="PSF-BLB-GL"))
+        self.assertEqual(flash.sealed_for(copy), (flash.made_up_mac(7), 0x1440EF))
+        self.assertEqual(flash.sealed_for(flash.from_readout(copy, flash.made_up(3))), (flash.made_up_mac(3), 0x1440EF))
+        with self.assertRaisesRegex(ValueError, "no MAC"):   # on a flash that keeps the stores, nothing's
+            flash.sealed_for(ran(flash.built(readable_donor(), APP, flash.made_up(7))))
+
     def test_a_copy_of_the_records_identity_left_stops_it(self):
         fields = record.read(record.live(flash.built(readable_donor(), RECORD_APP)))
         real = {"deviceid": DONOR_ID, "factory_apikey": DONOR_KEY, "sta_mac": "58:cf:79:0a:0b:0c",

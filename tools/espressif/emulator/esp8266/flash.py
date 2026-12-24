@@ -142,6 +142,9 @@ USER1, SLOT_LIMIT = esp8266_boot.USER1, 0x73000
 SONOFFS = 0x100000
 # Its access point's name, the radio's default (names.default_network).
 AP_SSID = re.compile(re.escape(names.DEFAULT_NETWORK_PREFIX.encode()) + rb"([0-9A-F]{6})\0")
+# The name firmware that keeps the earlier record gives its own network, made from
+# its device id, which it leaves there (seen of the B1's 2.6.0 in the emulator).
+OWN_SSID = re.compile(rb"ITEAD-[0-9a-f]{10}\0")
 # The models a Sonoff app names, in its data: the S26R2's PSF-B01-GL, the S20's
 # PSA-B01-GL and ITA-GZ1-GL (docs/espressif-research.md "The update path").
 MODEL = re.compile(rb"([A-Z]{3}-[A-Z0-9]{3}-GL)\0")
@@ -453,13 +456,16 @@ def app_models(app: bytes) -> list[str]:
 
 def params_mac(flash: bytes) -> bytes | None:
     """The station MAC the flash's live SDK parameters hold, checked against
-    the access point's name the SDK made from it; None where they hold none so."""
+    the access point's name beside it: the one the SDK made from it, or, on a
+    flash that keeps the earlier record, the one its firmware names its own
+    network by once it has run (OWN_SSID). None where they hold none so."""
     at = esp8266_boot.live_params(flash)
     mac = flash[at + esp8266_boot.PARAMS_STATION_MAC:at + esp8266_boot.PARAMS_STATION_MAC + 6]
-    name = AP_SSID.match(flash, at + esp8266_boot.PARAMS_AP_SSID)
-    if mac[0] & 1 or not name or bytes.fromhex(name.group(1).decode()) != mac[3:]:
-        return None
-    return mac
+    named = at + esp8266_boot.PARAMS_AP_SSID
+    name = AP_SSID.match(flash, named)
+    its_own = bytes.fromhex(name.group(1).decode()) == mac[3:] if name else (
+        record.holds(flash) and OWN_SSID.match(flash, named) is not None)
+    return mac if its_own and not mac[0] & 1 else None
 
 
 def donor_mac(flash: bytes) -> bytes:

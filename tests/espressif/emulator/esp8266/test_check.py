@@ -522,6 +522,14 @@ class CopyTests(unittest.TestCase):
         self.assertTrue(seen["there"], "the copy is written before it runs")
         self.assertEqual(seen["env"]["EMU_MAX_INSNS"], str(check.COPY_INSNS))
 
+    def test_firmware_that_keeps_the_earlier_record_may_restart_once_its_wifi_is_up(self):
+        # It leaves a network it cannot find so; one that restarts before is its seal's, say.
+        self.assertIn("restarted", self.started(self.copy, STARTED * 2)[0])
+        with mock.patch.object(check, "STATS_DEVICE", dataclasses.replace(check.STATS_DEVICE, sonoff_keeps="record")):
+            self.assertIsNone(self.started(self.copy, STARTED * 2)[0])
+            self.assertIn("restarted 2 times", self.started(self.copy, LOOPED)[0])
+            self.assertIn("never put its Wi-Fi up", self.started(self.copy, LOADER + "factory?\n")[0])
+
     def test_restarts_or_no_wifi_or_another_slot_fail(self):
         for serial, said in ((LOOPED, "restarted 2 times as Sonoff's firmware started (its chip seal?)"),
                              (LOADER + "factory?\n", "never put its Wi-Fi up as 12:34:56:ab:cd:ef"),

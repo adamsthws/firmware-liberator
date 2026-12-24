@@ -2095,6 +2095,19 @@ publishes it, at the commit `public_dump.COMMIT` pins, as
 stage was sent in (compared 24 December 2026). As the POW's, it is the newest
 offered and still keeps [the earlier record](#sonoffs-earlier-record-esp8266).
 
+Seen of it in the emulator (24 December 2026), on a test flash:
+
+- Online, it reports `state` and `channel0` to `channel4`, with no `switch` and
+  no `sledOnline`. It takes the app's asking for readings (`uiActive`) and
+  reports nothing for it. So the tool cannot yet tell that a B1 on it answers
+  through eWeLink: it asks for readings, then for the LED's setting to be kept
+  (`answers` in [`relay.py`](../tools/ewelink/relay.py)). Asked to keep its
+  `state` as reported, it answered.
+- With no network of its record's name in reach it looks for it for about
+  a minute, then restarts, on a flash as built and on a readout's copy alike.
+- Once it has run, the SDK's parameters name its own network `ITEAD-` and the
+  device id, where the SDK had put a name made from the MAC.
+
 ### The ZBBridge's file and updater
 
 The first Zigbee bridge (`ZBBRIDGE`, which calls itself `ZBG-AB0-GL`) is an
