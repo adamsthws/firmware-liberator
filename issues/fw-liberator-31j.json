@@ -8,9 +8,15 @@
   "labels": [
     "repo"
   ],
+  "comments": [
+    {
+      "text": "Landed: 830530a71. Each send has a file of its own there; a test sends two at once, and fails on the old code with the error seen.",
+      "timestamp": "2026-12-24T19:16:56Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "remote_tree.py send: two sessions sending at once share one bundle file",
   "type": "bug",
-  "updated_at": "2026-12-24T18:45:17Z"
+  "updated_at": "2026-12-24T19:16:56Z"
 }
