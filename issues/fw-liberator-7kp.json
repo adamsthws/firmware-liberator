@@ -14,7 +14,7 @@
       "timestamp": "2026-12-24T18:13:04Z"
     }
   ],
-  "priority": 2,
+  "priority": 4,
   "status": "open",
   "title": "A unit suite whose ssh connection drops ends at once, its workers with it",
   "type": "bug",
