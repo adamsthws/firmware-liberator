@@ -13,11 +13,15 @@
     {
       "text": "Correction: the THR316's offered file is one ESP32 update file (SHA-256 ec8251c25abe...), not one for each slot.",
       "timestamp": "2026-12-23T19:34:19Z"
+    },
+    {
+      "text": "Built (36a6fc9bf on branch thr316, in review). No dry contact and no display by the sources, else the THR316D's pins. Its check and its readouts on 1.3.0 and 1.0.2 passed whole. Found with it: back on Sonoff's 1.3.0 for the TH line, the run ends saying the device is not in eWeLink though it is, as 1.3.0 leaves sledOnline out of its answer; the THR320D, which the tool converts, is probably met by it. Being fixed in its own commit.",
+      "timestamp": "2026-12-24T08:01:24Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "THR316: Readout wanted, on its sibling's firmware",
   "type": "task",
-  "updated_at": "2026-12-24T06:59:14Z"
+  "updated_at": "2026-12-24T08:01:24Z"
 }
