@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-24T12:32:57Z",
@@ -9,8 +9,8 @@
     "repo"
   ],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Reports say how a Beken device was put back on Sonoff's firmware, and count devices turned down for an old Sonoff version",
   "type": "feature",
-  "updated_at": "2026-12-24T12:32:57Z"
+  "updated_at": "2026-12-24T12:33:39Z"
 }
