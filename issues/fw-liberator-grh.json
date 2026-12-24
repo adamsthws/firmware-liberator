@@ -290,11 +290,15 @@
     {
       "text": "2026-12-24: the end-of-run check with the device off on the ESP32 and Beken suites is follow-up fw-liberator-er0 (maintainer approved).",
       "timestamp": "2026-12-24T15:56:22Z"
+    },
+    {
+      "text": "2026-12-24: fix round 13 done on grh-review12 (11 commits), all findings fixed. A second look at what proves each ESP8266 fault landed found four kinds resting on something else, fixed: faults brought from outside now compared with their step's end (MISTIMED when late); diskfull on Beken had never filled anything (limit above its largest file); crash and cancel no longer pass where the run they should end converts the device; two Ctrl-Cs must both be seen. 45 emulator scenarios on the three families pass on it. Open: the took-hold check is on the shared Beken/ESP8266 runner only, not the Espressif suite. Review round 14 of these changes next, then landing.",
+      "timestamp": "2026-12-24T16:37:03Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-24T15:56:22Z"
+  "updated_at": "2026-12-24T16:37:03Z"
 }
