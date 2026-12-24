@@ -13,11 +13,15 @@
     {
       "text": "Built (dcb6b3632 the 4CH R3, 81c45a561 the 4CH, on branch 4ch, in review). Each check passed whole on 3.8.2 and 3.4.1.",
       "timestamp": "2026-12-24T07:44:43Z"
+    },
+    {
+      "text": "Landed b987c0132, on the 4CH R3's kind. The check passed whole on 3.8.2 and 3.4.1; full suite 8532 tests, exit 0, on a VM. Taken to be the 4CH R2, an inference its page gives; the first 4CH has the same pins.",
+      "timestamp": "2026-12-24T08:29:28Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "4CH: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-24T07:44:43Z"
+  "updated_at": "2026-12-24T08:29:28Z"
 }
