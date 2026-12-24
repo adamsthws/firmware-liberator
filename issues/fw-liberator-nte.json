@@ -269,11 +269,15 @@
     {
       "text": "FLAKE 2026-12-24 | tests: test_fault_gate ..._whatever_pythons_hash_seed | a loaded test machine | esp8266-checked-upload (fw-liberator-0cj) | over its 60 s; passed in later full suites",
       "timestamp": "2026-12-24T19:52:42Z"
+    },
+    {
+      "text": "FLAKE 2026-12-24 | tests: test_fault_gate ..._whatever_pythons_hash_seed | a test machine, load 20 | esp8266-checked-upload 2eeb93e81 (fw-liberator-0cj) | over its 60 s; passed alone",
+      "timestamp": "2026-12-24T23:28:55Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-24T19:52:42Z"
+  "updated_at": "2026-12-24T23:28:55Z"
 }
