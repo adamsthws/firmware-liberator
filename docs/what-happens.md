@@ -192,7 +192,8 @@ Tasmota is installed part way.
    byte and kept under its MAC address in `captures/devices/`
    ([Your Sonoff backup](technical-details.md#your-sonoff-backup)). It is read
    a part at a time, each part checked against the device's own fingerprint
-   of it, so a read cut off goes on from where it stopped. A device backed up
+   of it, so a read cut off goes on from where it stopped, and reads again
+   any part that has changed on the device since. A device backed up
    before is not read again; `--no-backup` skips the step.
 
    If the installer cannot join your Wi-Fi, it puts up its own open network,

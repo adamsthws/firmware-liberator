@@ -937,8 +937,8 @@ BACKUP_RESUMED = "Reading on from where the backup stopped"
 
 def read_for_backup(host: str, kept: dict[int, bytes]) -> tuple[bytes, bytes, dict[str, Any]]:
     """The backup read from the installer at `host`: through the helper range
-    by range, those in `kept` from a read cut off before not read again
-    (dump_stock_flash.read_ranges)."""
+    by range, those in `kept` from a read cut off before not read again unless
+    changed since (dump_stock_flash.read_ranges)."""
     global SIMULATED_BACKUP_FAILURES
     if SIMULATED_BACKUP_FAILURES > 0:
         SIMULATED_BACKUP_FAILURES -= 1

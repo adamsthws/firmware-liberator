@@ -436,7 +436,9 @@ check.
 - The backup of the Sonoff firmware is read a part at a time, each part
   checked against the device's own hash of it, and the whole against the
   device's hash of all its memory, so a read cut off part way goes on from
-  where it stopped rather than from the start.
+  where it stopped rather than from the start. Where the device went back to
+  Sonoff's firmware in between, which writes to its memory as it runs, the
+  parts it changed are read again.
 - From ESPHome or Tasmota to another firmware - Tasmota, ESPHome or back to
   Sonoff's - the installer takes the firmware's place as it takes any update
   (an ESPHome update, or an upload to Tasmota's safeboot), your Wi-Fi sent

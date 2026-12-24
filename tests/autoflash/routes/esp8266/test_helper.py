@@ -483,6 +483,23 @@ class BackupTests(Esp8266HelperTestCase):
         self.assertEqual({call.args[2] for call in read.call_args_list}, {helper.READ_RANGE})
         self.assertEqual(read.call_count, LAYOUT.size // helper.READ_RANGE)
 
+    def test_a_read_on_reads_again_only_what_sonoffs_firmware_wrote_meanwhile(self):
+        from tools.espressif import dump_stock_flash
+        kept = {}
+        helper.read_flash(self.host, kept)
+        self.device.flash[RECORD_AT] ^= 0xFF
+        with mock.patch.object(helper_protocol.Helper, "read_checked", autospec=True,
+                               side_effect=helper_protocol.Helper.read_checked) as read:
+            self.assertEqual(helper.read_flash(self.host, kept), bytes(self.device.flash))
+        self.assertEqual([call.args[1] for call in read.call_args_list],
+                         [RECORD_AT // helper.READ_RANGE * helper.READ_RANGE])
+        # One that changed after its own check is found by the whole's hash,
+        # and what is kept read on from all the same.
+        with mock.patch.object(helper.plans, "sha256", return_value="0" * 64), \
+                self.assertRaises(dump_stock_flash.IncompleteDump):
+            helper.read_flash(self.host, kept)
+        self.assertEqual(helper.read_flash(self.host, kept), bytes(self.device.flash))
+
     def test_after_the_first_move_there_is_no_backup_to_take(self):
         self.ctx.state.mark("L1", DONE)
         self.assertEqual(helper.step_backup(self.ctx)["outcome"], "not taken")

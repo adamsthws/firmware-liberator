@@ -314,9 +314,10 @@ def read_flash(host: str, kept: dict[int, bytes]) -> bytes:
 def read_flash_checked(host: str, kept: dict[int, bytes]) -> tuple[bytes, str]:
     """The whole flash from the installer at `host`, range by range, each
     checked against the device's own hash of it, those in `kept` from a read
-    cut off before not read again (dump_stock_flash.read_ranges, as the
-    Espressif backup reads it), then the whole checked against the device's
-    hash of all of it; and that hash, as the device gave it."""
+    cut off before not read again unless changed since
+    (dump_stock_flash.read_ranges, as the Espressif backup reads it), then
+    the whole checked against the device's hash of all of it; and that hash,
+    as the device gave it."""
     helper = Helper(host)
     moved = output.MovedShare("backup")
 
@@ -332,7 +333,6 @@ def read_flash_checked(host: str, kept: dict[int, bytes]) -> tuple[bytes, str]:
     finally:
         output.progress_clear()
     if plans.sha256(flash) != whole:
-        kept.clear()
         raise dump_stock_flash.IncompleteDump("what arrived is not what is on the device, by its own SHA-256")
     return flash, whole
 

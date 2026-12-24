@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests.autoflash.test_records import efuse_with_mac
-from tools.autoflash import detect, device, errors, firewall, hostsys, join, kinds, output, prompts, records
+from tools.autoflash import detect, device, errors, firewall, helper_protocol, hostsys, join, kinds, output, prompts, records
 from tools.autoflash import safety_locks, setup_network, state
 from tools.autoflash.routes.espressif import installer
 from tools.autoflash.routes.espressif.helper import RECORD_PAST_IMAGE
@@ -909,6 +909,60 @@ class StockBackupTests(unittest.TestCase):
         self.assertIs(self.kept_seen[0], self.kept_seen[1])
         self.assertEqual(self.kept_seen[1], {0: b"read"})
         self.assertIn("stock_backup", self.inputs)
+
+    def backed_up_from(self, device, restarted):
+        """The backup read from the stand-in helper `device`, unattended, the
+        read cut off half way, once, `restarted` called before it is read on:
+        how it went, and how many ranges were read."""
+        from tests.autoflash.test_helper_protocol import serve
+        server, host = serve(device)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        read, reads, half = helper_protocol.Helper.read, [], len(device.flash) // 2
+
+        def cut_once(helper, at, length):
+            reads.append(at)
+            if reads.count(half) <= dump_stock_flash.RANGE_TRIES and at == half:
+                raise helper_protocol.NoAnswer("gone")
+            return read(helper, at, length)
+
+        def reach(ctx):
+            restarted()
+            return host
+        with mock.patch.object(helper_protocol.Helper, "read", cut_once), \
+                mock.patch.object(helper_protocol.Helper, "info",
+                                  return_value={"flash size": str(len(device.flash))}), \
+                mock.patch.object(installer, "reach_bridge", side_effect=reach), \
+                mock.patch.object(prompts, "UNATTENDED", True), \
+                mock.patch.object(output, "say"), mock.patch.object(output, "progress"), \
+                mock.patch.object(output, "progress_clear"):
+            return installer.read_in_rounds(self.ctx, host, installer.read_for_backup, "C3"), len(reads)
+
+    def test_sonoffs_firmware_run_as_the_read_was_cut_off_costs_only_what_it_wrote(self):
+        from tests.autoflash.test_helper_protocol import StandIn
+        ranges = 0x400000 // dump_stock_flash.RANGE
+        for wrote, more in ((b"", 0), (b"nvs", 1)):
+            with self.subTest(wrote=wrote):
+                device = StandIn()
+
+                def restarted(device=device, wrote=wrote):
+                    device.flash[0x9000:0x9000 + len(wrote)] = wrote
+                (_, (flash, _, report)), reads = self.backed_up_from(device, restarted)
+                self.assertEqual(flash, bytes(device.flash))
+                self.assertIs(report["matches_device"], True)
+                self.assertEqual(self.captures["C3.attempts"], 2)
+                self.assertEqual(reads, ranges + dump_stock_flash.RANGE_TRIES + more)
+
+    def test_a_flash_that_never_stops_changing_stops_the_backup(self):
+        from tests.autoflash.test_helper_protocol import StandIn
+        device, hashed = StandIn(), dump_stock_flash.device_sha256
+
+        def changing(host):
+            device.flash[0x9000] ^= 0xFF
+            return hashed(host)
+        with mock.patch.object(dump_stock_flash, "device_sha256", side_effect=changing):
+            went, _ = self.backed_up_from(device, lambda: None)
+        self.assertEqual(went, "failed")
 
     def test_the_read_on_says_so(self):
         with mock.patch.object(dump_stock_flash, "read_dump", return_value=self.dump) as read, \

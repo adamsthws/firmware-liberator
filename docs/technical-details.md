@@ -327,8 +327,11 @@ The backup holds:
 
 Like every stage, the backup shows as one line on screen; what it found (the
 partitions, the Sonoff version, where it was kept) is in the run's log, and on
-screen with `--verbose`. A read cut off goes on from where it stopped, and
-the reads are tried again by themselves, for longer while each gets further
+screen with `--verbose`. A read cut off goes on from where it stopped: each
+part read before is checked again against the device's hash of it, and read
+again where it differs, as Sonoff's firmware writes to its settings if the
+device goes back to it in between (seen in the emulator).
+The reads are tried again by themselves, for longer while each gets further
 (`BACKUP_ROUNDS` and `BACKUP_ROUNDS_READING_ON` in
 `tools/autoflash/routes/espressif/installer.py`). Then the run says the
 conversion can go on without a backup, though that is not recommended, and

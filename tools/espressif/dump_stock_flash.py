@@ -35,7 +35,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tools.espressif.analyze_vendor_ota import parse_esp_image  # noqa: E402
-from tools.autoflash import helper_protocol, records  # noqa: E402
+from tools.autoflash import helper_protocol, output, plans, records  # noqa: E402
 from tools.autoflash.errors import NETWORK_ERRORS  # noqa: E402
 from tools.espressif import app_desc, chips, flashmap  # noqa: E402
 
@@ -237,17 +237,25 @@ def read_flash(host: str, progress: Callable[[int, int], None] | None = None) ->
 # A helper (bridge 5.0.0 on) reads the flash a range at a time: each range is
 # checked against the device's own hash of it, and read again alone where it
 # came wrong, RANGE_TRIES times; one that still does not come is an
-# IncompleteDump, and the ranges read so far are kept for the next read.
+# IncompleteDump, and the ranges read so far are kept for the next read, which
+# checks each against the device's hash as it is then: a device restarted in
+# between runs Sonoff's firmware, which writes to its flash.
 RANGE = 0x40000
 RANGE_TRIES = 2
 
 
-def read_range(helper: helper_protocol.Helper, at: int, length: int) -> bytes:
-    """`length` bytes from `at`, as the device's own hash of them says they are
-    (Helper.read_checked); IncompleteDump, saying where, if they never are."""
+def read_range(helper: helper_protocol.Helper, at: int, length: int, before: bytes | None = None) -> bytes:
+    """`length` bytes from `at`, as the device's own hash of them says they are:
+    `before`, those a read cut off before kept, while they are still the
+    device's, else read (Helper.read_checked); IncompleteDump, saying where,
+    if they never are."""
     try:
+        if before is not None:
+            if plans.sha256(before) == helper.sha256(at, length):
+                return before
+            output.log_only(f"    0x{at:x}: changed on the device since it was read, so read again.")
         return helper.read_checked(at, length, RANGE_TRIES)
-    except helper_protocol.HelperError as exc:
+    except (helper_protocol.HelperError, helper_protocol.Refused) as exc:
         stopped = IncompleteDump(f"the read stopped at 0x{at:x}: {exc}")
         stopped.at = at
         raise stopped from exc
@@ -256,8 +264,8 @@ def read_range(helper: helper_protocol.Helper, at: int, length: int) -> bytes:
 def read_ranges(helper: helper_protocol.Helper, kept: dict[int, bytes],
                 progress: Callable[[int, int], None] | None = None, step: int = RANGE) -> bytes:
     """The whole flash from `helper`, range by range (`step` bytes each), those
-    in `kept` (at -> bytes, from a read cut off before) not read again, and
-    each range read added to it."""
+    in `kept` (at -> bytes, from a read cut off before) not read again unless
+    they have changed on the device since, and each range read added to it."""
     try:
         size = int(helper.info().get("flash size", "0"))
     except (helper_protocol.HelperError, helper_protocol.Refused, ValueError) as exc:
@@ -265,8 +273,7 @@ def read_ranges(helper: helper_protocol.Helper, kept: dict[int, bytes],
     if not size:
         raise IncompleteDump("the helper did not say its flash size")
     for at in range(0, size, step):
-        if at not in kept:
-            kept[at] = read_range(helper, at, min(step, size - at))
+        kept[at] = read_range(helper, at, min(step, size - at), kept.get(at))
         if progress:
             progress(min(at + step, size), size)
     return b"".join(kept[at] for at in range(0, size, step))
@@ -278,9 +285,9 @@ def read_dump(host: str, progress: Callable[[int, int], None] | None = None,
     byte for byte against the device's own hash of its flash where it has one:
     from a helper range by range (read_ranges, `kept` carried from a read cut
     off before), from an earlier bridge whole. A helper's whole hash, after
-    each range's, also finds a range kept from before that is not the device's
-    now. `progress` is read_flash's. Any
-    request cut off is an IncompleteDump."""
+    each range's, also finds a range that changed on the device since its own
+    was checked. `progress` is read_flash's. Any request cut off is an
+    IncompleteDump."""
     helper = helper_protocol.Helper(host)
     try:
         ranged = helper.writes()

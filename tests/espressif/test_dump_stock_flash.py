@@ -324,10 +324,43 @@ class RangedReadTests(unittest.TestCase):
         self.assertEqual(image, bytes(flash()))
         self.assertEqual(self.reads(), FLASH_SIZE // 0x10000)
 
-    def test_a_range_kept_from_before_that_is_not_the_devices_now_is_found(self):
-        kept = {0: b"\0" * dump_stock_flash.RANGE}   # read before the device changed
-        with self.assertRaisesRegex(dump_stock_flash.IncompleteDump, "is not what is on the device"):
-            dump_stock_flash.read_dump(self.host, kept=kept)
+    def test_a_range_changed_on_the_device_since_it_was_kept_is_read_afresh_alone(self):
+        # Seen in the emulator: the device restarted part way through the
+        # read, and Sonoff's firmware wrote its settings before the installer
+        # was back. The ranges kept never matched the device again.
+        kept = {}
+        dump_stock_flash.read_dump(self.host, kept=kept)
+        del kept[(self.ranges - 1) * dump_stock_flash.RANGE]
+        self.device.flash[0x9000:0x9010] = b"\0" * 16
+        before = self.reads()
+        image, _, report = dump_stock_flash.read_dump(self.host, kept=kept)
+        self.assertEqual(image, bytes(self.device.flash))
+        self.assertIs(report["matches_device"], True)
+        self.assertEqual(self.reads() - before, 2, "the range changed and the one not read yet")
+
+    def test_a_flash_that_changes_as_it_is_read_is_found_and_the_next_read_puts_it_right(self):
+        # The whole's hash: each range matched as it was read.
+        kept = {}
+
+        def writes_at_the_end(done, of):
+            if done == of:
+                self.device.flash[0x9000] ^= 0xFF
+        for _ in range(2):
+            with self.assertRaisesRegex(dump_stock_flash.IncompleteDump, "is not what is on the device"):
+                dump_stock_flash.read_dump(self.host, writes_at_the_end, kept)
+        image, _, _ = dump_stock_flash.read_dump(self.host, kept=kept)
+        self.assertEqual(image, bytes(self.device.flash))
+
+    def test_a_kept_range_whose_hash_does_not_come_stops_the_read_there(self):
+        from tools.autoflash import helper_protocol
+        kept = {}
+        dump_stock_flash.read_dump(self.host, kept=kept)
+        for error in (helper_protocol.NoAnswer("gone"), helper_protocol.Refused("gone")):
+            with self.subTest(error=error), \
+                    mock.patch.object(helper_protocol.Helper, "sha256", side_effect=error), \
+                    self.assertRaisesRegex(dump_stock_flash.IncompleteDump, "stopped at 0x0: gone"):
+                dump_stock_flash.read_dump(self.host, kept=kept)
+        self.assertEqual(len(kept), self.ranges, "still kept for the next read")
 
     def test_a_range_that_does_not_come_is_read_again_alone(self):
         from tools.autoflash import helper_protocol
