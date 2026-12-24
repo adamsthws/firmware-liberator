@@ -182,8 +182,7 @@ def laid_out(ctx: Context, helper: Helper) -> dict[str, str]:
     its size, where the SDK's parameters are, and its user links the layout's
     slots. One started by eboot cannot tell how, as nothing in the flash
     names Sonoff's layout any more, and writes nothing until it is told
-    (Helper.tell_layout): told here, by the kind's. One built before it could
-    says nothing of it, and is gone on with. Abort otherwise, the size
+    (Helper.tell_layout): told here, by the kind's. Abort otherwise, the size
     map it found kept for the report (kinds.FLASH_SIZE_MAP), saying how the
     device goes on: back to Sonoff's firmware where that starts next; an
     installer told another layout before forgets it once restarted; and one
@@ -208,7 +207,8 @@ def laid_out(ctx: Context, helper: Helper) -> dict[str, str]:
             raise errors.CutOff(helper_steps.RESTARTED)
     said = info.get(helper_protocol.SIZE_MAP_LINE)
     if said is None:
-        return info
+        raise Abort(f"{NOT_LAID_OUT.format(kind=kind.name)}: the installer on it does not say how, so it is not the "
+                    "one this tool sends. Nothing more has been written")
     links = info.get(helper_protocol.LINKS_LINE, "").split(", ")
     if (said, info.get("flash size"), info.get(helper_protocol.PARAMETERS_LINE), links[:2]) != (
             str(layout.size_map), str(layout.size), f"0x{layout.params[0]:x}",

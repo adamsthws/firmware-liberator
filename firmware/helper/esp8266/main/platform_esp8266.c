@@ -25,6 +25,7 @@
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
+#include "esp8266/rom_functions.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -51,10 +52,12 @@
 
 /* ---- the flash ---- */
 
-bool plat_flash_size(uint32_t *size)
+/* The SDK keeps the chip's size as it was built for (CONFIG_SPI_FLASH_SIZE,
+ * 1 MB), and refuses an erase or a write past it, as the ROM's SPI_read_data
+ * does a read. */
+void layout_bound(uint32_t size)
 {
-    *size = FLASH_SIZE_8266;
-    return spi_flash_get_chip_size() == FLASH_SIZE_8266;
+    g_rom_flashchip.chip_size = size;
 }
 
 bool plat_flash_read(uint32_t at, void *data, uint32_t length)
@@ -107,8 +110,7 @@ void plat_info_chip(info_t *info)
     plat_mac(mac);
     core_info_add(info, "chip id: 0x%06lx\n", (unsigned long)((uint32_t)mac[3] << 16 | mac[4] << 8 | mac[5]));
     core_info_add(info, "flash id: 0x%06lx\n", (unsigned long)(spi_flash_get_id() & 0xFFFFFF));
-    core_info_add(info, "flash size: %lu\n", (unsigned long)FLASH_SIZE_8266);
-    core_info_add(info, "flash chip size: %lu\n", (unsigned long)spi_flash_get_chip_size());
+    layout_info(info);
     core_info_add(info, "psram: none, this chip cannot have it\n");
     core_info_add(info, "bootloader: 0x0 %s\n", loader == LOADER_BOOT_BIN ? "boot.bin" : loader == LOADER_EBOOT ? "eboot"
                                                                                                              : "none");
@@ -436,6 +438,21 @@ void plat_restart(void)
     esp_restart();
 }
 
+/* ---- the HTTP server: the core's own ---- */
+
+/* The core's routes, then this platform's own. */
+static hp_route s_routes[16];
+
+static bool start_web_server(void)
+{
+    if (core_route_count + 1 > sizeof(s_routes) / sizeof(s_routes[0])) {
+        return false;
+    }
+    memcpy(s_routes, core_routes, core_route_count * sizeof(s_routes[0]));
+    s_routes[core_route_count] = (hp_route){"/layout", true, layout_handler};
+    return hs_start(s_routes, core_route_count + 1, HTTP_PORT);
+}
+
 /* ---- start ---- */
 
 static const char *reset_name(esp_reset_reason_t reason)
@@ -464,9 +481,10 @@ void app_main(void)
     s_lock = xSemaphoreCreateMutex();
     log_info("own image: 0x%x to 0x%lx", APP_OFFSET, (unsigned long)(APP_OFFSET == LINK_HIGH ? RECORD_AT
                                                                                          : APP_OFFSET + LINK_MOST));
+    layout_find(spi_flash_get_id());
     layout_startup();
     core_start();
-    if (!hs_start(core_routes, core_route_count, HTTP_PORT)) {
+    if (!start_web_server()) {
         log_error("no HTTP server: the helper answers nothing");
     }
 }

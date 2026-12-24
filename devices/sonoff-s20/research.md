@@ -33,15 +33,15 @@ local eWeLink stub, the tool run unattended:
   `SetOption127` and `SaveData` on. The relay switches (the report's
   `Checks: Pass`, `Release: 16.0.0, as installed`), GPIO12 follows it, and
   the button (GPIO0, pressed through the control port) switches it each
-  press. The full build ends at `0xA3000`, 40,960 bytes in front of the high
-  link at `0xAD000`: the report says `direct`, `fits`, room 40960.
+  press. The full build ends at `0xA3000`, 36,864 bytes in front of the high
+  link at `0xAC000`: the report says `direct`, `fits`, room 36864.
 - **W1 to F4, on the boot.bin the probe was not run on (option A)**: from
   user2 the installer writes `tasmota-lite.bin` the same way. Lite starts on
   the settings, joins the Wi-Fi, and once its uptime passes
   `UPDATE_EARLIEST_UPTIMESEC` (the run waited 21 s) takes `tasmota.bin.gz`
   through its upload page: `UPL: Successful 469152 bytes`, eboot's copy
   (`@cp:0`), and the full build starts, its settings kept. Then as above; the
-  report says `via-lite`, `option-a`, room 40960. Lite refusing its update -
+  report says `via-lite`, `option-a`, and the room as above. Lite refusing its update -
   as Tasmota refuses an upload after one cut part way, "Not enough space" or
   "Upload aborted" (docs/espressif-research.md, inferred from the source, not
   seen here) - is restarted and, once its quick-power-cycle erase has passed,
@@ -52,7 +52,7 @@ local eWeLink stub, the tool run unattended:
   image, so lite starts again as it was.
 - **A power cut in W1's body** (`cut-at program:0x40000` as W1 began): boot.bin
   starts the installer at its high link again (`enhance boot mode, jump to
-  run bin @ ad000`), the tool run again does W1 again, sending only what was
+  run bin @`, then its address), the tool run again does W1 again, sending only what was
   not right yet, and the run ends as above, its checks passing.
 - **A power cut as sector 0 is erased** (`cut-at erase:0x0`): see
   [the power-cut table](../../docs/espressif-research.md#starting-an-app-at-any-link-esp8266),
@@ -214,7 +214,7 @@ suite's first scenarios showed, each once:
   what is not its own. The parameter naming user1 at L1, or user2 at W1
   from `unprobed2`, is Sonoff's own copy from before its update, so only
   the flag is written. ESPHome takes the installer at X3 gzipped, staging
-  it at 0xC7000-0xFB000, and eboot copies it in from 0x1000; Tasmota stages
+  it at 0xC6000-0xFB000, and eboot copies it in from 0x1000; Tasmota stages
   it at 0xA4000-0xEF000, and eboot copies it from 0x0. The cut table is in
   [espressif-research.md](../../docs/espressif-research.md#starting-an-app-at-any-link-esp8266).
 - **A power cut at a commit**: L1's flag cut erased or half written left
@@ -352,7 +352,7 @@ yet from a device running it.
   the same size as the next update ends by 0x7D000. This project's 453,312
   bytes end at 0x6F000 and leave 0x1D000 (118,784 bytes) spare beside one.
 - **Where it is written from.** The image ends at 0x6EAC0, below user2
-  (0x81000) as well as the installer's high link (0xAD000), so it is written
+  (0x81000) as well as the installer's high link (0xAC000), so it is written
   from either, as Tasmota lite (519 KB, ending at 0x7F000) is written from
   user2: from the high link where boot.bin is one the probe was run on, else
   from user2 (option A), the installer moved there first from user1.

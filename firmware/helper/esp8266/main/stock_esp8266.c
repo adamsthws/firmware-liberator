@@ -1,11 +1,12 @@
 /*
- * Sonoff 3.8.2's Wi-Fi, read-only, from its settings store as
+ * Sonoff's Wi-Fi, read-only, from its settings store (from 3.4.0 on) as
  * tools/espressif/esp8266_stores.py reads it: a record (1, its body's
  * CRC-16/KERMIT, its length, then the body), the body JSON encrypted
  * AES-256-CBC with a zero IV under a key the app carries in its RAM data.
  * The key is found as the stores module finds it: the 32 bytes of the app's
- * data under which the record's first block decrypts to the start of a JSON
- * object.  Nothing of the SDK's, so the host tests try it as built.
+ * data under which the whole record decrypts to a JSON object.  Or, up to
+ * 3.0.1, from the clear record it kept there before
+ * (tools/espressif/esp8266_record.py).  Nothing of the SDK's, so the host tests try it as built.
  */
 
 #include <string.h>
@@ -150,10 +151,62 @@ static uint32_t read_record(uint32_t at)
     return length;
 }
 
+/* The block at `at` of the record's body, decrypted: CBC with a zero IV, so
+ * the block before it, still as it was read, is all it needs. */
+static void plain_block(const uint8_t w[240], uint32_t at, uint8_t block[BLOCK])
+{
+    const uint8_t *cipher = s_record + RECORD_BODY_AT + at;
+    memcpy(block, cipher, BLOCK);
+    decrypt_block(w, block);
+    for (int i = 0; at != 0 && i < BLOCK; i++) {
+        block[i] ^= cipher[i - BLOCK];
+    }
+}
+
+/* Whether the record's body, `length` bytes, which begins as a JSON object, is
+ * one whole, by its strings and brackets, and its PKCS#7 fill after it, a block
+ * at a time.  The bytes of its strings are let be, as esp8266_stores._is_json
+ * does. */
+static bool is_json(const uint8_t w[240], uint32_t length)
+{
+    uint8_t block[BLOCK];
+    uint32_t depth = 0;
+    bool text = false, escaped = false;
+    for (uint32_t at = 0; at < length; at++) {
+        if (at % BLOCK == 0) {
+            plain_block(w, at, block);
+        }
+        const uint8_t c = block[at % BLOCK];
+        if (text) {
+            text = escaped || c != '"';
+            escaped = !escaped && c == '\\';
+        } else if (c == '"') {
+            text = true;
+        } else if (c == '{' || c == '[') {
+            depth++;
+        } else if ((c == '}' || c == ']') && --depth == 0) {
+            const uint32_t fill = length - at - 1;
+            if (fill == 0 || fill > BLOCK) {
+                return false;
+            }
+            plain_block(w, length - BLOCK, block);
+            for (uint32_t i = BLOCK - fill; i < BLOCK; i++) {
+                if (block[i] != fill) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
 /* The key: in each RAM-data segment of the ea app at `app_at` (its e9 part's
- * segments in DRAM), every word-aligned 32 bytes tried against the record's
- * first block (esp8266_stores.find_key). */
-static bool find_key(uint32_t app_at, uint32_t app_length, uint8_t w[240])
+ * segments in DRAM), every word-aligned 32 bytes tried against the first block
+ * of the record's body, `body` bytes, then, where that begins right, against
+ * the whole of it (esp8266_stores.find_key): on about one network name in a
+ * hundred some other 32 bytes begin it right, and come first. */
+static bool find_key(uint32_t app_at, uint32_t app_length, uint32_t body, uint8_t w[240])
 {
     uint8_t head[16], e9[8];
     if (!plat_flash_read(app_at, head, sizeof(head)) || head[0] != IMAGE_EA) {
@@ -184,9 +237,8 @@ static bool find_key(uint32_t app_at, uint32_t app_length, uint8_t w[240])
                 for (uint32_t at = 0; at + KEY_SIZE <= span && at < sizeof(window) - KEY_SIZE; at += 4) {
                     expand(window + at, w);
                     uint8_t block[BLOCK];
-                    memcpy(block, s_record + RECORD_BODY_AT, BLOCK);
-                    decrypt_block(w, block);
-                    if (block[0] == '{' && block[1] == '"') {
+                    plain_block(w, 0, block);
+                    if (block[0] == '{' && block[1] == '"' && is_json(w, body)) {
                         return true;
                     }
                 }
@@ -235,16 +287,11 @@ bool stock_wifi_from(uint32_t settings_at, uint32_t app_at, uint32_t app_length,
     for (int copy = COPIES - 1; copy >= 0 && length == 0; copy--) {
         length = read_record(settings_at + (uint32_t)copy * SECTOR);
     }
-    if (length != 0 && find_key(app_at, app_length, w)) {
-        uint8_t previous[BLOCK] = {0};
-        for (uint32_t i = 0; i < length; i += BLOCK) {
-            uint8_t cipher[BLOCK];
-            memcpy(cipher, s_record + RECORD_BODY_AT + i, BLOCK);
-            decrypt_block(w, s_record + RECORD_BODY_AT + i);
-            for (int j = 0; j < BLOCK; j++) {
-                s_record[RECORD_BODY_AT + i + j] ^= previous[j];
-            }
-            memcpy(previous, cipher, BLOCK);
+    if (length != 0 && find_key(app_at, app_length, length, w)) {
+        for (uint32_t at = length; at != 0; at -= BLOCK) { /* the last first: each needs the one before as read */
+            uint8_t block[BLOCK];
+            plain_block(w, at - BLOCK, block);
+            memcpy(s_record + RECORD_BODY_AT + at - BLOCK, block, BLOCK);
         }
         s_record[RECORD_BODY_AT + length] = 0;
         const char *json = (const char *)s_record + RECORD_BODY_AT;
@@ -259,5 +306,31 @@ bool stock_wifi_from(uint32_t settings_at, uint32_t app_at, uint32_t app_length,
     }
     memset(s_record, 0, sizeof(s_record));
     memset(w, 0, sizeof(w));
+    return found;
+}
+
+/* The earlier record's places (esp8266_record.py, a test keeps them alike):
+ * the network's name and password, each ended by a NUL where it does not fill
+ * its field, and the word that says a record is there. */
+#define EARLIER_SSID_AT 0
+#define EARLIER_PASSWORD_AT 32
+#define EARLIER_WORD_AT 0x130
+#define EARLIER_WORD 0x17EAD000
+
+/* The Wi-Fi of the earlier record at `settings_at`: of its two copies, the one
+ * the first byte of the sector after them names live (0 the first). */
+bool stock_record_wifi_from(uint32_t settings_at, wifi_details_t *details)
+{
+    uint8_t flag[4];
+    bool found = false;
+    if (plat_flash_read(settings_at + COPIES * SECTOR, flag, sizeof(flag)) &&
+        plat_flash_read(settings_at + (flag[0] == 0 ? 0 : SECTOR), s_record, EARLIER_WORD_AT + 4) &&
+        stock_le32(s_record + EARLIER_WORD_AT) == EARLIER_WORD) {
+        const char *const ssid = (const char *)s_record + EARLIER_SSID_AT;
+        const char *const password = (const char *)s_record + EARLIER_PASSWORD_AT;
+        found = core_wifi_details(details, ssid, strnlen(ssid, sizeof(details->ssid)), password,
+                                  strnlen(password, sizeof(details->password)));
+    }
+    memset(s_record, 0, sizeof(s_record));
     return found;
 }

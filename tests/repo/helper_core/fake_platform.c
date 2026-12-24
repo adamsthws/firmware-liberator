@@ -69,14 +69,17 @@ bool fake_logged(const char *text)
 
 static bool inside(uint32_t at, uint32_t length)
 {
-    return at <= FAKE_FLASH_SIZE && length <= FAKE_FLASH_SIZE - at;
+    return at <= FAKE_FLASH_SIZE && length <= FAKE_FLASH_SIZE - at &&
+           (fake.bound == 0 || at + length <= fake.bound);
 }
 
+#if !FAKE_LAYER_SAYS_SIZE
 bool plat_flash_size(uint32_t *size)
 {
     *size = FAKE_FLASH_SIZE;
     return true;
 }
+#endif
 
 bool plat_flash_read(uint32_t at, void *data, uint32_t length)
 {

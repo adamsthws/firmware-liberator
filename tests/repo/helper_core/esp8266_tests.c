@@ -1,12 +1,14 @@
 /*
  * The helper's core with an ESP8266 Sonoff's layout (layout_esp8266.c and
  * stock_esp8266.c, included whole for their state), tried against the
- * made-up device of fake_platform.h with a 1 MB flash: sector 0 boot.bin's
- * header, the SDK's parameters, and made-up ea images in the links.  Run by
+ * made-up device of fake_platform.h, on a flash of 1 MB or 4 MB: sector 0
+ * boot.bin's header, the SDK's parameters, and made-up ea images in the
+ * links.  Run by
  * tests/repo/test_esp8266_helper.py, as harness.h says; its fixtures there
  * are the boot parameters esp8266_boot.py reads (boot-vectors.bin) and
- * writes in normal mode (normal-vectors.bin), and a 3.8.2-shaped app with
- * its settings (stock-app.bin, stock-settings.bin).
+ * writes in normal mode (normal-vectors.bin), the size maps it knows
+ * (size-maps.bin), a 3.8.2-shaped app with its settings (stock-app.bin,
+ * stock-settings.bin), and an earlier record (stock-record.bin).
  */
 
 #include "helper_core.c"
@@ -14,6 +16,18 @@
 #include "stock_esp8266.c"
 
 #include "harness.h"
+
+/* The JEDEC ids of a 1 MB and a 4 MB flash chip, and one of 1 MB whose
+ * capacity byte is no size's log2. */
+#define CHIP_1M 0x1440EF
+#define CHIP_4M 0x1640EF
+#define CHIP_UNTOLD 0x3140EF
+
+/* As the RTOS SDK and the ROM bound a read, an erase or a write. */
+void layout_bound(uint32_t size)
+{
+    fake.bound = size;
+}
 
 #define STOCK_PARAM "\xfc\xe7\xff\xff\xff\xff\xff\xff" /* normal mode, user1, version 7 */
 
@@ -62,26 +76,44 @@ static uint32_t ea_image(uint32_t at, const char *project, uint32_t body)
     return cursor + 4;
 }
 
-/* The device as Sonoff's updater leaves it, this helper started: boot.bin's
+/* The device as Sonoff's updater leaves it, this helper started, on a flash of
+ * size map `map` and the chip `flash_id`: boot.bin's
  * header in sector 0, the parameters in normal mode naming `user2` or user1
  * (both copies alike, the flag naming the second, as a Sonoff's), Sonoff's
  * own image in the other slot and this helper's in its own. */
-static void sonoff_with_helper(uint32_t running)
+static void sonoff_on(uint32_t running, uint8_t map, uint32_t flash_id)
 {
     memset(fake_flash, 0xFF, sizeof(fake_flash));
-    const uint8_t boot_bin[8] = {0xE9, 0x03, 0x03, 0x20, 0x7C, 0x05, 0x10, 0x40};
+    const uint8_t boot_bin[8] = {0xE9, 0x03, 0x03, (uint8_t)(map << 4), 0x7C, 0x05, 0x10, 0x40};
     memcpy(fake_flash, boot_bin, sizeof(boot_bin));
-    for (uint32_t copy = PARAMS_A; copy <= PARAMS_B; copy += SECTOR) {
-        memcpy(fake_flash + copy, STOCK_PARAM, BOOT_HEADER);
-        layout_boot_normal(fake_flash + copy, running == LINK_USER2);
+    fake.bound = 0x100000; /* as the SDK is built */
+    layout_find(flash_id);
+    if (layout_flash.size != 0) { /* not served, they are not known to be anywhere */
+        for (uint32_t copy = PARAMS_A; copy <= PARAMS_B; copy += SECTOR) {
+            memcpy(fake_flash + copy, STOCK_PARAM, BOOT_HEADER);
+            layout_boot_normal(fake_flash + copy, running == LINK_USER2);
+        }
+        fake_flash[PARAMS_FLAG] = 1;
+        memset(fake_flash + PARAMS_FLAG + 1, 0, 3);
     }
-    fake_flash[PARAMS_FLAG] = 1;
-    memset(fake_flash + PARAMS_FLAG + 1, 0, 3);
     layout_running = running;
     s_known = false;
     s_wifi_at = WIFI_SECTOR_AT;
     ea_image(running == LINK_USER2 ? LINK_USER1 : LINK_USER2, NULL, 0x1000);
     ea_image(running, "helper", 0x1000);
+}
+
+static void sonoff_with_helper(uint32_t running)
+{
+    sonoff_on(running, 2, CHIP_1M);
+}
+
+/* This helper at user1, started by eboot, on the chip `flash_id`. */
+static void under_eboot(uint32_t flash_id)
+{
+    sonoff_with_helper(LINK_USER1);
+    put_le32(fake_flash + 4, 0x4010F45C); /* eboot's entry */
+    layout_find(flash_id);
 }
 
 static const uint8_t *live(void)
@@ -308,6 +340,66 @@ static void test_the_high_link_is_pinned_in_enhanced_mode_falling_back_to_itself
     CHECK((live()[1] & 0x80) == 0 && layout_boot_start(live()) == LINK_HIGH && le24(live() + 2) == LINK_HIGH);
 }
 
+/* The SDK's check of a copy: 0xEF and its first 32 bytes, the boot parameter
+ * among them, each on another (docs/espressif-research.md). */
+static uint8_t sdk_check(uint32_t copy)
+{
+    uint8_t value = 0xEF;
+    for (uint32_t i = 0; i < 32; i++) {
+        value ^= fake_flash[copy + i];
+    }
+    return value;
+}
+
+/* The flag sector as Sonoff's SDK writes it, each copy's check beside the
+ * other: after its first word, how often written, the lengths checked, the
+ * checks. */
+static void sdk_saved(void)
+{
+    uint8_t *const flag = fake_flash + PARAMS_FLAG;
+    memcpy(flag + 4, "\xaa\x55\xaa\x55\x03\0\0\0\x20\0\0\0\x20\0\0\0", 16);
+    put_le32(flag + 20, sdk_check(PARAMS_A));
+    put_le32(flag + 24, sdk_check(PARAMS_B));
+    memcpy(flag + 28, "\x55\xaa\x55\xaa", 4);
+}
+
+/* Whether no check there is wrong: with a wrong one Sonoff's SDK leaves the
+ * live copy for the other.  Right, or none kept: erased past the first word. */
+static bool sdk_checks_hold(void)
+{
+    const uint8_t *const flag = fake_flash + PARAMS_FLAG;
+    return clear(PARAMS_FLAG + 4, SECTOR - 4) ||
+           (le32(flag + 20) == sdk_check(PARAMS_A) && le32(flag + 24) == sdk_check(PARAMS_B));
+}
+
+static void test_the_sdks_check_of_its_parameters_is_never_left_wrong(void)
+{
+    static const struct {
+        uint8_t map;
+        uint32_t chip;
+    } flashes[] = {{2, CHIP_1M}, {4, CHIP_4M}};
+    static const uint32_t links[] = {LINK_USER1, LINK_USER2, LINK_HIGH};
+    for (size_t i = 0; i < 2; i++) {
+        /* Sonoff's slot chosen again at the start, from either slot. */
+        for (size_t link = 0; link < 2; link++) {
+            sonoff_on(links[link], flashes[i].map, flashes[i].chip);
+            sdk_saved();
+            CHECK(sdk_checks_hold());
+            const uint8_t was = live()[0];
+            layout_startup();
+            CHECK(live()[0] != was && sdk_checks_hold()); /* a byte the check covers */
+        }
+        /* The running link pinned before a write over Sonoff's, each way. */
+        for (size_t link = 0; link < 3; link++) {
+            sonoff_on(links[link] == LINK_USER1 ? LINK_USER2 : LINK_USER1, flashes[i].map, flashes[i].chip);
+            layout_running = links[link];
+            sdk_saved();
+            const uint8_t *const before = live();
+            CHECK(plat_before_write(0x40000) && live() != before && sdk_checks_hold());
+        }
+    }
+}
+
 static void test_sector_0_and_the_parameters_are_never_pinned_for(void)
 {
     sonoff_with_helper(LINK_USER1);
@@ -402,7 +494,7 @@ static void test_sonoffs_wifi_is_read_with_the_key_in_its_app(void)
 {
     sonoff_with_helper(LINK_USER2);
     CHECK(load_at("stock-app.bin", LINK_USER1) > 0 && load_at("stock-settings.bin", STOCK_SETTINGS_AT) == SECTOR);
-    wifi_details_t found, filled;
+    wifi_details_t found = {0}, filled;
     /* Filled as every family's helper fills them (core_wifi_details): all
      * of it, NUL-padded, whatever was there before. */
     memset(&found, 0xA5, sizeof(found));
@@ -423,6 +515,356 @@ static void test_sonoffs_wifi_is_read_with_the_key_in_its_app(void)
     /* Neither sound: none. */
     fake_flash[STOCK_SETTINGS_AT + 20] ^= 1;
     CHECK(!stock_wifi_from(STOCK_SETTINGS_AT, LINK_USER1, STOCK_SLOT_LIMIT, &found));
+}
+
+static void test_a_key_that_is_none_is_passed_over(void)
+{
+    /* Before the key, 32 bytes under which the settings' first block begins as
+     * a JSON object all the same; and those alone, as in an app that keeps no
+     * stores. */
+    sonoff_with_helper(LINK_USER2);
+    CHECK(load_at("stock-app-false-key.bin", LINK_USER1) > 0 &&
+          load_at("stock-settings.bin", STOCK_SETTINGS_AT) == SECTOR);
+    wifi_details_t found = {0};
+    CHECK(stock_wifi_from(STOCK_SETTINGS_AT, LINK_USER1, STOCK_SLOT_LIMIT, &found));
+    CHECK(memcmp(found.ssid, "Home-2G", 8) == 0);
+    CHECK(load_at("stock-app-false-key-alone.bin", LINK_USER1) > 0);
+    CHECK(!stock_wifi_from(STOCK_SETTINGS_AT, LINK_USER1, STOCK_SLOT_LIMIT, &found));
+}
+
+static void test_settings_whose_fill_is_wrong_are_not_read(void)
+{
+    /* The object whole, then a byte of its fill another than the rest, and a
+     * fill longer than a block: no key's, whatever begins right. */
+    static const char *const files[] = {"stock-settings-fill-spoilt.bin", "stock-settings-fill-long.bin"};
+    for (size_t i = 0; i < 2; i++) {
+        sonoff_with_helper(LINK_USER2);
+        CHECK(load_at("stock-app.bin", LINK_USER1) > 0 && load_at(files[i], STOCK_SETTINGS_AT) == SECTOR);
+        wifi_details_t found = {0};
+        CHECK(read_record(STOCK_SETTINGS_AT) != 0); /* sound but for that */
+        CHECK(!stock_wifi_from(STOCK_SETTINGS_AT, LINK_USER1, STOCK_SLOT_LIMIT, &found));
+    }
+}
+
+/* Nothing of the settings read left in memory. */
+static bool forgotten(void)
+{
+    for (size_t i = 0; i < sizeof(s_record); i++) {
+        if (s_record[i] != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void test_the_settings_read_are_not_left_in_memory(void)
+{
+    sonoff_with_helper(LINK_USER2);
+    wifi_details_t found = {0};
+    CHECK(load_at("stock-settings.bin", STOCK_SETTINGS_AT) == SECTOR);
+    CHECK(!stock_wifi_from(STOCK_SETTINGS_AT, LINK_USER1, STOCK_SLOT_LIMIT, &found) && forgotten()); /* no key */
+    CHECK(load_at("stock-app.bin", LINK_USER1) > 0);
+    CHECK(stock_wifi_from(STOCK_SETTINGS_AT, LINK_USER1, STOCK_SLOT_LIMIT, &found) && forgotten());
+    CHECK(load_at("stock-record.bin", STOCK_SETTINGS_AT) == SECTOR);
+    fake_flash[STOCK_SETTINGS_AT + 2 * SECTOR] = 0;
+    CHECK(stock_record_wifi_from(STOCK_SETTINGS_AT, &found) && forgotten());
+    fake_flash[STOCK_SETTINGS_AT + EARLIER_WORD_AT] ^= 1;
+    CHECK(!stock_record_wifi_from(STOCK_SETTINGS_AT, &found) && forgotten());
+}
+
+static void test_the_settings_are_read_whatever_their_strings_hold(void)
+{
+    /* Brackets, quotes and backslashes in a name and a password, and bytes
+     * that are not UTF-8 or are control characters in the rest; a body whose
+     * fill is a whole block. */
+    static const char *const files[] = {"stock-settings-odd.bin", "stock-settings-block.bin"};
+    for (size_t i = 0; i < 2; i++) {
+        sonoff_with_helper(LINK_USER2);
+        CHECK(load_at("stock-app.bin", LINK_USER1) > 0 && load_at(files[i], STOCK_SETTINGS_AT) == SECTOR);
+        wifi_details_t found = {0};
+        CHECK(stock_wifi_from(STOCK_SETTINGS_AT, LINK_USER1, STOCK_SLOT_LIMIT, &found));
+        CHECK(memcmp(found.ssid, "Home\"}]{\\", 9) == 0 && memcmp(found.password, "a \\\"}password", 13) == 0);
+    }
+}
+
+static void test_the_earlier_records_wifi_is_read_where_the_stores_give_none(void)
+{
+    sonoff_with_helper(LINK_USER2);
+    wifi_details_t found = {0}, filled;
+    CHECK(load_at("stock-record.bin", STOCK_SETTINGS_AT) == SECTOR);
+    fake_flash[STOCK_SETTINGS_AT + 2 * SECTOR] = 0;
+    memset(&found, 0xA5, sizeof(found));
+    CHECK(layout_stock_wifi(&found) && core_wifi_details(&filled, "Home-2G", 7, "a made-up password", 18));
+    CHECK(memcmp(&found, &filled, sizeof(found)) == 0);
+    /* The copy the flag names alone. */
+    fake_flash[STOCK_SETTINGS_AT + 2 * SECTOR] = 1;
+    CHECK(!layout_stock_wifi(&found));
+    CHECK(load_at("stock-record-full.bin", STOCK_SETTINGS_AT + SECTOR) == SECTOR);
+    CHECK(layout_stock_wifi(&found));
+    /* Fields filled to their ends have no NUL, and what follows is not theirs. */
+    CHECK(memcmp(found.ssid, "a network's name of 32 bytes ...", 32) == 0 && found.password[63] == 'p');
+    /* No word, no record. */
+    fake_flash[STOCK_SETTINGS_AT + SECTOR + EARLIER_WORD_AT] ^= 1;
+    CHECK(!layout_stock_wifi(&found));
+}
+
+static void test_no_store_is_read_as_an_earlier_record(void)
+{
+    /* Stores the app holds no key for, and stores it does. */
+    sonoff_with_helper(LINK_USER2);
+    wifi_details_t found = {0};
+    CHECK(load_at("stock-settings.bin", STOCK_SETTINGS_AT) == SECTOR);
+    fake_flash[STOCK_SETTINGS_AT + 2 * SECTOR] = 0;
+    CHECK(!stock_record_wifi_from(STOCK_SETTINGS_AT, &found) && !layout_stock_wifi(&found));
+    CHECK(load_at("stock-app.bin", LINK_USER1) > 0 && layout_stock_wifi(&found));
+    CHECK(memcmp(found.ssid, "Home-2G", 8) == 0);
+}
+
+/* ---- the flash's layout ---- */
+
+static void test_each_size_map_is_served_or_not(void)
+{
+    char path[512];
+    snprintf(path, sizeof(path), "%s/size-maps.bin", s_fixtures);
+    FILE *file = fopen(path, "rb");
+    CHECK(file != NULL);
+    uint8_t row[12]; /* the map, the flash's size and user2, 0 for a map there is none of */
+    int served = 0;
+    while (file != NULL && fread(row, 1, sizeof(row), file) == sizeof(row)) {
+        const uint8_t map = row[0];
+        const uint32_t size = le32(row + 4), user2 = le32(row + 8);
+        memset(fake_flash, 0xFF, SECTOR);
+        memcpy(fake_flash, "\xe9\x03\x03\x00\x7c\x05\x10\x40", 8);
+        fake_flash[3] = (uint8_t)(map << 4 | 0x0F);
+        fake.bound = 0x100000;
+        layout_find(0x1840EF); /* 16 MB, large enough for each */
+        CHECK(layout_flash.map == map);
+        if (user2 == LINK_USER2) {
+            CHECK(layout_flash.size == size && PARAMS_A == size - 0x3000 && PARAMS_B == size - 0x2000 &&
+                  PARAMS_FLAG == size - 0x1000 && fake.bound == size);
+            served++;
+        } else {
+            CHECK(layout_flash.size == 0 && fake.bound == 0x100000);
+        }
+        bool listed = false;
+        for (size_t i = 0; i < sizeof(SIZE_MAPS) / sizeof(SIZE_MAPS[0]); i++) {
+            if (SIZE_MAPS[i].map == map) {
+                CHECK(SIZE_MAPS[i].size == size && SIZE_MAPS[i].user2 == user2);
+                listed = true;
+            }
+        }
+        CHECK(listed == (size != 0));
+    }
+    if (file != NULL) {
+        fclose(file);
+    }
+    CHECK(served == 3);
+}
+
+static void test_a_1_mb_flash_is_laid_out_as_ever(void)
+{
+    sonoff_with_helper(LINK_USER1);
+    CHECK(layout_flash.size == 0x100000 && PARAMS_A == 0xFD000 && PARAMS_B == 0xFE000 && PARAMS_FLAG == 0xFF000);
+    /* On a larger chip too, and on one whose id tells no size, bounded alike. */
+    static const uint32_t chips[] = {CHIP_1M, CHIP_4M, CHIP_UNTOLD};
+    for (size_t i = 0; i < 3; i++) {
+        sonoff_on(LINK_USER1, 2, chips[i]);
+        uint32_t size;
+        CHECK(plat_flash_size(&size) && size == 0x100000 && PARAMS_A == 0xFD000);
+        CHECK(get(flash_handler, "at=0xff000&len=0x1000") == 0 && answered("200"));
+        get(flash_handler, "at=0x100000&len=0x1000");
+        CHECK(answered(STATUS_OUTSIDE));
+        write_at(0x100000, s_data, SECTOR, false);
+        CHECK(answered(STATUS_UNSAFE) && clear(0x100000, SECTOR));
+    }
+}
+
+static void test_a_4_mb_flash_has_its_parameters_at_its_own_end(void)
+{
+    sonoff_on(LINK_USER2, 4, CHIP_4M);
+    CHECK(layout_flash.size == 0x400000 && PARAMS_A == 0x3FD000 && layout_boot_start(live()) == LINK_USER2);
+    layout_startup();
+    /* Sonoff's slot chosen again, there: nothing written at a 1 MB flash's. */
+    CHECK(PARAMS_FLAG == 0x3FF000 && fake_flash[PARAMS_FLAG] == 0 && layout_boot_start(live()) == LINK_USER1);
+    CHECK(clear(0xFD000, 3 * SECTOR) && plat_has_fallback());
+    pattern();
+    write_at(0x200000, s_data, SECTOR, false);
+    CHECK(answered("200") && memcmp(fake_flash + 0x200000, s_data, SECTOR) == 0);
+    write_at(0x3FD000, s_data, SECTOR, false);
+    CHECK(answered(STATUS_UNSAFE)); /* a parameter sector, not whole */
+    CHECK(get(flash_handler, "at=0x3ff000&len=0x1000") == 0 && answered("200"));
+    static info_t info;
+    static char text[256];
+    info = (info_t){.text = text, .room = sizeof(text)};
+    layout_info(&info);
+    CHECK(strcmp(text, "flash size: 4194304\nflash chip size: 4194304\nsize map: 4\nparameters: 0x3fd000\n") == 0);
+}
+
+static void test_a_flash_not_served_is_neither_read_nor_written(void)
+{
+    /* Two 1 MB halves (5 and 6), a map there is none of, and a map larger
+     * than its chip, or than a chip whose id tells no size may be. */
+    static const struct {
+        uint8_t map;
+        uint32_t flash_id;
+    } flashes[] = {{5, 0x1540EF}, {6, CHIP_4M}, {7, CHIP_4M}, {4, CHIP_1M}, {4, 0x1540EF}, {4, CHIP_UNTOLD},
+                   {2, 0x1340EF}};
+    for (size_t i = 0; i < sizeof(flashes) / sizeof(flashes[0]); i++) {
+        sonoff_on(LINK_USER2, flashes[i].map, flashes[i].flash_id);
+        fake.write_count = 0;
+        layout_startup();
+        CHECK(!plat_has_fallback());
+        get(flash_handler, NULL);
+        CHECK(answered(STATUS_FAILED));
+        write_at(0x20000, s_data, SECTOR, false);
+        CHECK(answered(STATUS_UNSAFE));
+        write_at(RECORD_AT, s_data, SECTOR, false);
+        CHECK(answered(STATUS_UNSAFE));
+        erase_at(0x20000, SECTOR);
+        CHECK(answered(STATUS_UNSAFE));
+        get(layout_handler, "map=2"); /* the header's word is not another's to change */
+        CHECK(answered(STATUS_UNSAFE) && fake.write_count == 0 && layout_flash.size == 0);
+        char text[256], said_map[32];
+        info_t info = {.text = text, .room = sizeof(text)};
+        layout_info(&info);
+        snprintf(said_map, sizeof(said_map), "size map: %u, not served\n", (unsigned)flashes[i].map);
+        CHECK(strstr(text, said_map) != NULL && strstr(text, "flash size") == NULL &&
+              strstr(text, "parameters") == NULL);
+    }
+}
+
+static void test_a_flash_not_served_has_no_parameters_to_choose_by(void)
+{
+    /* Its layout's places are all 0, so sector 0 would be read as the first
+     * copy: here bytes that name the running link, beside Sonoff's firmware
+     * whole in the other, which the start would choose again by writing the
+     * second copy over this helper. */
+    sonoff_on(LINK_USER1, 5, 0x1540EF);
+    fake_flash[1] = 0x87;
+    fake_flash[2 * SECTOR] = 0;
+    CHECK(layout_flash.size == 0 && layout_loader() == LOADER_BOOT_BIN &&
+          layout_boot_start(fake_flash) == layout_running);
+    uint32_t at;
+    uint8_t header[BOOT_HEADER];
+    CHECK(!live_params(&at, header));
+    static uint8_t before[3 * SECTOR];
+    memcpy(before, fake_flash, sizeof(before));
+    fake.write_count = 0;
+    layout_startup();
+    CHECK(fake.write_count == 0 && memcmp(before, fake_flash, sizeof(before)) == 0 && !plat_has_fallback());
+}
+
+static void test_under_eboot_nothing_is_written_until_the_layout_is_told(void)
+{
+    under_eboot(CHIP_4M);
+    pattern();
+    char text[256];
+    info_t info = {.text = text, .room = sizeof(text)};
+    layout_info(&info);
+    CHECK(strcmp(text, "flash chip size: 4194304\nsize map: not told\n") == 0);
+    fake.write_count = 0;
+    write_at(RECORD_AT, s_data, SECTOR, false);
+    CHECK(answered(STATUS_UNSAFE) && strstr(said(), "size map is not told") != NULL);
+    erase_at(LINK_USER2, SECTOR);
+    CHECK(answered(STATUS_UNSAFE) && fake.write_count == 0);
+    /* Read to the chip's end, and no further. */
+    CHECK(get(flash_handler, "at=0x3ff000&len=0x1000") == 0 && answered("200"));
+    get(flash_handler, "at=0x3ff000&len=0x2000");
+    CHECK(answered(STATUS_OUTSIDE));
+    get(layout_handler, "map=4");
+    CHECK(answered("200") && strcmp(said(), "size map: 4\n") == 0 && PARAMS_A == 0x3FD000);
+    write_at(0x3F0000, s_data, SECTOR, false);
+    CHECK(answered("200") && memcmp(fake_flash + 0x3F0000, s_data, SECTOR) == 0);
+    /* A 1 MB chip's, and one whose id tells no size. */
+    under_eboot(CHIP_UNTOLD);
+    CHECK(get(flash_handler, "at=0xff000&len=0x1000") == 0 && answered("200"));
+    get(flash_handler, "at=0x100000&len=0x1000");
+    CHECK(answered(STATUS_OUTSIDE));
+    get(layout_handler, "map=4");
+    CHECK(answered(STATUS_UNSAFE));
+    get(layout_handler, "map=2");
+    CHECK(answered("200") && PARAMS_A == 0xFD000);
+}
+
+static void test_the_layout_told_is_one_served_and_kept_once_written_by(void)
+{
+    under_eboot(CHIP_4M);
+    static const char *const malformed[] = {NULL, "", "map=", "map=x", "map=2x", "map=16", "map=-1", "size=2",
+                                            "map=2&map=2222222222"};
+    for (size_t i = 0; i < sizeof(malformed) / sizeof(malformed[0]); i++) {
+        get(layout_handler, malformed[i]);
+        CHECK(answered(STATUS_MALFORMED) && layout_flash.map == MAP_NOT_TOLD);
+    }
+    static const char *const refused[] = {"map=0", "map=5", "map=6", "map=7"};
+    for (size_t i = 0; i < 4; i++) {
+        get(layout_handler, refused[i]);
+        CHECK(answered(STATUS_UNSAFE) && layout_flash.map == MAP_NOT_TOLD);
+    }
+    /* Told again alike, or another before anything is written: taken. */
+    get(layout_handler, "map=4");
+    get(layout_handler, "map=4");
+    CHECK(answered("200") && layout_flash.map == 4);
+    get(layout_handler, "map=2");
+    CHECK(answered("200") && PARAMS_A == 0xFD000);
+    pattern();
+    write_at(RECORD_AT, s_data, SECTOR, false);
+    CHECK(answered("200"));
+    get(layout_handler, "map=4");
+    CHECK(answered(STATUS_UNSAFE) && PARAMS_A == 0xFD000);
+    get(layout_handler, "map=2");
+    CHECK(answered("200"));
+    /* Under boot.bin, the header's own map alone. */
+    sonoff_on(LINK_USER1, 2, CHIP_4M);
+    get(layout_handler, "map=2");
+    CHECK(answered("200"));
+    get(layout_handler, "map=4");
+    CHECK(answered(STATUS_UNSAFE) && PARAMS_A == 0xFD000);
+}
+
+static void test_the_layout_is_kept_as_the_loader_changes_under_it(void)
+{
+    /* eboot written over boot.bin, as W1 and I1 end: its header's map is the
+     * firmware's own, not Sonoff's. */
+    sonoff_on(LINK_USER2, 4, CHIP_4M);
+    uint8_t sector[SECTOR];
+    memset(sector, 0xFF, sizeof(sector));
+    memcpy(sector, "\xe9\x01\x03\x20\x5c\xf4\x10\x40", 8);
+    write_at(0, sector, SECTOR, true);
+    CHECK(answered("200") && layout_loader() == LOADER_EBOOT && PARAMS_A == 0x3FD000);
+    pattern();
+    write_at(0x200000, s_data, SECTOR, false);
+    CHECK(answered("200"));
+    /* boot.bin back, naming the layout: on.  Naming another: nothing after. */
+    memcpy(sector, "\xe9\x03\x03\x40\x7c\x05\x10\x40", 8);
+    write_at(0, sector, SECTOR, true);
+    CHECK(answered("200"));
+    write_at(0x201000, s_data, SECTOR, false);
+    CHECK(answered("200"));
+    sector[3] = 0x20;
+    write_at(0, sector, SECTOR, true);
+    CHECK(answered("200"));
+    write_at(0x202000, s_data, SECTOR, false);
+    CHECK(answered(STATUS_UNSAFE) && strstr(said(), "names size map 2, not 4") != NULL && clear(0x202000, SECTOR));
+    erase_at(0x201000, SECTOR);
+    CHECK(answered(STATUS_UNSAFE) && !clear(0x201000, SECTOR));
+    /* But sector 0 itself, whole and alone: the right boot.bin goes there, or
+     * eboot, and all is written on. */
+    char why[256];
+    CHECK(!plat_may_write(0, 2 * SECTOR, true, why, sizeof(why)) && !plat_may_write(0, SECTOR, false, why, sizeof(why)));
+    erase_at(0, SECTOR);
+    CHECK(answered(STATUS_UNSAFE) && layout_loader() == LOADER_BOOT_BIN);
+    sector[3] = 0x40;
+    write_at(0, sector, SECTOR, true);
+    CHECK(answered("200") && fake_flash[3] == 0x40);
+    write_at(0x202000, s_data, SECTOR, false);
+    CHECK(answered("200"));
+    sector[3] = 0x20;
+    write_at(0, sector, SECTOR, true);
+    memcpy(sector, "\xe9\x01\x03\x20\x5c\xf4\x10\x40", 8);
+    write_at(0, sector, SECTOR, true);
+    CHECK(answered("200") && layout_loader() == LOADER_EBOOT);
+    write_at(0x203000, s_data, SECTOR, false);
+    CHECK(answered("200") && PARAMS_A == 0x3FD000);
 }
 
 /* A beacon's elements: its SSID, then `rsn` (an RSN element's body, NULL
@@ -807,6 +1249,7 @@ static const struct test TESTS[] = {
     TEST(test_the_live_parameter_copy_is_never_written),
     TEST(test_a_write_over_sonoff_pins_this_link_first),
     TEST(test_the_high_link_is_pinned_in_enhanced_mode_falling_back_to_itself),
+    TEST(test_the_sdks_check_of_its_parameters_is_never_left_wrong),
     TEST(test_sector_0_and_the_parameters_are_never_pinned_for),
     TEST(test_under_eboot_nothing_is_pinned),
     TEST(test_the_record_and_the_wifi_sector_are_in_the_tail),
@@ -814,6 +1257,20 @@ static const struct test TESTS[] = {
     TEST(test_a_restart_into_a_user_link_reads_the_normal_mode_parameter),
     TEST(test_an_image_is_checked_without_reading_past_its_end),
     TEST(test_sonoffs_wifi_is_read_with_the_key_in_its_app),
+    TEST(test_a_key_that_is_none_is_passed_over),
+    TEST(test_settings_whose_fill_is_wrong_are_not_read),
+    TEST(test_the_settings_read_are_not_left_in_memory),
+    TEST(test_the_settings_are_read_whatever_their_strings_hold),
+    TEST(test_the_earlier_records_wifi_is_read_where_the_stores_give_none),
+    TEST(test_no_store_is_read_as_an_earlier_record),
+    TEST(test_each_size_map_is_served_or_not),
+    TEST(test_a_1_mb_flash_is_laid_out_as_ever),
+    TEST(test_a_4_mb_flash_has_its_parameters_at_its_own_end),
+    TEST(test_a_flash_not_served_is_neither_read_nor_written),
+    TEST(test_a_flash_not_served_has_no_parameters_to_choose_by),
+    TEST(test_under_eboot_nothing_is_written_until_the_layout_is_told),
+    TEST(test_the_layout_told_is_one_served_and_kept_once_written_by),
+    TEST(test_the_layout_is_kept_as_the_loader_changes_under_it),
     TEST(test_each_kind_of_network_is_read_from_its_rsn_element),
     TEST(test_protected_management_frames_required_with_psk_alone_is_its_own_kind),
     TEST(test_elements_cut_short_are_read_by_the_privacy_bit),

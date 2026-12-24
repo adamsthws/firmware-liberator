@@ -144,31 +144,31 @@
         "version": "5.0.0",
         "links_end": "0xf5000",
         "rtos_sdk": "89a3f254b63819035f65d9c5dcdae8864f1a6a8a",
-        "inputs_sha256": "9a3ceabfb445286114dfedc9f9b99b8464c45afa9687191e5b16dc2637ace610",
+        "inputs_sha256": "1b178a3cbbe36c95821e357a384c056a93071280a7abfaa4acbaa882b9a7693a",
         "files": {
           "user1.bin": {
             "file": "artifacts/autoflash-bridge-esp8266-5.0.0-user1.bin",
             "link": "0x1000",
-            "size": 296516,
-            "sha256": "9ee2aaac049fb0d4e4bb6f60180e2ea51ed89cbe1fa2c21fb7ccc060a3790e95"
+            "size": 298484,
+            "sha256": "acf5a384ce9b7c0eabb414823aefbee88e26a16d3205359701618eb6e22ca4a9"
           },
           "user2.bin": {
             "file": "artifacts/autoflash-bridge-esp8266-5.0.0-user2.bin",
             "link": "0x81000",
-            "size": 296516,
-            "sha256": "d7c3cf87e5d03cc0916e848251f3c4a7097b7ad2ff896718b68971e11c32c2af"
+            "size": 298484,
+            "sha256": "fa5783ea8de02bbe2db4b50b0ff8a78e61f3ce623b34e62a093f2ba702dc3353"
           },
           "high.bin": {
             "file": "artifacts/autoflash-bridge-esp8266-5.0.0-high.bin",
-            "link": "0xad000",
-            "size": 294596,
-            "sha256": "08477dc519a8fb10296075a68b9650c87e98cff8f891f70a4f84f59967f5b655"
+            "link": "0xac000",
+            "size": 296132,
+            "sha256": "c01f153134f7a30136a39ea7bdae26fc5a3a81ffd7029f04bac7c31a1e37f575"
           },
           "user1-e9.bin": {
             "file": "artifacts/autoflash-bridge-esp8266-5.0.0-user1-e9.bin",
             "link": "0x1000",
-            "size": 296528,
-            "sha256": "fddce9198b3737b65ebff54bcf552e646fa23312cf2c54d136b1ad0877e084d2"
+            "size": 298496,
+            "sha256": "99920f2a7159bd1f786ffa15d9f423633edd6527aef3a5b9c3f8b5d1c72349d0"
           }
         }
       }

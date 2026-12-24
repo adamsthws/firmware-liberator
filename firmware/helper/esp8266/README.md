@@ -1,8 +1,9 @@
 # The helper on the ESP8266
 
-The helper's core (`../core/`) on ESP8266_RTOS_SDK v3.4, for 1 MB ESP8266
-devices whose stock firmware updates itself in Sonoff's `ea` format. One
-source is linked three times:
+The helper's core (`../core/`) on ESP8266_RTOS_SDK v3.4, for ESP8266 devices
+whose stock firmware updates itself in Sonoff's `ea` format, into app slots of
+512 KB ([the flash's layout](#the-flashs-layout)). One source is linked three
+times:
 
 | File | Where it starts | Stock settings read |
 |---|---|---|
@@ -29,9 +30,69 @@ seal is made from, unlike the core's promise that `/info` holds no identity
 its private folder (the backup's manifest); never send `/info`, or either
 line of it, anywhere it would leave the computer - a report, a log that is
 shared, an upload - or log it where it is shared. The high link has no
-stock-settings reader: by the time it runs, Sonoff's settings are already in
-the run's record, and leaving it out is what lets the link start a sector
-lower and leave Tasmota more room.
+stock-settings reader: a move into it writes the network it joins with into
+its Wi-Fi sector, and leaving the reader out is that much more the link can
+grow by before it starts a sector lower, leaving Tasmota less room.
+
+## The flash's layout
+
+Sonoff's boot loader, boot.bin, reads a size map in sector 0's header, which
+gives the flash's size and where user2 is. The helper goes by the same table
+(`SIZE_MAPS` in `main/layout_esp8266.c`, held to `esp8266_boot.SIZE_MAPS`).
+Only what is at the flash's end moves with the map, so one build serves every
+map whose user2 is `LINK_USER2`:
+
+| What | Map 2 (1 MB) | Map 3 (2 MB) | Map 4 (4 MB) | Maps 5 and 6 (two halves of 1 MB) |
+|---|---|---|---|---|
+| user2 | 0x81000 | the same | the same | 0x101000: not served |
+| The links, the run's record and the Wi-Fi sector; Sonoff's settings | in the first megabyte | the same | the same | - |
+| The SDK's parameters, three sectors from | 0xFD000 | 0x1FD000 | 0x3FD000 | - |
+| What is read, and bounds every write | 1 MB | 2 MB | 4 MB | - |
+
+- **Under boot.bin** the map is read from the header as the helper starts. The
+  flash chip, by its JEDEC id, must be at least that large; one whose id tells
+  no size is taken to have 1 MB. A chip may be larger than its map: nothing
+  past the map is read or written.
+- **Under eboot**, where the way back to Sonoff's firmware starts it, nothing
+  in the flash names Sonoff's map any more, and the chip's size would be a
+  guess. So the computer, which knows the device's kind, tells it: `POST
+  /layout?map=N`, a route of this helper's alone, kept in memory. Until told,
+  it reads (to the chip's end) and answers every write and erase 409: after a
+  restart too, so the computer then tells it again (`helper_steps.run_plan`).
+- **`/layout` answers** 200 where the map is, or is now, the one it goes by;
+  409 for one it does not serve on this chip, for another than the header's,
+  and for another once anything is written; 400 for no map.
+- **`/info` says** `size map` (`2`; `5, not served`; `not told`), `flash size`
+  and `parameters` where the map is served, and `flash chip size`, the chip's
+  own.
+- **The map is kept** as eboot is written over boot.bin (a conversion's last
+  write), and once boot.bin is back in sector 0 its header must name the same
+  map, or nothing more is written but sector 0.
+- **A map not served**: nothing is read or written, and Sonoff's firmware
+  cannot be chosen again, so the tool gives no kind such a layout
+  (`images.checked`).
+
+The SDK keeps the flash's size it was built for, and nothing is read, erased or
+written past it, so the helper sets that size to the layout's, or to the chip's
+until it is told one (`layout_bound`).
+
+The host tests try maps 2, 3 and 4 and every one not served; the emulator, maps
+2 and 4 (`helper_check.py`).
+
+## Sonoff's Wi-Fi
+
+The user links join the home network with Sonoff's own settings
+(`main/stock_esp8266.c`), read only while Sonoff's firmware is whole in the
+other slot: from its encrypted stores, with the key found in that firmware,
+else from the clear record its versions up to 3.0.1 keep in the same place,
+taken only where it holds the factory's word
+([more](../../../docs/espressif-research.md#sonoffs-earlier-record-esp8266)).
+The key is any 32 bytes of the firmware's data under which the whole of the
+settings decrypts to a JSON object: its first block alone is begun right by
+some other 32 bytes on about one network name in a hundred
+([a key that is none](../../../docs/espressif-research.md#a-devices-identity-and-stores)).
+The settings are decrypted a block at a time to check it, with no buffer more
+than the sector they are read into.
 
 ## Building
 
@@ -86,7 +147,7 @@ what the helper does.
 | IGMP and lwIP's raw API (no mDNS; ping is answered without it) | `patches/0003` | 4,016 |
 | SAE, which the helper never joins with | `sdkconfig.defaults`, `patches/0001` | |
 | NVS: Wi-Fi is held in RAM and the device has no NVS partition | `main/nvs_stub.c` | |
-| The stock-settings reader, in the high link only | `HELPER_STOCK=0` | 1,328 |
+| The stock-settings reader, in the high link only | `HELPER_STOCK=0` | 2,352 |
 
 Each saving is measured on the image before it, in the order listed. The
 patches are applied by `build.sh` to copies of the SDK's `wpa_supplicant` and

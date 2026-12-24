@@ -1,15 +1,39 @@
 /*
- * The 1 MB flash of an ESP8266 Sonoff on its stock boot.bin, size map 2
- * (512 KB + 512 KB), as the helper's three links lay it out
- * (tools/espressif/esp8266_boot.py's layout_of(2) and tools/espressif's
+ * The flash of an ESP8266 Sonoff on its stock boot.bin, as the helper's three
+ * links lay it out: two app slots of 512 KB in its first megabyte, whatever
+ * its size, and the SDK's parameters in its last sectors, which its size map
+ * places (tools/espressif/esp8266_boot.py's SIZE_MAPS and tools/espressif's
  * stores, which a test holds this to: tests/repo/test_esp8266_helper.py).
  */
 #ifndef LAYOUT_ESP8266_H
 #define LAYOUT_ESP8266_H
 
+#include "helper_http.h"
 #include "helper_platform.h"
 
-#define FLASH_SIZE_8266 0x100000
+/* The flash's layout: its size map, as boot.bin's header in sector 0 names it
+ * or the computer told it (MAP_NOT_TOLD before); the flash's size, which bounds
+ * every read and write, and where the SDK's parameters begin, both 0 while the
+ * map is not told, or is one this build does not serve on this flash chip. */
+typedef struct {
+    uint8_t map;
+    uint32_t size, params;
+} flash_layout_t;
+#define MAP_NOT_TOLD 0xFF
+extern flash_layout_t layout_flash;
+/* As the platform starts, before all else reads the flash: the layout read
+ * from the header, where boot.bin's is there, for the flash chip whose JEDEC
+ * id is `flash_id`.  Under eboot sector 0 no longer names Sonoff's map, nor
+ * does anything in the flash: it is not told until POST /layout tells it. */
+void layout_find(uint32_t flash_id);
+/* POST /layout?map=N: the size map told, by the computer, which knows the
+ * device's kind.  Kept in memory alone. */
+int layout_handler(hp_req *req);
+/* /info's lines on the flash's size, its chip's and its layout. */
+void layout_info(info_t *info);
+/* The platform's: the SDK's own bound on a read, an erase or a write, the size
+ * it was built for, made `size`. */
+void layout_bound(uint32_t size);
 /* The links: user1 and user2, where the stock updater writes; and the high
  * one, placed by the build as high as the helper fits below the tail
  * (build.sh, -DLINK_HIGH), above full Tasmota's end.  A user link's image is
@@ -29,12 +53,13 @@
 /* The SDK's parameters: two copies and the flag sector choosing one (its
  * first byte 0 the first, anything else the second); the boot parameter is
  * the first bytes of the live copy (the RTOS SDK's esp8266 port, esp8266_boot.py). */
-#define PARAMS_A 0xFD000
-#define PARAMS_B 0xFE000
-#define PARAMS_FLAG 0xFF000
+#define PARAMS_A (layout_flash.params)
+#define PARAMS_B (layout_flash.params + SECTOR)
+#define PARAMS_FLAG (layout_flash.params + 2 * SECTOR)
 #define BOOT_HEADER 8
-/* Sonoff 3.8.2's settings store, the first of its two copies, read for its
- * Wi-Fi while its app is whole (stock_esp8266.c, esp8266_stores.py). */
+/* Sonoff's settings, the first of their two copies, a store or, up to 3.0.1,
+ * the earlier record, read for its Wi-Fi while its app is whole
+ * (stock_esp8266.c, esp8266_stores.py, esp8266_record.py). */
 #define STOCK_SETTINGS_AT 0x78000
 #define STOCK_SLOT_LIMIT 0x73000
 
@@ -78,10 +103,12 @@ uint32_t layout_e9_end(uint32_t at, uint32_t limit);
 void layout_startup(void);
 /* plat_start_into's check (helper_platform.h). */
 bool layout_start_into(uint32_t at, bool new_table, char *why, size_t room);
-/* plat_stock_wifi: Sonoff 3.8.2's settings, read with the key in its app,
- * where this link's build reads them (HELPER_STOCK). */
+/* plat_stock_wifi: Sonoff's settings, its stores read with the key in its
+ * app, else its earlier record, where this link's build reads them
+ * (HELPER_STOCK). */
 bool layout_stock_wifi(wifi_details_t *details);
 bool stock_wifi_from(uint32_t settings_at, uint32_t app_at, uint32_t app_length, wifi_details_t *details);
+bool stock_record_wifi_from(uint32_t settings_at, wifi_details_t *details);
 
 /* What a network's beacon or probe response says it asks of a station: its
  * information elements, from the RSN element (read by the core's

@@ -397,10 +397,11 @@ for one group, in about half an hour:
 .venv/bin/python tools/beken/emulator/helper_check.py
 ```
 
-The ESP8266's are tried in the ESP8266 emulator, on its published build sent
-a test device on Sonoff's 3.8.2 as eWeLink sends an update, so it starts as a
-run's does, on the home Wi-Fi Sonoff's firmware saved. So far one group,
-`retry`, about seventeen minutes: with the home network's router off, the
+The ESP8266's are tried in the ESP8266 emulator, on the build a run sends (the
+published one, or one of yours, `AUTOFLASH_ESP8266_HELPER_BUILD`), sent
+a test device on Sonoff's firmware as eWeLink sends an update, so it starts as a
+run's does, on the home Wi-Fi Sonoff's firmware saved. Three groups, `--only
+GROUP` for one. `retry`, about seventeen minutes: with the home network's router off, the
 helper raises its own network and the station on it, standing in for your
 computer, joins; no try of the home network comes while it stays joined,
 over at least one whole retry period of the chip's own time; once the
@@ -416,6 +417,17 @@ point, two engines"): bekensim's control port here and in the Beken
 emulator; QEMU's, in the Espressif emulator, offers none yet. How a group of
 checks is run and said is `helper_checks`' too (`group_main`), as the Beken
 helper's checks run.
+
+`layout`, a few minutes, on the POW R2's flash, laid out for 4 MB: the
+helper finds the SDK's parameters at its end and chooses Sonoff's firmware
+again there, the 4 MB is read whole and hashed, and the device is back online
+on Sonoff's firmware after a restart; then, started by eboot as the way back
+starts it, it refuses every write until it is told the layout, and writes past
+1 MB and at the parameters once it is; and with a boot.bin that names another
+map in sector 0, it writes nothing but the right one over it. `record`, a few minutes, on the B1's,
+which keeps Sonoff's earlier record: the helper joins the network the record
+names and Sonoff's firmware comes back online; and with the record's word
+spoilt it raises its own network.
 
 ```sh
 .venv/bin/python tools/espressif/emulator/esp8266/helper_check.py
@@ -2879,7 +2891,7 @@ December 2026), before the whole list ran (11 December 2026).
   flag written), the run's record at W1 only where B4 kept none, the
   installer under eboot running from its e9 image's sectors alone, its
   Wi-Fi sector past them cleared as it restarts, and ESPHome taking the
-  installer compressed (staged at 0xC7000-0xFB000, eboot copying it in from
+  installer compressed (staged at 0xC6000-0xFB000, eboot copying it in from
   0x1000, where Tasmota's copy starts at 0x0).
 - **Arming in time**: L1's probe flag cut erased and half written, each
   armed in the emulator at its own event, landed in it (`power cut at erase

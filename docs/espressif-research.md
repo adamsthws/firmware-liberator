@@ -2070,8 +2070,10 @@ keeps the stores this tool reads.
 A public flash on its 3.5.0 names size map 4, 4 MB, the only one read here that
 does: user2 is where the 1 MB devices' is, but the SDK's parameters, Sonoff's
 start-up choice among them, are at 0x3FD000. This tool's
-installer goes by its own 1 MB instead, so it started on a 4 MB copy in the
-emulator but could not choose Sonoff's firmware again. Above the first megabyte
+installer goes by the flash's own map
+([how](../firmware/helper/esp8266/README.md#the-flashs-layout)): on a 4 MB copy
+in the emulator it chose Sonoff's firmware again there, and the device was back
+online on 3.7.1 after its restart (24 December 2026). Above the first megabyte
 3.7.1 keeps records, taken to be its energy history. It also keeps a
 calibration for its meter in the flash. All of it, and what a route would take,
 is in [the POW R2's research](../devices/sonoff-powr2/research.md).
@@ -2150,7 +2152,7 @@ worked out.
 whose `ncp.bin` record has a version no higher than the radio's should leave
 the radio as it is, by that code, and carry an installer as its `host.bin`. It
 would need the wrapper, an installer built for 2 MB with user2 at 0x101000
-(the installer refuses a flash that is not 1 MB), and where the device's
+(the installer serves no flash laid out so), and where the device's
 Wi-Fi and identity are kept. How versions 1.3.0 and 1.4.1, which some report,
 take a file was not seen: neither is published.
 
@@ -2159,7 +2161,8 @@ take a file was not seen: neither is published.
 Sonoff's ESP8266 firmware has kept a device's Wi-Fi and identity in two
 ways. Up to 3.0.1, one packed record holds them **in clear**; from 3.4.0 on,
 the encrypted stores do ([`esp8266_stores.py`](../tools/espressif/esp8266_stores.py)),
-the only ones a conversion, a readout and the installer read. Found on 24 December 2026 in
+the only ones a conversion and a readout read. The installer reads the home
+Wi-Fi from either. Found on 24 December 2026 in
 every build below: which each keeps is told by whether its app carries the
 stores' key and the names of their fields, and those marked "run" kept it so
 in the emulator, joining the network their record named and registering at the
@@ -2262,6 +2265,17 @@ XOR each of the 32, worked out from those flashes, where it held for each of
 the 16 copies that have one. Where it does not hold, the SDK says `system param
 error, use last saved param!`: so on scrubbed copies of the flashes on 2.9.0 and
 3.0.1, started in the emulator, until the scrub made it again, and not since.
+Those 32 bytes begin with the boot parameter, so whoever changes the choice of
+slot must see to the check. Sonoff's own updater leaves it right: it writes the
+other copy, then the last sector with both checks (its writes seen in the
+emulator, on the S20's 3.8.2). The installer, and each plan the tool makes for it,
+erases the last sector whole and writes its first word alone, so no check is
+left, wrong or right. Tried in the emulator on 3.8.2, on 2.6.0 and on 3.7.1 laid
+out for 4 MB, two bits of the live copy's boot parameter changed that boot.bin does
+not read (24 December 2026): with the check right or erased, Sonoff's firmware
+says nothing and is online; with it wrong it says the line above, and is online
+too, from the slot boot.bin chose. 2.6.0 then writes the check itself, right;
+the other two leave the sector as it is.
 
 **An update to 3.8.2 turns the record into the stores.** Each of 1.6.0,
 2.6.0 (both builds), 2.6.1, 2.9.0 and 3.0.1, on a public flash above, its
@@ -2477,9 +2491,16 @@ and whole flashes FlashDumps publishes:
 `esp8266_stores.find_key` now takes a key only where the whole store decrypts to
 a JSON object under it: none is found in those four, and every app that has the
 key gives the one it gave. **The installer's own search**
-([`stock_esp8266.c`](../firmware/helper/esp8266/main/stock_esp8266.c)) still
-goes by the first block: with such a wrong key put before the right one, its
-host test finds no Wi-Fi, so on such a network it raises its own open network.
+([`stock_esp8266.c`](../firmware/helper/esp8266/main/stock_esp8266.c)) checks the
+whole store too, by its strings, its brackets and its fill; it went by the first
+block alone, and with such a wrong key before the right one found no Wi-Fi and
+raised its own open network.
+Seen in the emulator on the S26R2's 3.8.2 (24 December 2026), whose app has the
+key as the 763rd of 2,970 runs of 32 bytes: with settings that the 453rd begins
+right, the build before raised its own network, and this one joined the home
+network. With settings that no run before the key begins right, both joined it
+10.5 s after they started, by the chip's own clock, the check of the whole store
+costing about 0.01 s.
 
 **Settings that are not all UTF-8.** A real device's public flash has a byte in
 its settings that is not. The tool reads the Wi-Fi from such settings all the
@@ -2577,7 +2598,7 @@ that Tasmota is. Read from the source, and seen in the ESP8266 emulator
 - **The numbers.** The installer's upload (eboot's sector, user1's `e9`
   image padded to a sector, the Wi-Fi sector; `sonoff.installer_upload_size`)
   is 307,200 bytes for the pinned installer 5.0.0, whose `e9` image is
-  296,288 bytes. An `e9` image may be at most 323,584 bytes
+  298,496 bytes. An `e9` image may be at most 323,584 bytes
   (`images.E9_MOST`: past that the installer would not find its Wi-Fi
   sector, and its build is refused), an upload of 331,776. The pinned
   `tasmota.bin` 16.0.0 (667,056 bytes) leaves 356,352: 49,152 to spare
@@ -2741,6 +2762,14 @@ the `ea` format (`tools/espressif/esp8266_image.py`):
   already 0, starts the new copy, which is whole by then. From the first to
   the second (0 to 1) it is the erase: the erased flag already names the new
   copy. Both directions were cut (below).
+- **A write that ends on a page's end is followed by a program of no bytes**
+  at the next address. The RTOS SDK's `spi_flash_program`
+  (`components/spi_flash/src/spi_flash.c`) programs what remains after the
+  whole pages without asking whether anything does. So the emulator's flash
+  journal has, after the flag's sector, the flash's last, a line at the flash's
+  very end: `program 0x400000 0` on 4 MB, `program 0x100000 0` on 1 MB. It is the
+  installer's, and writes nothing. A real flash chip takes a page program with no data
+  after its address for no program at all (inferred, not tried).
 - **Tasmota's shape:** from 0xA6000, `tasmota.bin` 16.0.0 (full) written
   from 0x2000 on, then its 0x1000 sector, then sector 0 with its first 8
   bytes last: eboot starts Tasmota, which takes the OTP's MAC. From user2
@@ -2990,7 +3019,7 @@ writes.
 | Loader | Installer at | Sonoff's into | Left by | What R1 writes |
 |---|---|---|---|---|
 | boot.bin | user2 | user1 | option A: W1 or I1 part written | the backup into user1, then the parameter |
-| boot.bin | the high link | user1 | L1 done, or W1 or I1 part written | the backup into user1 from the high link (all but 0xAD000 to the record), then the parameter |
+| boot.bin | the high link | user1 | L1 done, or W1 or I1 part written | the backup into user1 from the high link (all but the link to the record), then the parameter |
 | boot.bin | user1 | user2 | Sonoff's in user2: L1's high link begun | the backup into user2, then the parameter |
 | boot.bin | user1 | user1 | L1's first move done | a move to user2, then as the first row |
 | boot.bin | user2 | user2 | Sonoff's in user2, option A: W1's move into user2 | a move to user1, then as the third row |

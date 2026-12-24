@@ -344,14 +344,14 @@ class LaidOutTests(Esp8266HelperTestCase):
         helper.reach(self.ctx)   # as the step tried again reaches it
         self.assertEqual(self.device.size_map, LAYOUT.size_map)
 
-    def test_its_links_and_parameters_are_the_layouts(self):
+    def test_its_links_and_parameters_are_the_layouts_and_one_that_says_nothing_of_it_is_not_this_tools(self):
         for line, other in (("user2 0x81000", "user2 0x101000"), ("parameters: 0xfd000", "parameters: 0x1fd000")):
             with self.subTest(other), mock.patch.object(
                     self.device, "info", lambda line=line, other=other: Esp8266StandIn.info(self.device).replace(
                         line, other)):
                 self.refused("not laid out as this tool expects")
         with mock.patch.object(self.device, "info", lambda: Esp8266StandIn.info(self.device).replace("size map", "x")):
-            helper.reach(self.ctx)   # one built before it said
+            self.refused("does not say how, so it is not the one this tool sends")
 
 
 class PlansMade(contextlib.ExitStack):

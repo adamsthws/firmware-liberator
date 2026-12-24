@@ -171,7 +171,10 @@ emulated chips. Only 3.7.1 was run.
   normal 0x0`, and `fallback: none - nothing but this helper would start`: it
   looks for the choice at 0xFD000, which this flash leaves erased. The choice
   still named user2, so the next start would be the installer's too. The run was
-  stopped there.
+  stopped there. The installer goes by the flash's own map since
+  ([how](../../firmware/helper/esp8266/README.md#the-flashs-layout)): sent the
+  same copy, it chose user1 again at 0x3FD000, read the 4 MB whole, and restarted
+  into Sonoff's 3.7.1, back online.
 - **Its meter could not be shown.** The emulator can feed the serial line one
   burst, once a start. Given five CSE7766 frames (230 V, 100 W), Sonoff's
   firmware faulted in its receive handler (a write to address 0, at
@@ -182,12 +185,8 @@ emulated chips. Only 3.7.1 was run.
 
 ## What it would take
 
-- **An installer that goes by the flash's own map**: its size, and where Sonoff's
-  start-up choice is. Every ESP8266 device is sent the same installer, so a new
-  one is proven again on each.
 - **A kind on the second layout the tool has**, `esp8266-4m` in
-  `tools/autoflash/routes/esp8266/images.py`: no device is on it until the
-  installer is.
+  `tools/autoflash/routes/esp8266/images.py`: no device is on it yet.
 - **A meter in the emulator**, or saying that its readings were not shown there.
 
 ## Questions still open

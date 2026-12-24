@@ -19,6 +19,11 @@
 #ifndef FAKE_FLASH_SIZE
 #define FAKE_FLASH_SIZE 0x400000
 #endif
+/* Set by the build where the layer says the flash's size itself
+ * (plat_flash_size), as the ESP8266's does. */
+#ifndef FAKE_LAYER_SAYS_SIZE
+#define FAKE_LAYER_SAYS_SIZE 0
+#endif
 #define FAKE_LOG_SIZE 16384
 #define FAKE_WRITES 64
 #define FAKE_SURVEY_FRESH_US 5000000
@@ -43,6 +48,7 @@ struct fake {
     int spoil_writes;
     uint32_t erase_fails_at;
     uint32_t read_end; /* nonzero: a read ending past it is refused */
+    uint32_t bound; /* nonzero: nothing is read, written or erased past it, as past an SDK's own bound */
     bool tasks_fail;
     /* The stock firmware's Wi-Fi, where it saved some. */
     bool has_stock;

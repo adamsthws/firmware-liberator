@@ -1,8 +1,8 @@
 /*
  * What an ESP8266 Sonoff's layout asks of the helper's core
- * (helper_platform.h), on its stock boot.bin and a 1 MB flash
- * (layout_esp8266.h).  Nothing of the RTOS SDK's, so the host tests try it as
- * built (tests/repo/helper_core/esp8266_tests.c).
+ * (helper_platform.h), on its stock boot.bin (layout_esp8266.h).  Nothing of
+ * the RTOS SDK's, so the host tests try it as built
+ * (tests/repo/helper_core/esp8266_tests.c).
  *
  * Where it differs from the other families', and why:
  * - **Three links, one source.**  user1 and user2, where Sonoff's own
@@ -20,9 +20,14 @@
  *   starts.  It is written only whole.
  * - **Under eboot** (Tasmota's or ESPHome's loader, the way back) the
  *   helper runs at 0x1000, which is all eboot starts: nothing to pin.
+ * - **The flash's size is not the build's**: boot.bin's header names a size
+ *   map, which places the parameters.  Nothing is written until the map is
+ *   known: read from that header, or told by the computer under eboot, never
+ *   guessed from the flash chip, which may be larger than its map.
  */
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "helper_log.h"
@@ -39,6 +44,132 @@ static uint32_t le24(const uint8_t *at)
 static uint32_t le32(const uint8_t *at)
 {
     return le24(at) | (uint32_t)at[3] << 24;
+}
+
+/* ---- sector 0, and the flash's layout ---- */
+
+loader_t layout_loader(void)
+{
+    uint8_t head[8];
+    if (!plat_flash_read(0, head, sizeof(head)) || head[0] != IMAGE_E9) {
+        return LOADER_NONE;
+    }
+    return le32(head + 4) >= EBOOT_ENTRY_FROM ? LOADER_EBOOT : LOADER_BOOT_BIN;
+}
+
+/* Each size map boot.bin knows (esp8266_boot.SIZE_MAPS): the flash's size,
+ * and where user2 is.  This build serves those whose user2 is its link. */
+static const struct {
+    uint8_t map;
+    uint32_t size, user2;
+} SIZE_MAPS[] = {{0, 0x80000, 0x41000},   {2, 0x100000, 0x81000},  {3, 0x200000, 0x81000},  {4, 0x400000, 0x81000},
+                 {5, 0x200000, 0x101000}, {6, 0x400000, 0x101000}, {8, 0x800000, 0x101000}, {9, 0x1000000, 0x101000}};
+/* The smallest flash served, which a chip whose id tells no size is taken to
+ * have, and nothing past it. */
+#define LEAST_FLASH 0x100000
+
+flash_layout_t layout_flash = {.map = MAP_NOT_TOLD};
+static uint32_t s_chip; /* the flash chip's size by its id, 0 where that tells none */
+/* Whether the header named the map as this helper started, and whether
+ * anything has been written since: either way no other can be told. */
+static bool s_named, s_written;
+
+/* The layout made `map`'s, where this build serves it on this flash chip;
+ * false, and the layout as it was, where not. */
+static bool serve(uint8_t map)
+{
+    for (size_t i = 0; i < sizeof(SIZE_MAPS) / sizeof(SIZE_MAPS[0]); i++) {
+        const uint32_t size = SIZE_MAPS[i].size;
+        if (SIZE_MAPS[i].map == map && SIZE_MAPS[i].user2 == LINK_USER2 &&
+            size <= (s_chip != 0 ? s_chip : LEAST_FLASH)) {
+            layout_flash = (flash_layout_t){.map = map, .size = size, .params = size - 3 * SECTOR};
+            layout_bound(size);
+            return true;
+        }
+    }
+    return false;
+}
+
+/* The size map in sector 0's header, where that is boot.bin's; MAP_NOT_TOLD
+ * where it is not. */
+static uint8_t map_named(void)
+{
+    uint8_t head[4];
+    return layout_loader() == LOADER_BOOT_BIN && plat_flash_read(0, head, sizeof(head)) ? head[3] >> 4 : MAP_NOT_TOLD;
+}
+
+void layout_find(uint32_t flash_id)
+{
+    /* A JEDEC id's capacity byte is log2 of the chip's size, 256 KB to 16 MB
+     * on the chips an ESP8266 has. */
+    const uint32_t capacity = flash_id >> 16 & 0xFF;
+    s_chip = capacity >= 18 && capacity <= 24 ? 1u << capacity : 0;
+    layout_flash = (flash_layout_t){.map = map_named()};
+    s_named = layout_flash.map != MAP_NOT_TOLD;
+    s_written = false;
+    uint32_t size;
+    if (s_named) {
+        serve(layout_flash.map);
+    } else if (plat_flash_size(&size)) {
+        layout_bound(size); /* read as far as that before it is told */
+    }
+    log_info("flash: size map %u, %lu bytes, parameters at 0x%lx", (unsigned)layout_flash.map,
+             (unsigned long)layout_flash.size, (unsigned long)layout_flash.params);
+}
+
+int layout_handler(hp_req *req)
+{
+    char query[16], *end = query;
+    const unsigned long map =
+        hp_query(req, query, sizeof(query)) == 0 && strncmp(query, "map=", 4) == 0 ? strtoul(query + 4, &end, 10) : 0;
+    if (end <= query + 4 || *end != 0 || map > 15) {
+        return core_refuse(req, STATUS_MALFORMED, "A layout is map=, the flash's size map, 0 to 15.\n");
+    }
+    if (map != layout_flash.map || layout_flash.size == 0) {
+        if (s_named || s_written) {
+            return core_refuse(req, STATUS_UNSAFE, "The flash's size map is known, %u: %lu is not taken.\n",
+                               (unsigned)layout_flash.map, map);
+        }
+        if (!serve((uint8_t)map)) {
+            return core_refuse(req, STATUS_UNSAFE, "Size map %lu is not one this helper serves on this flash chip.\n",
+                               map);
+        }
+        log_info("told size map %lu", map);
+    }
+    char body[24];
+    const int length = snprintf(body, sizeof(body), "size map: %lu\n", map);
+    hp_type(req, "text/plain");
+    return hp_send(req, body, (size_t)length);
+}
+
+/* What a read is bounded by: the layout's size, or while it is not told, as
+ * the computer reads the run's record and the identity before it tells it,
+ * the chip's own.  False, and nothing is read or written, on a map that is
+ * not served. */
+bool plat_flash_size(uint32_t *size)
+{
+    *size = layout_flash.map != MAP_NOT_TOLD ? layout_flash.size : s_chip != 0 ? s_chip : LEAST_FLASH;
+    return *size != 0;
+}
+
+void layout_info(info_t *info)
+{
+    if (layout_flash.size != 0) {
+        core_info_add(info, "flash size: %lu\n", (unsigned long)layout_flash.size);
+    }
+    if (s_chip != 0) {
+        core_info_add(info, "flash chip size: %lu\n", (unsigned long)s_chip);
+    } else {
+        core_info_add(info, "flash chip size: not known from its id\n");
+    }
+    if (layout_flash.size != 0) {
+        core_info_add(info, "size map: %u\nparameters: 0x%lx\n", (unsigned)layout_flash.map,
+                      (unsigned long)layout_flash.params);
+    } else if (layout_flash.map != MAP_NOT_TOLD) {
+        core_info_add(info, "size map: %u, not served\n", (unsigned)layout_flash.map);
+    } else {
+        core_info_add(info, "size map: not told\n");
+    }
 }
 
 /* ---- the boot parameter ---- */
@@ -110,11 +241,12 @@ bool layout_boot_normal(uint8_t p[BOOT_HEADER], bool user2)
     return true;
 }
 
-/* The live copy's place and its first bytes. */
+/* The live copy's place and its first bytes; false where the layout, and so
+ * their place, is not known. */
 static bool live_params(uint32_t *at, uint8_t header[BOOT_HEADER])
 {
     uint8_t flag[4];
-    if (!plat_flash_read(PARAMS_FLAG, flag, sizeof(flag))) {
+    if (layout_flash.size == 0 || !plat_flash_read(PARAMS_FLAG, flag, sizeof(flag))) {
         return false;
     }
     *at = flag[0] == 0 ? PARAMS_A : PARAMS_B;
@@ -172,16 +304,7 @@ static bool change_normal(uint8_t *p, uint32_t user2, uint32_t unused)
     return layout_boot_normal(p, user2 != 0);
 }
 
-/* ---- sector 0, and the images the links hold ---- */
-
-loader_t layout_loader(void)
-{
-    uint8_t head[8];
-    if (!plat_flash_read(0, head, sizeof(head)) || head[0] != IMAGE_E9) {
-        return LOADER_NONE;
-    }
-    return le32(head + 4) >= EBOOT_ENTRY_FROM ? LOADER_EBOOT : LOADER_BOOT_BIN;
-}
+/* ---- the images the links hold ---- */
 
 static uint32_t s_crc_table[256];
 
@@ -337,6 +460,19 @@ bool plat_record_at(uint32_t *at)
 
 bool plat_may_write(uint32_t at, uint32_t length, bool whole, char *why, size_t room)
 {
+    if (layout_flash.size == 0) {
+        snprintf(why, room, "The flash's size map is not told (POST /layout). Nothing was written.\n");
+        return false;
+    }
+    /* boot.bin back in sector 0, its header naming another map: the
+     * parameters would go where it does not look for them.  Sector 0 itself
+     * stays writable, so that the right boot.bin can still go there. */
+    const uint8_t named = map_named();
+    if (at >= SECTOR && named != MAP_NOT_TOLD && named != layout_flash.map) {
+        snprintf(why, room, "The boot loader's header names size map %u, not %u. Nothing was written.\n",
+                 (unsigned)named, (unsigned)layout_flash.map);
+        return false;
+    }
     if (at < SECTOR && !(at == 0 && whole && length == SECTOR)) {
         snprintf(why, room, "Sector 0, the bootloader, is written whole, one sector at 0. Nothing was written.\n");
         return false;
@@ -412,6 +548,7 @@ static void work_out(void)
 
 void plat_wrote(void)
 {
+    s_written = true;
     s_known = false;
 }
 
@@ -527,7 +664,8 @@ bool layout_stock_wifi(wifi_details_t *details)
     const uint32_t stock = layout_running == LINK_USER1 ? LINK_USER2 : LINK_USER1;
     bool helper = false;
     return layout_whole_ea(stock, &helper) && !helper &&
-           stock_wifi_from(STOCK_SETTINGS_AT, stock, STOCK_SLOT_LIMIT, details);
+           (stock_wifi_from(STOCK_SETTINGS_AT, stock, STOCK_SLOT_LIMIT, details) ||
+            stock_record_wifi_from(STOCK_SETTINGS_AT, details));
 #else
     (void)details;
     return false; /* the high link: its Wi-Fi sector carries the network */

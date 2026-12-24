@@ -359,12 +359,12 @@ class WriteTableTests(unittest.TestCase):
 
     def test_the_staged_uploads_lie_where_the_emulator_saw_them(self):
         # Seen in the flash journals of fault-free runs (December 2026): Tasmota staged the installer at
-        # 0xA4000-0xEF000, ESPHome it compressed at 0xC7000-0xFB000; cuts proved by hand at 0xE0000 (L2)
+        # 0xA4000-0xEF000, ESPHome it compressed at 0xC6000-0xFB000; cuts proved by hand at 0xE0000 (L2)
         # and 0xF0000 (X3, and W2 from lite) land in them.
         spans = {key: next(part for part in parts if part.cls == "stage").span
                  for key, (_, parts) in suite.sequences().items() if any(part.cls == "stage" for part in parts)}
         self.assertEqual(spans["tasmota-stage"], (0xA4000, 0xEF000))
-        self.assertEqual(spans["esphome-stage"], (0xC7000, 0xFB000))
+        self.assertEqual(spans["esphome-stage"], (0xC6000, 0xFB000))
         for key, proven in (("tasmota-stage", 0xE0000), ("esphome-stage", 0xF0000), ("lite-stage", 0xF0000)):
             self.assertTrue(spans[key][0] <= proven < spans[key][1], key)
 
