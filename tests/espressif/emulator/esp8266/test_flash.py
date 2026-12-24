@@ -14,7 +14,7 @@ from unittest import mock
 from tests.espressif.test_esp8266_image import gen_appbin_crc
 from tests.espressif.test_esp8266_stores import KEY, app
 from tools.espressif.emulator import public_dump, rewrite_nvs
-from tools.espressif import esp8266_boot, esp8266_seal, esp8266_stores as stores
+from tools.espressif import esp8266_boot, esp8266_record as record, esp8266_seal, esp8266_stores as stores
 from tools.espressif.emulator.esp8266 import flash
 
 # A made-up donor identity (leak-scan-allow's, a maker's prefix, so its soft
@@ -307,6 +307,129 @@ class LargerFlashTests(unittest.TestCase):
         out = flash.built(flash.one_flash(half_read()), APP)
         with self.assertRaisesRegex(ValueError, "1,048,576 bytes, not the 4,194,304 its header says"):
             flash.sealed_for(out[:ONE_MB.size])
+
+
+# An app that keeps the earlier record: no key, and the record's word in its code.
+RECORD_APP = app(flash.RECORD_WORD + b"\x44" * 28)
+# What `donor`'s stores hold beside SETTINGS, as every public donor's do, that the earlier record has too.
+SOFT_AP = {"sapPwd": "12345678", "sapIpAddr": 17238538, "sapNetmaskAddr": 16777215, "sapGwAddr": 17238538,
+           "sapSsidLen": 16, "sapChannel": 7, "sapAuthMode": 4, "sapSsidHidden": 0, "sapMaxConn": 4,
+           "sapBeaconInterval": 0, "staBssid": "", "staBssidSet": 0, "distorLastIp": "0"}
+
+
+def readable_donor() -> bytes:
+    """`donor`, its own app in user1 one its stores are read by, its settings
+    whole, and in the sectors its firmware wrote as it ran, something."""
+    out = bytearray(donor())
+    out[flash.USER1:flash.USER1 + len(APP)] = APP
+    for at in stores.SETTINGS:
+        out[at:at + stores.SECTOR] = stores.written({**SETTINGS, **SOFT_AP}, KEY)
+    for at in flash.RUNNING:
+        out[at:at + 4] = b"ran!"
+    return bytes(out)
+
+
+class EarlierRecordTests(unittest.TestCase):
+    """An app that keeps its settings in the earlier record, not the stores."""
+
+    def test_the_donors_stores_become_a_record_with_the_made_up_identity(self):
+        out = flash.built(readable_donor(), RECORD_APP, flash.made_up(7), model="PSF-BLB-GL")
+        made_up = flash.made_up(7)
+        first, second = (out[at:at + record.SECTOR] for at in record.COPIES)
+        self.assertEqual(first, second)
+        self.assertEqual(out[record.FLAG:record.FLAG + record.SECTOR], b"\0".ljust(record.SECTOR, b"\xff"))
+        self.assertEqual(record.kept(out, [RECORD_APP]), record.RECORD)
+        self.assertEqual(record.read(record.live(out)), {
+            **SOFT_AP, "staSsid": public_dump.HOME_WIFI[0], "staPwd": public_dump.HOME_WIFI[1],
+            "device_model": "PSF-BLB-GL", "deviceid": made_up.deviceid, "factory_apikey": made_up.apikey,
+            "sta_mac": made_up.mac, "sap_mac": "12:34:56:e3:8e:07", "sapSsid": f"ITEAD-{made_up.deviceid}",
+            "distorHost": rewrite_nvs.DISPATCH[0], "distorPort": rewrite_nvs.DISPATCH[1],
+            "staBssid": bytes(6).hex(":"), "distorLastIp": 0})
+        for at in (*stores.FACTORY, *flash.RUNNING):
+            self.assertEqual(set(out[at:at + stores.SECTOR]), {0xFF}, hex(at))
+        self.assertEqual(flash.sealed_for(out), (flash.made_up_mac(7), 0x1440EF))
+
+    def test_the_stub_knows_it_by_its_record_and_dials_it(self):
+        out = flash.built(readable_donor(), RECORD_APP + CA_APP[len(APP):], flash.made_up(7), ca_pem=pem(STUB_DER),
+                          model="PSF-BLB-GL")
+        made_up = flash.made_up(7)
+        self.assertEqual(flash.stub_device(out),
+                         {"deviceid": made_up.deviceid, "apikey": flash.account_key(made_up),
+                          "devicekey": made_up.apikey, "model": "PSF-BLB-GL", "uiid": -1, "staMac": made_up.mac,
+                          "name": "ESP8266 (stub)"})
+        fields = record.read(record.live(out))
+        self.assertEqual((fields["distorHost"], fields["distorPort"]), flash.STUB_DISPATCH)
+
+    def test_a_readouts_copy_of_one_is_made_an_instances(self):
+        copy = bytearray(flash.built(readable_donor(), RECORD_APP, flash.made_up(7), model="PSF-BLB-GL"))
+        copy[flash.RUNNING[0]:flash.RUNNING[0] + 4] = b"its."     # its own firmware's: kept
+        out = flash.from_readout(bytes(copy), flash.made_up(3))
+        self.assertEqual(out[flash.USER1:flash.USER1 + len(RECORD_APP)], RECORD_APP)
+        self.assertEqual(flash.stub_device(out), {
+            **flash.stub_device(bytes(copy)), "deviceid": flash.made_up(3).deviceid, "staMac": flash.made_up(3).mac,
+            "devicekey": flash.made_up(3).apikey, "apikey": flash.account_key(flash.made_up(3))})
+        self.assertEqual(out[flash.RUNNING[0]:flash.RUNNING[0] + 4], b"its.")
+        self.assertEqual(flash.from_readout(bytes(copy), flash.made_up(7)), bytes(copy), "its own instance's again")
+
+    def test_a_copy_of_the_records_identity_left_stops_it(self):
+        fields = record.read(record.live(flash.built(readable_donor(), RECORD_APP)))
+        real = {"deviceid": DONOR_ID, "factory_apikey": DONOR_KEY, "sta_mac": "58:cf:79:0a:0b:0c",
+                "sap_mac": "5a:cf:79:0a:0b:0c"}
+        held = bytearray(flash.built(readable_donor(), RECORD_APP))
+        for at in record.COPIES:
+            held[at:at + record.SECTOR] = record.written({**fields, **real})
+        self.assertEqual(flash.stub_device(flash.from_readout(bytes(held)))["deviceid"], flash.made_up().deviceid)
+        for left in (DONOR_ID.encode(), DONOR_KEY.encode(), bytes.fromhex("58cf790a0b0c"),
+                     bytes.fromhex("5acf790a0b0c")):
+            held[0x90000:0x90040] = left.ljust(0x40, b"\xff")
+            with self.subTest(left=left), self.assertRaisesRegex(SystemExit, "identity is left"):
+                flash.from_readout(bytes(held))
+
+    def test_an_app_that_carries_the_stores_key_keeps_the_stores(self):
+        # Every later app knows the record too, to turn it into the stores.
+        both = app(before=flash.RECORD_WORD)
+        self.assertTrue(flash.knows_record(both))
+        out = flash.built(readable_donor(), both)
+        self.assertEqual(record.kept(out, [both]), record.STORES)
+        self.assertEqual(out[stores.FACTORY[0]:stores.FACTORY[1]],
+                         flash.built(readable_donor(), APP)[stores.FACTORY[0]:stores.FACTORY[1]])
+        self.assertEqual(out[flash.RUNNING[0]:flash.RUNNING[0] + 4], b"ran!")
+
+    def test_an_app_with_neither_the_key_nor_the_word_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "holds no key"):
+            flash.built(readable_donor(), app(b"\x44" * 32))
+
+    def test_a_record_with_no_app_that_reads_it_is_no_device(self):
+        out = bytearray(flash.built(readable_donor(), RECORD_APP))
+        for slot in (b"\xff" * 16, b"\xe9" + RECORD_APP[1:], app(b"\x44" * 32)):   # erased, another's, no word
+            out[flash.USER1:flash.USER1 + flash.SLOT_LIMIT] = slot.ljust(flash.SLOT_LIMIT, b"\xff")
+            with self.subTest(slot=slot[:4]), self.assertRaisesRegex(flash.NoSonoffApp, "no Sonoff app"):
+                flash.stub_device(bytes(out))
+
+    def test_the_release_of_a_model_with_no_kind_is_written(self):
+        fetched = {flash.DONOR.file: on_user1(readable_donor()), flash.POW_USER1.file: RECORD_APP,
+                   flash.POW_USER2.file: RECORD_APP + b"2", flash.B1_USER1.file: RECORD_APP + b"B1",
+                   flash.PSF_USER1.file: APP}
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(flash.public_dump, "fetched", side_effect=lambda f: fetched[f.file]), \
+                mock.patch("sys.stdout"), mock.patch("sys.stderr"):
+            out = Path(directory) / "flash.bin"
+            for model, user1 in (("PSC-B01-GL", RECORD_APP), ("PSF-BLB-GL", RECORD_APP + b"B1"), ("PSF-B01-GL", APP)):
+                self.assertEqual(flash.main(["--instance", "3", "--model", model, str(out)]), 0)
+                with self.subTest(model=model):
+                    self.assertEqual(out.read_bytes(),
+                                     flash.built(fetched[flash.DONOR.file], user1, flash.made_up(3), model=model))
+                    self.assertEqual(flash.stub_device(out.read_bytes())["model"], model)
+            self.assertEqual(flash.main(["--model", "PSC-B01-GL", "--user2", str(out)]), 0)
+            self.assertEqual(out.read_bytes(), flash.on_user2(
+                flash.built(fetched[flash.DONOR.file], RECORD_APP, model="PSC-B01-GL"), RECORD_APP + b"2"))
+            out.unlink()
+            for refused in (["--model", "PSF-NON-GL"], ["--model", "PSC-B01-GL", "--device", "sonoff-s20"],
+                            ["--model", "PSC-B01-GL", "--app", str(out)],
+                            ["--model", "PSC-B01-GL", "--readout", str(out)]):
+                with self.subTest(refused=refused):
+                    self.assertEqual(flash.main([*refused, str(out)]), 2)
+                    self.assertFalse(out.exists())
 
 
 # Sonoff's boot parameter as its 3.8.2 leaves it on user1: boot_v1.7's

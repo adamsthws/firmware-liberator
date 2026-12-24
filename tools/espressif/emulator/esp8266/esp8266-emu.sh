@@ -8,7 +8,7 @@
 #
 #   tools/espressif/emulator/esp8266/esp8266-emu.sh [--instance N] [--rebuild] [--fresh] COMMAND [ARGS...]
 #
-#   esp8266-emu.sh flash [--app USER1] [--user2] [--unprobed] [OUT]
+#   esp8266-emu.sh flash [--app USER1|--model MODEL] [--user2] [--unprobed] [OUT]
 #                     the flash a test boots, built from files fetched where
 #                     they are published (flash.py): a Sonoff S26R2 on 3.8.2, its
 #                     identity made up for this instance, its chip's MAC its
@@ -24,6 +24,8 @@
 #                     device, its own or a near one's, else the S26R2's);
 #                     --app USER1: that file, a Sonoff app linked for user1.
 #                     Its factory record names a model the app names.
+#                     --model MODEL: the release published for that firmware
+#                     model, a kind's or not (flash.py --model, RELEASES).
 #                     --user2: as after Sonoff's own update to user2, the
 #                     release's user2 file there, trusting the stub, and the
 #                     boot parameter naming it, user1 kept (flash.py --user2;
@@ -262,6 +264,9 @@ case "$command" in
                 --app)
                     [ $# -ge 2 ] && [ -f "$2" ] || { echo "--app needs a Sonoff app's file, linked for user1" >&2; exit 2; }
                     app=(${app[@]+"${app[@]}"} --app "$2"); shift 2 ;;
+                --model)
+                    [ $# -ge 2 ] || { echo "--model needs a firmware model flash.py's RELEASES names" >&2; exit 2; }
+                    app=(--model "$2"); shift 2 ;;
                 --readout)
                     [ $# -ge 2 ] && [ -f "$2" ] || { echo "--readout needs a readout's copy of the flash (its flash.bin)" >&2; exit 2; }
                     app=(--readout "$2"); shift 2 ;;

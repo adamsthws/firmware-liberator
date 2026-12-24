@@ -132,16 +132,41 @@ devices'. Nothing of Sonoff's or of the donor's is in this repository:
   FlashDumps publishes as the S26R1's and SV's, byte for byte the one eWeLink
   offers an S20, and for the Dual R2 the one FlashDumps publishes as its own
   (`PSF-B04-GL`), which eWeLink offers it. `--app USER1` (`esp8266-emu.sh
-  flash --app`) writes a file of yours. Either way the factory record names
-  a model that app names: the device's own where the app names several, as the
-  S20's build does the S20's and the first Basic's.
+  flash --app`) writes a file of yours. `--model MODEL` (`esp8266-emu.sh flash
+  --model`) writes the release `RELEASES` has for a firmware model, one of no
+  device the tool knows too, such as the first POW's. In every case the
+  factory record names a model that app names: the device's own where the app
+  names several, as the S20's build does the S20's and the first Basic's.
 - **Its stores** are read and written as the firmware does
   (`tools/espressif/esp8266_stores.py`, shared with the tool side),
   under the key the app carries, found in it.
+- **An earlier app's settings** are
+  [Sonoff's earlier record](../../../../docs/espressif-research.md#sonoffs-earlier-record-esp8266)
+  instead (`tools/espressif/esp8266_record.py`), as the POW's 2.6.1 and the
+  B1's 2.6.0 keep them. An app is taken for one by what it holds: no key the
+  donor's stores read under, and the record's word in its code
+  (`knows_record`); an app with neither is refused. The key is asked first, as
+  the later apps know the word too. The donor's stores, read by its own app,
+  give the record its fields (`as_record`): both copies, the first live, the
+  factory record erased, and with it what the donor's firmware kept from
+  `0x7C000` to `0x7EFFF`, which each firmware lays out its own way. The record
+  names no account, so `--stub-device` gives the instance's made-up one, and
+  -1 for its `uiid`.
+
+  ```sh
+  tools/espressif/emulator/esp8266/esp8266-emu.sh flash --model PSF-BLB-GL   # the B1's 2.6.0; PSC-B01-GL the POW's 2.6.1
+  tools/espressif/emulator/esp8266/esp8266-emu.sh --fresh device
+  ```
+
+  Both came online at the stub with the record's id, key and model, on the
+  Wi-Fi it names. The POW's does not stay up there, but restarts and comes
+  online again: this flash is
+  [too small for it](../../../../devices/sonoff-pow/research.md#its-flash-is-larger-than-its-schematic-says).
 - **Its identity is made up** throughout, as `public_dump.py`'s donors' is,
   for its instance: the MAC in the SDK's parameters and the access point's
   name made from it; in the factory record, the device id, key and MACs; in
-  the settings, the LAN key and the device's own network's name; and the
+  the settings, the LAN key and the device's own network's name; in an
+  earlier record, all of these but the LAN key, which it has not; and the
   word in its [chip seal](../../../../docs/espressif-research.md#the-chip-seal-esp8266)
   at `0xF8000`, made for the emulated chip and bekensim's flash, without
   which the S20's 3.8.2 spins at start until its watchdog restarts it. A copy
@@ -161,7 +186,8 @@ devices'. Nothing of Sonoff's or of the donor's is in this repository:
   on that chip ([why](../../../../docs/espressif-research.md#the-chip-seal-esp8266)).
 - **Sonoff's firmware in user2** (`flash.py --user2`, `esp8266-emu.sh flash
   --user2`): the flash as after Sonoff's own update from user1 to user2,
-  the release's user2 file (`RELEASES`, the device's with `--device`) at
+  the release's user2 file (`RELEASES`, the device's with `--device`, the
+  model's with `--model`) at
   `0x81000`, trusting the stub as user1 does, and the boot parameter naming
   user2 in normal mode, written as the SDK saves it: the live copy changed
   into the other copy, then the flag sector's first byte naming that copy.

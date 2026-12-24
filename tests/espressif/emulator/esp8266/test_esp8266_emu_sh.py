@@ -349,6 +349,14 @@ class Esp8266EmuTests(unittest.TestCase):
         done = self.emu("flash", "--app", str(self.inside / "none.bin"))
         self.assertEqual(done.returncode, 2)
         self.assertIn("--app needs a Sonoff app's file", done.stderr)
+        # A firmware model's release, whatever device is asked for.
+        done = self.emu("--instance", "2", "flash", "--model", "PSF-BLB-GL", "--user2")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.runs()[-1], f"python3 -I {SCRIPT.parent}/flash.py --instance 2 --model PSF-BLB-GL "
+                                          f"--user2 --trust-ca {ca}/ca.crt {ca.parent}/flash-2.bin")
+        done = self.emu("flash", "--model")
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("--model needs a firmware model", done.stderr)
         # A readout's copy: its own app, whatever device is asked for.
         done = self.emu("--instance", "2", "flash", "--readout", str(self.flash))
         self.assertEqual(done.returncode, 0, done.stderr)

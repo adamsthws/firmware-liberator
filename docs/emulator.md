@@ -1282,7 +1282,11 @@ The tool there takes the S20, which it does not convert on a real device yet
 it (`RELEASES` in `flash.py`), on the published flash `DONORS` names for it,
 its own or a near device's, in place of the S26R2's, and the stub's account
 names its product as eWeLink names it, as the tool sends a device's installer
-only to firmware that calls itself that device. `--app USER1` writes another file instead.
+only to firmware that calls itself that device. `--app USER1` writes another file
+instead, and `--model MODEL` the release `RELEASES` has for a firmware model no
+device of the tool's has yet: the first POW's (`PSC-B01-GL`) and the B1's
+(`PSF-BLB-GL`), which keep their settings in
+[Sonoff's earlier record](espressif-research.md#sonoffs-earlier-record-esp8266).
 The emulator check does both, every device's from published files, the
 S20's too (FlashDumps' S26R1/SV build, byte for byte the app eWeLink offers
 an S20):
@@ -1334,6 +1338,6 @@ kind.
   S26R2's, `flash --device`). The first Basic's published one, on 1.6.0, keeps
   its settings in
   [Sonoff's earlier record](espressif-research.md#sonoffs-earlier-record-esp8266),
-  which `flash.py` does not read, so its 3.8.1, the Sonoff RF's too, runs on
-  the S26R2's; that flash itself was run made an S20
-  ([how](../devices/sonoff-basic/research.md#a-public-flash)).
+  which `flash.py` makes for an app that keeps it, but that flash is no donor
+  of its, so its 3.8.1, the Sonoff RF's too, runs on the S26R2's; that flash
+  itself was run made an S20 ([how](../devices/sonoff-basic/research.md#a-public-flash)).

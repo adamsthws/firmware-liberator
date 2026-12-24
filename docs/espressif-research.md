@@ -2121,7 +2121,11 @@ on 1.6.0, on 2.6.0 of `FWSW-01` and on 2.9.0. On the four of `FWSW-0185` on 2.6.
 and 3.0.1 its sector is erased: those versions start without it, and so did
 3.8.2 of that build after an update.
 
-**How these were run.** Each flash had its owner's values replaced before it
+**How these were run.** The emulator's flash builder makes such a flash for the
+POW's 2.6.1 and the B1's 2.6.0 (`esp8266-emu.sh flash --model`,
+[how](../tools/espressif/emulator/esp8266/README.md#the-flash-it-boots)).
+With the first byte of 0x7A000 naming a copy that was erased, neither came online
+in five minutes, and each erased the sound copy too. Each public flash had its owner's values replaced before it
 was started: the id, key, MACs, network and server in each copy of the record,
 the SDK's parameters and every other place they were found, the CA the stub's,
 the chip seal made for the emulated chip. bekensim's ROM lacks one function

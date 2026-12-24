@@ -30,6 +30,7 @@ instance N (0 the first, made_up), whose chip's OTP holds the same MAC
 - the MAC its SDK parameters hold (0xFD000 and 0xFE000 on 1 MB) and the
   access-point name made from it (ESP_XXXXXX), wherever they are in the flash;
 - in its factory record (esp8266_stores.py): its device id, its key, its MACs;
+  or, for an app that keeps it, the earlier record;
 - in its settings: its LAN key, the account it is paired to (account_key),
   and its own network's name, made from its device id;
 - the word its chip seal holds (esp8266_seal.py, chip_sealed): its chip id,
@@ -40,6 +41,15 @@ eWeLink's dispatch address (rewrite_nvs.DISPATCH), so it starts as a device
 paired and online would, not waiting to be paired. A copy of anything it
 replaced left anywhere in the flash stops it: rather no flash than a real
 identity.
+
+    python3 tools/espressif/emulator/esp8266/flash.py [--instance N] --model MODEL [--trust-ca CA] [OUT]
+
+writes the release published for MODEL (RELEASES), whether a kind's or, as
+the first POW's PSC-B01-GL and the B1's PSF-BLB-GL, no kind's yet, on the
+S26R2's flash, its record naming MODEL. Not with --device, --app or --readout.
+Those two keep the earlier record (esp8266_record.py), not the stores, so the
+donor's stores become one (with_stores): the same made-up identity, the
+emulator's Wi-Fi and the same dispatch address in it.
 
     python3 tools/espressif/emulator/esp8266/flash.py [--instance N] [--device KEY] [--app USER1] --trust-ca CA [OUT]
 
@@ -57,10 +67,10 @@ device's flash chip - which is not the instance's: Sonoff's firmware starts
 on it only made so. The rest of its flash, its user2 slot and boot choice,
 stays as the copy holds it. --app and --device are not given with it.
 
-    python3 tools/espressif/emulator/esp8266/flash.py [--instance N] [--device KEY] [--trust-ca CA] --user2 [OUT]
+    python3 tools/espressif/emulator/esp8266/flash.py [--instance N] [--device KEY|--model MODEL] [--trust-ca CA] --user2 [OUT]
 
 builds the flash as after Sonoff's own update from user1 to user2
-(on_user2): the release's user2 file (RELEASES, the kind's with --device)
+(on_user2): the release's user2 file (RELEASES, the kind's with --device, MODEL's)
 in the user2 slot, trusting CA where --trust-ca gives one, the boot
 parameter naming user2, as the SDK saves it, and user1 as built, the older
 app an update leaves there. Not with --app or --readout, which have no
@@ -118,7 +128,8 @@ sys.path.insert(0, str(ROOT))
 
 from tools.autoflash import anonymise, kinds, names, records  # noqa: E402
 from tools.espressif.emulator import public_dump, rewrite_nvs  # noqa: E402
-from tools.espressif import esp8266_boot, esp8266_image, esp8266_seal, esp8266_stores as stores  # noqa: E402
+from tools.espressif import (esp8266_boot, esp8266_image, esp8266_record as record, esp8266_seal,  # noqa: E402
+                             esp8266_stores as stores)
 
 FLASH_DUMPS = f"https://raw.githubusercontent.com/openshwprojects/FlashDumps/{public_dump.COMMIT}/IoT/ESP8266"
 OUT = records.CAPTURES / "emulation" / "esp8266" / "flash.bin"
@@ -132,6 +143,13 @@ AP_SSID = re.compile(re.escape(names.DEFAULT_NETWORK_PREFIX.encode()) + rb"([0-9
 # The models a Sonoff app names, in its data: the S26R2's PSF-B01-GL, the S20's
 # PSA-B01-GL and ITA-GZ1-GL (docs/espressif-research.md "The update path").
 MODEL = re.compile(rb"([A-Z]{3}-[A-Z0-9]{3}-GL)\0")
+# The earlier record's word, as the code of every Sonoff app that knows that record holds it, those that turn
+# it into the stores too; and the fields the stores keep in a factory record of their own.
+RECORD_WORD = struct.pack("<I", record.WORD)
+RECORD_FACTORY = ("device_model", "deviceid", "factory_apikey", "sta_mac", "sap_mac")
+# What a flash's earlier firmware kept beside its settings as it ran, in the same three sectors on either form
+# (docs/espressif-research.md, "Sonoff's earlier record").
+RUNNING = (0x7C000, 0x7D000, 0x7E000)
 # The CA 3.8.2 trusts: its name in 32 bytes, its length (u16), then its DER in
 # a slot that size, in the app; and the firmware's copy of the three, in a
 # sector of its own (docs/espressif-research.md "The stock firmware").
@@ -236,6 +254,20 @@ BFB_USER1 = Published(BFB_FILE.format(1), "b4dc38d6b8400e341c15ca70a9de3817250fa
                       f"{public_dump.OTA_FIRMWARE}/{BFB_FILE.format(1)}")
 BFB_USER2 = Published(BFB_FILE.format(2), "1ab4f51c951bcb2a911132d3d7e0d8e2764793007770833c58b047402de1e639",
                       f"{public_dump.OTA_FIRMWARE}/{BFB_FILE.format(2)}")
+# Sonoff's 2.6.1 for the first POW (FWSW-01P) and 2.6.0 for the B1 (FWLED-LB85),
+# as FlashDumps publishes them: byte for byte the two files eWeLink offers each
+# (docs/espressif-research.md, "The POW's build", "The B1's build"). Both keep
+# the earlier record, and name no model.
+POW_FILE = "eWeLink_Sonoff-Pow_(FWSW-01P)_ESP8266_v2.6.1_user{}.bin"
+POW_USER1 = Published(POW_FILE.format(1), "5f921b2500282a5f87b7822102695df71fc9c1d3479b7a4b3701ef2666a72bd3",
+                      f"{public_dump.OTA_FIRMWARE}/{POW_FILE.format(1)}")
+POW_USER2 = Published(POW_FILE.format(2), "7fcb1735b45ebddfa5103484d7b31e6d8e2d63babe84e970a4b103a5749d6a0b",
+                      f"{public_dump.OTA_FIRMWARE}/{POW_FILE.format(2)}")
+B1_FILE = "eWeLink_B1_(FWLED-LB85)_ESP8266_v2.6.0_user{}.bin"
+B1_USER1 = Published(B1_FILE.format(1), "d625f92e71d308f29a2e02020f0ed51383edb89bed190463aa95df6b65aad627",
+                     f"{public_dump.OTA_FIRMWARE}/{B1_FILE.format(1)}")
+B1_USER2 = Published(B1_FILE.format(2), "d0dda932c9a90b4084e2749ebb3077d0a154bb2125e62e690b483bd8708e5ff3",
+                     f"{public_dump.OTA_FIRMWARE}/{B1_FILE.format(2)}")
 # A real Dual R2's whole flash (an ESP8285), on 3.4.1, the file Sonoff then
 # published for the 4CH Pro: its own stores and radio calibration, its boot.bin
 # the S26R2's. Its factory record holds no uiid (stub_device).
@@ -283,7 +315,8 @@ class Release:
 
 # Each model's release, by the model a kind's firmware names (Kind.stock_model):
 # what flash.py --device KEY writes into user1, and what the ESP8266 check
-# offers the device at its stub, as eWeLink offers it its own firmware.
+# offers the device at its stub, as eWeLink offers it its own firmware. One of
+# no kind is had by --model.
 RELEASES = {"PSA-B01-GL": Release("3.8.2", PSA_USER1, PSA_USER2),
             "ITA-GZ1-GL": Release("3.8.1", ITA_USER1, ITA_USER2),
             "PSF-B01-GL": Release("3.8.2", PSF_USER1, PSF_USER2),
@@ -292,7 +325,9 @@ RELEASES = {"PSA-B01-GL": Release("3.8.2", PSA_USER1, PSA_USER2),
             "PSA-BHA-GL": Release("3.6.3", BHA_USER1, BHA_USER2),
             "PSF-BRA-GL": Release("3.6.2", BRA_USER1, BRA_USER2),
             "PSF-BTA-GL": Release("3.4.3", BTA_USER1, BTA_USER2),
-            "PSF-BFB-GL": Release("3.6.1", BFB_USER1, BFB_USER2)}
+            "PSF-BFB-GL": Release("3.6.1", BFB_USER1, BFB_USER2),
+            "PSC-B01-GL": Release("2.6.1", POW_USER1, POW_USER2),
+            "PSF-BLB-GL": Release("2.6.0", B1_USER1, B1_USER2)}
 
 
 def release(kind: kinds.Kind) -> Release:
@@ -509,25 +544,48 @@ def account_key(identity: Identity) -> str:
 
 
 class NoSonoffApp(Exception):
-    """The flash holds no Sonoff app whose stores can be read."""
+    """The flash holds no Sonoff app whose stores, or earlier record, can be read."""
+
+
+def knows_record(app: bytes) -> bool:
+    """Whether `app` is one that reads the earlier record, by the record's
+    word in its code. Those that keep the stores do too: a record is what
+    `app` keeps only where it carries no key."""
+    return app[:1] == b"\xea" and RECORD_WORD in app
+
+
+def held(flash: bytes, *apps: bytes) -> tuple[dict, dict]:
+    """The settings and the factory record `flash` holds, under the names the
+    stores give them: the stores', under the key one of `apps` carries, or the
+    earlier record's (esp8266_record.kept). ValueError where it holds neither."""
+    if record.kept(flash, apps) == record.RECORD:
+        settings = record.read(record.live(flash))
+        return settings, {name: settings.pop(name) for name in RECORD_FACTORY}
+    key = stores.key_of(flash, apps)
+    settings, factory = (stores.read(stores.current(flash, at), key) for at in (stores.SETTINGS, stores.FACTORY))
+    return settings, factory
 
 
 def stub_device(flash: bytes) -> dict:
     """The device's record at the local stub, as eWeLink's account holds it,
-    from the stores of the Sonoff app in its user1 slot: its id, its account's
-    key, its own (the LAN key), its model and MAC, and its uiid: where its
-    factory record has none, as one written before the firmware kept it
-    (the Dual R2's, the Mini R2's), -1, what 3.8.2 itself takes for the field
-    missing. NoSonoffApp if the slot
-    holds no app, or its stores none of its records, that this reads."""
+    from the stores of the Sonoff app in its user1 slot, or the earlier record
+    it keeps in their place: its id, its account's key, its own (the LAN key),
+    its model and MAC, and its uiid: where its factory record has none, as one
+    written before the firmware kept it (the Dual R2's, the Mini R2's) and
+    every earlier record, -1, what 3.8.2 itself takes for the field missing.
+    An earlier record holds no account: it is given the made-up one of the
+    instance its MAC names. NoSonoffApp if the slot holds no app, or the flash
+    none of its records, that this reads."""
     app = flash[USER1:USER1 + SLOT_LIMIT]
     try:
-        key = stores.find_key(app, stores.current(flash, stores.SETTINGS))
-        settings = stores.read(stores.current(flash, stores.SETTINGS), key)
-        factory = stores.read(stores.current(flash, stores.FACTORY), key)
+        settings, factory = held(flash, app)
+        if "userApikey" not in settings and not knows_record(app):
+            raise ValueError("an earlier settings record, and no app that reads it")
     except ValueError as e:
         raise NoSonoffApp(f"no Sonoff app with its stores in user1: {e}") from e
-    return {"deviceid": factory["deviceid"], "apikey": settings["userApikey"],
+    return {"deviceid": factory["deviceid"],
+            "apikey": settings["userApikey"] if "userApikey" in settings
+            else account_key(made_up(int(factory["sta_mac"][-2:], 16))),
             "devicekey": factory["factory_apikey"], "model": factory["device_model"],
             "uiid": factory.get("uiid", -1), "staMac": factory["sta_mac"], "name": "ESP8266 (stub)"}
 
@@ -541,20 +599,28 @@ def nobodys(value: str) -> bool:
 
 
 def with_stores(flash: bytes, app: bytes, identity: Identity,
-                dispatch: tuple[str, int] = rewrite_nvs.DISPATCH, model: str | None = None) -> bytes:
+                dispatch: tuple[str, int] = rewrite_nvs.DISPATCH, model: str | None = None,
+                own: bytes = b"") -> bytes:
     """The donor's stores with its identity made up, the home Wi-Fi and the
     `dispatch` address in its settings: both copies of each, as the firmware
-    writes them. Refused where a copy of a value it replaced is left anywhere
-    in the flash, but one that is nobody's (nobodys).
+    writes them. For an app that keeps the earlier record in their place, one
+    that carries no key they read under but knows the record (knows_record),
+    they are that record, both copies, made from the same fields (as_record):
+    the donor's, read by its `own` app. Refused where a copy of a value it
+    replaced is left anywhere in the flash, but one that is nobody's (nobodys).
 
     An app refuses a factory record whose model it does not name; an earlier
     app names none, and reports the record's. So the record is given the first
     of these the app names, or simply the first where it names none: `model`,
     the device's own, where given; the model the donor's record had; the first
     the app names."""
-    key = stores.find_key(app, stores.current(flash, stores.SETTINGS))
-    settings = stores.read(stores.current(flash, stores.SETTINGS), key)
-    factory = stores.read(stores.current(flash, stores.FACTORY), key)
+    try:
+        key = stores.find_key(app, stores.current(flash, stores.SETTINGS))
+    except ValueError:
+        if not knows_record(app):
+            raise
+        key = None
+    settings, factory = held(flash, app, own)
     # The MACs as the donor writes them (its case), the soft AP's with the local bit.
     mac = identity.mac.upper() if factory["sta_mac"].isupper() else identity.mac
     ap_mac = f"{int(mac[:2], 16) | 2:02{'X' if mac.isupper() else 'x'}}{mac[2:]}"
@@ -562,7 +628,7 @@ def with_stores(flash: bytes, app: bytes, identity: Identity,
     # What is empty is nobody's, and is in every flash: a device never paired has no LAN key.
     replaced = {old: new for old, new in ((deviceid, identity.deviceid), (factory["factory_apikey"], identity.apikey),
                                           (factory["sta_mac"], mac), (factory["sap_mac"], ap_mac),
-                                          (settings["lanPwd"], identity.apikey)) if old}
+                                          (settings.get("lanPwd"), identity.apikey)) if old}
     factory = {k: replaced.get(v, v) if isinstance(v, str) else v for k, v in factory.items()}
     models = app_models(app)
     if model and (model in models or not models):
@@ -576,16 +642,36 @@ def with_stores(flash: bytes, app: bytes, identity: Identity,
         replaced[settings["userApikey"]] = account_key(identity)
     settings.update(staSsid=public_dump.HOME_WIFI[0], staPwd=public_dump.HOME_WIFI[1], lanPwd=identity.apikey,
                     userApikey=account_key(identity), distorHost=dispatch[0], distorPort=dispatch[1])
-    out = bytearray(flash)
-    for at in stores.SETTINGS:
-        out[at:at + stores.SECTOR] = stores.written(settings, key)
-    for at in stores.FACTORY:
-        out[at:at + stores.SECTOR] = stores.written(factory, key)
-    for old in replaced:
-        if nobodys(old):
+    if key is None:
+        out = bytearray(as_record(flash, {**settings, **factory}))
+    else:
+        out = bytearray(flash)
+        for at in stores.SETTINGS:
+            out[at:at + stores.SECTOR] = stores.written(settings, key)
+        for at in stores.FACTORY:
+            out[at:at + stores.SECTOR] = stores.written(factory, key)
+    for old, new in replaced.items():
+        if nobodys(old) or old == new:
             continue
-        if old.encode() in out or old.encode().hex().encode() in out:
+        # A MAC's bytes too, as the earlier record holds them.
+        if any(form in out for form in (old.encode(), old.encode().hex().encode(), anonymise.mac_bytes(old)) if form):
             raise SystemExit("a copy of the donor's identity is left in the flash: not written")
+    return bytes(out)
+
+
+def as_record(flash: bytes, fields: dict) -> bytes:
+    """`flash` with `fields` kept in the earlier record, not the stores: both
+    copies, the first live, no access point's MAC nor the server's address once
+    resolved in them, and no factory record beside them. What firmware that
+    kept the stores left in RUNNING is erased: it is laid out for that firmware
+    alone."""
+    sector = record.written({**fields, "staBssid": mac_text(bytes(6)), "staBssidSet": 0, "distorLastIp": 0})
+    out = bytearray(flash)
+    for at in () if record.holds(flash) else (*stores.FACTORY, *RUNNING):
+        out[at:at + record.SECTOR] = b"\xff" * record.SECTOR
+    for at in record.COPIES:
+        out[at:at + record.SECTOR] = sector
+    out[record.FLAG:record.FLAG + record.SECTOR] = b"\0".ljust(record.SECTOR, b"\xff")
     return bytes(out)
 
 
@@ -612,7 +698,7 @@ def built(donor: bytes, user1: bytes, identity: Identity | None = None, ca_pem: 
     if ca_pem is not None:
         flash[CA_SECTOR:CA_SECTOR + stores.SECTOR] = ca_sector(user1)
     return with_stores(anonymised(bytes(flash), bytes.fromhex(identity.mac.replace(":", ""))), user1, identity,
-                       dispatch, model)
+                       dispatch, model, own=donor[USER1:USER1 + SLOT_LIMIT])
 
 
 def unprobed(flash: bytes) -> bytes:
@@ -743,13 +829,17 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(f"{mac_text(mac)}\n0x{flash_id:06x}")
         return 0
-    parsed = options(args, ("--instance", "--device", "--app", "--readout", "--trust-ca"), ("--user2", "--unprobed"))
+    parsed = options(args, ("--instance", "--device", "--model", "--app", "--readout", "--trust-ca"),
+                     ("--user2", "--unprobed"))
     # What is left is OUT alone. An option there is a mistake, never the name
     # of the flash to write. A readout's copy keeps its own app: no other is
     # given, nor a user2. An app of yours has no user2 published beside it.
+    # A model's release is an app and a model already.
     kind = kinds.find(parsed[0].get("--device")) if parsed else None
     if not parsed or len(parsed[1]) > 1 or instance_of(parsed[0]) is None \
             or ("--device" in parsed[0] and kind is None) \
+            or ("--model" in parsed[0] and (parsed[0]["--model"] not in RELEASES
+                                            or {"--device", "--app", "--readout"} & parsed[0].keys())) \
             or ("--readout" in parsed[0] and ("--app" in parsed[0] or "--device" in parsed[0])) \
             or ("--user2" in parsed[0] and ("--app" in parsed[0] or "--readout" in parsed[0])):
         print(__doc__, file=sys.stderr)
@@ -760,10 +850,11 @@ def main(argv: list[str] | None = None) -> int:
     if "--readout" in given:
         flash = from_readout(Path(given["--readout"]).read_bytes(), made_up(instance), ca_pem)
     else:
-        published = release(kind) if kind else RELEASES["PSF-B01-GL"]
+        model = kind.stock_model if kind else given.get("--model")
+        published = release(kind) if kind else RELEASES[model or "PSF-B01-GL"]
         app = Path(given["--app"]).read_bytes() if "--app" in given else public_dump.fetched(published.user1)
         flash = built(one_flash(public_dump.fetched(donor(kind))), app, made_up(instance), ca_pem=ca_pem,
-                      model=kind.stock_model if kind else None)
+                      model=model)
         if "--user2" in given:
             flash = on_user2(flash, public_dump.fetched(published.user2), ca_pem)
     if "--unprobed" in given:
