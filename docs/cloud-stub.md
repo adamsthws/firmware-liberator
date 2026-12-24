@@ -253,8 +253,9 @@ factory-test command `AT+WIFI_RSSI?` cannot be reached over the network.
 - **The POW Elite and POWCT** report their relay only when it changes. With
   none in the account record, the tool's relay check back on Sonoff's
   firmware waited three minutes and gave up.
-- **The TH Elite** (Sonoff 1.0.2) reports one `switch`, and answers a
-  `switches` list with error 400.
+- **The TH Elite** reports one `switch`, and answers a `switches` list with
+  error 400. Its 1.0.2 reports it as it connects, its 1.3.0 was
+  not seen to report it, switched or not: it answers the switch `error:0`.
 - **The S61** asks its time zone after it registers, and closes the channel
   when it is not told.
 - **The TH Elite's 1.3.0** (the TH Elite 16A's test copy) asks its time
@@ -265,14 +266,20 @@ factory-test command `AT+WIFI_RSSI?` cannot be reached over the network.
   what it reports as it connects, where 1.0.2 gives it. After a return to
   Sonoff's firmware the tool waits for the device to answer through eWeLink
   (`answers` in [`relay.py`](../tools/ewelink/relay.py)): it asks for a meter's
-  readings, and of a device that sends none, that it keep `sledOnline` as last
-  reported. Asked for readings, this one sends its sensor's, which `answers`
-  does not take for an answer, and with no `sledOnline` in its record it is
-  asked nothing more. So the run from Tasmota back to Sonoff's firmware stops
-  at its last stage, saying the device is on the Wi-Fi but not in eWeLink,
-  while it is connected to the stub: seen on the TH Elite 16A's and the TH
-  Origin 16A's test copies (24 December 2026). Real eWeLink may still hold a
-  `sledOnline` from before, which has not been seen.
+  readings, and of a device that sends nothing, that it keep `sledOnline` as
+  last reported. Asked for readings, this one sends its sensor's:
+  `{"sensorType": "errorType", "currentTemperature": "unavailable",
+  "currentHumidity": "unavailable", "tempCorrection": 0, "humCorrection": 0}`
+  with none plugged in. `answers` took only a meter's readings, so a run from
+  Tasmota back to Sonoff's firmware stopped at its last stage, saying the
+  device is on the Wi-Fi but not in eWeLink, while it was connected to the
+  stub: seen on the TH Elite 16A's and the TH Origin 16A's test copies (24
+  December 2026). It now takes any `update` the device itself sends
+  (`userAgent` `device`), whatever it holds, and those runs end well. Real
+  eWeLink may still hold a `sledOnline` from before, and the old way worked
+  then: a THR320D's owner posted one on 1.3.0 with `sledOnline` `on`
+  ([homebridge-ewelink #819](https://github.com/homebridge-plugins/homebridge-ewelink/issues/819)),
+  not saying whether eWeLink or the device's LAN interface gave it.
 
 #### The time zone's name
 
@@ -370,7 +377,10 @@ client cannot stop the rest.
   "params": {"uiActive": 60}}`, it is passed to the device as an `update`,
   and the device's answer is the request's (`set_params`): the device then
   sends its readings on the app's WebSocket. That is how the tool asks for
-  them (`relay.ask_readings`). Seen in the emulator under load: Sonoff's POW
+  them (`relay.ask_readings`), and whether the device is there at all
+  (`relay.answers`): a firmware that does not know the question (the
+  BASICR4's, the ESP8266's) sends nothing, and is asked to keep its LED's
+  setting instead. Seen in the emulator under load: Sonoff's POW
   Elite and POWCT firmware sent its readings and closed its connection 2 ms
   later, before answering, about 21 s after opening it, so the stub answered
   504; it connected again some seconds on. The relay check keeps readings
@@ -430,8 +440,9 @@ the instance's network.
   Sonoff's firmware need answer nothing there. The device never reports its
   MAC on this channel, so it is the MAC `emu.sh` runs the device with
   (`DEVICE_MAC`, `--sta-mac`).
-- `params.switches` is the relay off until the device reports it; from then
-  on only what the device reported, in its own shape.
+- `params.switches` is the relay off until the device reports it (for the TH
+  Elite's firmware `params.switch`, `stub_server.ONE_SWITCH`); from then on
+  only what the device reported, in its own shape.
 - `productModel` (`S60TPG` UK, `S60TPF` Europe) names the region in the
   report and the Tasmota template. It is eWeLink's name, given at pairing,
   and not in the dump. `emu.sh` takes the one eWeLink gave this device from

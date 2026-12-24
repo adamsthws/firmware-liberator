@@ -464,6 +464,14 @@ class AccountDeviceTests(unittest.TestCase):
         self.assertEqual(params["switch"], "on")
         self.assertNotIn("switches", params)
 
+    def test_the_th_elites_relay_is_one_switch_before_it_reports_it(self):
+        # Its 1.3.0 does not report its relay, and answers a list with 400.
+        stub = self.stub({"deviceid": "1000abcdef", "devicekey": "k"})
+        stub.heard({"action": "register", "deviceid": "1000abcdef", "model": "SN-ESP32D0-THR3-01"})
+        params = stub.device_thing()["data"]["thingList"][0]["itemData"]["params"]
+        self.assertEqual(params["switch"], "off")
+        self.assertNotIn("switches", params)
+
     def test_a_given_identity_is_kept(self):
         stub = self.stub({"deviceid": "1000fedcba", "devicekey": "k", "apikey": "a"})
         stub.heard({"action": "register", "deviceid": "1000abcdef", "apikey": "other"})

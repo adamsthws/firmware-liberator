@@ -12,15 +12,17 @@ class Device:
     reports each switch it is sent - or, `obeys` False, none. As against the
     real cloud, a uiActive on the socket is eWeLink's to answer, and reaches
     no device; set over the API (set_params) it does, and a device with a
-    `meter` sends its readings on the socket."""
+    `meter` sends its readings on the socket, or one with a `report` that."""
 
-    def __init__(self, obeys=True, error=0, reports=False, knows_readings=True, meter=False):
+    def __init__(self, obeys=True, error=0, reports=False, knows_readings=True, meter=False, report=None):
         self.sent, self.obeys, self.error, self.on, self.reports = [], obeys, error, False, reports
         self.knows_readings, self.meter, self.pending, self.set_over_api = knows_readings, meter, [], []
+        self.report, self.pending_after_asked = report, []
 
     def set_params(self, params):
         """Params set over the API: eWeLink's answer, the device's error."""
         self.set_over_api.append(params)
+        self.pending += self.pending_after_asked
         if self.error:
             return self.error
         if self.obeys and self.knows_readings and self.meter and "uiActive" in params:
@@ -28,6 +30,9 @@ class Device:
             self.pending.append({"userAgent": "device", "action": "update", "deviceid": "1000abcdef",
                                  "params": {"voltage": 23008 if self.on else 0, "current": 43 if self.on else 0,
                                             "power": 9999 if self.on else 0}})
+        elif self.obeys and self.report:
+            self.pending.append({"userAgent": "device", "action": "update", "deviceid": "1000abcdef",
+                                 "d_seq": 3712, "seq": 46, "params": self.report})
         return 0
 
     def send_json(self, value):
@@ -107,6 +112,33 @@ class RelayTests(unittest.TestCase):
         # by eWeLink itself, error 0 within 25 ms, sent to no device.
         device = Device(meter=True, obeys=False)
         self.assertIs(self.check(device, ask=relay.answers), False)
+
+    def test_whatever_the_device_sends_when_asked_is_its_answer(self):
+        # Each as its firmware sent it to the stub, none with a reading or a
+        # sledOnline in the record: the TH Elite's 1.3.0, which was held to be
+        # absent from eWeLink, and its 1.0.2; a Dual R3 driving a motor; and
+        # part of an answer, the rest never coming.
+        for params in ({"sensorType": "errorType", "currentTemperature": "unavailable",
+                        "currentHumidity": "unavailable", "tempCorrection": 0, "humCorrection": 0},
+                       {"ASYNC": 1, "index": 0, "remain": 0, "lastTime": 0, "tempData": "9999", "humData": "9999"},
+                       {"motorTurn": 0}, {"rssi": -50}):
+            device = Device(report=params)
+            self.assertIs(self.check(device, ask=relay.answers), True, params)
+            self.assertEqual([m for m in device.sent if m.get("action") == "update"], [], params)
+
+    def test_what_is_not_the_devices_own_update_is_not_its_answer(self):
+        # A device that is off, eWeLink still showing it online with the
+        # record it last had of it: what others say of it is not its answer.
+        own = {"action": "update", "userAgent": "device", "deviceid": "1000abcdef", "params": {"rssi": -50}}
+        off = {**RECORD, "params": {**RECORD["params"], "sledOnline": "on", "currentTemperature": "21.5"}}
+        for said in ({**own, "userAgent": "app", "params": {"uiActive": relay.UI_ACTIVE}},   # what was asked
+                     {**own, "deviceid": "1000abcdee"},   # another of the account's devices
+                     {"action": "sysmsg", "deviceid": "1000abcdef", "params": {"online": True}},
+                     {"error": 0, "deviceid": "1000abcdef", "params": off["params"]}):   # eWeLink's record of it
+            device = Device(obeys=False)
+            device.pending_after_asked = [said]
+            with mock.patch.object(relay, "READING_WAIT", 0.2), mock.patch.object(relay, "SWITCH_WAIT", 0.2):
+                self.assertIs(self.check(device, off, ask=relay.answers), False, said)
 
     def test_a_device_with_no_meter_is_asked_to_keep_its_leds_setting(self):
         device = Device(knows_readings=False)

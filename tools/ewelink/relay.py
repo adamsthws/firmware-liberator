@@ -26,7 +26,7 @@ from __future__ import annotations
 import json
 import socket
 import time
-from typing import Any, Callable, TypeVar
+from typing import Any, Callable, Iterator, TypeVar
 
 from tools.checks.relay_check import RelayAccess, RelayCheck, Waited, check_switches
 from tools.checks.waits import wait_until
@@ -187,20 +187,27 @@ def ask_readings(region: str, session: dict[str, Any], device: dict[str, Any]) -
     return int(answer.get("error", 0))
 
 
-def readings_sent(ws: WebSocket, device: dict[str, Any], wait: float) -> dict[str, float] | None:
-    """The readings the device sends on the app's socket within `wait`: an
-    update from it holding them. None when none comes."""
+def device_reports(ws: WebSocket, device: dict[str, Any], wait: float) -> Iterator[dict[str, Any]]:
+    """The params of each update the device itself sends on the app's socket
+    within `wait`, as they come. The device's own says so (userAgent
+    "device"): eWeLink passes one on as the device sends it, while what it says
+    itself - its answer to an app, its record of the device, a device gone
+    online or offline (sysmsg) - is no such update, nor is another app's."""
     deadline = time.monotonic() + wait
     while time.monotonic() < deadline:
         try:
             msg = ws.receive_json(timeout=max(0.1, deadline - time.monotonic()))
         except socket.timeout:
             break
-        if msg.get("deviceid") == device["deviceid"] and isinstance(msg.get("params"), dict):
-            found = reading(msg["params"])
-            if found:
-                return found
-    return None
+        if (msg.get("deviceid") == device["deviceid"] and msg.get("action") == "update"
+                and msg.get("userAgent") == "device" and isinstance(msg.get("params"), dict)):
+            yield msg["params"]
+
+
+def readings_sent(ws: WebSocket, device: dict[str, Any], wait: float) -> dict[str, float] | None:
+    """The readings the device sends within `wait` (device_reports): None when
+    none comes."""
+    return next(filter(None, map(reading, device_reports(ws, device, wait))), None)
 
 
 def read_meter(ws: WebSocket, region: str, session: dict[str, Any], device: dict[str, Any], *,
@@ -231,17 +238,18 @@ def answers(*, account: Account, device_id: str) -> bool | None:
     keeps a device that went silent online until it has missed its
     heartbeats, minutes on, and passes it what is sent meanwhile to no one.
     Asked for its readings as the app asks as its page opens (ask_readings),
-    which changes nothing on the device: its readings sent back, or its
-    refusal, are its answer - not eWeLink's to the asking, which eWeLink gives
-    a uiActive on the app's socket itself. Firmware with no meter does not
-    know that and says nothing, so then asked to keep its LED's setting as it
-    last reported it, which changes nothing either."""
+    which changes nothing on the device: any update it then sends
+    (device_reports), or its refusal, is its answer - not eWeLink's to the
+    asking. What the update holds does not matter: a meter's readings, a TH
+    Elite's temperature, a motor's turning. Firmware with none of these mostly
+    does not know the question and says nothing, so then asked to keep its
+    LED's setting as it last reported it, which changes nothing either."""
     def ask(region: str, session: dict[str, Any]) -> bool:
         device = select_device(get_devices(region, session["at"]), device_id)
         ws = app_socket(region, session)
         try:
             asked = ask_readings(region, session, device)
-            if asked == REFUSED or asked == 0 and readings_sent(ws, device, READING_WAIT):
+            if asked == REFUSED or asked == 0 and any(True for _ in device_reports(ws, device, READING_WAIT)):
                 return True
             led = (device.get("params") or {}).get("sledOnline")
             return command(ws, device, {"sledOnline": led}) if led in ("on", "off") else False

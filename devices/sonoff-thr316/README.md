@@ -25,10 +25,8 @@ stops at the account's question, which lists the device as not supported.
 Asked to take it all the same, as is done only in the emulator, the tool
 converts it from 1.3.0 to Tasmota and to ESPHome, and from each to the other,
 and on both its button switches its relay's pin. So it is the status that
-holds the conversion back. Taken back from Tasmota, it started Sonoff's 1.3.0
-and registered at the stub, but the run stopped at its last stage, saying the
-device was not in eWeLink, as one of a TH Elite 16A did on that version
-([why](../../docs/cloud-stub.md#where-other-devices-firmware-differs)).
+holds the conversion back. Taken back from Tasmota, it started Sonoff's 1.3.0,
+registered at the stub and answered there, and the run ended well.
 
 Its Sonoff firmware is the [TH Elites'](../sonoff-th-elite/README.md): one
 first stage sent in shows a `THR316` on 1.3.0, and the file eWeLink offers it

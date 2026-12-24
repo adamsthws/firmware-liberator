@@ -57,6 +57,12 @@ check.
   as it found it once it has switched it, even where the connection to
   eWeLink will not open again part way through. Before, the check could end
   there, leaving the relay switched and saying nothing of it.
+- A TH Elite 20A (THR320D) back on Sonoff's 1.3.0 is seen to be in eWeLink
+  again. Before, a run back to it could stop at its last stage saying Sonoff's
+  firmware is "on your Wi-Fi but not in eWeLink" with the device there and
+  working: that version answers with its temperature and humidity, which the
+  tool did not take for an answer. If yours ended so and the eWeLink app shows
+  the device online, it is back on Sonoff's firmware and needs nothing more.
 - A readout of a Beken device keeps the Sonoff firmware eWeLink offers it on
   your computer before it sends its reader. Run again on that computer after a
   read that was cut off, it puts that back even where eWeLink no longer offers

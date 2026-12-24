@@ -95,6 +95,10 @@ REQUEST_TIMEOUT = 30.0
 # name for the UTC the rest of the answer gives, under the 30 bytes firmware
 # copies of it (docs/cloud-stub.md#the-time-zones-name).
 TIME_ZONE = "Etc/UTC"
+# The firmware (by its model) that takes its relay as one "switch" and answers
+# a list of them with error 400: the TH Elite's, seen on 1.0.2, which reports
+# it so as it connects, and on 1.3.0, which was not seen to report it at all.
+ONE_SWITCH = frozenset({"SN-ESP32D0-THR3-01"})
 # What eWeLink answers a token a later sign-in has ended.
 TOKEN_ENDED = {"error": 401, "msg": "Access token authentication error"}
 # The line logged once a WebSocket's first message says whose it is: a
@@ -512,12 +516,12 @@ class Stub:
         # eWeLink's record holds the relay's state from the device's earlier
         # reports; this one starts each run with none, and the POW Elite's and
         # POWCT's firmware reports it only when it changes. So until the device
-        # reports it, it is off, in the shape those two take. Once reported it
-        # is only the device's own: the TH Elite's 1.0.2 reports one switch, and
-        # answers a list with 400.
+        # reports it, it is off, in the shape its firmware takes: one switch
+        # for the TH Elite's (ONE_SWITCH), a list for those two. Once reported
+        # it is only the device's own.
         params = {**seen.get("params", {}), "model": model}
         if "switch" not in params and "switches" not in params:
-            params["switches"] = [{"switch": "off", "outlet": 0}]
+            params.update({"switch": "off"} if model in ONE_SWITCH else {"switches": [{"switch": "off", "outlet": 0}]})
         # The version it last said; one it has not said to this stub - a device
         # started converted, from a state saved without the stub's record - is
         # listed with its backup's, the firmware eWeLink heard it on when it
