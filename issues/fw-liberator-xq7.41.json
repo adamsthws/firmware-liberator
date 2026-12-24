@@ -9,9 +9,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "eWeLink offers a B1 nothing newer than 2.6.0, which keeps its settings in the earlier clear record: like the POW, it cannot be read out by the tool as it is. To be listed with a page, with the rest left to what is decided on the POW.",
+      "timestamp": "2026-12-24T08:29:30Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "B1: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-23T19:34:04Z"
+  "updated_at": "2026-12-24T08:29:30Z"
 }
