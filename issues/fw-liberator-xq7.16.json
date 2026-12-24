@@ -30,11 +30,15 @@
     {
       "text": "Built again after two reviews (9364a0be8, 25e05278f, 92995a429, 50a4c16fc on the branch), a last check of the new parts under way. 9364a0be8 is a fault of every family's readout: text with no ASCII letter or digit was not made up. The whole readouts held were searched for such text: none in a field that names its owner, and what other text of that kind they hold is Sonoff's or the installer's own.",
       "timestamp": "2026-12-24T00:05:00Z"
+    },
+    {
+      "text": "Landed 9364a0be8, 25e05278f, 92995a429 and 50a4c16fc, after three reviews of the scrub. The check passed whole on 3.6.2; full suite 7938 tests, exit 0, on a VM. Left open, on its pages: anything with a real radio chip, the three board revisions, 3.5.0, 3.6.0 and 3.6.1 (how they keep codes is not known). Small things the last review left, none sending an owner's value: a setting made only of JSON's own punctuation can make a readout refuse itself; for models other than this one, a name used as an unknown field's name is kept; ESP32 and Beken identities of 1 to 3 bytes are left as they are, where docs/readouts.md says whatever the length.",
+      "timestamp": "2026-12-24T00:09:32Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "RFBRIDGE433: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-24T00:05:00Z"
+  "updated_at": "2026-12-24T00:09:32Z"
 }
