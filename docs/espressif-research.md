@@ -2151,6 +2151,13 @@ the emulated chip (its OTP MAC) and bekensim's flash (`0x1440EF`), as
 `flash.py`'s `chip_sealed`. `factory?` is only the last line printed before
 the check: it checks nothing itself.
 
+**The flash chip may be larger than the flash is laid out for.** The seal holds
+the id of the chip, not of the layout: a 1 MB layout on a 2 MB chip is sealed
+with a `0x15xxxx` id. So this tool reads a seal as whole where its flash id's
+capacity is the layout's size or more, up to the largest an ESP8266 is laid out
+for (`flash_id` in `tools/espressif/esp8266_seal.py`). That any Sonoff was made
+so is inferred, not seen.
+
 **A device may have no seal**, the whole sector erased, as four public flashes
 of `FWSW-0185` ([above](#sonoffs-earlier-record-esp8266)): its Sonoff firmware
 ran so, and its backup has nothing to hold to the chip. The way back

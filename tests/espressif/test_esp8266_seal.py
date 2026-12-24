@@ -3,7 +3,7 @@ made-up sector for the made-up MAC 12:34:56:ab:cd:ef and the emulator's
 flash id."""
 import unittest
 
-from tools.espressif import esp8266_seal
+from tools.espressif import esp8266_boot, esp8266_seal
 
 FLASH_ID = 0x1440EF
 
@@ -33,6 +33,14 @@ class SealTests(unittest.TestCase):
         self.assertIsNone(esp8266_seal.flash_id(sector, 0x01CDEF, size), "another chip")
         self.assertIsNone(esp8266_seal.flash_id(sector, 0xABCDEF, 0x400000), "a 4 MB flash")
         self.assertEqual(esp8266_seal.flash_id(sealed(0xABCDEF, 0x1640C8), 0xABCDEF, 0x400000), 0x1640C8)
+        # A chip larger than its flash is laid out for holds its seal all the same, up to the largest there is.
+        for larger in (0x1540C8, 0x1640C8, esp8266_seal.CAPACITY_MOST << 16 | 0x40C8):
+            with self.subTest(flash=hex(larger)):
+                self.assertEqual(esp8266_seal.flash_id(sealed(0xABCDEF, larger), 0xABCDEF, size), larger)
+        self.assertEqual(1 << esp8266_seal.CAPACITY_MOST, max(most for most, _ in esp8266_boot.SIZE_MAPS.values()))
+        for none in (0x1340C8, esp8266_seal.CAPACITY_MOST + 1 << 16 | 0x40C8):
+            with self.subTest(flash=hex(none)):
+                self.assertIsNone(esp8266_seal.flash_id(sealed(0xABCDEF, none), 0xABCDEF, size))
         for word in (0, 0xFFFFFFFF):
             with self.subTest(word=word):
                 self.assertIsNone(esp8266_seal.flash_id(esp8266_seal.with_word(sector, word), 0, size))

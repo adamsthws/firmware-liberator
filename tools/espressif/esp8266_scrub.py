@@ -42,7 +42,7 @@ the chip seal):
   is, for the one chip its SDK parameters and factory record now name. Kept
   as it was, it would give the MAC's own half away: so the copy no longer
   starts on its device's chip. A seal that does not decode so (its flash id
-  not a chip of this flash's size) has its word zeroed, as it would only
+  no chip this flash fits on) has its word zeroed, as it would only
   give the chip id away, and the copy then starts on no chip. The rest of
   its sector is the factory's filler, kept: it names nothing.
 - **What a firmware keeps outside its stores, in clear**: on a flash of a
