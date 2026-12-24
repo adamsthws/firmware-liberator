@@ -2,6 +2,7 @@
   "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-24T09:06:33Z",
   "created": "2026-12-24T02:12:14Z",
   "description": "In the Dual R3's motor (cover) build, on main and in released versions since it was added, two reversals within 500 ms leave the motor running the way last not asked. While opening: close turns output 1 off and starts output 2's 500 ms interlock wait; open then puts output 1 on at once, and nothing cancels output 2's wait, which ends by turning output 1 off and, 500 ms later, output 2 on. The motor closes while the cover says opening, until the travel time ends, so it can be driven into its stop; stop does end it. Close, open, close mirrors it. Both outputs are never on together. Open, stop, close also has no wait at all before the motor reverses, where the config and its page say it waits. Read in ESPHome 2026.10.0's source; to be shown in the emulator (the --motor copy, GPIO27 and GPIO14 watched). Done when: the last command always wins, a reversal always waits for the motor to stop, both shown in the emulator with a check that fails on the old config; the image is released under a new version, and the changelog tells an owner of a motor to update.",
   "id": "fw-liberator-1ba",
@@ -39,7 +40,7 @@
     }
   ],
   "priority": 0,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Dual R3 motor ESPHome: open, close, open in quick succession runs the motor the wrong way",
   "type": "bug",
   "updated_at": "2026-12-24T09:06:33Z"
