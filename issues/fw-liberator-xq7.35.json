@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-10T11:41:22Z",
@@ -16,8 +16,8 @@
     }
   ],
   "priority": 4,
-  "status": "open",
+  "status": "in_progress",
   "title": "L2: whether the L2 strip's OPL-LED-01 is an Opulinks chip, which no route takes",
   "type": "research",
-  "updated_at": "2026-12-23T19:29:15Z"
+  "updated_at": "2026-12-24T08:29:30Z"
 }
