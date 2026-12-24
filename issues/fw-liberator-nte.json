@@ -213,11 +213,15 @@
     {
       "text": "FLAKE 2026-12-24 | emulator: ESP8266 (bekensim), a gzipped ESPHome update | test VM | ifan04 (fw-liberator-xq7.40) | stopped in eboot's copy, 'unsupported ESP8266 ROM service at 0x40000020', then the device looped at e:3; the same update worked the second time. The flash is kept",
       "timestamp": "2026-12-24T11:15:23Z"
+    },
+    {
+      "text": "2026-12-24: emulator_check, POW Elite 20A on ESPHome, 'relay 1 stayed off/on with its button pressed', three times on a loaded machine; the third timed: the press lasted over 0.6 s. Has its own issue.",
+      "timestamp": "2026-12-24T12:29:36Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-24T11:15:23Z"
+  "updated_at": "2026-12-24T12:29:36Z"
 }
