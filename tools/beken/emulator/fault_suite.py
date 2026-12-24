@@ -746,6 +746,10 @@ FAN_FIRMWARES: tuple[str, ...] = ()
 # has a radio chip on its serial line (Kind.serial_radio), so this suite has
 # no radio_problem. The ESP8266's check has its own too.
 RADIO_FIRMWARES: tuple[str, ...] = ()
+# The firmwares the check switches a light on: none, as no Beken kind has a
+# chip that drives one on its serial line (Kind.serial_light), so this suite
+# has no light_problem. The ESP8266's check has its own too.
+LIGHT_FIRMWARES: tuple[str, ...] = ()
 
 
 class Instance:
@@ -3378,7 +3382,8 @@ def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
     and fan_problem, which set a fan (Kind.fan_speeds) to each speed on the
     firmwares that have them, RADIO_FIRMWARES and radio_problem, which ask a
     device with a radio chip on its serial line (Kind.serial_radio) to learn a
-    code, and copy_problem, which judges the readout's kept copy with the
+    code, LIGHT_FIRMWARES and light_problem, which switch a light a chip on its
+    serial line drives (Kind.serial_light), and copy_problem, which judges the readout's kept copy with the
     device off. A button is pressed for its relay to switch, so on a kind with
     no relay (Kind.has_relay) it is not pressed: started again on Sonoff's
     firmware, such a device is held to coming online alone.
@@ -3456,6 +3461,12 @@ def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
                 problem = suite.radio_problem(instance, ends_on)
                 print(f"{'FAIL' if problem else 'PASS'}  {route}, its radio chip: "
                       f"{problem or 'asked on its serial line to learn a code'}", flush=True)
+                if problem:
+                    return 1
+            if suite.STATS_DEVICE.serial_light and ends_on in suite.LIGHT_FIRMWARES:
+                problem = suite.light_problem(instance, ends_on)
+                print(f"{'FAIL' if problem else 'PASS'}  {route}, its light: "
+                      f"{problem or 'its chip told on its serial line of each switch'}", flush=True)
                 if problem:
                     return 1
         return 0

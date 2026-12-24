@@ -254,6 +254,11 @@ class Kind:
     # (emulator_check.Device.radio_problem): Tasmota's module and the kind's
     # ESPHome each speak to that chip themselves.
     serial_radio: bool = False
+    # Whether a second chip on its serial line drives its light, told in lines
+    # of text what the light is to be, as the L1's does. Only the emulator's
+    # check asks (emulator_check.light_problem): Sonoff's firmware, Tasmota's
+    # module and the kind's ESPHome each speak to that chip themselves.
+    serial_light: bool = False
     # The first of Sonoff's versions for it that keeps its Wi-Fi and identity
     # where this tool reads them (3.4.0, say), as numbers; one before is
     # turned down before anything is sent to the device (too_old). () where

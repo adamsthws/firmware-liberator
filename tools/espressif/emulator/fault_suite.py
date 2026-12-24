@@ -5129,6 +5129,7 @@ OFF_THE_PATH = {
                        "(dry_contact.set_up_tasmota), which emulator_check.ContactDevice sees followed",
     "fan_speeds": "the emulator's check alone (emulator_check.Device.fan_problem)",
     "serial_radio": "the emulator's check alone (emulator_check.Device.radio_problem)",
+    "serial_light": "the emulator's check alone (emulator_check.light_problem)",
     "esphome_saved_entities": "the room an ESP8266 kind's Sonoff identity has in ESPHome's preferences "
                               "(esp8266_identity.esphome_room): an ESP8266 kind's alone, which this suite "
                               "does not run",

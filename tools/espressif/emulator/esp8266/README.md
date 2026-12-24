@@ -305,6 +305,13 @@ switched off and on before the way goes on, as Tasmota was not seen to join
 again by itself (150 s, 23 December 2026). That log holds every serial port's
 output, with no word of which or at what speed, and nothing answers there: the
 step shows the firmware sends the frame, not that a radio chip would take it.
+One whose light a chip on that line drives (`Kind.serial_light`) has it
+switched off, on, off and on, on every firmware it ends on
+(`LIGHT_FIRMWARES`): Sonoff's as its app switches it, through the stub
+(`esp8266-emu.sh switch`), Tasmota and ESPHome through their pages. For each
+change it must send `AT+UPDATE=` with the switch in it, ended by ESC, read and
+judged as the frame is (`light_problem`, `problem_on_serial`). Then it is
+switched off, on and off at once, and must send the last.
 Between Tasmota and ESPHome no
 move is built on the ESP8266, so no way takes one.
 

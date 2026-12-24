@@ -152,6 +152,10 @@ class SharedTests(unittest.TestCase):
 
     def test_no_device_keeps_a_copy_of_what_is_shared(self):
         for device, config in configs().items():
+            # A light restores its state itself, in its own config: what is
+            # shared of that is a relay's and a fan's.
+            config = re.sub(r"(?m)^light:\n(?:[ #].*\n|\n)*",
+                            lambda light: re.sub(r"(?m)^    restore_mode: .*\n", "", light.group()), config)
             for shared, patterns in SHARED_ONLY.items():
                 for pattern in patterns:
                     with self.subTest(device=device, shared=shared, pattern=pattern):

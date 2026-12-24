@@ -421,6 +421,13 @@ class Esp8266EmuTests(unittest.TestCase):
                                        "198.18.61.1 /state/stub-cloud/ca.crt"])
         self.assertEqual(self.emu("upgrade", str(one), str(self.inside / "none.bin"), "9.0.0").returncode, 2)
 
+    def test_switch_sends_the_device_the_apps_switch(self):
+        self.assertEqual(self.emu("--instance", "4", "switch", "on").returncode, 0)
+        self.assertEqual(self.runs(), [f"exec -u {os.getuid()}:{os.getgid()} -e OPENSSL_CONF=/state/stub-cloud/openssl.cnf "
+                                       "autoflash-esp8266-emu-4 python3 -I /work/tools/espressif/emulator/esp8266/switch.py "
+                                       "198.18.61.1 /state/stub-cloud/ca.crt on"])
+        self.assertEqual(self.emu("switch").returncode, 2)
+
     def test_flash_writes_only_under_the_checkout(self):
         done = self.emu("flash", str(self.folder / "flash.bin"))
         self.assertEqual(done.returncode, 2)

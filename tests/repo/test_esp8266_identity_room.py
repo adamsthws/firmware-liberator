@@ -29,6 +29,9 @@ SAVES = re.compile(r"restore_value:\s*true|restore_mode:\s*RESTORE_|set_restore_
 # three words and a checksum word, where an entity that saves takes a value
 # word and a checksum word.
 FAN_ROOM = 2
+# A light that saves takes the room of six: its LightStateRTCState
+# (light_state.h, 2026.10.0) is 44 bytes, eleven words and a checksum word.
+LIGHT_ROOM = 6
 # Each section a config's top-level key starts, and each item in one.
 SECTION, ITEM = re.compile(r"(?m)^(\w+):\n((?:[ #].*\n|\n)*)"), re.compile(r"(?m)^  - ")
 
@@ -40,10 +43,16 @@ def fans(text: str) -> int:
                for item in ITEM.split(body)[1:] if "platform:" in item)
 
 
+def lights(text: str) -> int:
+    """How many lights of `text` save, each found by SAVES too."""
+    return sum(1 for key, body in SECTION.findall(text) if key == "light"
+               for item in ITEM.split(body)[1:] if SAVES.search(item))
+
+
 def saved_entities(text: str) -> int:
     """The room the config's saved entities take, in entities: each that
-    saves (SAVES), and each fan as FAN_ROOM."""
-    return len(SAVES.findall(text)) + FAN_ROOM * fans(text)
+    saves (SAVES), a light as LIGHT_ROOM, and each fan as FAN_ROOM."""
+    return len(SAVES.findall(text)) + (LIGHT_ROOM - 1) * lights(text) + FAN_ROOM * fans(text)
 
 
 def text_with_includes(path: Path) -> str:
@@ -85,6 +94,14 @@ class RoomTests(unittest.TestCase):
         self.assertEqual(saved_entities("fan:\n  - id: !extend fan\n    restore_mode: NO_RESTORE\n"), 0)
         self.assertEqual(saved_entities(made + "\nswitch:\n  - platform: gpio\n    restore_mode: RESTORE_DEFAULT_OFF\n"),
                          FAN_ROOM + 1)
+
+    def test_a_light_that_saves_takes_the_room_of_six(self):
+        made = "light:\n  - platform: rgb\n    id: strip\n    restore_mode: RESTORE_DEFAULT_OFF\n"
+        self.assertEqual(saved_entities(made), LIGHT_ROOM)
+        # One that restores nothing makes no preference (LightState::setup).
+        self.assertEqual(saved_entities(made.replace("RESTORE_DEFAULT_OFF", "ALWAYS_OFF")), 0)
+        self.assertEqual(saved_entities(made + "\nswitch:\n  - platform: gpio\n    restore_mode: RESTORE_DEFAULT_OFF\n"),
+                         LIGHT_ROOM + 1)
 
 
 if __name__ == "__main__":

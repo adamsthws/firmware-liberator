@@ -1782,11 +1782,11 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(fault_suite.FAN_FIRMWARES, ())
         self.assertFalse([kind.key for kind in kinds.EVERY if kind.family == "beken" and kind.fan_speeds])
 
-    def radio_way(self, radio=None, **own):
+    def radio_way(self, radio=None, light=None, **own):
         """The ESP8266 check's two routes of a way on a kind with no relay and
         a radio chip on its serial line, but for what `own` gives its kind;
         its suite's radio_problem finding `radio` (nothing wrong by default),
-        and its button's as a relay that is not there."""
+        its light_problem `light`, and its button's as a relay that is not there."""
         import dataclasses
         import io
         import types
@@ -1803,7 +1803,8 @@ class CheckTests(unittest.TestCase):
                 meter_demand=mock.Mock(return_value=None), identity_problem=mock.Mock(return_value=None),
                 board_inputs=lambda kind: {"buttons": (0,), "switches": ()},
                 inputs_problem=mock.Mock(return_value="relay 1 could not be read before its button pressed"),
-                RADIO_FIRMWARES=("tasmota", "esphome"), radio_problem=mock.Mock(return_value=radio))
+                RADIO_FIRMWARES=("tasmota", "esphome"), radio_problem=mock.Mock(return_value=radio),
+                LIGHT_FIRMWARES=("sonoff", "tasmota", "esphome"), light_problem=mock.Mock(return_value=light))
             status = fault_suite.check_way(5, ("sonoff>tasmota", "tasmota>sonoff"), suite=suite)
         return status, out.getvalue(), device, suite
 
@@ -1837,6 +1838,24 @@ class CheckTests(unittest.TestCase):
         from tools.autoflash import kinds
         self.assertEqual(fault_suite.RADIO_FIRMWARES, ())
         self.assertFalse([kind.key for kind in kinds.EVERY if kind.family == "beken" and kind.serial_radio])
+
+    def test_a_light_a_chip_on_its_serial_line_drives_is_switched_on_every_firmware(self):
+        status, said, device, suite = self.radio_way(serial_radio=False, serial_light=True)
+        self.assertEqual(status, 0, said)
+        self.assertEqual(suite.light_problem.call_args_list, [mock.call(device, "tasmota"), mock.call(device, "sonoff")])
+        told = "its light: its chip told on its serial line of each switch"
+        self.assertEqual(said.splitlines(), ["PASS  sonoff>tasmota", f"PASS  sonoff>tasmota, {told}",
+                                             "PASS  tasmota>sonoff", f"PASS  tasmota>sonoff, {told}"])
+        status, said, device, _ = self.radio_way(serial_radio=False, serial_light=True, light="it was told nothing")
+        self.assertEqual(status, 1)
+        self.assertTrue(said.endswith("FAIL  sonoff>tasmota, its light: it was told nothing\n"), said)
+        self.assertEqual(device.tool.call_count, 1, "the way stops there")
+        self.radio_way()[3].light_problem.assert_not_called()
+
+    def test_no_beken_kind_has_such_a_light(self):
+        from tools.autoflash import kinds
+        self.assertEqual(fault_suite.LIGHT_FIRMWARES, ())
+        self.assertFalse([kind.key for kind in kinds.EVERY if kind.family == "beken" and kind.serial_light])
 
     def test_a_way_whose_report_says_the_identity_was_not_kept_has_failed(self):
         import io

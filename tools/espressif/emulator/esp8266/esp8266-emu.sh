@@ -90,6 +90,9 @@
 #                     it as the app sends it (upgrade.py), and the device's
 #                     answer printed. It fetches its other slot's file from the
 #                     stub, installs it and restarts on it
+#   esp8266-emu.sh switch on|off
+#                     the running device, on Sonoff's firmware, switched as the
+#                     app switches it, through its stub (switch.py)
 #   esp8266-emu.sh run [FLASH] [ARGS...]
 #                     boot FLASH (default this instance's test flash, a path under this
 #                     checkout) from its loader, on no network, until it stops
@@ -211,6 +214,15 @@ ensure() { "$ROOT/tools/bekensim/image.sh" ensure "$IMAGE" $rebuild; }
 # The chip's own MAC in its OTP, made up for this instance's chip (CHIP), its
 # flash's too (flash.py otp_mac).
 otp_mac() { python3 -I "$HERE/flash.py" --otp-mac "$CHIP"; }
+
+# SCRIPT here, run in the device's container against its stub as its router
+# serves it, then ARGS: at_stub SCRIPT [ARGS...]. OpenSSL as make_ca.py sets
+# it, to trust the stub's RSA-1024 CA.
+at_stub() {
+    docker exec -u "$(id -u):$(id -g)" -e OPENSSL_CONF=/state/stub-cloud/openssl.cnf "$DEVICE" \
+        python3 -I "/work/tools/espressif/emulator/esp8266/$1" \
+        "$(home_network_subnet).1" /state/stub-cloud/ca.crt "${@:2}"
+}
 
 # The test firmware, fetched once into FIRMWARES.
 test_firmwares() {
@@ -374,10 +386,10 @@ sys.exit(0 if answer.startswith("ok") else 1)' "$CONTROL_PORT" "$@" ;;
         cp "$1" "$STATE/stub-update/user1.bin"
         cp "$2" "$STATE/stub-update/user2.bin"
         echo "$3" > "$STATE/stub-update/version"
-        # OpenSSL as make_ca.py sets it, to trust the stub's RSA-1024 CA.
-        docker exec -u "$(id -u):$(id -g)" -e OPENSSL_CONF=/state/stub-cloud/openssl.cnf "$DEVICE" \
-            python3 -I /work/tools/espressif/emulator/esp8266/upgrade.py \
-            "$(home_network_subnet).1" /state/stub-cloud/ca.crt ;;
+        at_stub upgrade.py ;;
+    switch)
+        [ $# -eq 1 ] || usage
+        at_stub switch.py "$1" ;;
     run)
         flash=$FLASH
         if [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; then flash=$1; shift; fi

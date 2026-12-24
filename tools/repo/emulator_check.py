@@ -29,7 +29,8 @@ for every device the tool converts, so a new one has it by being added.
         way ends on, the device's button and wall switches are pressed, each
         to switch its relay (Device.inputs_problem), a fan set to each
         of its speeds (Device.fan_problem), a radio chip on its serial
-        line told to learn a code (Device.radio_problem), and a dry contact
+        line told to learn a code (Device.radio_problem), a light a chip on
+        its serial line drives switched (light_problem), and a dry contact
         seen to follow its relay until it is separated
         (ContactDevice.problem). A device not ready yet is checked too where
         it has a check, asked for by its key (CHECKED), though list leaves it
@@ -59,6 +60,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import itertools
 import json
 import os
 import re
@@ -691,6 +693,18 @@ RADIO_LEARN = bytes.fromhex("aaa155")
 # What Tasmota answers RfKey<n> 2: as it sends that frame, or while it still
 # learns from the last, as a request sent again finds it.
 TASMOTA_LEARNS = ("Start learning", "Learning active")
+# What a light's chip is told as the light is switched (Kind.serial_light): a
+# line of text, ended by ESC. Sonoff's own firmware, Tasmota's SnfL1SetChannels
+# (xlgt_05_sonoff_l1.ino) and the L1's esphome.yaml each write it, with more
+# or less beside the switch.
+LIGHT_LINE = re.compile(rb'AT\+UPDATE="sequence":"\d+",[^\x1b\r\n]*"switch":"(on|off)"[^\x1b\r\n]*\x1b')
+# How the check switches such a light: off first, as it may be on, so that
+# each of the last three is a change whatever it was. How long after each (s):
+# Tasmota gives the chip 0.2 s to take a line, and 0.9 s before its first.
+LIGHT_SWITCHES, LIGHT_PAUSE = (False, True, False, True), 2.0
+# Then switched again with no wait between: a firmware may leave out all but
+# the last, which it must send, however soon after the line before.
+LIGHT_QUICK = (False, True, False)
 
 
 class Device:
@@ -916,6 +930,54 @@ class Device:
                 return f"asked to learn a code, it sent no {RADIO_LEARN.hex(' ')} on its serial line"
             time.sleep(LOOK_EVERY)
         return None
+
+    def switch_light(self, on: bool) -> str | int | None:
+        """The device's light switched: Tasmota's Power1, ESPHome's light named
+        Light. The page answered, or an HTTP error's status; None where no
+        answer came."""
+        word = "on" if on else "off"
+        if self.firmware == "esphome":
+            return self.get(f"/light/Light/turn_{word}", post=True, errors=True)
+        return self.get("/cm?" + urllib.parse.urlencode({"cmnd": f"Power1 {word}"}), errors=True)
+
+
+def light_problem(switch: Callable[[bool], str | int | None], show: Callable[[], None],
+                  sent: Callable[[], bytes]) -> str | None:
+    """What is wrong with how a firmware tells the chip on its serial line that
+    drives its light (Kind.serial_light) of its switching; None if nothing.
+    Switched as LIGHT_SWITCHES says by `switch` (Device.switch_light, say) -
+    again while no answer comes, until BACK_WITHIN has passed; an HTTP error
+    fails at once - it must have sent a LIGHT_LINE for each change, in that
+    order: `sent`, its serial output since before the first, read once `show`
+    has had the emulator write out what it holds, for at most SHOWS_WITHIN. A
+    line sent again is one. Of LIGHT_QUICK, switched after with no wait, it
+    must have sent the last, whatever it sent of the others."""
+    for on, pause in [(on, LIGHT_PAUSE) for on in LIGHT_SWITCHES] + [(on, 0) for on in LIGHT_QUICK]:
+        what = f"its light switched {'on' if on else 'off'}"
+        started = time.monotonic()
+        while (answer := switch(on)) is None:
+            if time.monotonic() - started > BACK_WITHIN:
+                return f"{what}, the request never got through"
+            time.sleep(LOOK_EVERY)
+        if isinstance(answer, int):
+            return f"{what}, the firmware answered HTTP {answer}"
+        time.sleep(pause)
+    time.sleep(LIGHT_PAUSE)
+    show()
+    # Each word is one or more lines the same: on, off, on, then off at the
+    # end, with or without the quick off and on before it.
+    slow, quick = ([b"on" if on else b"off" for on in part] for part in (LIGHT_SWITCHES[1:], LIGHT_QUICK))
+    wanted = [slow + quick[-1:], slow + quick]
+    started = time.monotonic()
+    while True:
+        told = [word for word, _ in itertools.groupby(LIGHT_LINE.findall(sent()))]
+        if any(told[-len(words):] == words for words in wanted):
+            return None
+        if time.monotonic() - started > SHOWS_WITHIN:
+            said = b", ".join(told).decode() or "nothing"
+            return ("its light switched off, on, off and on, then off, on and off at once, "
+                    f"it told the chip on its serial line {said}")
+        time.sleep(LOOK_EVERY)
 
 
 class SonoffDevice(Device):

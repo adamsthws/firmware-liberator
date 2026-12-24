@@ -387,6 +387,55 @@ class RadioTests(unittest.TestCase):
             self.assertEqual(check.radio_problem(instance, "esphome"), "the device did not answer")
 
 
+class LightTests(unittest.TestCase):
+    """A light a chip on the serial line drives switched on each firmware
+    (light_problem)."""
+
+    def light(self, firmware, answers=True, address="192.0.2.53", problem=None):
+        """light_problem's own part: what it gave the shared step to switch
+        the light by, and what it found."""
+        from tools.repo import emulator_check
+        instance = check.Instance(4)
+        switched = []
+
+        def shared(on, name, asked):
+            self.assertEqual((on, name), (instance, firmware))
+            return asked("show", "sent")
+
+        def judged(switch, show, sent):
+            self.assertEqual((show, sent), ("show", "sent"))
+            switched.append(switch(True))
+            return problem
+        with mock.patch.object(check, "problem_on_serial", side_effect=shared), \
+                mock.patch.object(emulator_check, "light_problem", side_effect=judged), \
+                mock.patch.object(instance, "lease", return_value=address), \
+                mock.patch.object(check, "tasmota_settled") as settled, \
+                mock.patch.object(emulator_check.Device, "answers", return_value=answers), \
+                mock.patch.object(emulator_check.Device, "switch_light", return_value="page"), \
+                mock.patch.object(instance, "sh", return_value=mock.Mock(returncode=0 if answers else 1)) as sh:
+            found = check.light_problem(instance, firmware)
+        self.assertEqual(settled.call_count, int(firmware == "tasmota"))
+        return found, switched, sh
+
+    def test_every_firmware_it_ends_on_is_switched(self):
+        self.assertEqual(set(check.LIGHT_FIRMWARES), {"sonoff", "tasmota", "esphome"})
+        for firmware in ("tasmota", "esphome"):
+            with self.subTest(firmware):
+                self.assertEqual(self.light(firmware)[:2], (None, ["page"]))
+                self.assertEqual(self.light(firmware, problem="told nothing")[0], "told nothing")
+
+    def test_sonoffs_firmware_is_switched_as_the_app_does(self):
+        # Needing no page of the device, so no address.
+        found, switched, sh = self.light("sonoff", address=None)
+        self.assertEqual((found, switched), (None, [""]))
+        sh.assert_called_once_with("switch", "on", timeout=60)
+        self.assertEqual(self.light("sonoff", answers=False)[1], [None], "sent again")
+
+    def test_a_device_with_no_address_or_no_answer_fails(self):
+        self.assertEqual(self.light("esphome", address=None)[0], "the device has no address")
+        self.assertEqual(self.light("esphome", answers=False)[0], "the device did not answer")
+
+
 def readout_tar(flash_bin: bytes) -> bytes:
     """A readout.tar keeping `flash_bin` as a readout keeps it."""
     out = io.BytesIO()

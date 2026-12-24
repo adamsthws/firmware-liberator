@@ -657,7 +657,11 @@ One with a radio chip on its serial line (`Kind.serial_radio`) is asked on
 Tasmota and ESPHome to learn a radio code, and must send the frame that tells
 the chip to (`Device.radio_problem`), read in the device's serial output; the
 other families' tests say the same of it as of a fan. The emulator has no such
-chip, so this shows what the firmware sends, not that a code is learnt. A
+chip, so this shows what the firmware sends, not that a code is learnt. One
+whose light a chip on that line drives (`Kind.serial_light`) has it switched
+off and on, on Sonoff's firmware too, there through its app at the stub, and
+must send that chip the line of text for each switch, and of three switches
+made at once the last one's (`light_problem`). A
 button is pressed only on a device with a relay (`Kind.has_relay`) for it to
 switch.
 A press is held as long as each firmware needs to see it (`HELD` in

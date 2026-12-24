@@ -1501,6 +1501,87 @@ class RadioCheckTests(unittest.TestCase):
         self.assertFalse([kind.key for kind in kinds.EVERY if kind.family == "espressif" and kind.serial_radio])
 
 
+class LightCheckTests(unittest.TestCase):
+    """A light a chip on the serial line drives switched, the lines that chip
+    is sent read in the serial output (light_problem)."""
+
+    # What each firmware sends, but for the switch: Sonoff's 3.4.3 as seen in
+    # the emulator, Tasmota's driver and the L1's esphome.yaml by their code.
+    LINES = {"sonoff": 'AT+UPDATE="sequence":"1798101404745","switch":"{}"\x1b',
+             "tasmota": 'AT+UPDATE="sequence":"1798101404745","switch":"{}","light_type":1,"colorR":255,"colorG":255,'
+                        '"colorB":255,"bright":10,"mode":1\x1b',
+             "esphome": 'AT+UPDATE="sequence":"5230","switch":"{}","light_type":1,"colorR":255,"colorG":255,'
+                        '"colorB":255,"bright":100,"mode":1\x1b'}
+
+    ASKED = [*check.LIGHT_SWITCHES, *check.LIGHT_QUICK]
+
+    def problem(self, line, was=False, answers=("",), follows=True, quick=lambda lines: lines):
+        """What light_problem finds of a firmware that writes `line` as its
+        light changes from what it `was`, answering `answers` in turn, the
+        last for good; and each switch asked of it. `quick`: which of the
+        lines of the changes made with no wait between it sends."""
+        state, sent, asked, shown, clock = [was], [], [], [], [0.0]
+        said = itertools.chain(answers[:-1], itertools.repeat(answers[-1]))
+
+        def switch(on):
+            asked.append(on)
+            clock[0] += 10
+            answer = next(said)
+            if answer == "" and follows and on != state[0]:
+                state[0] = on
+                sent.append(line.replace("{}", "on" if on else "off").encode())
+            return answer
+        with mock.patch.object(check.time, "sleep", side_effect=lambda s: clock.__setitem__(0, clock[0] + s)), \
+                mock.patch.object(check.time, "monotonic", side_effect=lambda: clock[0]):
+            slow = -len(check.LIGHT_QUICK)
+            return check.light_problem(switch, lambda: shown.append(None), lambda: b"scandone\n" + (
+                b"".join(sent[:slow] + quick(sent[slow:])) if shown else b"")), asked
+
+    def test_each_change_told_the_chip_passes_whatever_the_light_was(self):
+        for firmware, line in self.LINES.items():
+            for was in (False, True):
+                with self.subTest(firmware=firmware, was=was):
+                    self.assertEqual(self.problem(line, was), (None, self.ASKED))
+        self.assertIsNone(self.problem(self.LINES["tasmota"] * 2)[0], "a line sent twice")
+
+    def test_of_changes_made_at_once_the_last_must_be_sent_and_no_other(self):
+        line = self.LINES["esphome"]
+        self.assertIsNone(self.problem(line, quick=lambda lines: lines[-1:])[0], "only the last")
+        for left in (lambda lines: [], lambda lines: lines[:-1]):
+            self.assertRegex(self.problem(line, quick=left)[0], " serial line on, off, on(, off, on)?$")
+
+    def test_a_chip_told_nothing_or_something_else_fails(self):
+        told = ("its light switched off, on, off and on, then off, on and off at once, "
+                "it told the chip on its serial line ")
+        for line in ("", 'AT+UPDATE="sequence":"5230","switch":"{}"', 'AT+UPDATE="switch":"{}"\x1b',
+                     'AT+UPDATE="sequence":"5230","mode":1\x1b'):   # none, no ESC, no sequence, no switch
+            with self.subTest(line):
+                self.assertEqual(self.problem(line)[0], told + "nothing")
+        self.assertEqual(self.problem(self.LINES["esphome"].replace("{}", "on"))[0], told + "on")
+        self.assertEqual(self.problem(self.LINES["esphome"], follows=False)[0], told + "nothing")
+
+    def test_a_request_that_did_not_get_through_is_sent_again(self):
+        self.assertEqual(self.problem(self.LINES["esphome"], answers=(None, None, "")),
+                         (None, [False, False, *self.ASKED]))
+        self.assertEqual(self.problem(self.LINES["esphome"], answers=(None,))[0],
+                         "its light switched off, the request never got through")
+
+    def test_an_http_error_answered_fails_saying_so_at_once(self):
+        self.assertEqual(self.problem(self.LINES["esphome"], answers=(404,)),
+                         ("its light switched off, the firmware answered HTTP 404", [False]))
+
+    def test_each_firmware_is_switched_through_its_page(self):
+        for firmware, path, post in (("tasmota", "/cm?cmnd=Power1+off", False), ("esphome", "/light/Light/turn_off", True)):
+            device = check.Device("127.0.0.1:8081", firmware)
+            with self.subTest(firmware), mock.patch.object(device, "get", return_value="") as get:
+                self.assertEqual(device.switch_light(False), "")
+                self.assertEqual(get.call_args, mock.call(path, errors=True, **({"post": True} if post else {})))
+
+    def test_no_esp32_kind_has_such_a_light(self):
+        # Nor does the ESP32's check switch one, as FanCheckTests says of a fan.
+        self.assertFalse([kind.key for kind in kinds.EVERY if kind.family == "espressif" and kind.serial_light])
+
+
 class FollowedContact:
     """A TH Elite 16A on `firmware`, its relay on GPIO21 and its contact on
     GPIO4 as the tool leaves them, but for `fault`: "apart", the contact never

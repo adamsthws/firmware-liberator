@@ -55,24 +55,31 @@ def answer_to(ws, sequence: str, wait: float = ANSWER_WAIT) -> dict:
     raise SystemExit("the device did not answer the upgrade command")
 
 
+def signed_in(router: str, ca: str) -> tuple[str, dict, dict]:
+    """The stub on `router`, trusted under `ca`, signed in to as the app: the
+    account's region, its session, and its one device."""
+    # Read as these modules are imported: the account API and the app's
+    # dispatch at the stub, under its CA.
+    os.environ["AUTOFLASH_EWELINK_API_BASE"] = f"https://{router}"
+    os.environ["SSL_CERT_FILE"] = ca
+    from tools.ewelink.get_device_key import get_devices, login_session
+
+    # The stub takes any account; this is its placeholder one (docs/cloud-stub.md).
+    region, session = login_session("stub@autoflash-stub.test", "stub", "+44", "eu")
+    device, = get_devices(region, session["at"])
+    return region, session, device
+
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if len(args) != 2:
         print(__doc__, file=sys.stderr)
         return 2
-    router, ca = args
-    # Read as these modules are imported: the account API and the app's
-    # dispatch at the stub, under its CA.
-    os.environ["AUTOFLASH_EWELINK_API_BASE"] = f"https://{router}"
-    os.environ["SSL_CERT_FILE"] = ca
     sys.path.insert(0, str(ROOT))
-    from tools.ewelink.get_device_key import get_devices, login_session
+    region, session, device = signed_in(*args)
     from tools.ewelink.query_ota import latest_offer, ota_identity
     from tools.ewelink.relay import app_socket
 
-    # The stub takes any account; this is its placeholder one (docs/cloud-stub.md).
-    region, session = login_session("stub@autoflash-stub.test", "stub", "+44", "eu")
-    device, = get_devices(region, session["at"])
     offers = latest_offer(region, session["at"], ota_identity(device)).get("offers") or []
     if not offers:
         raise SystemExit("the stub offers the device no update: esp8266-emu.sh upgrade puts one there")

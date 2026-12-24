@@ -364,6 +364,33 @@ def fan_problem(instance: Instance, firmware: str) -> str | None:
     return device.fan_problem(STATS_DEVICE, lines)
 
 
+def problem_on_serial(instance: Instance, firmware: str,
+                      asked: Callable[[Callable[[], None], Callable[[], bytes]], str | None]) -> str | None:
+    """What `asked(show, sent)` finds wrong with what `firmware` sends on the
+    device's serial line; None if nothing. `sent` reads serial.log from where
+    it was. bekensim holds serial output back until a line ends or it writes a
+    line of its own, and what a second chip is sent ends no line: `show`, the
+    home access point switched off, has it write one. Tasmota was not seen to
+    join again once it was back (23 December 2026), so the device is then
+    switched off and on, on any firmware. The emulator has no second chip:
+    this is what the firmware sends, on whichever serial port, at whatever
+    speed."""
+    serial = instance.state / "serial.log"
+    since = serial.stat().st_size
+
+    def sent() -> bytes:
+        with open(serial, "rb") as log:
+            log.seek(since)
+            return log.read()
+    problem = asked(lambda: instance.router("off"), sent)
+    if problem:
+        return problem
+    instance.router("on")
+    instance.starts.starting()   # its own restart, as check_way's are
+    instance.stop()
+    return None if instance.start(firmware) else f"the device did not start again on {firmware} after it"
+
+
 # The firmwares the check asks to learn a radio code, on a kind with a radio
 # chip on its serial line (Kind.serial_radio): those with a page to ask
 # through, as FAN_FIRMWARES.
@@ -373,13 +400,7 @@ RADIO_FIRMWARES = ("tasmota", "esphome")
 def radio_problem(instance: Instance, firmware: str) -> str | None:
     """What is wrong with how `firmware`, one of RADIO_FIRMWARES, tells the
     device's radio chip to learn a code (emulator_check.Device.radio_problem),
-    read in serial.log from where it was; None if nothing. bekensim holds
-    serial output back until a line ends or it writes a line of its own, and
-    the frame ends no line: the home access point switched off has it write
-    one. Tasmota was not seen to join again once it was back (23 December
-    2026), so the device is then switched off and on, on either firmware. The
-    emulator has no radio chip: this is what the firmware sends, on whichever
-    serial port, at whatever speed."""
+    read on its serial line (problem_on_serial); None if nothing."""
     from tools.repo import emulator_check
     address = instance.lease()
     if not address:
@@ -389,20 +410,38 @@ def radio_problem(instance: Instance, firmware: str) -> str | None:
     device = emulator_check.Device(address, firmware)
     if not device.answers(ANSWERS_WITHIN):
         return "the device did not answer"
-    serial = instance.state / "serial.log"
-    since = serial.stat().st_size
+    return problem_on_serial(instance, firmware, device.radio_problem)
 
-    def sent() -> bytes:
-        with open(serial, "rb") as log:
-            log.seek(since)
-            return log.read()
-    problem = device.radio_problem(lambda: instance.router("off"), sent)
-    if problem:
-        return problem
-    instance.router("on")
-    instance.starts.starting()   # its own restart, as check_way's are
-    instance.stop()
-    return None if instance.start(firmware) else f"the device did not start again on {firmware} after it"
+
+# The firmwares the check switches a light on, on a kind whose light a chip on
+# its serial line drives (Kind.serial_light): each it ends on, Sonoff's through
+# its eWeLink, the stub, as the app switches it.
+LIGHT_FIRMWARES = ("sonoff", "tasmota", "esphome")
+
+
+def light_problem(instance: Instance, firmware: str) -> str | None:
+    """What is wrong with how `firmware`, one of LIGHT_FIRMWARES, tells the
+    chip that drives the device's light of its switching
+    (emulator_check.light_problem), read on its serial line
+    (problem_on_serial); None if nothing. Sonoff's firmware tells its app
+    nothing of a switch until that chip answers, which the emulator has not:
+    so it is held to what it sends the chip alone."""
+    from tools.repo import emulator_check
+
+    def by_app(on: bool) -> str | None:
+        return "" if instance.sh("switch", "on" if on else "off", timeout=60).returncode == 0 else None
+    switch: Callable[[bool], str | int | None] = by_app
+    if firmware != "sonoff":
+        address = instance.lease()
+        if not address:
+            return "the device has no address"
+        if firmware == "tasmota":
+            tasmota_settled(address)
+        device = emulator_check.Device(address, firmware)
+        if not device.answers(ANSWERS_WITHIN):
+            return "the device did not answer"
+        switch = device.switch_light
+    return problem_on_serial(instance, firmware, lambda show, sent: emulator_check.light_problem(switch, show, sent))
 
 
 # How long the readout's kept copy runs (bekensim's EMU_MAX_INSNS): Sonoff's
