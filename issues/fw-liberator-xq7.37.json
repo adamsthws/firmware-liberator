@@ -17,11 +17,15 @@
     {
       "text": "Review: sound, no path found for a remote's code into the ESP8266's flash. One owner's report does call for SetOption1 (Tasmota #954, 2017): a remote held about 10 s reset Tasmota, which then took a 4 s hold; it takes 40 s now. Being built without the option, as the maintainer has kept it to the iFan02, with the report and the option on its page; the maintainer has been asked.",
       "timestamp": "2026-12-24T06:10:00Z"
+    },
+    {
+      "text": "Landed 8df497cdf. The check passed whole on 3.8.1, and on another build's 3.4.1; full suite 8525 tests, exit 0, on a VM. Without SetOption1: Tasmota #954's 10 s hold resets nothing on today's Tasmota (seen in the emulator), 50 s does; its page gives the option and its cost. Left open: that eWeLink's RF is the first RF is inferred; no real board or remote seen; its own 3.5.0 not published.",
+      "timestamp": "2026-12-24T06:59:13Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "RF: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-24T06:10:00Z"
+  "updated_at": "2026-12-24T06:59:13Z"
 }
