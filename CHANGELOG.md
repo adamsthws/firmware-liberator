@@ -265,13 +265,15 @@ check.
   where boot.bin is not one known, from Sonoff's second app slot, below
   which ESPHome ends, as Tasmota lite is written. And
   back to Sonoff's firmware from either, from the backup taken first, which
-  is refused where it was not read from the same chip. When Tasmota refuses
-  an upload - the full Tasmota sent to lite, or the installer on the way
-  back - it is restarted and the upload sent again, up to three times in
-  all, as it is where the upload's answer is lost and Tasmota still runs as
-  it did a minute on; every upload to Tasmota waits until it has been up
-  30 seconds, past the moment it clears part of the memory the upload goes
-  into. Leaving ESPHome, as leaving Tasmota, the tool reads your device's
+  is refused where it was not read from the same chip. Tasmota fetches its
+  update from your computer - the full Tasmota for lite, or the installer on
+  the way back - and checks it before it is installed, so one damaged or cut
+  short on its way leaves Tasmota running: it is restarted and sent it
+  again, up to three times in all. Its own page for an upload checks nothing
+  on this chip, so where the device cannot reach your computer the run
+  stops, Tasmota as it was, its OTA URL put back. Every update of Tasmota
+  waits until it has been up 30 seconds, past the moment it clears part of
+  the memory the update goes into. Leaving ESPHome, as leaving Tasmota, the tool reads your device's
   Wi-Fi signal first and asks about a weak one before anything is written:
   the same check it makes on an ESP32 or Beken device. Where the Tasmota
   you run is too big to take the installer, the run says how much room it
