@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-24T09:53:51Z",
+  "description": "Today's installer reads the first 1 MB of the flash and only the encrypted stores of Sonoff's 3.4.0 on. The POW R2 (map 4, 4 MB) and the POW write above 1 MB; the POW, the B1 and any device not updated since 3.0.1 keep Wi-Fi and identity in the earlier clear record; the ZBBridge is laid out for 2 MB. Each new build means every ESP8266 kind's proofs again, so one build is to take in all of it. The POW's and the POW R2's plans are attached to fw-liberator-xq7.15 and .39. Maintainer's decision 2026-12-24: go ahead. Done when: the build is made and proven on every ESP8266 kind, and the tool, the scrub and the way back take both, failing closed.",
+  "id": "fw-liberator-xq7.50",
+  "labels": [
+    "espressif"
+  ],
+  "parent": "fw-liberator-xq7",
+  "priority": 2,
+  "status": "open",
+  "title": "One new ESP8266 installer: flashes laid out for more than 1 MB, and Sonoff's earlier settings",
+  "type": "feature",
+  "updated_at": "2026-12-24T09:53:51Z"
+}
