@@ -12,11 +12,15 @@
     {
       "text": "Shown in the emulator on 3.3.0's image: open, close 1.0 s later and open 0.2 s after that leaves the closing output on while the cover says opening. A second fault found with it: an over-the-air update begun as the motor runs keeps it running until the update ends, as the travel time does not stop it. Fixed on branch dualr3-motor (494172b85), in review: the last command always wins, every turn waits 0.5 s with both outputs off, an update stops the motor first. Tasmota's own shutter code can end the wrong way too when wall switches are pressed within its 0.5 s wait; no setting found that stops it; its page says so.",
       "timestamp": "2026-12-24T03:23:30Z"
+    },
+    {
+      "text": "Correction: Tasmota's fault can be fixed after all. The review ran the tool's own wall-switch rule through Tasmota's Backlog, which queues a press made in the 0.5 s wait: 8 of 8 ended stopped, where the rule of today ended the wrong way 8 of 8. Also left to do: an end to the travel that does not need ESPHome's main loop (an update that stalls after its handshake held an output on for 9 s of a 3 s travel), the position written as the cover stops, and the tool stopping the cover before it sends an update.",
+      "timestamp": "2026-12-24T03:38:24Z"
     }
   ],
   "priority": 0,
   "status": "in_progress",
   "title": "Dual R3 motor ESPHome: open, close, open in quick succession runs the motor the wrong way",
   "type": "bug",
-  "updated_at": "2026-12-24T03:23:30Z"
+  "updated_at": "2026-12-24T03:38:24Z"
 }
