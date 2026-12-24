@@ -241,8 +241,8 @@ DOUBLE_NOT_AT = {
 }
 # Scenarios that cannot pass yet, each for its issue's reason, left out until
 # it is fixed, which puts them back, by id.
-BEKENSIM_REJOIN = ("fw-liberator-f41: in the emulator, a Tasmota or ESPHome joined and running never joins the "
-                   "Wi-Fi again once the access point was off (a device restarting through the outage does)")
+BEKENSIM_REJOIN = ("fw-liberator-f41: in the emulator, a joined device, whatever firmware it runs, never joins the "
+                   "Wi-Fi again once the access point was off (one restarting through the outage does)")
 NOT_YET = {
     **{f"sonoff>{firmware}:end:outage-{seconds}": BEKENSIM_REJOIN
        for firmware in ("tasmota", "esphome") for seconds in (30, 120) if STATS_DEVICE.has_relay},

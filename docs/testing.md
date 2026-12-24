@@ -2727,8 +2727,8 @@ scenarios that cannot pass yet are left out of the list until their issues
 are fixed, each naming its issue (`NOT_YET`, by id), and `list`, a batch and
 the gate say how many, by issue: the end-of-run check's outages, all four,
 and `sonoff>tasmota:F4:outage-5` (fw-liberator-f41: in the emulator, a
-Tasmota or ESPHome joined and running never joins the Wi-Fi again once the
-access point was off), and `corrupt-once` at the uploads to Tasmota,
+joined device, whatever firmware it runs, never joins the Wi-Fi again once
+the access point was off), and `corrupt-once` at the uploads to Tasmota,
 `tasmota>sonoff:L2` and `unprobed>tasmota:W2` (fw-liberator-0cj: Tasmota on
 an ESP8266 takes an upload spoilt on its way, and eboot copies it).
 
@@ -2944,10 +2944,27 @@ December 2026), before the whole list ran (11 December 2026).
     handshake, yet Tasmota timed out ("Connect failed with AP timeout"), no
     DHCP request came, and from the next try on it answered no first
     message of the handshake; after 5 s it never noticed and never joined
-    again. A device restarting through the outage joins as it starts, so
-    every other outage passed. The emulator's (its station's state across
-    the access point's return), not the tool's: still open, below
-    (fw-liberator-f41), the five left out of the list till then (`NOT_YET`).
+    again. A device restarting through the outage joins as it starts. Other
+    outages passed only because something else started the device again, so
+    they do not show it riding them out, whichever firmware it was on:
+    - switched off and on by the person, as the run asked while it waited or
+      as it stopped (its result's `switched`, or `power_cycles`):
+      - B2, to Tasmota and to ESPHome, on Sonoff's firmware: every length and
+        `double-outage-30`, two or three switches each. (At B2 every fault
+        that cuts the send off ends so, a power cut's too; after an outage
+        the serial output shows Sonoff's firmware trying to join over and over,
+        the access point back, until it was switched off.)
+      - `tasmota>sonoff:L2`: `outage-15`, `-30` and the double
+      - `esphome>sonoff:X3`: `outage-5`, `-180` and the double
+      - `unprobed>tasmota:W2`: `outage-5`, `-15`, `-120` and the double
+      - `sonoff>tasmota:W1:outage-120`, `unprobed>tasmota:W1:outage-180`,
+        `tasmota>sonoff:R1:outage-30` and `-180`
+    - restarted by Tasmota itself some 20 minutes on, in the tool's fourth
+      run: `sonoff>tasmota:F4`, `outage-15` to `-180` and the double.
+
+    The emulator's (its station's state across the access point's return), not
+    the tool's: still open, below (fw-liberator-f41), the five left out of
+    the list till then (`NOT_YET`).
   - **`tasmota>sonoff:L2:corrupt-once`, FAIL**: one packet of the
     installer's upload to Tasmota changed, its checksum made good, and
     Tasmota took it whole (`UPL: Successful`); eboot copied it over Tasmota
@@ -2979,10 +2996,12 @@ December 2026), before the whole list ran (11 December 2026).
   run, L2 (and W2's full build, sent the same way) would refuse it. Not
   built yet: fw-liberator-0cj, both scenarios left out of the list till then
   (`NOT_YET`).
-- **A joined Tasmota or ESPHome never joins again after the access point
-  was off, in the emulator** (above): the end-of-run check's outages and
-  F4's 5 s one fail on it, and F4's longer outages pass only once a run asks
-  for the device to be switched off and on. Its fix is bekensim's, a new
+- **A joined device never joins again after the access point was off, in the
+  emulator**, whatever firmware it runs (above): the end-of-run check's
+  outages and F4's 5 s one fail on it, and the outages named above that pass
+  show only that the run ends well once the device is started again, so they
+  are to be run again with the fix. The check's wait is tried meanwhile by the device
+  itself off (`end:deviceoff-30`). Its fix is bekensim's, a new
   emulator image: fw-liberator-f41, the five left out of the list till then
   (`NOT_YET`).
 
