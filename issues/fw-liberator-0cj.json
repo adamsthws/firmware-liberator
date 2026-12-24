@@ -19,11 +19,15 @@
     {
       "text": "2026-12-24: the maintainer puts our own improvements first; the two Tasmota fixes are queued as fw-liberator-jnx (upload page digest) and fw-liberator-18r (the expected MD5 never cleared).",
       "timestamp": "2026-12-24T13:42:27Z"
+    },
+    {
+      "text": "2026-12-24: trials done in the emulator, the design holds; seven corrections added to the plan as section 14 (re-attached). The one that matters most: OtaUrl put back while Tasmota still retries made it fetch and install the other image unchecked, so Tasmota is restarted first, always. Build next.",
+      "timestamp": "2026-12-24T14:15:48Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "An ESP8266 Tasmota upload at L2 and W2 is refused when spoilt on its way",
   "type": "bug",
-  "updated_at": "2026-12-24T13:42:27Z"
+  "updated_at": "2026-12-24T14:15:48Z"
 }
