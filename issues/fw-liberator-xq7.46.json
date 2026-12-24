@@ -13,11 +13,15 @@
     {
       "text": "Built (dcb6b3632 the 4CH R3, 81c45a561 the 4CH, on branch 4ch, in review). Each check passed whole on 3.8.2 and 3.4.1.",
       "timestamp": "2026-12-24T07:44:43Z"
+    },
+    {
+      "text": "Review: sound. Sonoff's interlock and inching stop once a device is converted, which the pages of the 4CH Pro R3, Dual R2, TX 2-gang and 3-gang, and the Dual R3 as relays, do not say, and the 4CH Pro R2's only in part: being added, before this lands.",
+      "timestamp": "2026-12-24T07:56:44Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "4CHR3: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-24T07:44:43Z"
+  "updated_at": "2026-12-24T07:56:44Z"
 }
