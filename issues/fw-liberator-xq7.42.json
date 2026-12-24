@@ -13,11 +13,15 @@
     {
       "text": "Built (c8682b0cb, 61cdaf0cb, 86c850831 on branch l1, in review). Its check passed whole on 3.4.3, two mutations failed as wanted. Found with it, for every ESP8266 device: some of Sonoff's builds leave the owner's timers in clear in the flash after a long time offline; a readout's copy now has that sector erased. ESPHome gives it colour and brightness, no effects or music mode.",
       "timestamp": "2026-12-24T09:59:04Z"
+    },
+    {
+      "text": "Landed 0bfe9be82 (every ESP8266 readout: the sector Sonoff's timers may be left in is erased), a6d36d21b (the check switches a light over the serial line) and bdbf714f4. Its check passed whole on 3.4.3; full suite 8597 tests, exit 0, on a VM. Left open: anything with the real second chip; what an L1 with the other maker's chip reports.",
+      "timestamp": "2026-12-24T10:49:33Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "L1: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-24T09:59:04Z"
+  "updated_at": "2026-12-24T10:49:33Z"
 }
