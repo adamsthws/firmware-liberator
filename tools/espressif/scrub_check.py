@@ -1,14 +1,15 @@
 """What a scrubbed copy of an ESP32's flash still holds that names someone,
 looked for by itself: of how the copy was made (tools/espressif/scrub.py) this
-module takes only the list of the settings kept, so that a place the scrub does not know, or a step
-of it gone wrong, is found and the copy not sent (anonymise.check).
+module takes only the list of the settings kept, so that a place the scrub does
+not know, or a step of it gone wrong, is found and the copy not sent
+(anonymise.check).
 
 It looks three ways:
 
 - **By place** (PLACES): each setting known to hold something of the owner's or
   the device's, read here from the bytes: a name starred, a key made up, a MAC
   the made-up one, a list of networks empty.
-- **By shape** (SHAPES): any value of the settings that looks like a key, a MAC,
+- **By shape** (scrub_shapes.py): any value of the settings that looks like a key, a MAC,
   a device id, an address, a phone number, a sign-in or a network's name with
   its length, whatever its key is called.
 - **By what should not be there**: a setting the scrub does not list, bytes in a
@@ -22,39 +23,13 @@ import re
 from collections.abc import Iterator
 from typing import Callable
 
-from tools.autoflash.anonymise import MADE_UP_MAC
+from tools.autoflash.scrub_shapes import empty, left_in, mac_field, made_mac, nobody, stars
 from tools.espressif import flashmap
 from tools.espressif.scrub import rule_for
 
 PAGE, SLOT, SLOTS = 0x1000, 32, 126
 APART = (0x21, 0x41, 0x42)   # text, a blob, and a part of one: their bytes follow their entry
 BLOB_INDEX = 0x48   # an entry saying how many parts a value has, not one of them
-NOTHING = b"\0\xff"
-_MADE = bytes.fromhex(MADE_UP_MAC.replace(":", ""))
-
-
-def empty(data: bytes) -> bool:
-    return not data.translate(None, NOTHING)
-
-
-def nobody(text: bytes) -> bool:
-    """Whether `text` is a made-up value: past its first character, no letter
-    and no digit but 0. Stars are, and so is nothing."""
-    return text[:1] < b"\x80" and not re.search(rb"[1-9A-Za-z\x80-\xff]", text[1:])
-
-
-def stars(field: bytes) -> bool:
-    return not field.strip(b"\0\xff*")
-
-
-def made_mac(mac: bytes) -> bool:
-    """The made-up MAC, or one of those a firmware makes from it."""
-    return empty(mac) or (mac[0] & ~2 == _MADE[0] & ~2 and mac[1:5] == _MADE[1:5])
-
-
-def _mac_field(field: bytes) -> bool:
-    digits = re.sub(rb"[:\0-]", b"", field)
-    return not digits or bool(re.fullmatch(rb"[0-9A-Fa-f]{12}", digits)) and made_mac(bytes.fromhex(digits.decode()))
 
 
 def _record(*fields: tuple[int, int, Callable[[bytes], bool]]) -> Callable[[bytes], bool]:
@@ -76,8 +51,8 @@ def _pair(data: bytes) -> bool:
 def _factory(data: bytes) -> bool:
     if data[:4] != b"\xaa\x55\x01\x00" or len(data) != 178:
         return empty(data[4:])
-    return _record((4, 20, _mac_field), (52, 68, nobody), (68, 108, nobody), (108, 126, _mac_field),
-                   (126, 144, _mac_field))(data)
+    return _record((4, 20, mac_field), (52, 68, nobody), (68, 108, nobody), (108, 126, mac_field),
+                   (126, 144, mac_field))(data)
 
 
 # Each setting by the key it is kept under, whatever its namespace: what it
@@ -113,55 +88,10 @@ RECORDS: dict[tuple[str, str], tuple[str, Callable[[bytes], bool]]] = {
     ("ewelink_device", "conf"): ("its owner's settings", lambda data: empty(data[4:])),
     ("pair_run_param", "info"): ("how it last connected", empty),
 }
-# Each JSON field that holds something, by its name in any setting.
-FIELDS: dict[bytes, tuple[str, Callable[[bytes], bool]]] = {
-    b"finalUserApikey": ("the owner's account key", nobody), b"userApikey": ("the owner's account key", nobody),
-    b"deviceid": ("the device id", nobody), b"apikey": ("the device's key", nobody),
-    b"encrypt_key": ("the device's key", nobody), b"devicekey": ("the device's key", nobody),
-    b"sha256": ("the device's license hash", nobody), b"flashCipher": ("the device's cipher key", nobody),
-    b"PID": ("its product number", nobody), b"ssid": ("a Wi-Fi network's name", stars),
-    b"passwd": ("a Wi-Fi password", stars),
-    **{name: (what, lambda _value: False) for name, what in (
-        (b"bssid", "a router's MAC"), (b"timeZone", "a time zone"), (b"timers", "timers"),
-        (b"lat", "a location"), (b"lon", "a location"), (b"lng", "a location"), (b"city", "a location"),
-        (b"upgradeSequence", "a time"), (b"lastUpdateTime", "a time"))},
-}
-FIELD = re.compile(rb'"(\w+)"\s*:\s*("(?:[^"\\]|\\.)*"?|[^,}]*)')
-SERVER = re.compile(rb"[a-z0-9.-]+\.coolkit\.(cc|cn)")
-# What a value of any name looks like, and whether one found names nobody.
-SHAPES: tuple[tuple[str, re.Pattern[bytes], Callable[[bytes], bool]], ...] = (
-    ("a key", re.compile(rb"[0-9A-Za-z]{8}(?:-[0-9A-Za-z]{4}){3}-[0-9A-Za-z]{12}"), nobody),
-    ("a key", re.compile(rb"(?<![0-9A-Fa-f])[0-9A-Fa-f]{16,}(?![0-9A-Fa-f])"), nobody),
-    ("a token", re.compile(rb"(?=[A-Za-z_-]*[0-9])(?=[0-9a-z_-]*[A-Z])(?=[0-9A-Z_-]*[a-z])[A-Za-z0-9_-]{24,}"), nobody),
-    ("a device id", re.compile(rb"(?<![0-9A-Za-z.])1000[0-9a-f]{6}(?![0-9A-Za-z.])"), nobody),
-    ("a MAC", re.compile(rb"(?<![0-9A-Fa-f:-])[0-9A-Fa-f]{2}(?:([:-])[0-9A-Fa-f]{2})(?:\1[0-9A-Fa-f]{2}){4}(?![0-9A-Fa-f:-])"),
-     _mac_field),
-    ("an email address", re.compile(rb"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+"), nobody),
-    ("a phone number", re.compile(rb"\+[0-9]{8,15}(?![0-9])"), nobody),
-    ("an internet address", re.compile(rb"(?<![0-9.])[0-9]{1,3}(?:\.[0-9]{1,3}){3}(?![0-9.])"), nobody),
-    ("a server", re.compile(rb"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"),
-     lambda found: SERVER.fullmatch(found) is not None),
-    ("a place", re.compile(rb"(?:Africa|America|Asia|Atlantic|Australia|Europe|Pacific)/[A-Z][a-z]+"),
-     lambda _found: False),
-    ("a time", re.compile(rb"(?<![0-9.])1[5-9][0-9]{11}(?![0-9.])"), lambda _found: False),
-)
 # Tables of numbers measured in the factory or by the radio, with no text in
 # them, where bytes fall into any shape: each held to its size by the scrub.
 MEASURED = {"cal_data", "volHumMap"}
 METERED = re.compile(rb'"calib_coefficient\d+":"[0-9.,\[\]-]{1,200}"')
-
-
-def _named_with_length(data: bytes) -> bool:
-    """Whether a network's name with its length before it, as ESP-IDF keeps
-    one, is anywhere in `data` and is not starred."""
-    for found in re.finditer(rb"(?=([\x01-\x20])\0\0\0)", data):
-        at, size = found.start() + 4, found[1][0]
-        field = data[at:at + 32]
-        name = field[:size]
-        if (len(field) == 32 and size >= 2 and all(byte >= 0x20 and byte != 0xFF for byte in name)
-                and not field[size:].strip(b"\0") and not stars(name)):
-            return True
-    return False
 
 
 def left(flash: bytes) -> Iterator[str]:
@@ -265,15 +195,4 @@ def _value(space: str, key: str, data: bytes) -> Iterator[str]:
     for what, names_nobody in filter(None, (PLACES.get(key), RECORDS.get((space, re.sub(r"\d+\Z", "N", key))))):
         if not names_nobody(data):
             yield what
-    for name, value in FIELD.findall(data):
-        what, names_nobody = FIELDS.get(name, ("", nobody))
-        if what and not names_nobody(value.strip(b'"')):
-            yield what
-    if key in MEASURED:
-        return
-    data = METERED.sub(b"", data)
-    if _named_with_length(data):
-        yield "a Wi-Fi network's name"
-    for what, form, names_nobody in SHAPES:
-        if any(not names_nobody(found[0]) for found in form.finditer(data)):
-            yield what
+    yield from left_in(b"" if key in MEASURED else METERED.sub(b"", data))

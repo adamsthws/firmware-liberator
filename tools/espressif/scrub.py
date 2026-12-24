@@ -50,6 +50,7 @@ import struct
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from tools.autoflash import scrub_shapes
 from tools.autoflash.anonymise import MADE_UP_MAC, Taken, mac_bytes, made_up, replace_taken, star_field
 from tools.espressif import ais_records, flashmap, nvs_store
 from tools.espressif.analyze_vendor_ota import parse_esp_image
@@ -213,10 +214,7 @@ CALIBRATION = re.compile(r"[0-9.,\[\]-]{1,200}")
 
 
 def plain(value: Any, _to: Scrubbing) -> Any:
-    """A setting or a reading: a number no longer than one, or yes or no."""
-    if isinstance(value, bool) or value in ("true", "false", "on", "off"):
-        return value
-    return value if isinstance(value, (int, float)) and abs(value) < 10 ** 9 else None
+    return scrub_shapes.plain(value)
 
 
 def matching(form: re.Pattern[str]) -> Field:
@@ -517,12 +515,6 @@ def _noted(space: str, key: str, data: bytes, to: Scrubbing) -> None:
                 continue
 
 
-# The firmware's own words in a setting: a JSON field's name, and a number, yes
-# or no. A network called "Mode" or "1000" is not looked for in them, nor in
-# the settings' keys: without them the copy would not start as the device did.
-WORDS = re.compile(rb'"\w+":(?:true|false|"(?:true|false|on|off)"|-?[0-9][0-9.eE+-]*)?')
-
-
 def _settings(out: bytearray, items: list[nvs_store.Item], names: dict[str, nvs_store.Entry],
               to: Scrubbing) -> list[nvs_store.Entry]:
     """Each of a partition's values made what its rule makes of it; the entries
@@ -538,7 +530,7 @@ def _settings(out: bytearray, items: list[nvs_store.Item], names: dict[str, nvs_
             continue
         nvs_store.replace(out, item, made)
         kept += item.entries + ([item.index] if item.index else [])
-        to.taken.kept += [area for word in WORDS.finditer(made) for area in nvs_store.places(item, *word.span())]
+        to.taken.kept += [area for word in scrub_shapes.WORDS.finditer(made) for area in nvs_store.places(item, *word.span())]
     to.taken.kept += [range(entry.at, entry.at + 24) for entry in kept]
     return kept
 

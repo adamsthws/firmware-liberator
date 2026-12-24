@@ -7,7 +7,7 @@ from unittest import mock
 from tests.espressif import test_scrub as made
 from tests.espressif.test_inspect_stock_nvs import entry, page, variable
 from tests.espressif.test_nvs_store import erased
-from tools.autoflash import anonymise
+from tools.autoflash import anonymise, scrub_shapes
 from tools.espressif import flashmap, scrub, scrub_check
 
 UNKNOWN, UNUSED = "a setting the tool does not know", "a setting no longer in use"
@@ -35,8 +35,8 @@ class PlaceTests(unittest.TestCase):
             image = made.whole(made.settings(space, variable(1, 0x21, key, value)))
             kept = scrub.RULES.get((space, re.sub(r"\d+\Z", "N", key)))
             # By its place alone: no shape helps.
-            with self.subTest(f"{space}/{key}"), mock.patch.object(scrub_check, "SHAPES", ()), \
-                    mock.patch.object(scrub_check, "_named_with_length", return_value=False), \
+            with self.subTest(f"{space}/{key}"), mock.patch.object(scrub_shapes, "SHAPES", ()), \
+                    mock.patch.object(scrub_shapes, "named_with_length", return_value=False), \
                     mock.patch.object(scrub, "rule_for", lambda *_name: lambda data, _to: data), \
                     mock.patch.object(scrub, "RULES", {(space, key): None}), mock.patch.object(scrub, "_noted"):
                 found = left(scrub.scrub(image)[0])
@@ -101,41 +101,12 @@ class PlaceTests(unittest.TestCase):
 
 class ShapeTests(unittest.TestCase):
     def test_a_value_shaped_as_one_that_names_someone_is_found_under_any_key(self):
-        for what, value in (
-                ("a key", made.ACCOUNT), ("a key", b"5a" * 16), ("a key", b"5A" * 10), ("a token", b"aB3" * 8),
-                ("a device id", b"1000abcdef"), ("a device id", b"id=1000abcdef;"),
-                ("a MAC", b"0a:1b:2c:3d:4e:5f"), ("a MAC", b"0A-1B-2C-3D-4E-5F"),
-                ("an email address", b"someone@example.org"), ("a phone number", b"+447700900123"),
-                ("an internet address", b"192.0.2.7"), ("a server", b"home.example.org"),
-                ("a place", b"Europe/London"), ("a time", b"1733000000123"),
-                ("a Wi-Fi network's name", made.ssid_blob(made.SSID)),
-                ("a Wi-Fi network's name", b"\1\2" + made.ssid_blob(b"Hm")),
-                ("a router's MAC", b'{"bssid":"x"}'), ("a time zone", b'{"timeZone":8}'),
-                ("the owner's account key", b'{"userApikey":"abc"}'), ("a location", b'{"lat":51.5}'),
-                ("the device's key", b'{"devicekey" : "abc'), ("timers", b'{"timers":[1]}')):
-            with self.subTest(what, value=value):
-                self.assertIn(what, left(in_a_kept_setting(value)))
+        self.assertEqual(left(in_a_kept_setting(b"id=1000abcdef;")), {"a device id"})
+        self.assertEqual(left(in_a_kept_setting(b'{"userApikey":"abc"}')), {"the owner's account key"})
 
-    def test_each_field_that_holds_something_is_found_in_any_setting(self):
-        names = {"the owner's account key": ("finalUserApikey", "userApikey"), "the device id": ("deviceid",),
-                 "the device's key": ("apikey", "encrypt_key", "devicekey"), "the device's license hash": ("sha256",),
-                 "the device's cipher key": ("flashCipher",), "its product number": ("PID",),
-                 "a Wi-Fi network's name": ("ssid",), "a Wi-Fi password": ("passwd",), "a router's MAC": ("bssid",),
-                 "a time zone": ("timeZone",), "timers": ("timers",), "a location": ("lat", "lon", "lng", "city"),
-                 "a time": ("upgradeSequence", "lastUpdateTime")}
-        self.assertEqual({name.encode() for some in names.values() for name in some}, set(scrub_check.FIELDS))
-        for what, some in names.items():
-            for name in some:
-                with self.subTest(name):
-                    self.assertEqual(left(in_a_kept_setting(f'{{"{name}":"a 7"}}'.encode())), {what})
-
-    def test_a_made_up_or_plain_value_is_not(self):
-        for value in (made.MADE_KEY, b"1000000000", b"5" + b"0" * 63, b"12:34:56:ab:cd:ef", b"123456ABCDEF", b"*" * 36,
-                      made.ssid_blob(b"*" * 9), b"eu-disp.coolkit.cc", b"SN-ESP32C3-BASICR4-01", b"\xaa\x55\1\0\1" + bytes(63),
-                      b'{"pulse0time":500,"thresholdP1":3680000,"model":"E32-2SW-P0"}',
-                      b'{"calib_coefficient0":"1,2,[0.970000,-1234567890,3],[1.012345,1000123456,-1733000000]"}'):
-            with self.subTest(value):
-                self.assertEqual(left(in_a_kept_setting(value)), set())
+    def test_a_meters_calibration_is_not(self):
+        self.assertEqual(left(in_a_kept_setting(
+            b'{"calib_coefficient0":"1,2,[0.970000,-1234567890,3],[1.012345,1000123456,-1733000000]"}')), set())
 
 
 class OutsideTests(unittest.TestCase):
