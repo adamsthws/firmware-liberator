@@ -22,11 +22,15 @@
     {
       "text": "Related: fw-liberator-c4f (reproducible builds). If c4f.1-c4f.3 land before the stale ESPHome builds are rebuilt, the rebuilt images are reproducible and record their epoch, so reproduce (c4f.5) can check them; rebuilt earlier, they need rebuilding again for that. Not a blocker: the maintainer decides the order. The stale list as of 2026-12-03 (update_firmware.py inputs): S60, POW Elite, POWCT, Dual R3 (both configs), S61, Basic Gen5, TH Elite and S20 (both without a fingerprint yet); no bridges. The #29 meter-rate commits to fold together are 7a2a25333, d5cc0674c, 3d7d99553, 5a3e68934, 93decd8d4, 34297af2b and 966018a0f (squash into the first).",
       "timestamp": "2026-12-08T17:02:33Z"
+    },
+    {
+      "text": "The maintainer wants one database migration for 4.0.0: the live database stops at 0006, so 0007 to 0012 are folded into one file, and anything added before the push goes into that file, not a new one.",
+      "timestamp": "2026-12-24T16:10:44Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "Main is ready to push as 4.0.0: stale builds rebuilt, fixups folded, the API deployed first",
   "type": "task",
-  "updated_at": "2026-12-08T17:02:33Z"
+  "updated_at": "2026-12-24T16:10:44Z"
 }
