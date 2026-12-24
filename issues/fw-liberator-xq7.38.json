@@ -9,9 +9,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "Built (73eaeac65 on branch tx3c, in review). The check passed whole on 3.8.2 and 3.5.1. Its Tasmota is given SetOption1 1, as owners of the earlier T1 reported touches nobody made and lost settings (Tasmota #5449, #5917): the maintainer had kept that option to the iFan02, so it waits for a decision, and with it the TX2C and TX1C.",
+      "timestamp": "2026-12-24T05:47:42Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "TX3C: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-24T04:56:20Z"
+  "updated_at": "2026-12-24T05:47:42Z"
 }
