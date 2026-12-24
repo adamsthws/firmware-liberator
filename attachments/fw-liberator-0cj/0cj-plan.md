@@ -519,3 +519,40 @@ Each whole and tested on its own:
 3. **fw-liberator-tem folded in?** `badimage-once` at L2 and W2 is the
    deterministic proof this change needs anyway. *Recommended: build it here
    and close tem with it.*
+
+## 14. After the trials (2026-12-24): what changes, and wins over the sections above
+
+Tried by hand in the ESP8266 emulator on Tasmota 16.0.0, full (L2) and lite
+(W2). The design holds: a good image with `x-MD5` is taken and starts, L2's
+installer still reads the device's identity, and an image with one byte
+changed, or a wrong digest, is refused with Tasmota running and nothing at
+0x0. A send takes about 2 s longer than today's upload.
+
+1. **After a cut, no restart at once** (4.3, 7). Tasmota is blocked for about
+   24 s (three 8 s timeouts, not two), so a restart sent at once goes
+   unanswered and the run tells the person, wrongly, to switch the device off
+   and on. Wait for its next request at the server, or for it to answer, then
+   restart it. The emulated chip takes 6 to 8 minutes over those 24 s: the
+   suite's limits allow for it. Poll little while waiting: an emulated device
+   asked for its status several times a second then crashed once.
+2. **Spoilt with no digest is not always a brick** (8). W2 bricked; L2's
+   installer started with the wrong byte in it. Judge `badimage-once` and
+   `corrupt-once` by the refusal and the second send, never by whether the
+   device lives.
+3. **The `-minimal` name** (4.3). Tasmota replaces from the last dash, so
+   `autoflash-installer.bin` is asked for as `autoflash-minimal.bin`. Use a
+   name with no dash, or match any `-minimal`. That refusal also looks like a
+   cut at first (part of the body sent, then dropped): look at the next
+   request before calling it one.
+4. **Never fetched: wait about 100 s** (4.4), not a minute: 94 s with nobody
+   at the address, 22 s with nothing on the port.
+5. **The watch for a second request: 10 s.** It came within 5 s, even loaded.
+6. **The `OtaUrl` pitfall is real** (5). Put back while Tasmota was retrying
+   after 404s, the next retry fetched that other image, with no digest, and
+   installed it. The restart before putting it back is a safety rule, most of
+   all on the never-fetched path, where no digest was ever read.
+7. Tasmota reports only its last failure (a 404 after a refusal), so the tool
+   judges by its server's record, never by what Tasmota says.
+
+Not shown: real chips' times, an older Tasmota, one with a web password, and
+the tool putting `OtaUrl` back itself.
