@@ -638,16 +638,18 @@ contact is switched by itself or the button pressed twice, both presses in one
 `docker exec`, which Tasmota's console must say it took for a double press.
 Then, separated by the firmware's own setting, neither moves the other, and
 after a power cut the contact is off on ESPHome and as it was on Tasmota.
-Neither coil of the 20A's latching relay may stay on once it is switched, nor
-both ever be on. Last, on ESPHome, it is switched over and back faster than
-half a second (`QUICK`), and the coil driven last must be the last command's. The
-pins are the chip's own, each change of those driven high kept by the board,
+A latching relay, the TH Elite 20A's with its contact and the POW Elite 20A's
+by itself (`LatchingDevice.problem`), is looked at by its coils each time it is
+switched and after each power cut: neither may stay on, nor both ever be on,
+and the one driven last must be the one for what the firmware says it is. Last,
+on ESPHome, it is switched over and back faster than half a second (`QUICK`).
+The pins are the chip's own, each change of those driven high kept by the board,
 since the device started, in its `outputs` file
 (`docker exec autoflash-emu-N cat /run/autoflash-emu/outputs`): seconds, then
 the pins as bits. It looks ten times a second (`RELAY_POLL` in the board), and
 on a device with a latching relay a hundred (`COIL_POLL`), as its coils' pulses
-are some tens of milliseconds. What it saw is in
-`N-FIRMWARE-contact.log` beside the run's.
+are some tens of milliseconds. What it saw is in `N-FIRMWARE-contact.log`, or
+`N-FIRMWARE-coils.log` for a latching relay with no contact, beside the run's.
 On an ESP8266 device with a fan (`Kind.fan_speeds`), Tasmota and ESPHome
 have it set to each speed and off through their pages, each to say that
 speed and drive exactly that speed's relays (`Device.fan_problem`). Only

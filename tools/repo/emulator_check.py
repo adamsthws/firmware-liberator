@@ -30,9 +30,10 @@ for every device the tool converts, so a new one has it by being added.
         to switch its relay (Device.inputs_problem), a fan set to each
         of its speeds (Device.fan_problem), a radio chip on its serial
         line told to learn a code (Device.radio_problem), a light a chip on
-        its serial line drives switched (light_problem), and a dry contact
-        seen to follow its relay until it is separated
-        (ContactDevice.problem). A device not ready yet is checked too where
+        its serial line drives switched (light_problem), a dry contact seen
+        to follow its relay until it is separated (ContactDevice.problem),
+        and a latching relay's coils seen pulsed as it is switched
+        (LatchingDevice.problem). A device not ready yet is checked too where
         it has a check, asked for by its key (CHECKED), though list leaves it
         out until it is ready.
     .venv/bin/python -I tools/repo/emulator_check.py DEVICE --motor [COPY] [--instances N,M]
@@ -278,10 +279,12 @@ def check_public_dump(kind: kinds.Kind, instances: list[int], motor: str = "") -
                           f"{problem or 'each press and each change switched its relay'}", flush=True)
                 if problem not in (None, NO_INPUTS):
                     return 1
-                if kind.contact_follows:
-                    problem = contact_problem(kind, instance, firmware, folder / f"{instance}-{firmware}-contact.log")
-                    print(f"{'FAIL' if problem else 'PASS'}  {kind.key} on {firmware} has its dry contact follow its "
-                          f"relay: {problem or CONTACT_DONE}", flush=True)
+                look = pins_look(kind)
+                if look:
+                    problem = pins_problem(kind, instance, firmware, folder / f"{instance}-{firmware}-{look}.log")
+                    does, done = PINS_LOOKS[look]
+                    print(f"{'FAIL' if problem else 'PASS'}  {kind.key} on {firmware} {does}: {problem or done}",
+                          flush=True)
                     if problem:
                         return 1
             if motor:
@@ -433,7 +436,7 @@ def espressif_inputs_problem(kind: kinds.Kind, instance: int, firmware: str) -> 
     `instance`, left running by its run, follows its button and wall switches
     (Device.inputs_problem); None if nothing, NO_INPUTS for a device with
     neither. The emulator is stopped after, but where nothing is wrong and
-    the device has a dry contact to look at next (contact_problem)."""
+    the device's pins are to be looked at next (pins_problem)."""
     from tools.espressif.emulator import board, fault_suite
     container, kept = fault_suite.name(instance), False
     try:
@@ -444,23 +447,38 @@ def espressif_inputs_problem(kind: kinds.Kind, instance: int, firmware: str) -> 
         if not device.answers():
             return "the device did not answer after its run"
         problem = device.inputs_problem(board.buttons(container), pins)
-        kept = kind.contact_follows and problem is None
+        kept = problem is None and pins_look(kind) is not None
         return problem
     finally:
         if not kept:
             subprocess.run(["docker", "stop", container], capture_output=True, check=False)
 
 
-# What contact_problem finds right, as the check's line says it.
-CONTACT_DONE = ("by its button, over the network and after each power cut, and back to it after a double press or "
-                "switched by itself; and not once separated, nor after a power cut then; each seen on its pins")
+# What pins_problem looks at (pins_look), and finds right, as the check's line
+# says each.
+PINS_LOOKS = {
+    "contact": ("has its dry contact follow its relay",
+                "by its button, over the network and after each power cut, and back to it after a double press or "
+                "switched by itself; and not once separated, nor after a power cut then; each seen on its pins"),
+    "coils": ("pulses its latching relay",
+              "by its button, over the network and after each power cut, the coil driven last the one for what it was "
+              "last told, neither left on nor both on together"),
+}
 
 
-def contact_problem(kind: kinds.Kind, instance: int, firmware: str, log: Path) -> str | None:
-    """What is wrong with how `kind`'s dry contact, on `firmware` in Espressif
-    emulator `instance`, left running, follows its relay
-    (ContactDevice.problem); None if nothing. What it saw is in `log`. The
-    emulator is stopped after."""
+def pins_look(kind: kinds.Kind) -> str | None:
+    """What of `kind`'s relay its pins are to show (PINS_LOOKS): the dry
+    contact that follows it, its coils with it where it latches; the coils
+    alone of any other that does; None for neither."""
+    from tools.espressif.emulator import board
+    return "contact" if kind.contact_follows else "coils" if "on" in board.relay_pins(kind) else None
+
+
+def pins_problem(kind: kinds.Kind, instance: int, firmware: str, log: Path) -> str | None:
+    """What is wrong with how `kind`'s relay, on `firmware` in Espressif
+    emulator `instance`, left running, drives its pins: its dry contact
+    (ContactDevice.problem), or its coils (LatchingDevice.problem); None if
+    nothing. What it saw is in `log`. The emulator is stopped after."""
     from tools.espressif.emulator import board, fault_suite
     container = fault_suite.name(instance)
     try:
@@ -470,8 +488,9 @@ def contact_problem(kind: kinds.Kind, instance: int, firmware: str, log: Path) -
             def note(text: str) -> None:
                 out.write(f"{time.monotonic() - began:7.1f} s  {text}\n")
                 out.flush()
-            device = ContactDevice(f"127.0.0.1:{8080 + instance}", firmware, note, board.relay_pins(kind),
-                                   lambda: board.outputs(container))
+            pins = board.relay_pins(kind)
+            device = (ContactDevice if kind.contact_follows else LatchingDevice)(
+                f"127.0.0.1:{8080 + instance}", firmware, note, pins, lambda: board.outputs(container))
             button = board.inputs(kind)["buttons"][0]
             # In one docker exec: with one for each change the two presses
             # come too far apart to be a double press.
@@ -479,10 +498,10 @@ def contact_problem(kind: kinds.Kind, instance: int, firmware: str, log: Path) -
                    f": > {board.RUN}/{emulator_buttons.FILE}"
             return device.problem(
                 lambda: device.press(board.buttons(container), button),
-                lambda: subprocess.run(["docker", "exec", container, "sh", "-c",
-                                        f"{held}; sleep {DOUBLE_PRESS}; {held}"], capture_output=True, check=False),
                 lambda: subprocess.run(["docker", "exec", container, fault_suite.DEVICE_CMD, "restart"],
-                                       capture_output=True, check=False))
+                                       capture_output=True, check=False),
+                lambda: subprocess.run(["docker", "exec", container, "sh", "-c",
+                                        f"{held}; sleep {DOUBLE_PRESS}; {held}"], capture_output=True, check=False))
     finally:
         subprocess.run(["docker", "stop", container], capture_output=True, check=False)
 
@@ -1017,7 +1036,7 @@ class SonoffDevice(Device):
         return state == "on" if state in ("on", "off") else None
 
 
-# How many times ContactDevice presses a button whose press switched nothing,
+# How many times LatchingDevice presses a button whose press switched nothing,
 # or whose double press was not taken as one, and MotorDevice wall switches
 # whose presses Tasmota did not all see.
 PRESSES = 3
@@ -1030,22 +1049,21 @@ DOUBLE_PRESS = 0.2
 QUICK = ((0.0, 0.2, 0.25), (0.0, 0.3, 0.43))
 
 
-class ContactDevice(Device):
-    """A device on Tasmota or ESPHome whose relay 2 is a dry contact that
-    follows relay 1 (kinds.Kind.contact_follows): switched through its page,
-    its pins read by `outputs` (board.outputs), `pins` saying which is which
-    (board.relay_pins)."""
+class LatchingDevice(Device):
+    """A device on Tasmota or ESPHome whose relay latches, switched through
+    its page, its pins read by `outputs` (board.outputs), `pins` saying which
+    is which (board.relay_pins). Such a relay cannot be read, so what was
+    driven last must be what the firmware says it is. ContactDevice has a
+    relay of either sort, and a dry contact beside it."""
 
-    # What the device's own page calls each, on ESPHome and on Tasmota; what
-    # has the contact follow is a rule there, found by its text.
-    NAMES = {"relay": ("Relay", "Power1"), "contact": ("Dry contact", "Power2"),
-             "following": ("Dry contact follows relay", "")}
+    # What the device's own page calls each, on ESPHome and on Tasmota.
+    NAMES = {"relay": ("Relay", "Power1")}
 
     def __init__(self, address: str, firmware: str, note, pins: dict[str, int],
                  outputs: Callable[[], list[int]]) -> None:
         super().__init__(address, firmware, note)
         self.outputs = outputs
-        self.contact = next(pin for number, pin in pins.items() if number not in ("1", "on", "off"))
+        self.contact: int | None = None
         self.relay_pin, self.coils = pins.get("1"), (pins["on"], pins["off"]) if "on" in pins else ()
 
     def switch(self, what: str, on: bool) -> None:
@@ -1054,18 +1072,15 @@ class ContactDevice(Device):
         esphome, tasmota = self.NAMES[what]
         if self.firmware == "esphome":
             self.get(f"/switch/{urllib.parse.quote(esphome)}/turn_{'on' if on else 'off'}", post=True)
-        elif tasmota:
-            self.tasmota(f"{tasmota} {'ON' if on else 'OFF'}")
         else:
-            rules = {name: self.tasmota(name).get(name) for name in tasmota_rules.RULE_SETS}
-            for name in tasmota_rules.owned(dry_contact.RULE_FEATURE, rules):
-                self.tasmota(f"{name} {int(on)}")
+            self.tasmota(f"{tasmota} {'ON' if on else 'OFF'}")
 
     def wrong(self, relay: bool, contact: bool) -> str | None:
         """What is not as it should be now: the relay as the firmware says it
-        and, where it has a pin of its own, on it; the contact on its pin; and
-        a latching relay's two coils never both on since the start, nor
-        either now: a pulse under way is over by the next look (become)."""
+        and, where it has a pin of its own, on it; the contact, if there is
+        one, on its pin; and a latching relay's two coils never both on since
+        the start, nor either now: a pulse under way is over by the next look
+        (become); and the one driven last the one for `relay`."""
         history = self.outputs()
         if not history:
             return "the pins could not be read"
@@ -1075,13 +1090,18 @@ class ContactDevice(Device):
             return "a coil of the latching relay was left on"
         state = {True: "on", False: "off", None: "not read"}
         said, pin = self.relay(1), None if self.relay_pin is None else bool(history[-1] >> self.relay_pin & 1)
-        found = bool(history[-1] >> self.contact & 1)
-        self.note(f"relay {state[said]}{'' if pin is None else f' (GPIO{self.relay_pin} {state[pin]})'}, "
-                  f"contact GPIO{self.contact} {state[found]}; pins {', '.join(f'{pins:#x}' for pins in history[-4:])}")
-        if said is relay and pin in (None, relay) and found is contact:
-            return None
-        return f"the relay {state[said]}{'' if pin is None else f' (its pin {state[pin]})'} and the contact " \
-               f"{state[found]}, not {state[relay]} and {state[contact]}"
+        found = contact if self.contact is None else bool(history[-1] >> self.contact & 1)
+        self.note(f"relay {state[said]}{'' if pin is None else f' (GPIO{self.relay_pin} {state[pin]})'}"
+                  f"{'' if self.contact is None else f', contact GPIO{self.contact} {state[found]}'}; "
+                  f"pins {', '.join(f'{pins:#x}' for pins in history[-4:])}")
+        if said is not relay or pin not in (None, relay) or found is not contact:
+            shown = f"the relay {state[said]}{'' if pin is None else f' (its pin {state[pin]})'}"
+            return f"{shown}, not {state[relay]}" if self.contact is None else \
+                f"{shown} and the contact {state[found]}, not {state[relay]} and {state[contact]}"
+        driven = [pins for pins in history if any(pins >> coil & 1 for coil in self.coils)]
+        if self.coils and not (driven and driven[-1] >> self.coils[0 if relay else 1] & 1):
+            return f"the coil driven last was {'the other one' if driven else 'not seen'}"
+        return None
 
     def switch_fast(self, states: list[bool], times: tuple[float, ...]) -> None:
         """The relay switched to each of `states` in turn on ESPHome, at
@@ -1107,13 +1127,9 @@ class ContactDevice(Device):
             if found:
                 return found
             time.sleep(BETWEEN_PRESSES)   # its pulse done
-            since = len(self.outputs())
             self.switch_fast([on, not on, on], times)
-            what = f"the relay switched {'on, off and on' if on else 'off, on and off'} within {times[-1]} s"
-            pulses = [pins for pins in self.outputs()[since:] if any(pins >> coil & 1 for coil in self.coils)]
-            if not pulses or not pulses[-1] >> self.coils[0 if on else 1] & 1:
-                return f"{what}: the coil driven last was {'the other one' if pulses else 'not seen'}"
-            found = self.become(what, on, on)
+            found = self.become(f"the relay switched {'on, off and on' if on else 'off, on and off'} within "
+                                f"{times[-1]} s", on, on)
             if found:
                 return found
         return None
@@ -1129,6 +1145,90 @@ class ContactDevice(Device):
             time.sleep(PUSH_SETTLES)
             found = self.wrong(relay, contact)
         return found and f"{what}: {found}"
+
+    def cut(self, power_cut: Callable[[], object], what: str, relay: bool, contact: bool) -> str | None:
+        """What is wrong after a power cut, `what` the message's name for it."""
+        # What was just switched is saved within a second (SaveData 1).
+        time.sleep(BETWEEN_PRESSES)
+        self.note("a power cut")
+        power_cut()
+        time.sleep(TASMOTA_BACKLOG)
+        if not self.answers():
+            return f"{what}: the device did not answer"
+        return self.become(what, relay, contact, BACK_WITHIN)
+
+    def pressed(self, press: Callable[[], None], on: bool) -> None:
+        """The button pressed, to switch the relay `on`: again where Tasmota
+        missed it (HELD), as inputs_problem judges its button, and this what
+        its pins do once the relay has switched."""
+        for _ in range(PRESSES):
+            self.note("its button pressed")
+            press()
+            if self.relay_becomes(1, on) is on:
+                return
+            self.note(f"the relay did not switch{self.tasmota_load()}")
+
+    def switched_problem(self, press: Callable[[], None]) -> str | None:
+        """What is wrong as the run left the relay, or once it is switched
+        over and back by the button, then over the network."""
+        on = self.relay_becomes(1)
+        if on is None:
+            return "the relay could not be read"
+        found = self.become("after the run", on, on)
+        for wanted in (not on, on):
+            if found:
+                return found
+            self.pressed(press, wanted)
+            found = self.become("its button pressed", wanted, wanted)
+            time.sleep(BETWEEN_PRESSES)
+        for wanted in (not on, on):
+            if found:
+                return found
+            self.switch("relay", wanted)
+            found = self.become("the relay switched over the network", wanted, wanted)
+        return found
+
+    def problem(self, press: Callable[[], None], power_cut: Callable[[], object],
+                press_twice: Callable[[], object]) -> str | None:
+        """What is wrong with how the relay's coils are pulsed (wrong); None if
+        nothing: switched (switched_problem), after a power cut with it on and
+        with it off, and last, on ESPHome, switched fast. No button is
+        pressed twice here: a double press is ContactDevice's."""
+        found = self.switched_problem(press)
+        for on in (True, False):
+            if found:
+                return found
+            self.switch("relay", on)
+            found = self.become("the relay switched over the network", on, on) \
+                or self.cut(power_cut, "after a power cut", on, on)
+        # Tasmota's own pulse is Tasmota's to prove.
+        if not found and self.firmware == "esphome":
+            found = self.fast_problem()
+        return found
+
+
+class ContactDevice(LatchingDevice):
+    """A device on Tasmota or ESPHome whose relay 2 is a dry contact that
+    follows relay 1 (kinds.Kind.contact_follows), which latches or has a pin
+    of its own."""
+
+    # What has the contact follow is a rule on Tasmota, found by its text.
+    NAMES = {**LatchingDevice.NAMES, "contact": ("Dry contact", "Power2"),
+             "following": ("Dry contact follows relay", "")}
+
+    def __init__(self, address: str, firmware: str, note, pins: dict[str, int],
+                 outputs: Callable[[], list[int]]) -> None:
+        super().__init__(address, firmware, note, pins, outputs)
+        self.contact = next(pin for number, pin in pins.items() if number not in ("1", "on", "off"))
+
+    def switch(self, what: str, on: bool) -> None:
+        if self.firmware == "esphome" or self.NAMES[what][1]:
+            super().switch(what, on)
+            return
+        self.note(f"{what} asked {'on' if on else 'off'}")
+        rules = {name: self.tasmota(name).get(name) for name in tasmota_rules.RULE_SETS}
+        for name in tasmota_rules.owned(dry_contact.RULE_FEATURE, rules):
+            self.tasmota(f"{name} {int(on)}")
 
     def double_presses(self) -> set[str]:
         """The lines of Tasmota's log, as its console page holds it, that say
@@ -1150,8 +1250,8 @@ class ContactDevice(Device):
             self.note(f"not taken as a double press{self.tasmota_load()}")
         return f"its button pressed twice was never a double press{self.tasmota_load()}"
 
-    def problem(self, press: Callable[[], None], press_twice: Callable[[], object],
-                power_cut: Callable[[], object]) -> str | None:
+    def problem(self, press: Callable[[], None], power_cut: Callable[[], object],
+                press_twice: Callable[[], object]) -> str | None:
         """What is wrong with how the contact follows the relay; None if
         nothing. Following: by the button, over the network, and after a
         power cut with the relay on and with it off, the two left apart first
@@ -1161,44 +1261,9 @@ class ContactDevice(Device):
         separated: the relay leaves it, and it the relay, a power cut keeps
         them separated and the contact starts as the firmware has it; then
         following again; and last, on ESPHome, a latching relay switched fast."""
-        def cut(what: str, relay: bool, contact: bool) -> str | None:
-            # What was just switched is saved within a second (SaveData 1).
-            time.sleep(BETWEEN_PRESSES)
-            self.note("a power cut")
-            power_cut()
-            time.sleep(TASMOTA_BACKLOG)
-            if not self.answers():
-                return f"{what}: the device did not answer"
-            return self.become(what, relay, contact, BACK_WITHIN)
-
-        def pressed(on: bool) -> None:
-            # Again where Tasmota missed it (HELD): inputs_problem judges its
-            # button, this what the contact does once the relay has switched.
-            for _ in range(PRESSES):
-                self.note("its button pressed")
-                press()
-                if self.relay_becomes(1, on) is on:
-                    return
-                self.note(f"the relay did not switch{self.tasmota_load()}")
-
-        on = self.relay_becomes(1)
-        if on is None:
-            return "the relay could not be read"
         if self.firmware == "tasmota":
             self.tasmota("WebLog 3")   # its button's lines, on its console page (double_presses)
-        found = self.become("after the run", on, on)
-        for _ in range(2):
-            if found:
-                return found
-            on = not on
-            pressed(on)
-            found = self.become("its button pressed", on, on)
-            time.sleep(BETWEEN_PRESSES)
-        for wanted in (not on, on):
-            if found:
-                return found
-            self.switch("relay", wanted)
-            found = self.become("the relay switched over the network", wanted, wanted)
+        found = self.switched_problem(press)
         for on in (True, False):
             if found:
                 return found
@@ -1217,7 +1282,7 @@ class ContactDevice(Device):
             self.switch("following", False)
             self.switch("contact", not on)
             self.switch("following", True)
-            found = found or cut("after a power cut", on, on)
+            found = found or self.cut(power_cut, "after a power cut", on, on)
         if not found:
             # Off, whichever way a double press missed left it.
             self.switch("relay", False)
@@ -1232,11 +1297,11 @@ class ContactDevice(Device):
         self.switch("contact", True)
         self.switch("relay", False)
         found = self.become("separated, the relay switched off", False, True) \
-            or cut("separated, after a power cut", False, self.firmware == "tasmota")
+            or self.cut(power_cut, "separated, after a power cut", False, self.firmware == "tasmota")
         if found:
             return found
         self.switch("contact", False)
-        pressed(True)
+        self.pressed(press, True)
         found = self.become("separated, after a power cut its button pressed", True, False)
         if found:
             return found

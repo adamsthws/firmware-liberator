@@ -55,11 +55,18 @@ class WiringTests(unittest.TestCase):
         self.assertEqual(wiring.channels[0].load(0), board.LOAD)
         self.assertEqual(wiring.channels[1].load(0xFFFFFFFF).watts, 0)
 
-    def test_the_pow_elite_20as_load_is_on_whatever_its_latching_relay_was_told(self):
-        # Its template has no Relay1, and nothing follows a latching pair.
-        wiring = board.Wiring.of(kinds.SONOFF_POW_ELITE_20A)
-        self.assertEqual(wiring, board.Wiring("cse7766", 16, None, (board.Channel(None),)))
-        self.assertEqual(wiring.channels[0].load(0), board.LOAD)
+    def test_the_pow_elite_20as_load_is_as_the_coil_last_driven_put_its_latching_relay(self):
+        kind, on, off = kinds.SONOFF_POW_ELITE_20A, 1 << 2, 1 << 4
+        self.assertEqual(board.Wiring.of(kind), board.Wiring("cse7766", 16, None, (board.Channel(2),)))
+        with tempfile.TemporaryDirectory() as run:
+            the_board = board.Board("esp32", kind, Path(run), io.BytesIO())
+            (channel,) = the_board.wiring.channels
+            # Both coils at once move it neither way, and nor does another pin.
+            for outputs, watts in ((0, 0), (on, 100), (0, 100), (1 << 18, 100), (off, 0), (0, 0), (on | off, 0),
+                                   (on, 100), (on | off, 100), (off, 0)):
+                the_board.note_outputs(outputs)
+                with self.subTest(outputs=outputs):
+                    self.assertEqual(channel.load(the_board.metered()).watts, watts)
 
     def test_the_powr316s_meter_and_relay_are_the_pow_elite_16as(self):
         self.assertEqual(board.Wiring.of(kinds.SONOFF_POWR316), board.Wiring.of(POW_ELITE))
@@ -284,6 +291,7 @@ class OutputsTests(unittest.TestCase):
 
     def test_a_latching_relays_pins_and_a_motors_are_read_often_enough(self):
         for key, poll in (("sonoff-th-elite", board.Board.COIL_POLL), ("sonoff-dualr3", board.Board.COIL_POLL),
+                          ("sonoff-pow-elite-20a", board.Board.COIL_POLL),
                           ("sonoff-th-elite-16a", board.Board.RELAY_POLL)):
             with self.subTest(key), tempfile.TemporaryDirectory() as run:
                 self.assertEqual(board.Board("esp32", board.find_kind(key), Path(run), io.BytesIO()).relay_poll, poll)

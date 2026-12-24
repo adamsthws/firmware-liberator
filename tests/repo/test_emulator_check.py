@@ -1606,16 +1606,19 @@ class FollowedContact:
     press Tasmota takes for two; "lost", a separated contact that starts the
     other way from how its firmware has it; "overtaken", a latching relay whose
     coil driven last is not its last command's, switched as fast as QUICK's
-    second; "held", one whose coil stays on once it is switched on. `latching`
-    is the 20A's relay, on GPIO22 and GPIO19."""
+    second; "held", one whose coil stays on once it is switched on; "swapped",
+    one whose coils are the other way round; "undriven", one that drives none.
+    `latching` is the 20A's relay, on GPIO22 and GPIO19; with `contact` False
+    alone, as the POW Elite 20A's is."""
 
-    def __init__(self, firmware, fault="", latching=False):
+    def __init__(self, firmware, fault="", latching=False, contact=True):
         self.firmware, self.fault = firmware, fault
         self.latching, self.pulses = latching or fault in ("coils", "held"), []
         self.on, self.contact, self.following = False, False, True
-        self.device = check.ContactDevice("127.0.0.1:8081", firmware, lambda text: None,
-                                          {"off": 19, "on": 22, "3": 4} if self.latching else {"1": 21, "2": 4},
-                                          self.outputs)
+        self.pulse()
+        self.device = (check.ContactDevice if contact else check.LatchingDevice)(
+            "127.0.0.1:8081", firmware, lambda text: None,
+            {"off": 19, "on": 22, **({"3": 4} if contact else {})} if self.latching else {"1": 21, "2": 4}, self.outputs)
         self.device.relay = lambda n: self.on
         self.device.answers = lambda within=None: True
         self.device.switch = self.switch
@@ -1629,12 +1632,16 @@ class FollowedContact:
         held = (self.fault == "held" and self.on) << 22
         return [coils, *self.pulses, held | (not self.latching and self.on) << 21 | self.contact << 4]
 
+    def pulse(self, over=False):
+        """The coil for what the relay is, or the other for `over`, driven."""
+        if self.latching and self.fault != "undriven":
+            self.pulses += [1 << (22 if self.on != (over or self.fault == "swapped") else 19), 0]
+
     def switch_fast(self, states, times):
         for on in states:
             self.switch("relay", on)
-            self.pulses += [1 << (22 if on else 19), 0]
         if self.fault == "overtaken" and times == check.QUICK[1]:
-            self.pulses.append(1 << (19 if on else 22))
+            self.pulse(over=True)
 
     def follow(self):
         if self.following and self.fault != "apart":
@@ -1657,6 +1664,7 @@ class FollowedContact:
 
     def press(self):
         self.on = not self.on
+        self.pulse()
         self.follow()
 
     def press_twice(self):
@@ -1669,6 +1677,8 @@ class FollowedContact:
             self.follow_back()
 
     def power_cut(self):
+        self.pulses = []   # its pins since it started, when it is put as it was
+        self.pulse()
         if self.fault == "forgets":
             self.following = True
         if self.firmware == "esphome":
@@ -1681,7 +1691,7 @@ class FollowedContact:
     def problem(self):
         clock = iter(range(0, 1000000))
         with mock.patch.object(check.time, "sleep"), mock.patch.object(check.time, "monotonic", lambda: next(clock)):
-            return self.device.problem(self.press, self.press_twice, self.power_cut)
+            return self.device.problem(self.press, self.power_cut, self.press_twice)
 
 
 class ContactCheckTests(unittest.TestCase):
@@ -1709,16 +1719,26 @@ class ContactCheckTests(unittest.TestCase):
                       FollowedContact("esphome", "forgets").problem())
 
     def test_a_latching_relay_switched_fast_must_end_on_its_last_commands_coil(self):
-        self.assertIsNone(FollowedContact("esphome", latching=True).problem())
-        self.assertIn("switched on, off and on within 0.43 s: the coil driven last was the other one",
-                      FollowedContact("esphome", "overtaken", latching=True).problem())
-        self.assertIsNone(FollowedContact("tasmota", "overtaken", latching=True).problem())
+        for contact in (True, False):
+            with self.subTest(contact=contact):
+                self.assertIsNone(FollowedContact("esphome", latching=True, contact=contact).problem())
+                self.assertIn("switched on, off and on within 0.43 s: the coil driven last was the other one",
+                              FollowedContact("esphome", "overtaken", latching=True, contact=contact).problem())
+                self.assertIsNone(FollowedContact("tasmota", "overtaken", latching=True, contact=contact).problem())
 
-    def test_a_latching_relays_coil_left_on_fails(self):
-        for firmware in ("tasmota", "esphome"):
-            with self.subTest(firmware):
-                self.assertIn("its button pressed: a coil of the latching relay was left on",
-                              FollowedContact(firmware, "held").problem())
+    def test_each_way_a_latching_relays_coils_can_fail_does(self):
+        for fault, said in (("held", "its button pressed: a coil of the latching relay was left on"),
+                            ("coils", "after the run: both of the latching relay's coils were on together"),
+                            ("swapped", "after the run: the coil driven last was the other one"),
+                            ("undriven", "after the run: the coil driven last was not seen")):
+            for firmware, contact in itertools.product(("tasmota", "esphome"), (True, False)):
+                with self.subTest(fault, firmware=firmware, contact=contact):
+                    self.assertEqual(FollowedContact(firmware, fault, latching=True, contact=contact).problem(), said)
+
+    def test_a_latching_relay_is_looked_at_with_or_without_a_contact(self):
+        self.assertEqual({kind.key: check.pins_look(kind) for kind in kinds.EVERY if check.pins_look(kind)},
+                         {"sonoff-th-elite": "contact", "sonoff-th-elite-16a": "contact",
+                          "sonoff-pow-elite-20a": "coils"})
 
     def test_a_double_press_must_be_one_to_tasmota_and_leave_the_contact_as_the_relay(self):
         self.assertIn("was never a double press", FollowedContact("tasmota", "single").problem())

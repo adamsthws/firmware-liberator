@@ -430,7 +430,9 @@ every second.
   through the IOMUX until told otherwise) stopped the board.
 - **The load.** 100 W, resistive, on 230 V 50 Hz mains, measured while the
   channel's relay is on (its GPIO's output set and enabled) and nothing while
-  it is off. The voltage, measured on the supply side, is
+  it is off. The POW Elite 20A's relay latches: it is on from a pulse of the
+  one coil to a pulse of the other, and off as the device starts, when each
+  firmware pulses one (`Latch`). The voltage, measured on the supply side, is
   there either way. The POWCT's clamp is not in its relay's line, so it reads
   the load whatever the relay does.
 - **The CSE7766** (the S60, the POW Elite) sends a 24-byte frame about every

@@ -17,7 +17,7 @@ in [legal.md](legal.md#studying-and-emulating-the-firmware).
 |---|---|---|---|---|---|
 | S60TPG | ESP32-C3 | S60 style | `FWSW-E32S60-S60-ESP32C3FN4` | whole dump | converts both ways |
 | POW Elite (POWR316D) | ESP32 | S60 style | `FWSW-E32POWP-POWPRO-ESP32D0WDV3` | whole dump | converts both ways, and back |
-| POW Elite 20A (POWR320D) | ESP32 | not known | `FWSW-E32POWP-POWPRO-ESP32D0WDV3`, the POW Elite's | the POW Elite's update file, on its flash, on a POWR320D's board | a conversion turned down, its readout whole and the device left on Sonoff's firmware, also after a power cycle ([where it stops](../devices/sonoff-pow-elite-20a/README.md#where-it-stops)) |
+| POW Elite 20A (POWR320D) | ESP32 | not known | `FWSW-E32POWP-POWPRO-ESP32D0WDV3`, the POW Elite's | the POW Elite's update file, on its flash, on a POWR320D's board | a conversion turned down, though told to convert all the same it goes to Tasmota and ESPHome and between them; its readout whole and the device left on Sonoff's firmware, also after a power cycle ([where it stops](../devices/sonoff-pow-elite-20a/README.md#where-it-stops)) |
 | POWR316 (POW Origin) | ESP32 | not known | `FWSW-E32POWP-POWPRO-ESP32D0WDV3`, the POW Elite's, assumed | the POW Elite's update file, on its flash, on a POWR316D's board | a conversion turned down, its readout whole and the device left on Sonoff's firmware, also after a power cycle ([where it stops](../devices/sonoff-powr316/README.md#where-it-stops)) |
 | POWCT | ESP32 | S60 style | `FWSW-E32POWCT-POWCT-ESP32D0WDV3` | whole dump | converts both ways |
 | TH Elite (THR320D) | ESP32 | TH style | `FWSW-E32THR3-THR3-ESP32D0WDV3` | whole dump | converts both ways |

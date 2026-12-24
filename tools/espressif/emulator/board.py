@@ -103,21 +103,46 @@ CLAMPS = {"sonoff-powct"}
 # both low a POWR316D, GPIO21 low and GPIO23 high a POWR320D, whose latching relay
 # it drives instead, and GPIO21 high a third board no listed device is, latching
 # too. The POWR316, taken to run the same firmware, can only be the POWR316D's
-# board. The 20A's meter sees a load whether or not its relay is on: its
-# template has no Relay1, and nothing here follows a latching pair.
+# board.
 HELD_LOW = {"sonoff-pow-elite": (21, 23), "sonoff-pow-elite-20a": (21,), "sonoff-powr316": (21, 23)}
 
 
 @dataclass(frozen=True)
 class Channel:
-    """One of the meter's current inputs: the relay pin that switches its load,
-    or none when nothing does; and whether anything is connected to it."""
+    """One of the meter's current inputs: the relay pin that switches its load
+    - of a latching relay, its on coil's (Latch) - or none when nothing does;
+    and whether anything is connected to it."""
     relay: int | None
     loaded: bool = True
 
     def load(self, outputs: int) -> Load:
         on = self.loaded and (self.relay is None or bool(outputs >> self.relay & 1))
         return LOAD if on else Load(LOAD.volts, 0.0, LOAD.hertz)
+
+
+@dataclass
+class Latch:
+    """A latching relay, its coils on the pins `on` and `off`: it stays the way
+    the coil last driven alone put it. Off as the device starts, when every
+    firmware drives one coil or the other."""
+    on: int
+    off: int
+    closed: bool = False
+
+    @classmethod
+    def of(cls, kind: kinds.Kind | None) -> Latch | None:
+        pins = relay_pins(kind) if kind else {}
+        return cls(pins["on"], pins["off"]) if "on" in pins else None
+
+    def driven(self, outputs: int) -> None:
+        on, off = (bool(outputs >> pin & 1) for pin in (self.on, self.off))
+        if on != off:
+            self.closed = on
+
+    def switching(self, outputs: int) -> int:
+        """`outputs` as the meter sees them: the on coil's pin high while the
+        relay is on, not only while it is driven."""
+        return outputs & ~(1 << self.on) | self.closed << self.on
 
 
 @dataclass
@@ -186,6 +211,8 @@ class Wiring:
         for gpio, code in zip(TEMPLATE_GPIOS[kind.chip], kind.tasmota_gpio):
             pins.setdefault(code, gpio)
         relays = [pins.get(RELAY1 + n) for n in range(8)]
+        if relays[0] is None:
+            relays[0] = pins.get(RELAY_LATCHING + 1)
         clamp = kind.key in CLAMPS
         if CSE7766_RX in pins:
             return cls("cse7766", pins[CSE7766_RX], None, (Channel(None if clamp else relays[0]),))
@@ -545,6 +572,7 @@ class Board:
         self.console = console
         self.outputs = 0
         self.motor: Motor | None = None
+        self.latch = Latch.of(kind)
         self.route = Routing()
         self.qmp: Qmp | None = None
         self.soft_resets = False       # as QEMU starts, with -no-reboot
@@ -619,6 +647,8 @@ class Board:
             with path.open("a", encoding="ascii") as out:
                 out.write(f"{time.monotonic():.3f} {outputs:#x}\n")
         self.outputs = outputs
+        if self.latch is not None:
+            self.latch.driven(outputs)
 
     def hold(self, pin: int) -> None:
         """A button or wall switch on `pin` pressed: the pin driven low."""
@@ -654,7 +684,10 @@ class Board:
         return pins if len(pins) == 2 and None not in pins else None   # type: ignore[return-value]
 
     def metered(self) -> int:
-        """The outputs as the meter sees them: a motor's at its end draws nothing."""
+        """The outputs as the meter sees them: a motor's at its end draws
+        nothing, and a latching relay's coils are not what its load is on."""
+        if self.latch is not None:
+            return self.latch.switching(self.outputs)
         relays = self.motor_relays()
         return self.motor.drawing(self.outputs, relays) if self.motor is not None and relays else self.outputs
 

@@ -18,7 +18,11 @@ again as 1.2.0, and again after a power cycle. A conversion is turned down
 with nothing written, and the stub serves no update: the run stops at the
 account's question, which lists the device as not supported. Were its status
 `testers-wanted`, the tool would convert it, so it is the status that holds
-the conversion back.
+the conversion back. Told to convert it all the same, as the emulator's check
+of it does, the tool takes it to Tasmota and to ESPHome, and from each to the
+other; on both its button and the network switch the relay, whose coils are
+pulsed as they should be, and the meter reads the load behind it on and off
+(24 December 2026).
 
 It runs the same Sonoff firmware as the [POW Elite 16A](../sonoff-pow-elite/README.md),
 which the tool converts. So its test copy in the emulator is the 16A's: the
