@@ -1902,24 +1902,31 @@ UNTRIED = frozenset({"NOT-REACHED", "NOT-FIRED", "MISTIMED", "NO-TRAFFIC"})
 # first. One that answered neither is a failure (note_ctrl_c_ignored).
 ENDS_THE_RUN = {"crash", "cancel"}
 # A Ctrl-C as the run's log has it, and what a run says that a second stopped,
-# or whose report it cut short, the conversion done.
+# or whose report, or way out, it cut short, the conversion done.
 CTRL_C_AT = re.compile(rf"^\[(\d\d):(\d\d):(\d\d)\] {output.CTRL_C_LOGGED}$", re.M)
-CTRL_C_TAKEN = re.compile(rf"Stopped with Ctrl-C|Ctrl-C again as the report|{re.escape(prompts.STOPPED_AS_ASKED)}")
+CTRL_C_TAKEN = re.compile(rf"Stopped with Ctrl-C|Ctrl-C again as the report|{re.escape(prompts.STOPPED_AS_ASKED)}"
+                          r"|was not removed \(Ctrl-C\)")   # the firewall rule, on the way out (firewall.py)
 
 
-def note_ctrl_c_ignored(fault: str, notes: dict, log: str) -> None:
-    """Notes (`ctrl_c_ignored`) that the run whose log is `log` obeyed neither
-    Ctrl-C of a `cancel`: both logged, near enough together that the second
-    must stop it (interrupt.GRACE; the log has whole seconds), the first not
-    answered between them, and nothing after saying the second was taken."""
-    pressed = list(CTRL_C_AT.finditer(log))[:2]
-    if fault != "cancel" or len(pressed) < 2:
+def note_ctrl_c_ignored(fault: str, notes: dict, logs: Iterable[str]) -> None:
+    """Notes (`ctrl_c_ignored`) that the run a `cancel` came in, of those whose
+    logs are `logs` (one log may hold several), obeyed neither Ctrl-C: both
+    logged in it, near enough together that the second must stop it
+    (interrupt.GRACE; the log has whole seconds), the first not yet answered
+    between them - not yet forgotten, which its heading follows at once
+    (prompts.ask_after_ctrl_c) - and nothing after saying the second was
+    taken. Whatever became of that run, and of those after it."""
+    if fault != "cancel":
         return
-    first, second = pressed
-    began, again = (3600 * int(at[1]) + 60 * int(at[2]) + int(at[3]) for at in pressed)
-    if ((again - began) % 86400 < interrupt.GRACE and not CTRL_C_TAKEN.search(log, second.end())
-            and output.CTRL_C_NOT_CONFIRMED not in log[first.end():second.start()]):
-        notes["ctrl_c_ignored"] = True
+    for run in (run for log in logs for run in log.split("=== run started")):
+        pressed = list(CTRL_C_AT.finditer(run))[:2]
+        if len(pressed) < 2:
+            continue
+        first, second = pressed
+        began, again = (3600 * int(at[1]) + 60 * int(at[2]) + int(at[3]) for at in pressed)
+        if ((again - began) % 86400 < interrupt.GRACE and not CTRL_C_TAKEN.search(run, second.end())
+                and prompts.AFTER_CTRL_C not in run[first.end():second.start()]):
+            notes["ctrl_c_ignored"] = True
 
 
 def untried(sc: dict, notes: dict, fired_notes: dict, events: Callable[[], Iterable[dict]],
@@ -1936,7 +1943,7 @@ def untried(sc: dict, notes: dict, fired_notes: dict, events: Callable[[], Itera
     obeyed neither Ctrl-C of two was tried, wherever they came
     (handling_problem)."""
     fault, arg = sc["fault"], sc["arg"]
-    if runs == 1 and notes.get("ctrl_c_ignored"):
+    if notes.get("ctrl_c_ignored"):
         return None
     if notes.get("not_reached"):
         return "NOT-REACHED"
@@ -1967,8 +1974,8 @@ def handling_problem(fault: str, arg: object, notes: dict, done: bool, runs: int
         return "FAIL-STOPPED"     # one Ctrl-C, or two apart, must not stop the run
     if (fault == "hangup" or (fault == "ctrlc" and arg == "countdown")) and runs == 1:
         return "FAIL-NOT-STOPPED"  # the window closed, or Ctrl-C at the countdown, stops it
-    if done and runs == 1 and notes.get("ctrl_c_ignored"):
-        return "FAIL-NOT-STOPPED"  # and Ctrl-C twice, near together
+    if done and notes.get("ctrl_c_ignored"):
+        return "FAIL-NOT-STOPPED"  # and Ctrl-C twice, near together, though it stopped later of itself
     # The next run must say why the last one stopped, carrying it on: a
     # readout is never carried on, so says nothing of it.
     if fault == "hangup" and not readout and window_note_missing(texts()):

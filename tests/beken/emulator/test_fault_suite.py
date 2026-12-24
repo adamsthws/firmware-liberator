@@ -4234,9 +4234,9 @@ class HandlingFaultTests(unittest.TestCase):
             with self.subTest(arg=arg, times=times):
                 self.assertEqual(notes["ctrlc_seen"], seen)
 
-    def test_a_run_that_obeyed_neither_of_two_ctrl_c_is_noted_by_its_last_run_alone(self):
+    def test_a_run_that_obeyed_neither_of_two_ctrl_c_is_noted_whatever_came_after(self):
         pressed = f"[10:00:00] {output.CTRL_C_LOGGED}\n"
-        for texts, ignored in (([pressed * 2], True), ([pressed * 2, "Converted"], False)):
+        for texts, ignored in (([pressed * 2], True), ([pressed * 2, "Converted"], True), ([pressed, pressed], False)):
             with self.subTest(texts=texts):
                 fault_suite.note_said(SimpleNamespace(run_texts=lambda texts=texts: texts),
                                       {"fault": "cancel", "arg": "new"}, notes := {})

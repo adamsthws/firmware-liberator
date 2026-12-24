@@ -3263,11 +3263,14 @@ class ScenarioTests(unittest.TestCase):
             with self.subTest(arg=arg, now=now), mock.patch.object(fs, "run_logs", return_value=logs):
                 self.assertEqual(sc.ctrl_c_seen(), seen)
 
-    def test_a_run_that_obeyed_neither_of_two_ctrl_c_is_noted_by_its_last_run_alone(self):
+    def test_a_run_that_obeyed_neither_of_two_ctrl_c_is_noted_whatever_came_after(self):
         pressed = f"[10:00:00] {output.CTRL_C_LOGGED}\n"
-        for log, ignored in ((f"{fs.RUN_STARTED}\n{pressed * 2}", True),
-                             (f"{pressed}{fs.RUN_STARTED}\n{pressed}", False)):   # the first, prep's
-            sc = self.scenario("cancel", "continue")
+        for before, log, ignored in (("", f"{fs.RUN_STARTED}\n{pressed * 2}", True),
+                                     ("", f"{fs.RUN_STARTED}\n{pressed * 2}{fs.RUN_STARTED}\nConverted", True),
+                                     (f"{pressed * 2}", f"{fs.RUN_STARTED}\nConverted", False),   # prep's own
+                                     (pressed, f"{fs.RUN_STARTED}\n{pressed}", False)):
+            sc, log = self.scenario("cancel", "continue"), before + log
+            sc.carried = {fs.fault_verdicts.filed_as(self.LOG): len(before)}
             with self.subTest(ignored=ignored), mock.patch.object(fs, "run_logs", return_value=[(1.0, self.LOG, log)]):
                 sc.note_ctrl_c()
                 self.assertEqual("ctrl_c_ignored" in sc.notes, ignored)

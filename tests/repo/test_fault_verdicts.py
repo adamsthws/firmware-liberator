@@ -19,7 +19,7 @@ from unittest import mock
 from pathlib import Path
 
 from tests.repo.emulator_fakes import containers
-from tools.autoflash import kinds, names as device_names, output, readout, report, report_upload, routes
+from tools.autoflash import kinds, names as device_names, output, prompts, readout, report, report_upload, routes
 from tools.autoflash.state import RunState
 from tools.ewelink.offered_firmware import Offered
 from tools.ewelink.stub_cloud import handshake_log
@@ -1829,7 +1829,11 @@ printf ' action order 2: pedit action pipe\\n Sent 1500 bytes 1 pkt (dropped 0)\
     def test_a_run_that_obeyed_neither_of_two_ctrl_c_is_a_failure_and_one_that_answered_the_first_is_not(self):
         """Seen: the first at a stage's end, answered there, the second a first again: a run to make again."""
         pressed = "[23:59:{}] " + output.CTRL_C_LOGGED + "\n"
-        carried_on = f"[23:59:59] Carrying on after K1: {output.CTRL_C_NOT_CONFIRMED}.\n"
+        # As it answers the first, its heading as it is forgotten, and its end some lines later.
+        asked = f"[23:59:59] -- {prompts.AFTER_CTRL_C}\n"
+        carried_on = f"{asked}[23:59:59] Carrying on after K1: {output.CTRL_C_NOT_CONFIRMED}.\n"
+        started = "=== run started\n"
+        rule_left = "[00:00:01] The temporary firewall rule was not removed (Ctrl-C); remove it with:\n"
         report_cut = "[00:00:01] Ctrl-C again as the report was put together: what it waited for was cut short.\n"
         first, second = pressed.format(58), "[00:00:00] " + output.CTRL_C_LOGGED + "\n"
         sc = {"fault": "cancel", "arg": "continue", "step": "B2"}
@@ -1837,12 +1841,17 @@ printf ' action order 2: pedit action pipe\\n Sent 1500 bytes 1 pkt (dropped 0)\
                 (first + second, 1, None, "FAIL-NOT-STOPPED"),
                 (first + second + carried_on, 1, None, "FAIL-NOT-STOPPED"),   # taken for one, asked about after both
                 (first + carried_on + second, 1, "NOT-FIRED", None),
+                (first + asked + second + carried_on[len(asked):], 1, "NOT-FIRED", None),   # forgotten: a first again
+                (first + second + rule_left, 1, "NOT-FIRED", None),           # taken on its way out
+                # It went on, and stopped for another reason: the next run converted the device.
+                (first + second + started + "Converted\n", 2, None, "FAIL-NOT-STOPPED"),
+                (first + started + second, 2, None, None),                    # one in each of two runs
                 (first + second + report_cut, 1, "NOT-FIRED", None),          # the device converted already
                 (first + second + "[00:00:00] Stopped with Ctrl-C.\n", 1, "NOT-FIRED", None),
                 (pressed.format(40) + second, 1, "NOT-FIRED", None),          # too far apart to be two
-                (first, 1, "NOT-FIRED", None), (first + second, 2, None, None)):
+                (first, 1, "NOT-FIRED", None), (first + second, 2, None, "FAIL-NOT-STOPPED")):
             with self.subTest(log=log, runs=runs):
-                fault_verdicts.note_ctrl_c_ignored("cancel", notes := {}, log)
+                fault_verdicts.note_ctrl_c_ignored("cancel", notes := {}, [log])
                 self.assertEqual(fault_verdicts.untried(sc, notes, {}, list, runs), untried)
                 self.assertEqual(None if untried else fault_verdicts.handling_problem(
                     "cancel", "continue", notes, True, runs, False, list), wrong)
@@ -1851,6 +1860,9 @@ printf ' action order 2: pedit action pipe\\n Sent 1500 bytes 1 pkt (dropped 0)\
 
     def test_the_words_a_second_ctrl_c_is_known_taken_by_are_the_tools(self):
         root = Path(fault_verdicts.__file__).parents[1] / "autoflash"
+        left = (root / "firewall.py").read_text(encoding="utf-8")   # its words in two pieces, the second for a Ctrl-C
+        self.assertRegex(left, r'was not removed"\s+\+ \(" \(Ctrl-C\)" if isinstance\(exc, KeyboardInterrupt\)')
+        self.assertTrue(fault_verdicts.CTRL_C_TAKEN.search("was not removed (Ctrl-C)"))
         for said, name in (("Stopped with Ctrl-C", "cli.py"), ("Stopped with Ctrl-C", "readout.py"),
                            ("Ctrl-C again as the report", "report.py")):
             with self.subTest(name):

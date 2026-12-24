@@ -2761,21 +2761,22 @@ class Scenario:
     def note_ctrl_c(self):
         """Whether the run logged the fault's Ctrl-C, and obeyed neither of two."""
         self.notes["ctrl_c_logged"] = self.ctrl_c_seen()
-        logs = [text for made, _, text in run_logs(self.state) if made >= getattr(self, "started", 0)]
-        last = fault_verdicts.last_run(logs[-1]) if logs else ""
-        fault_verdicts.note_ctrl_c_ignored(self.sc["fault"], self.notes, last)
+        fault_verdicts.note_ctrl_c_ignored(self.sc["fault"], self.notes, self.said_since())
 
     def ctrl_c_seen(self):
         """Whether the run logged each Ctrl-C the fault gave: two, apart."""
         return self.ctrl_c_lines() >= (2 if self.sc["arg"] == "apart" else 1)
 
     def ctrl_c_lines(self):
-        """How many the scenario's runs logged: past what the saved device's logs
-        held already (carried), which carry on from the Ctrl-C that stopped
-        prep's run. Every one is the fault's: the first may be logged before
-        its watch's answer is back here."""
-        return sum(text.count(CTRL_C_LOGGED, self.carried.get(fault_verdicts.filed_as(log), 0))
-                   for _, log, text in run_logs(self.state))
+        """How many the scenario's runs logged. Every one is the fault's: the
+        first may be logged before its watch's answer is back here."""
+        return sum(text.count(CTRL_C_LOGGED) for text in self.said_since())
+
+    def said_since(self):
+        """What the scenario's runs wrote to each log: past what the saved
+        device's held already (carried), which carry on from the Ctrl-C that
+        stopped prep's run."""
+        return [text[self.carried.get(fault_verdicts.filed_as(log), 0):] for _, log, text in run_logs(self.state)]
 
     def not_applied(self, what):
         self.say(f"FAULT: did not happen: {what}")

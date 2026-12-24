@@ -1619,13 +1619,13 @@ SAID_IN_RUN = {"ctrlc_seen": CTRL_C_LOGGED, "disk_filled": fault_verdicts.NO_ROO
 def note_said(instance: Instance, sc: dict, notes: dict) -> None:
     """Whether the runs say the fault reached them, each time it came (two
     Ctrl-C apart), noted for those that say so (SAID_IN_RUN); and that the
-    last obeyed neither Ctrl-C of two."""
+    one it came in obeyed neither Ctrl-C of two."""
     note = FIRED_NOTE.get(sc["fault"])
     if note in SAID_IN_RUN:
         texts = instance.run_texts()
         said = sum(text.count(SAID_IN_RUN[note]) for text in texts)
         notes[note] = said >= (2 if sc["arg"] == "apart" else 1)
-        fault_verdicts.note_ctrl_c_ignored(sc["fault"], notes, fault_verdicts.last_run(texts[-1] if texts else ""))
+        fault_verdicts.note_ctrl_c_ignored(sc["fault"], notes, texts)
 
 
 def untried(instance: Instance, sc: dict, notes: dict, runs: int) -> str | None:
