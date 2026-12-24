@@ -37,11 +37,15 @@
     {
       "text": "Step D built (branch esp8266-scrub-layouts), reviewed, not landed: fixes to come first. What Tasmota or ESPHome left is to be erased on every model, not two; a Wi-Fi field of the SDK's cleared by its first byte zeroed whole; the saved networks' keys at 0x3E4 to 0x483 zeroed by place; the store's sapSsid made up as the SDK's is; what is erased above 1 MB searched for first; an app whose CRC is wrong not taken for code.",
       "timestamp": "2026-12-24T15:44:54Z"
+    },
+    {
+      "text": "Step E built, not landed: the installer reads its flash's layout and is told it under eboot, reads the earlier record's Wi-Fi, and goes on past a false key (before, it raised its own network on such a Wi-Fi name; now it joins as fast as ever). S20, Dual R2, S26R2 and the installer's own three checks pass. Next: its review, step D landed, then the other 22 kinds' checks and the fault suite's gate.",
+      "timestamp": "2026-12-24T17:58:13Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "One new ESP8266 installer: flashes laid out for more than 1 MB, and Sonoff's earlier settings",
   "type": "feature",
-  "updated_at": "2026-12-24T15:44:54Z"
+  "updated_at": "2026-12-24T17:58:13Z"
 }
