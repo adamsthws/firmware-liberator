@@ -526,6 +526,9 @@ S60:
   `{"action": "update", "userAgent": "device", "deviceid": "<device id>", "d_seq": 5839,
   "params": {"current": 43, "voltage": 23008, "power": 9999, "dayKwh": 0, "monthKwh": 0}}`,
   whole hundredths as on the stub, which eWeLink passes to the app's socket.
+  An ESP8266's firmware sends them as text, in volts and watts: a POW R2's
+  3.7.1 `"power": "0.00", "voltage": "0.00"`, a POW's 2.6.1 `"power": "56"` and
+  no voltage, both seen on the stub (`relay.volts_or_watts` reads either).
   While the device keeps sending (the `uiActive` seconds), it also sends its
   readings when they change, such as 2 s after a switch: 0 V then, 230.08 V
   when asked 12 s later, so readings waiting when they are asked for are

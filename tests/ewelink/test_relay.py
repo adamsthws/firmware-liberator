@@ -351,6 +351,16 @@ class RelayTests(unittest.TestCase):
                          {"Voltage": 230.22, "Power": 0.0})
         self.assertIsNone(relay.reading({"switches": [{"outlet": 0, "switch": "on"}]}))
         self.assertIsNone(relay.reading({"voltage": {"min": 1, "max": 2}}))
+        self.assertIsNone(relay.reading({"voltage": True, "power": 1.5}))
+
+    def test_readings_sent_as_text_are_in_the_unit_itself(self):
+        # As the ESP8266's POW R2 (3.7.1) and POW (2.6.1), which has no voltage, send them.
+        self.assertEqual(relay.reading({"power": "100.02", "voltage": "230.08", "current": "0.43"}),
+                         {"Voltage": 230.08, "Power": 100.02})
+        self.assertEqual(relay.reading({"power": "0.00", "voltage": "0.00"}), {"Voltage": 0.0, "Power": 0.0})
+        self.assertEqual(relay.reading({"switch": "on", "power": "56"}), {"Power": 56.0})
+        for odd in ("", " 56", "nan", "inf", "1e3", "1_0", "56 W", "\u0665"):
+            self.assertIsNone(relay.reading({"power": odd}), odd)
 
     def test_a_single_switch_is_read_and_sent_as_one(self):
         self.assertIs(relay.relay_state({"switch": "on"}), True)

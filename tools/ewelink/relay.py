@@ -24,6 +24,7 @@ still as switched (relay_check.check_switches).
 from __future__ import annotations
 
 import json
+import re
 import socket
 import time
 from typing import Any, Callable, Iterator, TypeVar
@@ -162,12 +163,26 @@ def switch(ws: WebSocket, device: dict[str, Any], on: bool, *, wait: float = SWI
                    taken=lambda msg: isinstance(msg.get("params"), dict) and relay_state(msg["params"]) is on)
 
 
+# A reading sent as text: a plain number, in the unit itself.
+TEXT_READING = re.compile(r"-?\d+(?:\.\d+)?", re.ASCII)
+
+
+def volts_or_watts(sent: Any) -> float | None:
+    """A voltage or power as a device sent it, in volts or watts: a whole
+    number is hundredths, as Sonoff's S60 and S61 firmware send it (23022 is
+    230.22 V); text is the unit itself, as its ESP8266 firmware sends it
+    ("0.00" from a POW R2's 3.7.1, "56" from a POW's 2.6.1, both seen in the
+    emulator).  None for anything else."""
+    if isinstance(sent, str):
+        return float(sent) if TEXT_READING.fullmatch(sent) else None
+    return sent / 100 if isinstance(sent, int) and not isinstance(sent, bool) else None
+
+
 def reading(params: dict[str, Any]) -> dict[str, float] | None:
-    """A device's readings from a report of them, in volts and watts: Sonoff's
-    S60 and S61 firmware send voltage and power as whole hundredths (23022 is
-    230.22 V).  None for a report without them."""
-    values = {name: params[key] / 100 for name, key in (("Voltage", "voltage"), ("Power", "power"))
-              if isinstance(params.get(key), int) and not isinstance(params.get(key), bool)}
+    """A device's readings from a report of them, in volts and watts
+    (volts_or_watts).  None for a report without them."""
+    values = {name: value for name, key in (("Voltage", "voltage"), ("Power", "power"))
+              if (value := volts_or_watts(params.get(key))) is not None}
     return values or None
 
 
