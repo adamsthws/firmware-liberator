@@ -16,11 +16,15 @@
     {
       "text": "Resumed 2026-12-24.",
       "timestamp": "2026-12-24T21:23:17Z"
+    },
+    {
+      "text": "Landed: 9c2550968. The threshold is written to flash as it is set: before, 200 W set and the power cut 0.4 s after came back as 3,500 W (S60, S61) or 2,200 W (Dual R3, both channels); now it is kept, and the relay goes off at it. A test holds every restored setting in devices/ to being written at once. Seven images built again (S60, POW Elite, POW Elite 20A, POWR316, Dual R3's relays, S61, WS01TPF-E), their checks passing; suite 8883 tests. Left as they are, guarding nothing: the iFan04's buzzer and the L1's light, up to a minute. 3.3.0 has the fault; the changelog tells owners.",
+      "timestamp": "2026-12-24T23:47:12Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "ESPHome: an overload threshold is lost where the power is cut within a minute of setting it",
   "type": "bug",
-  "updated_at": "2026-12-24T21:23:17Z"
+  "updated_at": "2026-12-24T23:47:12Z"
 }
