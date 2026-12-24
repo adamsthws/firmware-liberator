@@ -286,6 +286,21 @@ exec {shutil.which("git")} "$@"
         self.assertEqual(self.setup_dev_runs(), 2)
         self.assertTrue((venv / ".made-from").exists())
 
+    def test_a_tree_has_zig_build_once_before_its_tests(self):
+        # A test's own first build, in an empty cache on a busy machine, passed its limit.
+        self.with_setup_dev()
+        (self.repo / "tools/repo/setup-dev").write_text(
+            '#!/bin/sh\nset -e\nmkdir -p .venv/bin\n'
+            'printf \'#!/bin/sh\\necho "$PWD: $*" >> "$HOME/python.log"\\necho filled\\n\' > .venv/bin/python\n'
+            'chmod +x .venv/bin/python\n', encoding="utf-8")
+        (self.repo / "tests").mkdir()
+        (self.repo / "tests/fill_zig_cache.py").write_text("", encoding="utf-8")
+        self.git("add", "tools/repo/setup-dev", "tests/fill_zig_cache.py")
+        self.commit("with a cache to fill")
+        self.send()
+        self.assertEqual((self.home / "python.log").read_text(encoding="utf-8"),
+                         f"{(self.home / remote_tree.tree('t')).resolve()}: -m tests.fill_zig_cache\n")
+
     def refs(self):
         return subprocess.run(["git", "-C", str(self.home / remote_tree.REPO), "for-each-ref", "--format=%(refname)",
                                "refs/trees/"], capture_output=True, text=True, check=True).stdout.split()

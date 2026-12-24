@@ -22,7 +22,8 @@ left: a tree that is no whole checkout is made anew, unless it holds
 captures/ or a device's backup, when send says to remove it first. A send
 makes the tree's .venv with tools/repo/setup-dev, again only when that or
 requirements/ changed, or it was left unfinished: python3 there needs its
-venv module.
+venv module. It then has zig build once, where the C tests use it
+(tests/fill_zig_cache.py), so none of them waits for its first build.
 
 `devices` copies the named devices' folders from DIR, a captures/devices
 folder on that machine, into the tree's, each backup's files as hard links:
@@ -233,6 +234,15 @@ made=$(cat tools/repo/setup-dev requirements/*.txt | cksum)
 tools/repo/setup-dev >&2
 printf '%s\n' "$made" > .venv/.made-from
 echo ".venv made"
+"""
+
+# Run there in tree $1: the C tests' compiler, where that is zig, tried once
+# (tests/fill_zig_cache.py), as its first build in a new tree takes too long
+# on a busy machine for a test to wait for. Prints what it did.
+ZIG_CACHE = r"""set -eu
+cd "$1"
+[ -x .venv/bin/python ] && [ -f tests/fill_zig_cache.py ] || { echo "no zig cache to fill"; exit 0; }
+.venv/bin/python -m tests.fill_zig_cache || echo "zig's cache not filled: tests/fill_zig_cache.py failed"
 """
 
 
@@ -653,7 +663,8 @@ def send(remote: Remote, name: str, ref: str) -> None:
     if made:
         print(made)
     venv = remote.text(VENV, where, doing="making its .venv").strip()
-    print(f"{remote.host}:~/{where} at {commit[:12]} ({len(bundle) // 1024} kB sent), {venv}")
+    zig = remote.text(ZIG_CACHE, where, doing="filling zig's cache").strip()
+    print(f"{remote.host}:~/{where} at {commit[:12]} ({len(bundle) // 1024} kB sent), {venv}, {zig}")
 
 
 def devices(remote: Remote, name: str, source: str, macs: list[str]) -> None:

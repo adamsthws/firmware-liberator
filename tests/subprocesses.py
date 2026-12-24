@@ -12,7 +12,8 @@ is, is the stop: a build still running after its time-out is stopped, with
 all it started (run_whole, kill_groups). Each checkout keeps a cache of its
 own (ZIG_TESTS, use_zig_cache), kept between runs, as two checkouts need
 share nothing - but two runs in the same checkout share it: an empty cache
-costs a run some 20 s while zig builds its own libraries.
+costs a run some 20 s while zig builds its own libraries, and more on a busy
+machine, so a tree sent to one has it filled first (tests/fill_zig_cache.py).
 
 A build is run in a process group of its own (run_whole): stopped after a
 time-out below a test's limit, with everything it started, and its test

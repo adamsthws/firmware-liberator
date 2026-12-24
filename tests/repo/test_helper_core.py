@@ -71,9 +71,10 @@ FLAGS = ["-std=c99", "-D_DEFAULT_SOURCE", "-Wall", "-Wextra", "-Werror", "-pthre
 # turn where the compiler cannot build it.
 SANITIZERS = (["address", "undefined"], ["undefined"], [])
 SANITIZER_FLAGS = ["-fno-omit-frame-pointer", "-fno-sanitize-recover=all"]
-# Seconds a test's builds may take together, below tests/run.py's 60 for it: zig's
-# first build in an empty cache, its sanitizers' libraries too, took 18 s on
-# a test machine's 8 cores, the next under 2.
+# Seconds a test's builds may take together, below tests/run.py's 60 for it: a
+# zig build takes under one in a cache that has zig's libraries, and some 20
+# to make them first, or more than this at a load of 15 on 4 cores - so a
+# tree on a test machine has them made as it is sent (tests/fill_zig_cache.py).
 BUILD_TIMEOUT = 45.0
 # The Wi-Fi sectors the tests read, as a move sends them: (file, name, password).
 SECTORS = (("wifi-home.bin", "Home-2G", "a made-up password"), ("wifi-open.bin", "Cafe", ""),
@@ -109,6 +110,12 @@ def compiler() -> list[str] | None:
 
 def sanitized(sanitizers: list[str]) -> list[str]:
     return [f"-fsanitize={','.join(sanitizers)}", *SANITIZER_FLAGS] if sanitizers else []
+
+
+def build_command(name: str, program: Path, *defines: str) -> list[str]:
+    """What the compiler is given to build `name`, one of PROGRAMS, into `program`."""
+    sources, headers = PROGRAMS[name]
+    return [*FLAGS, *(f"-I{folder}" for folder in headers), *defines, *map(str, sources), "-o", str(program)]
 
 
 def build(cc: list[str], command: list[str], name: str, deadline: float | None = None) -> subprocess.CompletedProcess:
@@ -150,10 +157,8 @@ class HelperCoreTests(unittest.TestCase):
             (self.work / name).write_bytes(pair_record(version, size, ssid, password))
 
     def built(self, name: str, *defines: str) -> Path:
-        sources, headers = PROGRAMS[name]
         program = self.work / "-".join((name, *(define.rpartition("=")[2] for define in defines)))
-        command = [*FLAGS, *(f"-I{folder}" for folder in headers), *defines, *map(str, sources), "-o", str(program)]
-        done = build(self.cc, command, name, self.deadline)
+        done = build(self.cc, build_command(name, program, *defines), name, self.deadline)
         self.assertEqual(done.returncode, 0, done.stderr)
         return program
 

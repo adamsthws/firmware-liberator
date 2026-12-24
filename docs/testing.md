@@ -57,7 +57,11 @@ SIGKILL skips that, and on Windows only the build's own tree is stopped.
 zig's builds go into a cache of the checkout's own, `.cache/zig-tests/`,
 kept between runs (unless you set `ZIG_GLOBAL_CACHE_DIR`), rather than the
 one zig shares across the computer: two checkouts share nothing, but two
-runs at once in the same checkout share that cache.
+runs at once in the same checkout share that cache. zig's first build in an
+empty cache makes its own libraries too, which on a busy machine takes longer
+than `BUILD_TIMEOUT`: so `tools/repo/remote_tree.py`'s `send` has a tree on
+another machine build once before any test is run there
+(`tests/fill_zig_cache.py`).
 
 A test of the core is a C function in `core_tests.c` or
 `beken_tests.c`, named in its `TESTS`; it reaches the core's own functions and
