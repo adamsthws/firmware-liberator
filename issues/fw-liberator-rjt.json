@@ -2,6 +2,7 @@
   "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-24T19:35:47Z",
   "created": "2026-12-24T15:44:51Z",
   "description": "The ESP32 scrub (tools/espressif/scrub.py) leaves in a readout's copy: the eWeLink account's key (finalUserApikey, and the ais SDK's device records), ESP-IDF's list of saved networks (sta.apinfo: a router's MAC, and an earlier network's name, password and key held there alone), and the ais factory record's MACs. tools/beken/scrub.py keeps every setting it does not name. A Wi-Fi field cleared by its first byte keeps the rest, on every family, and the last check does not see it. Done when: each is taken out in every state of an entry, what is not known is not sent as it is, a check finds each by its place and refuses the copy, docs/readouts.md is true to the code, and it is decided what older releases may still send and what happens to the stored copies (fw-liberator-uj8).",
   "id": "fw-liberator-rjt",
@@ -23,8 +24,8 @@
     }
   ],
   "priority": 0,
-  "status": "in_progress",
+  "status": "closed",
   "title": "A readout's copy keeps values the scrub does not know: the ESP32's account key and saved networks, and Beken's unnamed settings",
   "type": "bug",
-  "updated_at": "2026-12-24T19:35:46Z"
+  "updated_at": "2026-12-24T19:35:47Z"
 }
