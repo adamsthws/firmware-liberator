@@ -26,11 +26,15 @@
     {
       "text": "The maintainer wants one database migration for 4.0.0: the live database stops at 0006, so 0007 to 0012 are folded into one file, and anything added before the push goes into that file, not a new one.",
       "timestamp": "2026-12-24T16:10:44Z"
+    },
+    {
+      "text": "Done on main: d617d61cb, website/api/migrations/0007_reports_of_4_0_0.sql in place of 0007 to 0012.",
+      "timestamp": "2026-12-24T16:20:00Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "Main is ready to push as 4.0.0: stale builds rebuilt, fixups folded, the API deployed first",
   "type": "task",
-  "updated_at": "2026-12-24T16:10:44Z"
+  "updated_at": "2026-12-24T16:20:00Z"
 }
