@@ -1912,6 +1912,16 @@ class FirstMomentTests(unittest.TestCase):
         undo.assert_called_once_with("outage")
         self.assertTrue(never_happened(sc.sc, sc.notes))
 
+    def test_a_second_blip_whose_watch_failed_is_not_taken_for_a_step_that_ended_first(self):
+        # As it was noted, the run that followed was blamed on the first blip (FAIL-RETRIED).
+        for state, noted in (("missed", [fs.NO_SECOND_BLIP]), ("stopped", [fs.NO_SECOND_BLIP]), ("failed", None)):
+            sc = self.scenario("blips", 3)
+            with self.subTest(state=state), mock.patch.object(sc, "watch", return_value={"state": state}), \
+                    mock.patch.object(sc, "ex", return_value=mock.Mock(returncode=0)), \
+                    mock.patch.object(fs.time, "sleep"):
+                sc.fault("blips", 3, 0.0, None)
+                self.assertEqual(sc.notes.get("not_applied"), noted)
+
     def test_a_watch_ends_with_its_scenario_though_its_run_never_said_it_ended(self):
         sc = self.scenario("outage", 30)
         sc.attending.set()
@@ -1922,6 +1932,82 @@ class FirstMomentTests(unittest.TestCase):
             stop = mock.Mock(wait=lambda seconds: False)
             self.assertEqual(sc.watch([{"event": "began", "step": "S1"}], [], stop, 0.0, "outage")["state"], "stopped")
         self.assertEqual(ex.call_args_list[0].args[0], "touch")
+
+
+class FaultNeverCameTests(unittest.TestCase):
+    """A run that stopped before its fault's point is run again, as a person
+    would, no other fault brought, and only then judged."""
+
+    def went(self, results, route="sonoff>tasmota", step="S1", fault="double", arg="deviceoff-1", notes=None,
+             never_started=(), then=None):
+        """go_watched, its fault never brought, its runs coming to `results`
+        in turn (those `never_started` with no tool run): what finish was
+        given, and each run's arguments."""
+        sc = fs.Scenario(24, {"id": "x", "route": route, "step": step, "fault": fault, "arg": arg, "at": 40,
+                              **({"then": then} if then else {})}, "/dev/null")
+        sc.starts, said, runs = containers("a"), iter(results), []
+
+        def inject(*_):
+            sc.notes.update(notes or {})
+
+        def run_tool(target, extra=(), **given):
+            runs.append((target, list(extra), given.get("firmware", True)))
+            sc.never_started = len(runs) in never_started
+            return 0
+        with mock.patch.object(sc, "inject", side_effect=inject), \
+                mock.patch.object(fs.threading, "Thread", wraps=threading.Thread) as injectors, \
+                mock.patch.object(sc, "run_tool", side_effect=run_tool), \
+                mock.patch.object(sc, "screen_result", side_effect=lambda: next(said)), \
+                mock.patch.object(sc, "advised_to_switch", return_value=False), \
+                mock.patch.object(sc, "headers_now", return_value=0), \
+                mock.patch.object(sc, "last_said", return_value=""), \
+                mock.patch.object(fs.Path, "read_text", return_value=""), \
+                mock.patch.object(sc, "finish") as finish:
+            sc.go_watched()
+        self.assertEqual(injectors.call_count, 1)   # no other fault brought
+        return finish.call_args, runs
+
+    def test_the_tool_is_run_again_and_the_verdict_said_after(self):
+        # Seen: Tasmota closed one connection unanswered, the run stopped
+        # before R2, and the scenario was a failure after that one run.
+        reached = {"not_reached": "S1 at 40"}
+        for results, notes, runs, untried in (
+                (["Stopped", "Converted"], reached, 2, "NOT-REACHED"), (["Converted"], reached, 1, "NOT-REACHED"),
+                (["Stopped"] * 4, reached, 4, "NOT-REACHED"), (["Stopped", "Converted"], {}, 2, "NOT-FIRED")):
+            given, made = self.went(results, notes=notes)
+            with self.subTest(results=results, untried=untried):
+                self.assertEqual((len(made), len(given.args[0])), (runs, runs))
+                self.assertEqual((given.args[1], given.kwargs["ran"]), (untried, True))
+        # Its usual firmware, though its fault would have had it switched, or carried on elsewhere with none.
+        for fault, arg, then in (("cancel", "switch", None), ("cancel", "new", None), ("crash", 1, fs.ELSEWHERE)):
+            _, made = self.went(["Stopped", "Converted"], fault=fault, arg=arg, then=then)
+            self.assertEqual(made, [("tasmota", [], True)] * 2)
+
+    def test_no_run_follows_one_whose_tool_never_started(self):
+        _, made = self.went(["no report"], never_started=(1,))
+        self.assertEqual(len(made), 1)
+
+    def test_a_run_whose_tool_never_started_is_known_by_the_scripts_own_words(self):
+        script = (fs.REPO / "tools/espressif/emulator/unattended-test.sh").read_text(encoding="utf-8")
+        said = re.findall(r'echo "(.*?)" >&2; exit 1; }\n    sleep 2\ndone', script)
+        self.assertEqual(len(said), 1)   # where it gives up on an emulator up and not ready
+        self.assertTrue(said[0].startswith(fs.NOT_READY))
+        with tempfile.TemporaryDirectory() as tmp:
+            for words, never in ((said[0], True), ("The emulated device is up", False)):
+                sc = fs.Scenario(24, {"id": "x", "route": "sonoff>tasmota", "step": "S1", "fault": "crash", "arg": 1,
+                                      "at": 40}, str(Path(tmp, f"{never}.log")))
+                Path(sc.log).write_text(f"an earlier line: {said[0]}\n", encoding="utf-8")   # not this run's
+
+                def run_group(args, limit, stdout=None, words=words, **_):
+                    stdout.write(words + "\n")
+                    stdout.flush()
+                    return 1
+                sc.starts = containers("a")
+                with mock.patch.object(sc.crew, "register"), mock.patch.object(sc.crew, "run_group", side_effect=run_group), \
+                        mock.patch.object(sc.starts, "before_run"), mock.patch.object(sc.starts, "seen"), \
+                        mock.patch.object(fs, "MAC", MAC):
+                    self.assertEqual(sc.run_tool("tasmota"), 1)
+                self.assertEqual(sc.never_started, never)
 
 
 class ScenarioTests(unittest.TestCase):
@@ -4122,7 +4208,7 @@ class EndChecksTests(unittest.TestCase):
                 meter="On: 230 V, 100 W; off: 0 V, 0 W", serial="", then=None, backup=False, logged="", putback=None,
                 events=(), notes=None, now=(None, None), final=None, memory_events="oom_kill 0\n", earlier=(),
                 starts=None, cut_off=False, at=40, special=None, ran=False, bricked=None, asked=False,
-                left=(), landings=()):
+                left=(), landings=(), never_started=False, set_up=False):
         # The S60's emulated meter confirms the switch on every firmware,
         # Sonoff's through eWeLink included (fault_verdicts.meter_demand).
         relay = relay or "Switches (meter confirms)"
@@ -4151,7 +4237,7 @@ class EndChecksTests(unittest.TestCase):
                 (run.parents[2] / "sonoff-backup").mkdir()
             sc.memory = mock.Mock(note=mock.Mock(return_value={}))
             sc.notes.update(notes or {})
-            sc.landings = list(landings)
+            sc.landings, sc.never_started = list(landings), never_started
             sc.starts = starts or containers("a")
             if cut_off:
                 sc.crew.terminated.set()
@@ -4169,7 +4255,8 @@ class EndChecksTests(unittest.TestCase):
                     mock.patch.object(sc, "bricked", side_effect=None if bricked is not None else sc.bricked,
                                       return_value=bricked):
                 # One carried on elsewhere, or after, had a run before it.
-                row = sc.finish([*([(137, "no report")] if then else []), (0, result)], special, ran, asked)
+                row = sc.finish([*([(137, "no report")] if then else []), *((0, one) for one in (
+                    [result] if isinstance(result, str) else result))], special, ran, asked, set_up)
                 self.written = [json.loads(line) for line in
                                 (tmp / "results.jsonl").read_text(encoding="utf-8").splitlines()][len(earlier):]
                 return row
@@ -4237,6 +4324,111 @@ class EndChecksTests(unittest.TestCase):
                 mock.patch.object(fs.Scenario, "unexpected", return_value=True):
             row = self.verdict("True", result="Stopped", step="D5w", at="inside", bricked=True)
             self.assertEqual(row["verdict"], "FAIL-UNEXPECTED")
+
+    def test_a_run_that_failed_before_its_fault_is_said_as_what_it_is(self):
+        # A device that cannot start before all; then the tool's own error; then this computer, offline
+        # in the last run: one of four was enough, and hid three the tool refused the device in.
+        offline = "Stopped: This computer could not reach eWeLink"
+        crashed = [{"at": 1.0, "event": "phase", "phase": "x"}]
+        for result, bricked, unexpected, said in ((offline, True, True, "BRICK"),
+                                                  (offline, False, True, "FAIL-UNEXPECTED"),
+                                                  (offline, False, False, "NO-INTERNET"),
+                                                  ([offline, "Stopped"], False, False, "FAIL"),
+                                                  (["Stopped", offline], False, False, "NO-INTERNET"),
+                                                  ("Stopped", True, True, "BRICK"),
+                                                  ("Stopped", False, True, "FAIL-UNEXPECTED"),
+                                                  ("Stopped", False, False, "FAIL")):
+            with self.subTest(result=result, bricked=bricked), \
+                    mock.patch.object(fs.Scenario, "unexpected", return_value=unexpected):
+                self.assertEqual(self.verdict("True", result=result, bricked=bricked, special="NOT-FIRED", ran=True,
+                                              events=crashed)["verdict"], said)
+
+    def test_a_run_whose_fault_never_came_was_not_carried_on_elsewhere(self):
+        # So its report names the backup this computer holds, no part of one read there.
+        existing = fs.records.BACKUP_OUTCOMES["existing"][1]
+        row = self.verdict("True", target="esphome", route="tasmota>esphome", step="I1", fault="crash",
+                           then=fs.ELSEWHERE, special="NOT-REACHED", ran=True,
+                           runs=f"--- a run\n    Backup:   {existing}\n")
+        self.assertEqual(row["verdict"], "NOT-REACHED")
+
+    def test_a_run_whose_tool_never_started_says_nothing_of_the_device(self):
+        # Seen as "no report", and a FAIL: the emulator's container up, and not ready in time.
+        row = self.verdict("True", result="no report", special="NOT-FIRED", ran=True, bricked=False, never_started=True)
+        self.assertEqual((row["verdict"], row["notes"]["verdict_before_not_ready"]), ("HARNESS-ERROR", "FAIL"))
+        self.assertTrue(fs.fault_verdicts.no_information(row))
+
+    def test_what_a_run_showed_stands_though_a_later_ones_tool_never_started(self):
+        # A brick, or a tool that ignored Ctrl-C twice, was in the notes of a row to run again, and lost.
+        lost = {"result": "no report", "never_started": True}
+        off = {"arg": fs.UNSEEN_OFF, "step": sorted(fs.REVIVE_STEPS)[0]}
+        for given, bricked, unexpected, said in (
+                ({}, True, False, "BRICK"), ({}, False, True, "FAIL-UNEXPECTED"), ({}, False, False, "HARNESS-ERROR"),
+                ({"fault": "cancel", "arg": "new", "notes": {"ctrl_c_ignored": True}}, False, False, "FAIL-NOT-STOPPED"),
+                ({"fault": "cancel", "arg": "new", "notes": {"ctrl_c_ignored": True}}, True, False, "BRICK"),
+                ({"special": "FAIL-WROTE-FIRST"}, False, False, "FAIL-WROTE-FIRST"),
+                ({"special": "NOT-FIRED"}, False, False, "HARNESS-ERROR"),
+                # A second run never brought, a device kept off too late: no handling of either to blame.
+                ({"fault": "second", "arg": "run", "notes": {"second_refused": True}}, False, False, "HARNESS-ERROR"),
+                ({"fault": "second", "arg": "run"}, False, False, "FAIL-NOT-REFUSED"),
+                ({"fault": "second", "arg": "run", "notes": {"not_applied": ["x"]}}, False, False, "HARNESS-ERROR"),
+                (off, False, False, "FAIL-NOT-REVIVED"),
+                ({**off, "notes": {"mistimed": True}}, False, False, "HARNESS-ERROR")):
+            with self.subTest(given=given, bricked=bricked, unexpected=unexpected), \
+                    mock.patch.object(fs.Scenario, "unexpected", return_value=unexpected):
+                row = self.verdict("True", bricked=bricked, **lost, **given)
+                self.assertEqual((row["verdict"], row["notes"]["emulator_not_ready"]), (said, True))
+                self.assertEqual("verdict_before_not_ready" in row["notes"], said == "HARNESS-ERROR")
+
+    def test_each_verdict_that_stands_and_no_other(self):
+        # What a run before did or left undone, which no later run mends; the rest a lost run may have caused.
+        stands = ("BRICK", "EXPECTED-BRICK", "FAIL-UNEXPECTED", "FAIL-NOT-STOPPED", "FAIL-WROTE-FIRST",
+                  "FAIL-NOT-REFUSED", "FAIL-NOT-REVIVED", "FAIL-ASKED-AGAIN", "FAIL-BACKUP-RESTARTED",
+                  "FAIL-ASKED-FIRMWARE", "FAIL-SENT-UNWANTED", "FAIL-NOT-STORED", "FAIL-TAKEN-FOR-CONVERSION")
+        self.assertEqual(fs.SHOWN, set(stands))
+        for verdict in (*stands, "FAIL", "FAIL-NOT-ASKED", "NOT-FIRED"):
+            with self.subTest(verdict):
+                row = self.verdict("True", special=verdict, bricked=False, never_started=True)
+                self.assertEqual(row["verdict"], verdict if verdict in stands else "HARNESS-ERROR")
+
+    def test_blips_or_loss_never_brought_are_nothing_the_phase_failed_to_ride_out(self):
+        # The next run converts it: FAIL-RETRIED, of a phase nothing was done to.
+        for fault, arg in (("blips", 3), ("lossy", "phase")):
+            for given, said in (({"special": "NOT-REACHED", "ran": True}, "NOT-REACHED"),
+                                ({"special": "NOT-FIRED", "ran": True}, "NOT-FIRED"),
+                                ({"notes": {"not_applied": ["x"]}}, "NOT-FIRED"),
+                                ({"notes": {"mistimed": "late"}}, "MISTIMED"), ({}, "FAIL-RETRIED"),
+                                # The first blip came, and stopped the run.
+                                ({"notes": {"not_applied": [fs.NO_SECOND_BLIP]}}, "FAIL-RETRIED"),
+                                ({"notes": {"not_applied": [fs.NO_SECOND_BLIP, "x"]}}, "NOT-FIRED")):
+                with self.subTest(fault=fault, given=given):
+                    row = self.verdict("True", fault=fault, arg=arg, result=["Stopped", "Converted"], **given)
+                    self.assertEqual(row["verdict"], said)
+
+    def test_a_set_up_that_never_came_is_said_whatever_the_device_ended_on(self):
+        # Killed at a point of its own first: nothing under test was tried, and FAIL was said after one run.
+        offline = "Stopped: This computer could not reach eWeLink"
+        for result, bricked, unexpected, said in (("Stopped", False, False, "NOT-FIRED"),
+                                                  ("Converted", False, False, "NOT-FIRED"),
+                                                  (offline, False, False, "NO-INTERNET"),
+                                                  ("Stopped", True, False, "BRICK"),
+                                                  ("Stopped", False, True, "FAIL-UNEXPECTED")):
+            with self.subTest(result=result, bricked=bricked, unexpected=unexpected), \
+                    mock.patch.object(fs.Scenario, "unexpected", return_value=unexpected):
+                self.assertEqual(self.verdict("True", route="installer>sonoff", result=result, bricked=bricked,
+                                              special="NOT-FIRED", set_up=True)["verdict"], said)
+        for route, more in (("installer>sonoff", {}), ("nobackup>sonoff", {"putback": "handback"})):
+            for notes, said in (({"later_not_reached": "S1 at 40"}, "NOT-REACHED"), ({}, "NOT-FIRED")):
+                sc = fs.Scenario(24, {"id": "x", "route": route, "step": "R1", "fault": "outage", "arg": 30, "at": 40,
+                                      **more}, "/dev/null")
+                sc.notes.update(notes)
+                with self.subTest(route=route, said=said), mock.patch.object(sc, "inject", return_value=False), \
+                        mock.patch.object(sc, "run_tool", return_value=1) as ran, \
+                        mock.patch.object(sc, "screen_result", return_value="Stopped"), \
+                        mock.patch.object(sc, "finish") as finish:
+                    sc.go_watched()
+                    self.assertEqual((ran.call_count, finish.call_args.args[1], finish.call_args.kwargs),
+                                     (1, said, {"set_up": True}))
+                    self.assertTrue(sc.target)   # which its names are judged by: unset, an error of the suite's
 
     def test_a_fault_that_took_hold_once_its_step_was_over_is_no_pass(self):
         # Seen at D5, over 0.05 s after its point: 162 passes of a fault that came in the next step, or may have.
@@ -4805,14 +4997,12 @@ class BadImageTests(unittest.TestCase):
             with self.subTest(spoilt=spoilt), mock.patch.object(sc, "run_tool", return_value=1) as run, \
                     mock.patch.object(sc, "screen_result", return_value="Stopped at stage"), \
                     mock.patch.object(sc, "spoilt_sent", return_value=spoilt), \
-                    mock.patch.object(sc, "again") as again, mock.patch.object(sc, "finish") as finish:
+                    mock.patch.object(sc, "again") as again:
                 sc.go_badimage()
             self.assertEqual(run.call_args.args, ("tasmota", ["--simulate-bad-image", "S1"]))
             self.assertEqual(run.call_args.kwargs, {"source": fs.AFTER_CLOUD["sonoff>tasmota"][0]})   # past the cloud
-            if spoilt:
-                self.assertEqual(again.call_args.args[1:], ("tasmota", []))   # whole from here on
-            else:
-                self.assertEqual(finish.call_args.args[1], "NOT-FIRED")
+            self.assertEqual(again.call_args.args[1:], ("tasmota", []))   # whole from here on
+            self.assertEqual(again.call_args.kwargs["untried"], None if spoilt else "NOT-FIRED")
 
 
 class OwnBuildTests(unittest.TestCase):
@@ -5057,12 +5247,33 @@ class ReadoutScenarioTests(unittest.TestCase):
         sc = self.scenario()
         with mock.patch.object(fs.threading, "Thread"), mock.patch.object(sc, "run_tool", return_value=0), \
                 mock.patch.object(sc, "readout_result", return_value="Readout kept, not sent"), \
+                mock.patch.object(sc, "readout_done", return_value=True), \
                 mock.patch.object(sc, "finish_readout") as finish:
             sc.go_readout()
         self.assertEqual(finish.call_args.args[1], "NOT-FIRED")
 
+    def test_a_readout_whose_fault_never_came_is_run_again_until_it_is_done(self):
+        # The device given the time to start again too: looked at once, a good readout was FAIL-NOT-SONOFF.
+        for given in ({"fault": "double", "arg": "outage-30"}, {"fault": "cancel", "arg": "new"},
+                      {"fault": "crash", "arg": 1, "then": "readout"}, {"fault": "badimage", "arg": "once"}):
+            then, done = given.pop("then", None), iter([False, True])
+            sc = self.scenario(**given)
+            sc.sc.update({"then": then} if then else {})
+            sc.notes["not_reached"] = "read at 40"
+            with self.subTest(given), mock.patch.object(fs.threading, "Thread") as threads, \
+                    mock.patch.object(sc, "run_tool", return_value=0) as runs, \
+                    mock.patch.object(sc, "readout_result", return_value="no readout"), \
+                    mock.patch.object(sc, "spoilt_sent", return_value=False), \
+                    mock.patch.object(sc, "recover", return_value=False), \
+                    mock.patch.object(sc, "readout_done", side_effect=lambda done=done: next(done)), \
+                    mock.patch.object(sc, "finish_readout") as finish:
+                sc.go_readout()
+            self.assertEqual(threads.call_count, given["fault"] != "badimage")   # no other fault brought
+            self.assertEqual([call.args[:2] for call in runs.call_args_list][1:], [("readout", [])])
+            self.assertEqual(finish.call_args.args[1], "NOT-FIRED" if given["fault"] == "badimage" else "NOT-REACHED")
+
     def verdict(self, route="sonoff>readout", kept=(), firmware="sonoff", left=(), fault="crash", arg=1,
-                bricked=False, special=None, landings=(), **notes):
+                bricked=False, special=None, landings=(), result="Readout kept, not sent", **notes):
         sc = self.scenario(route=route, fault=fault, arg=arg)
         sc.target = "sonoff" if route == "sonoff>readout" else "tasmota"
         sc.landings = list(landings)
@@ -5075,7 +5286,8 @@ class ReadoutScenarioTests(unittest.TestCase):
                 mock.patch.object(sc, "firmware_now", return_value=firmware), \
                 mock.patch.object(sc, "bricked", return_value=bricked), mock.patch.object(fs, "run_logs", return_value=[]), \
                 mock.patch.object(sc, "keep", side_effect=lambda results, verdict, left: verdict):
-            return sc.finish_readout([(0, "Readout kept, not sent")] * 2, special)   # the fault's run, and one after
+            return sc.finish_readout([(0, one) for one in ([result] * 2 if isinstance(result, str) else result)],
+                                     special)   # the fault's run, and one after
 
     def test_a_double_whose_second_never_came_is_not_fired_unless_the_readout_failed(self):
         # Seen: 173 of 210 doubles passed in one run, the second never
@@ -5088,6 +5300,17 @@ class ReadoutScenarioTests(unittest.TestCase):
         self.assertEqual(self.verdict(firmware="installer", **double), "FAIL-NOT-SONOFF")
         self.assertEqual(self.verdict(firmware="installer", bricked=True, **double), "BRICK")
         self.assertEqual(self.verdict(left=["firewall rule"], **double), "LEFTOVER")
+
+    def test_a_readout_stopped_as_this_computer_was_offline_is_no_failure_of_the_tools(self):
+        offline = "Stopped: This computer could not reach eWeLink"
+        for given, said in (({"kept": None}, "NO-INTERNET"), ({"kept": None, "special": None}, "FAIL-READOUT"),
+                            ({"kept": None, "bricked": True, "firmware": ""}, "BRICK"), ({}, "NOT-FIRED")):
+            with self.subTest(given):
+                self.assertEqual(self.verdict(**{"special": "NOT-FIRED", "result": offline, **given}), said)
+        # One run of several was enough, and hid what the tool stopped on in the last.
+        self.assertEqual(self.verdict(special="NOT-FIRED", kept=None, result=[offline, "Stopped: x"]), "FAIL-READOUT")
+        with mock.patch.object(fs.Scenario, "unexpected", return_value=True):
+            self.assertEqual(self.verdict(special="NOT-FIRED", kept=None, result=offline), "FAIL-UNEXPECTED")
 
     def test_a_fault_in_a_readout_is_held_to_its_step(self):
         for landings, said in (((), "PASS"),

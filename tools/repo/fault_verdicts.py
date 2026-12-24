@@ -1151,7 +1151,7 @@ NO_INFORMATION = frozenset({EMULATOR_RESTARTED, EMULATOR_LOST_AGAIN})
 # nothing was learned of the device or the cloud.
 HARNESS_CAUSES = ("docker_failure", "admission", "emulator_never_up", "emulator_start_unseen",
                   "emulator_run_never_started", "emulator_stop_unconfirmed", "dhcp_log_unread",
-                  "emulator_watch_failed", "emulator_end_unseen")
+                  "emulator_watch_failed", "emulator_end_unseen", "emulator_not_ready")
 
 
 def brick_verdict(inside: bool) -> str:

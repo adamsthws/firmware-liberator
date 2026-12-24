@@ -273,6 +273,15 @@ DEVICE_CMD = "/opt/autoflash-emu/bin/device"
 STUB_ENV = {"AUTOFLASH_EWELINK_API_BASE": "https://apia.autoflash-stub.test",
             "SSL_CERT_FILE": "/run/autoflash-emu/stub-ca-bundle.pem", "OPENSSL_CONF": "/stub-cloud/openssl.cnf"}
 MAX_RUNS = 4
+# What unattended-test.sh says as it gives up on an emulator whose container is
+# up but not ready, the tool never run (Scenario.never_started).
+NOT_READY = "The emulator did not start within"
+# What stands of a scenario though the tool of a later run of it never started:
+# a device left unable to start, and what the tool itself did wrong in the runs
+# before, as they show. Any other failure the run lost may have caused.
+SHOWN = frozenset({"BRICK", "EXPECTED-BRICK", "FAIL-UNEXPECTED", "FAIL-NOT-STOPPED", "FAIL-WROTE-FIRST", "FAIL-NOT-REFUSED",
+                   "FAIL-NOT-REVIVED", "FAIL-ASKED-AGAIN", "FAIL-BACKUP-RESTARTED", "FAIL-ASKED-FIRMWARE",
+                   "FAIL-SENT-UNWANTED", "FAIL-NOT-STORED", "FAIL-TAKEN-FOR-CONVERSION"})
 RUN_LIMIT = 3600   # seconds one run of the tool may take (a scenario's, a prep's); its group is then stopped
 TOOL = "tools/autoflash/cli.py"
 HELPERS = ("serve_tasmota_ota.py",)
@@ -2322,6 +2331,8 @@ COMMANDS = {"computer-off": [["iptables", "-I", chain, "1", *rule] for chain, *r
 # What a fault's signal goes to, as pkill -f takes them: the tool alone but
 # for these - as in a crash, what it serves too, and asleep, its recorder.
 SIGNALLED = {"crash": (*HELPERS, TOOL), "sleep": (TOOL, *HELPERS, "tools/repo/unattended_run.py")}
+# What is noted of two blips whose second never came, the first having.
+NO_SECOND_BLIP = "the second blip: the step ended before 90% of its data"
 
 
 # The device unable to reach this computer, though it answers: rare, and until it
@@ -2347,6 +2358,7 @@ class Scenario:
         self.created = time.time()   # its emulator's start and any turn at eWeLink counted too
         self.state = EMU / f"state-{n}"
         self.fired = None
+        self.never_started = False   # a run whose tool never started (NOT_READY)
         self.landings = []   # each fault brought and not yet held to its step (hold, note_landed)
         # Runs that only set the scenario up, before the one its fault is in
         # (go_back_to_sonoff's conversion cut at BACK_FROM): not counted as
@@ -2448,6 +2460,7 @@ class Scenario:
         with open(self.log, "a", encoding="utf-8") as out:
             out.write(f"--- {' '.join(args[1:])}\n")
             out.flush()
+            begun = out.tell()
             # Not once the batch is told to stop; then in its registry, whatever it
             # starts. The run starts the emulator where none is up, and --from and
             # --fresh start it again themselves.
@@ -2463,7 +2476,15 @@ class Scenario:
                 out.write(over.line() + "\n")
                 status = 124
         self.starts.seen()
+        with open(self.log, encoding="utf-8", errors="replace") as said:
+            said.seek(begun)
+            self.never_started |= NOT_READY in said.read()
         return status
+
+    def another_run(self, results):
+        """Whether the tool may be run again: not past MAX_RUNS runs, nor after
+        one that never started, which no run after it is judged with (keep)."""
+        return len(results) < MAX_RUNS and not self.never_started
 
     def current_run(self, since, headers):
         """The text of the run going on now: in a log written since `since`,
@@ -2870,8 +2891,8 @@ class Scenario:
                 held.took(second["acted_at"])
                 self.lasted(arg, held)
                 self.router("on")
-            else:
-                self.not_applied("the second blip: the step ended before 90% of its data")
+            elif second["state"] != "failed":   # noted as it failed (watch)
+                self.not_applied(NO_SECOND_BLIP)
         elif fault == "lossy":
             # One packet in ten lost, as "weak", for the rest of the phase:
             # until its step is done, or its run ends.
@@ -3211,7 +3232,7 @@ class Scenario:
         stop.set()
         injector.join(fault_wait(arg))  # what the fault did is part of the verdict
         if self.fired is None:
-            return self.finish(results, self.unfired(), ran=True)
+            return self.again(results, self.target, [], untried=self.unfired())
         if fault == "crash":
             time.sleep(arg)
         if sc.get("then") == ELSEWHERE:
@@ -3237,7 +3258,7 @@ class Scenario:
         then again, as a person would, until the device runs Sonoff's firmware,
         which must then be as its backup has it (sonoff_not_whole)."""
         sc = self.sc
-        source = start_of(sc)
+        source, self.target = start_of(sc), "tasmota"   # until its first run is cut
         stop, cut = threading.Event(), {}
 
         def first_cut(since):
@@ -3249,7 +3270,7 @@ class Scenario:
         stop.set()
         injector.join(fault_wait(1))
         if not cut.get("fired"):
-            return self.finish(results, "NOT-REACHED" if self.notes.get("later_not_reached") else "NOT-FIRED")
+            return self.set_up_missed(results)
         time.sleep(1)
         self.target, self.set_up_runs = "sonoff", len(results)
         fault, arg = sc["fault"], sc["arg"]
@@ -3262,7 +3283,7 @@ class Scenario:
         stop.set()
         injector.join(fault_wait(arg))
         if self.fired is None:
-            return self.finish(results, self.unfired(), ran=True)
+            return self.again(results, "sonoff", [], untried=self.unfired())
         if fault == "crash":
             time.sleep(arg)
         return self.again(results, "sonoff", [])
@@ -3291,7 +3312,7 @@ class Scenario:
         stop.set()
         injector.join(fault_wait(1))
         if not cut.get("fired"):
-            return self.finish(results, "NOT-REACHED" if self.notes.get("later_not_reached") else "NOT-FIRED")
+            return self.set_up_missed(results)
         time.sleep(1)
         self.target, self.set_up_runs = "tasmota", len(results)
         fault, arg = sc["fault"], sc["arg"]
@@ -3304,7 +3325,7 @@ class Scenario:
         stop.set()
         injector.join(fault_wait(arg))
         if self.fired is None:
-            return self.finish(results, self.unfired(), ran=True)
+            return self.again(results, "tasmota", [], firmware=False, untried=self.unfired())
         if fault == "crash":
             time.sleep(arg)
         return self.again(results, "tasmota", [], firmware=False)
@@ -3320,6 +3341,12 @@ class Scenario:
         backup, flash = backups[0].read_bytes(), (self.state / "flash.bin").read_bytes()
         return [name for name, start, end in sonoff_regions(backup, espressif_images.layout_of(DEVICE))
                 if name != "settings" and flash[start:end] != backup[start:end]]
+
+    def set_up_missed(self, results):
+        """A scenario the kill that sets it up never came in
+        (go_back_to_sonoff, go_putback): said so, whatever its device ended
+        on, as nothing under test was tried, to be run again."""
+        return self.finish(results, "NOT-REACHED" if self.notes.get("later_not_reached") else "NOT-FIRED", set_up=True)
 
     def unfired(self):
         """The verdict of a scenario whose fault never came: its point never
@@ -3348,9 +3375,7 @@ class Scenario:
         source, self.target = start_of(sc), ROUTES[sc["route"]][1]
         results = [(self.run_tool(self.target, ["--simulate-bad-image", sc["step"]], source=source), None)]
         results[-1] = (results[-1][0], self.screen_result())
-        if not self.spoilt_sent():
-            return self.finish(results, "NOT-FIRED", ran=True)
-        return self.again(results, self.target, [])
+        return self.again(results, self.target, [], untried=None if self.spoilt_sent() else "NOT-FIRED")
 
     def go_recordfail(self):
         """D5's first write of the device's record, saying Sonoff's firmware is
@@ -3363,7 +3388,7 @@ class Scenario:
         results[-1] = (results[-1][0], self.screen_result())
         if not any("simulated failure (--simulate-record-failure)" in text
                    for made, _, text in run_logs(self.state) if made >= self.started):
-            return self.finish(results, "NOT-FIRED", ran=True)
+            return self.again(results, self.target, [], untried="NOT-FIRED")
         if not record_first([item for _, log, _ in run_logs(self.state) for item in output.events(log.parent)
                              if item.get("at", 0) >= self.started]):
             return self.finish(results, "FAIL-WROTE-FIRST")
@@ -3572,7 +3597,7 @@ class Scenario:
         source, self.target = start_of(self.sc), ROUTES[route][1]
         results = [(self.run_tool(self.target, source=source), None)]
         results[-1] = (results[-1][0], self.screen_result())
-        while not fault_verdicts.converted(results[-1][1]) and len(results) < MAX_RUNS:
+        while not fault_verdicts.converted(results[-1][1]) and self.another_run(results):
             results.append((self.run_tool(self.target), None))
             results[-1] = (results[-1][0], self.screen_result())
         self.target_final = self.target
@@ -3707,8 +3732,9 @@ class Scenario:
         when the readout asks (person). Then the readout run again, as a
         person would, switching the device off and on where the run says to,
         until a whole readout is kept and the device is back on Sonoff's
-        firmware, or MAX_RUNS runs. Or (tasmota>readout) a readout of a device
-        on Tasmota, at its address: its first stage alone, the device left as it was."""
+        firmware, or MAX_RUNS runs - one whose fault never came too, no other
+        brought. Or (tasmota>readout) a readout of a device on Tasmota, at its
+        address: its first stage alone, the device left as it was."""
         sc = self.sc
         if sc["route"].split(">")[0] != "sonoff":
             return self.go_readout_converted()
@@ -3723,15 +3749,14 @@ class Scenario:
         results = [(self.run_tool("readout", spoil, fresh=True), None)]
         results[-1] = (results[-1][0], self.readout_result())
         stop.set()
-        if fault == "badimage" and not self.spoilt_sent():
-            return self.finish_readout(results, "NOT-FIRED")
+        untried = "NOT-FIRED" if fault == "badimage" and not self.spoilt_sent() else None
         if injector:
             injector.join(fault_wait(arg))
             if self.fired is None:
-                return self.finish_readout(results, self.unfired())
-            if fault == "crash":
+                untried = self.unfired()
+            elif fault == "crash":
                 time.sleep(arg)
-        if sc.get("then"):
+        if sc.get("then") and not untried:
             # Run again at once, the device not switched off and on: on the bridge still.
             self.say(f"PERSON: ran the tool again ({sc['then']}) before switching the device off and on")
             target, _, where = sc["then"].partition("-")
@@ -3743,12 +3768,12 @@ class Scenario:
             # conversions' says it went on as one.
             if REPORT_UNFINISHED.search(self.last_said()) or CONVERSION_STAGE.search(self.last_said()):
                 return self.finish_readout(results, "FAIL-TAKEN-FOR-CONVERSION")
-        extra = ["--new"] if (fault, arg) == ("cancel", "new") else []
-        while not self.readout_done() and len(results) < MAX_RUNS:
+        extra = ["--new"] if (fault, arg) == ("cancel", "new") and not untried else []
+        while self.another_run(results) and not self.readout_done():
             if self.recover() and self.readout_done():
                 break  # read already: it only had to be put back
             again = threading.Event()
-            if fault == "double" and not self.notes.get(fault_verdicts.SECOND_CUT):
+            if fault == "double" and not untried and not self.notes.get(fault_verdicts.SECOND_CUT):
                 # The second, not brought in the run before: as this one reads again.
                 threading.Thread(target=self.inject, daemon=True, args=(
                     time.time(), None, again, fault, arg, False)).start()
@@ -3756,7 +3781,7 @@ class Scenario:
             results[-1] = (results[-1][0], self.readout_result())
             again.set()
             extra = []
-        return self.finish_readout(results, None)
+        return self.finish_readout(results, untried)
 
     def go_readout_converted(self):
         """A readout of a device converted to Tasmota, at its address: its
@@ -3795,19 +3820,20 @@ class Scenario:
         judged = []
         results = [self.run_readout_all(judged, fresh=True)]
         stop.set()
+        untried = None
         if injector:
             injector.join(fault_wait(arg))
             if self.fired is None:
-                return self.finish_readout_all(results, judged, self.unfired())
-            if fault == "crash":
+                untried = self.unfired()
+            elif fault == "crash":
                 time.sleep(arg)
-        while results[-1][0] != 0 and len(results) < MAX_RUNS:
+        while results[-1][0] != 0 and self.another_run(results):
             self.recover()
             results.append(self.run_readout_all(judged))
         if self.advised_to_switch() and self.firmware_now(wait=120) != "sonoff":
             self.say("following the run's advice: the device switched off and on")
             self.ex(DEVICE_CMD, "restart")
-        return self.finish_readout_all(results, judged, None)
+        return self.finish_readout_all(results, judged, untried)
 
     def run_readout_all(self, judged, fresh=False):
         """One run of the readout of every device, and what it did wrong
@@ -3981,14 +4007,17 @@ class Scenario:
         if self.sc["fault"] == "readdress":
             self.notes["moved_to"] = self.address()
         # Never tried: said last, so it hides no failure, and nothing of its handling judged.
-        nothing = special if special in fault_verdicts.UNTRIED else self.untried(results)
+        never = special in fault_verdicts.UNTRIED
+        nothing = special if never else self.untried(results)
         if self.notes.get("firmware") != "sonoff" and self.bricked():
             special = "BRICK"
         elif self.unexpected():
             special = "FAIL-UNEXPECTED"
         elif not special or nothing == special:
             special = None
-            if not converted and self.notes["readout"]:
+            if never and not converted and self.notes["readout"] and cut_off([results[-1][1]]):
+                special = "NO-INTERNET"   # as finish: no readout, for no fault of the tool's
+            elif not converted and self.notes["readout"]:
                 # No whole readout kept; or sent, the API's verdict (api_problems).
                 first = self.notes["readout"][0].split(":")[0]
                 special = first if self.to_api() and first.startswith("FAIL-") else "FAIL-READOUT"
@@ -4064,16 +4093,19 @@ class Scenario:
         time.sleep(5)
         return True
 
-    def again(self, results, target, extra, code=None, firmware=True):
+    def again(self, results, target, extra, code=None, firmware=True, untried=None):
         """The tool run again, as a person would - switching the device off and
         on, or joining its own network, where the run says to - until the device
         is converted, or MAX_RUNS runs in all. `code`: the first of them from
         there (run_tool), and the rest after it. `firmware`: whether each is
-        given the firmware, as a run carried on elsewhere is not."""
+        given the firmware, as a run carried on elsewhere is not. `untried`: why
+        the first run's fault never came (unfired), which is said once these
+        are over, of a device converted: the run may have stopped before it for
+        a reason of its own, and none is brought to them."""
         sc = self.sc
         fault, arg = sc["fault"], sc["arg"]
         first = len(results)
-        while not fault_verdicts.converted(results[-1][1]) and len(results) < MAX_RUNS:
+        while not fault_verdicts.converted(results[-1][1]) and self.another_run(results):
             said = self.last_said()
             if not self.recover() and "this computer did not join" in said:
                 # Asked for the device's own network, which the person stand-in
@@ -4081,7 +4113,7 @@ class Scenario:
                 self.notes["needs_join"] = True
                 break
             stop2 = threading.Event()
-            if fault == "double" and not self.notes.get(fault_verdicts.SECOND_CUT):
+            if fault == "double" and not untried and not self.notes.get(fault_verdicts.SECOND_CUT):
                 # The second, not brought in the run before (second_cut): at
                 # the scenario's point, as this one gets there again.
                 threading.Thread(target=self.inject, args=(time.time(), self.headers_now(), stop2,
@@ -4104,7 +4136,7 @@ class Scenario:
         # What the device must end on: the last run's target. A run cancelled as it
         # finished converted the device as it was asked, and none followed for `target`.
         self.target_final = target if len(results) > first else self.target
-        return self.finish(results, None)
+        return self.finish(results, untried, ran=untried is not None)
 
     def dhcp_log(self):
         """Every address the emulator's router gave the device, and any it gave
@@ -4181,7 +4213,7 @@ class Scenario:
         self.notes["memory"] = self.memory.note()
         return self.keep(None, fault_verdicts.lost_verdict(lost, self.notes), [])
 
-    def finish(self, results, special, ran=False, asked=False):
+    def finish(self, results, special, ran=False, asked=False, set_up=False):
         """The scenario judged and kept, by its device, its runs and where its
         fault landed: no pass is given before. `special`, what a scenario
         failed of or that its fault was never tried, come to before: said
@@ -4189,7 +4221,9 @@ class Scenario:
         not foresee; and a fault never tried, never of a device its last run
         did not convert, and, where the conversion `ran` all the same, only of
         one nothing else failed. `asked`: its last run stopped, asking, as it
-        must (asks_instead), its end as a conversion is any other's."""
+        must (asks_instead), its end as a conversion is any other's. `set_up`:
+        what sets it up never came, so nothing of it was tried, whatever its
+        device ended on (set_up_missed)."""
         self.ended = True
         sc = self.sc
         converted = fault_verdicts.converted(results[-1][1])
@@ -4254,6 +4288,9 @@ class Scenario:
         elif fault == "nohook" and not NOHOOK_RESET.search(
                 re.sub(r"\s+", " ", "".join(t for _, _, t in run_logs(self.state)))):
             nothing = nothing or "NOT-FIRED"  # F4 took the name and template at the save after all
+        # What the phase had to ride out by itself: not blips or loss never brought, but
+        # the first of two blips, its second not brought as the step or the run ended.
+        brought = not nothing or nothing == "NOT-FIRED" and self.notes.get("not_applied") == [NO_SECOND_BLIP]
         # Looked at once: the device restarting over and over writes on. Cut
         # inside the bootloader's or the table's write, as its flash shows: no
         # order of writes makes that safe. One meant to land elsewhere is no
@@ -4262,29 +4299,27 @@ class Scenario:
                  if not converted and self.bricked() else None)
         if brick == "BRICK":
             special = brick   # before all else, whatever its runs said
+        elif self.unexpected():
+            # A run stopped by an error the tool did not see coming - a bug,
+            # whatever the fault - though the next run may convert the device
+            # (seen: a report that could not be made, KeyError: 'safeboot').
+            # Not an earlier release's, which is out already (1.2.0's
+            # TimeoutError, in a step of its own this release no longer has).
+            special = "FAIL-UNEXPECTED"
         elif never and not converted:
-            # Its run failed with no fault to blame: said as that, unless this computer was offline.
-            offline = no_internet("NOT-FIRED", [r for _, r in results]) == "NO-INTERNET"
-            special = "NO-INTERNET" if offline else "FAIL-UNEXPECTED" if self.unexpected() else None
-        elif special and not ran:
-            special = "FAIL-UNEXPECTED" if self.unexpected() else special
-        else:
+            # Its runs failed with no fault to blame, or nothing of it was tried yet: this computer
+            # offline in the last of them, else said as that.
+            special = "NO-INTERNET" if cut_off([results[-1][1]]) else special if set_up else None
+        elif not special or ran:
             special = None
-            if self.unexpected():
-                # A run stopped by an error the tool did not see coming - a bug,
-                # whatever the fault - though the next run may convert the device
-                # (seen: a report that could not be made, KeyError: 'safeboot').
-                # Not an earlier release's, which is out already (1.2.0's
-                # TimeoutError, in a step of its own this release no longer has).
-                special = "FAIL-UNEXPECTED"
-            elif fault == "lostapp" and (problem := lostapp_problem(arg, self.target, "".join(
+            if fault == "lostapp" and (problem := lostapp_problem(arg, self.target, "".join(
                     t for m, _, t in run_logs(self.state) if m >= self.started))):  # not the saved device's own
                 special = problem
-            elif fault in ("blips", "lossy") and converted and (self.runs_since_set_up(results) > 1 or any(
+            elif fault in ("blips", "lossy") and converted and brought and (self.runs_since_set_up(results) > 1 or any(
                     "That may have been the network - trying again" in t
                     for m, _, t in run_logs(self.state) if m >= self.started)):
                 special = "FAIL-RETRIED"  # the phase did not ride it out by itself
-            elif not (done and nothing) and (problem := self.handling_problem(results, done)):
+            elif not nothing and (problem := self.handling_problem(results, done)):
                 special = problem
             elif sc.get("then") == ELSEWHERE and not (asked or nothing) and (elsewhere := fault_verdicts.elsewhere_problem(
                     # The screens since, and the runs' own logs: every run here is one since.
@@ -4326,7 +4361,8 @@ class Scenario:
                 special = "FAIL-CHECKS"  # its relay did not switch, or was never checked
             elif converted and template_bad:
                 special = "BAD-TEMPLATE"  # a Tasmota that switches nothing
-            elif converted and backup_line and backup_line != expected_backup_line(sc, backup_read(logs)):
+            elif converted and backup_line and backup_line != expected_backup_line(
+                    {**sc, "then": None} if never else sc, backup_read(logs)):   # not taken elsewhere, its fault never come
                 special = "FAIL-BACKUP-LINE"  # not the backup this computer holds
             elif converted and no_backup and identity is not None and not kept_identity_reported(identity):
                 special = "FAIL-IDENTITY"  # not the identity the device kept
@@ -4410,6 +4446,14 @@ class Scenario:
         sc = self.sc
         if results is not None:
             self.end_person()
+        if self.never_started:
+            # The harness's failure: a run in which nothing was tried, of whatever the others came
+            # to - but what one before it showed of the device or the tool.
+            self.notes["emulator_not_ready"] = True
+            if self.notes.get("ctrl_c_ignored") and verdict not in SHOWN:
+                verdict = "FAIL-NOT-STOPPED"
+            if verdict not in SHOWN:
+                self.notes["verdict_before_not_ready"], verdict = verdict, "HARNESS-ERROR"
         if killed := self.oom_kills():
             dhcp = self.dhcp_log()
             if self.starts.log_unread:   # as the other paths: the router's record is unknown, said, not empty
@@ -4501,11 +4545,16 @@ COMPUTER_OFFLINE = re.compile(r"This computer could not reach eWeLink|"
                               r"Network is unreachable)")
 
 
+def cut_off(results):
+    """Whether this computer could not reach eWeLink in one of the runs that came to `results`."""
+    return any(COMPUTER_OFFLINE.search(result) for result in results)
+
+
 def no_internet(verdict, results):
     """NO-INTERNET for a fault that never happened because this computer could
     not reach eWeLink first; any other verdict as it is. A fault that cuts this
     computer off (pcoff) has happened, so is never taken for this."""
-    if verdict == "NOT-FIRED" and any(COMPUTER_OFFLINE.search(result) for result in results):
+    if verdict == "NOT-FIRED" and cut_off(results):
         return "NO-INTERNET"
     return verdict
 
