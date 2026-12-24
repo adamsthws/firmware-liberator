@@ -8,9 +8,15 @@
   "labels": [
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "Landed: c1ba6bb2d (BASICR4's page) and 43a0e44e1. The S60, POW Elite, POWCT, TH Elite, BASICR4 and MINIR4 were losing inching; each firmware's form was found in the emulator and is carried to Tasmota, both ways: off a time after coming on (PulseTime), and on a time after going off (PulseTime with PowerOnState 5). That second one is left out, and said, beside another relay of the device's own and on a TH with auto mode on. Seen on the pins; emulator_check passes on eleven kinds; suite 8704 tests. The M5 is not known: its test copy never starts its Wi-Fi. The NSPanel's form is inferred from the Dual R3's.",
+      "timestamp": "2026-12-24T17:11:33Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Inching on the other ESP32 devices: whether a conversion drops it, and carrying it across",
   "type": "bug",
-  "updated_at": "2026-12-24T14:21:48Z"
+  "updated_at": "2026-12-24T17:11:33Z"
 }
