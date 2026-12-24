@@ -8,9 +8,15 @@
   "labels": [
     "repo"
   ],
+  "comments": [
+    {
+      "text": "2026-12-24: 8e76115d7 on main: killed with SIGKILL, a run's workers, the resource tracker and what the tests started are gone within 5 s, with a test. Left open for the other half of its done-when: ssh dropped with no terminal signals nothing, so the run goes on until it next prints (about 25 s seen). Known and documented: with -j 1, what a just-stopped test left stays if the run is killed at that moment; and a group ended whole whose ID another then took and lost its leader would be killed (older than this).",
+      "timestamp": "2026-12-24T18:13:04Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "tests/run.py's workers die with their parent",
   "type": "bug",
-  "updated_at": "2026-12-08T17:36:27Z"
+  "updated_at": "2026-12-24T18:13:04Z"
 }
