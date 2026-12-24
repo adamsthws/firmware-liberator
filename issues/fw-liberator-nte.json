@@ -233,11 +233,15 @@
     {
       "text": "FLAKE 2026-12-24 | tests: test_remote_tree BackupTests.test_stop_ends_a_batch_and_the_runs_it_started_as_process_groups_of_their_own | a loaded test machine | grh-review12 (fw-liberator-grh) | exit 137 where 143 wanted; passed alone",
       "timestamp": "2026-12-24T16:37:02Z"
+    },
+    {
+      "text": "CORRECTION 2026-12-24: tests/run.py hanging with no output (the entry of 2026-12-23) has a known cause: when the kernel kills one of its workers for want of memory, the run waits for ever and says nothing. Seen three times today on a machine short of memory. For the hang of 2026-12-23 no such kill was found in the log, so its cause is likely, not shown. Being fixed.",
+      "timestamp": "2026-12-24T16:40:02Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-24T16:37:02Z"
+  "updated_at": "2026-12-24T16:40:02Z"
 }
