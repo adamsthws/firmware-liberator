@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fw-liberator-xq7.50"
+  ],
   "blocks": [],
   "created": "2026-12-23T19:34:04Z",
   "description": "Sonoff B1 bulb (eWeLink product B1), firmware model PSF-BLB-GL. A first stage shows 2.6.0, offered 2.6.0; four devices have asked for it. The offered file is an ESP8266 build on an SDK of February 2018, older than the other ESP8266 kinds'. eWeLink's offered file is held (both slots), so the check can run on it. A light, not a relay: the check needs a way to see it switched. Not listed yet, so it needs a page. Steps, as docs/adding-a-device.md says: its pins from a source, or inferred and said to be; a kind; its ESPHome; the emulator check on the offered version, and on an earlier public one if there is one; its page and research. Done when: its status is readout-wanted, its readout proven in the emulator, with tests.",
@@ -23,5 +25,5 @@
   "status": "open",
   "title": "B1: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-24T08:57:34Z"
+  "updated_at": "2026-12-24T10:12:19Z"
 }
