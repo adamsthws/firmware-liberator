@@ -169,11 +169,15 @@
     {
       "text": "FLAKE 2026-12-24 | tests: the runner itself (tests/run.py) | test VM | th-dry-contact (fw-liberator-z7m) | hung with a dead worker after one failed test it never named; stopped by hand, passed on the rerun. Second time in two days (2026-12-23, ws01tpe-e)",
       "timestamp": "2026-12-24T02:00:46Z"
+    },
+    {
+      "text": "FLAKE 2026-12-24 | tests: test_emulator_room (temp folder not removed) and a test_emulator_stats test (hung 60 s) | test VMs | th-dry-contact (fw-liberator-z7m) | once each; passed on later runs",
+      "timestamp": "2026-12-24T03:45:48Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-24T02:00:46Z"
+  "updated_at": "2026-12-24T03:45:48Z"
 }
