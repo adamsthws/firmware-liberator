@@ -11,9 +11,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "Planned. Not reachable with a kind alone: its flash is laid out for 4 MB, and today's installer reads 1 MB, so it could not choose Sonoff's firmware again; and the scrub would pass the owner's energy history, kept above 1 MB. It needs a new installer build, which means every ESP8266 kind's check again. Its 3.7.1 starts and stays up in the emulator. Being done now: the scrub refusing a copy that is not the size its header names, and its page, listed. The rest is with the maintainer.",
+      "timestamp": "2026-12-24T09:42:04Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "POWR2: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-24T09:06:34Z"
+  "updated_at": "2026-12-24T09:42:04Z"
 }
