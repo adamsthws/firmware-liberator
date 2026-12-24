@@ -867,6 +867,12 @@ class Instance:
         (access_point.NetworksPutOut, kept by device_state.py)."""
         return fault_verdicts.folded(access_point.NetworksPutOut.for_state(self.state).read())
 
+    def sonoffs_networks(self) -> frozenset[str]:
+        """The names of its own Sonoff's firmware put its network out under,
+        each time while that ran: none here, as no Beken device's was seen
+        to put one out unasked; an ESP8266's does (esp8266/check.py)."""
+        return frozenset()
+
     def name_problems(self, target: str, notes: dict | None = None) -> list[str]:
         """What is wrong of the names the device asked DHCP for and the
         networks it put out, kept in `notes`, as every suite judges them at a
@@ -877,7 +883,8 @@ class Instance:
         (own_network_start), which never asks DHCP."""
         return fault_verdicts.names_judged({} if notes is None else notes, self.mac(), self.kind,
                                            self.dhcp_names(), self.networks(), target,
-                                           [log.parent for log in self.runs()], self.own_network_start)
+                                           [log.parent for log in self.runs()], self.own_network_start,
+                                           self.sonoffs_networks())
 
     def lease(self) -> str | None:
         """The device's address: its lease, or - released while it goes on

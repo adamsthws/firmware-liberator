@@ -100,7 +100,9 @@ NETWORKS_PUT_OUT = "networks_put_out"
 
 class NetworksPutOut:
     """Each network the device put out that its access point side's station
-    heard, kept in `path`: its name a line each time it comes on the air, for
+    heard, kept in `path`: a line each time it comes on the air, how long the
+    device's `serial` log was then and its name (so what ran as it came on
+    can be told from what the log says before: heard_at), for
     as long as the emulator's router keeps its DHCP log (one start of the
     emulator), so the fault suites judge both alike
     (fault_verdicts.name_problems, each repeat in a row folded by
@@ -118,14 +120,14 @@ class NetworksPutOut:
     once it may hear only one: none of this project's firmware puts out
     two."""
 
-    def __init__(self, path: Path) -> None:
-        self.path = path
+    def __init__(self, path: Path, serial: Path | None = None) -> None:
+        self.path, self.serial = path, serial
         self.last: str | None = None   # what was heard when last looked: None for nothing
 
     @classmethod
     def for_state(cls, state: Path) -> "NetworksPutOut":
         """The record in an emulator's state folder `state` (DIR/air/NETWORKS_PUT_OUT)."""
-        return cls(Path(state) / "air" / NETWORKS_PUT_OUT)
+        return cls(Path(state) / "air" / NETWORKS_PUT_OUT, Path(state) / "serial.log")
 
     def clear(self) -> None:
         """No network put out yet: a new start of the emulator."""
@@ -136,17 +138,24 @@ class NetworksPutOut:
         """What the station hears now (None: nothing): kept where it has just
         come on the air."""
         if network and network != self.last:
+            said = self.serial.stat().st_size if self.serial and self.serial.exists() else 0
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with open(self.path, "a", encoding="utf-8") as record:
-                record.write(network + "\n")
+                record.write(f"{said} {network}\n")
         self.last = network
 
     def read(self) -> list[str]:
         """Each network as it came on the air, oldest first: none where
-        nothing was kept. Only whole lines: one being written as it is read
+        nothing was kept."""
+        return [network for _, network in self.heard_at()]
+
+    def heard_at(self) -> list[tuple[int, str]]:
+        """Each network as read() has it, after how many bytes of the serial
+        log it was heard. Only whole lines: one being written as it is read
         is left for the next read."""
         try:
             text = self.path.read_text(encoding="utf-8")
         except OSError:
             return []
-        return [line for line in text.split("\n")[:-1] if line]
+        return [(int(said), network) for line in text.split("\n")[:-1]
+                for said, _, network in [line.partition(" ")]]

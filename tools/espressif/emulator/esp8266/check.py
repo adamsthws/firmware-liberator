@@ -55,10 +55,11 @@ sys.path.insert(0, str(ROOT))
 
 from tools.autoflash import anonymise, kinds, records  # noqa: E402
 from tools.beken.emulator import board as state_board, fault_suite  # noqa: E402  (the device's state folder's buttons)
+from tools.espressif import esp8266_sdk  # noqa: E402
 from tools.espressif.emulator import board, public_dump  # noqa: E402
 from tools.espressif.emulator.esp8266 import flash  # noqa: E402
 from tools.ewelink.stub_cloud import stub_server, update as stub_update  # noqa: E402
-from tools.repo import emulator_buttons, emulator_cap, emulator_stats, fault_verdicts, saved_starts  # noqa: E402
+from tools.repo import access_point, emulator_buttons, emulator_cap, emulator_stats, fault_verdicts, saved_starts  # noqa: E402
 
 ESP8266_EMU = ROOT / "tools/espressif/emulator/esp8266/esp8266-emu.sh"
 # Whose key names the device the check emulates, as esp8266-emu.sh reads it;
@@ -97,6 +98,24 @@ ONLINE = stub_server.ROLE.format("device").encode()
 # public dump's own user1 holds. The stub still offers it that release, as
 # eWeLink offers a device on an earlier version.
 STOCK_APP_SETTING = "AUTOFLASH_ESP8266_EMU_STOCK_APP"
+
+
+# What the serial log says as Sonoff's firmware puts its own network out: the
+# SDK's DHCP server on the address its settings give it (sapIpAddr), which no
+# other firmware does. 3.8.2 says it as it starts, given a home Wi-Fi too, and
+# takes the network down again at once.
+SONOFFS_NETWORK_UP = b"dhcp server start:(ip:10.10.7.1,"
+# boot.bin, which starts Sonoff's firmware and this project's installer. What
+# follows Sonoff's is always started by it, the installer first, whatever
+# loader a firmware the installer then writes brings.
+BOOT_STARTED = b"2nd boot version"
+
+
+def sonoffs_network_up(serial: bytes) -> bool:
+    """Whether Sonoff's firmware runs at the end of `serial`, the device's
+    serial log so far, and has put its own network out since it started."""
+    _, started, since = serial.rpartition(BOOT_STARTED)
+    return bool(started) and SONOFFS_NETWORK_UP in since
 
 
 class Instance(fault_suite.Instance):
@@ -148,9 +167,24 @@ class Instance(fault_suite.Instance):
         if start not in self.FRESH:
             raise ValueError(f"the ESP8266 check starts only from Sonoff's firmware, not {start}")
 
+    def identity(self) -> flash.Identity:
+        """The device's made-up identity, its chip's and its flash's: this instance's."""
+        return flash.made_up(self.n)
+
     def mac(self) -> str | None:
-        """The chip's MAC, made up for this instance, its flash's too (flash.otp_mac)."""
-        return flash.otp_mac(self.n)
+        return self.identity().mac
+
+    def sonoffs_networks(self) -> frozenset[str]:
+        """Sonoff's own setup network, ITEAD- and the device's id, where it
+        was Sonoff's firmware that ran each time it was heard
+        (sonoffs_network_up): heard once on another, it is none of Sonoff's."""
+        name = esp8266_sdk.SETUP_NAME.decode() + self.identity().deviceid
+        heard = [at for at, network in access_point.NetworksPutOut.for_state(self.state).heard_at() if network == name]
+        try:
+            serial = (self.state / "serial.log").read_bytes()
+        except OSError:
+            serial = b""
+        return frozenset({name} if heard and all(sonoffs_network_up(serial[:at]) for at in heard) else ())
 
     def online(self, since: int | None = None) -> bool:
         """Sonoff's firmware online at its stub since it last started."""

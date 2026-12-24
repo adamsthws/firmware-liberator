@@ -1069,7 +1069,7 @@ class NameTests(unittest.TestCase):
     MAC = "12:34:56:ab:cd:ef"   # made up
 
     def judged(self, names, networks=(), target="tasmota", kind=kinds.SONOFF_S60, mac=MAC, source=None,
-               own_network=False, events=(), **inputs):
+               own_network=False, events=(), sonoffs=(), **inputs):
         """name_problems' verdict, with one run - where `source` is given -
         that recorded its route as the tool does (autoflash-state.json's
         source, firmware `target`, the kind and any other `inputs`), every
@@ -1088,7 +1088,8 @@ class NameTests(unittest.TestCase):
                     with (state.path.parent / output.EVENTS).open("a", encoding="utf-8") as written:
                         written.write(json.dumps(event) + "\n")
                 runs.append(state.path.parent)
-            return fault_verdicts.name_problems(mac, kind, list(names), list(networks), target, runs, own_network)
+            return fault_verdicts.name_problems(mac, kind, list(names), list(networks), target, runs, own_network,
+                                                sonoffs)
 
     @staticmethod
     def never(*names):
@@ -1175,6 +1176,16 @@ class NameTests(unittest.TestCase):
         # A hostname as well as a network, on a device that ran Tasmota: still a hostname.
         self.assertEqual(self.judged(["espressif", "ESP_ABCDF0", "tasmota-abcdef"], ["ESP_ABCDF0"]),
                          self.never("ESP_ABCDF0"))
+
+    def test_sonoffs_setup_network_only_as_a_network_its_suite_saw_sonoffs_put_out(self):
+        names, setup = ["ESP_ABCDEF", "autoflash-recovery-CDEF", "tasmota-abcdef"], "ITEAD-10000ab001"
+        s20 = {"kind": kinds.SONOFF_S20}
+        self.assertEqual(self.judged(names, [setup, "autoflash-recovery-CDEF"], sonoffs={setup}, **s20), [])
+        self.assertEqual(self.judged(names, [setup], **s20), self.never(setup))
+        self.assertEqual(self.judged(names, ["ITEAD-10000ab002"], sonoffs={setup}, **s20),
+                         self.never("ITEAD-10000ab002"))
+        # As a hostname, whatever put it out as a network.
+        self.assertEqual(self.judged([setup, *names], [setup], sonoffs={setup}, **s20), self.never(setup))
 
     def test_a_name_this_device_should_never_have(self):
         self.assertEqual(self.judged(["autoflash-recovery-1234", "tasmota-abcdef"], ["tasmota"]),

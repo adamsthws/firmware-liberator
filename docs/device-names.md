@@ -74,10 +74,16 @@ first request, and ESPHome as `esphome-abcdef`, with no other name first;
 so did the OpenBeken and ESPHome that 2.3.0, the first release to convert a
 Beken device, left (the suite's `outdated` starts, made by 2.3.0): a Beken
 device has no earlier names (`LEGACY_FAMILIES`). The ESP8266's
-names come from the same core, functions and settings; its emulator logs
-no network. Sonoff's own firmware on it, an S20's 3.8.2, asked DHCP as
+names come from the same core, functions and settings. Sonoff's own firmware on it, an S20's 3.8.2, asked DHCP as
 `ESP_ABCDEF`, its SDK's default from the Wi-Fi MAC (`ESP_%02X%02X%02X` in
 the app), seen in the ESP8266 emulator on 2 December 2026 (`sonoff_name()`).
+As it starts, given a home Wi-Fi too, it also puts its setup network
+out for a moment, `ITEAD-` and its device id: seen on 24 December 2026, and
+its serial output, `dhcp server start:(ip:10.10.7.1`, says so at every start
+of it looked at. The suites take that name for a network only where Sonoff's
+firmware was what ran each time it was heard (`sonoffs_network_up()` in
+`tools/espressif/emulator/esp8266/check.py`); on any other firmware, or as a
+hostname, it is a name the device should never have.
 
 A kind's Sonoff firmware can name itself otherwise than its family's. The
 Orb Socket's 1.0.4 (`FWSW-01-WS01-BK7238`) asked DHCP as

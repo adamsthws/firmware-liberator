@@ -106,7 +106,7 @@ class DeviceStateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             device = self.device(tmp)
             device.air.mkdir()
-            (device.air / "networks_put_out").write_text("openbeken-abcdef\n", encoding="utf-8")
+            (device.air / "networks_put_out").write_text("0 openbeken-abcdef\n", encoding="utf-8")
             device.stopping = True
             with mock.patch.object(device, "prepare"), mock.patch.object(device, "run_once", create=True) as run_once:
                 device.run()

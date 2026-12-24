@@ -17,7 +17,7 @@ from unittest import mock
 from tools.autoflash import kinds
 from tools.autoflash.routes import esp8266
 from tools.espressif.emulator.esp8266 import check, flash
-from tools.repo import emulator_instances, fault_verdicts
+from tools.repo import access_point, emulator_instances, fault_verdicts
 
 
 class WaysTests(unittest.TestCase):
@@ -50,7 +50,8 @@ class WaysTests(unittest.TestCase):
             instance.name_problems("tasmota")
         self.assertEqual(judged.call_args.args[1:],
                          (flash.otp_mac(4), kinds.SONOFF_S20, ["ESP_E38E04"], ["autoflash-recovery-8E04"], "tasmota",
-                          [run.parent], False))   # not a start up on the installer's own network
+                          [run.parent], False,   # not a start up on the installer's own network
+                          frozenset()))
 
     def test_the_s20_has_no_meter_to_confirm(self):
         self.assertIsNone(check.meter_demand({}, "tasmota"))
@@ -165,6 +166,49 @@ class InstanceTests(unittest.TestCase):
         self.assertEqual(instance.env["AUTOFLASH_ESP8266_EMU_COMPUTER"], instance.computer)
         self.assertEqual(instance.env["AUTOFLASH_ESP8266_EMU_FLASH_DEVICE"], "sonoff-s20")
         self.assertEqual(instance.mac(), flash.otp_mac(4))
+
+    # Starts as serial.log has them: boot.bin's banner, then what each firmware says.
+    SONOFFS = (b"2nd boot version : 1.7(5d6f877)\njump to run user1 @ 1000\nadd if1\n"
+               b"dhcp server start:(ip:10.10.7.1,mask:255.255.255.0,gw:10.10.7.1)\nbcn 100\n")
+    INSTALLERS = (b"2nd boot version : 1.7(5d6f877)\njump to run user2 @ 81000\n"
+                  b"I (17) autoflash_bridge: started by power-on (reset reason 1)\n")
+    TASMOTAS = b"\n00:00:00.001 HDW: ESP8285\n"   # by its own loader, which says nothing
+
+    def sonoffs_networks(self, *starts):
+        """Instance 4's sonoffs_networks after `starts`, each what the serial
+        log gained and the network heard then."""
+        with tempfile.TemporaryDirectory() as tmp:
+            instance = check.Instance(4)
+            instance.state = Path(tmp)
+            record = access_point.NetworksPutOut.for_state(instance.state)
+            for said, network in starts:
+                with open(instance.state / "serial.log", "ab") as serial:
+                    serial.write(said)
+                record.heard(None)
+                record.heard(network)
+            return instance.sonoffs_networks()
+
+    def test_sonoffs_setup_network_is_sonoffs_while_its_firmware_runs(self):
+        setup, interim = f"ITEAD-{flash.made_up(4).deviceid}", "autoflash-recovery-8E04"
+        there = (self.SONOFFS, setup), (self.INSTALLERS, interim), (self.TASMOTAS, "tasmota-e38e04")
+        self.assertEqual(self.sonoffs_networks(*there), {setup})
+        self.assertEqual(self.sonoffs_networks(*there, (self.INSTALLERS, interim), (self.SONOFFS, setup)), {setup})
+        self.assertEqual(self.sonoffs_networks((self.SONOFFS, None)), frozenset(), "none heard")
+        # Another device's id is none of its own.
+        self.assertEqual(self.sonoffs_networks((self.SONOFFS, "ITEAD-10000e3805")), frozenset())
+
+    def test_sonoffs_setup_network_on_any_other_firmware_is_not_sonoffs(self):
+        # Its name can stay in the SDK's parameters, for a firmware that turns
+        # its network on before it names it to go out under.
+        setup = f"ITEAD-{flash.made_up(4).deviceid}"
+        for what, starts in {
+                "the installer": [(self.SONOFFS, None), (self.INSTALLERS, setup)],
+                "the installer, Sonoff's heard too": [(self.SONOFFS, setup), (self.INSTALLERS, setup)],
+                "Tasmota": [(self.SONOFFS, setup), (self.INSTALLERS, None), (self.TASMOTAS, setup)],
+                "Sonoff's app before it put any out": [(self.SONOFFS[:60], setup)],
+                "nothing said": [(b"", setup)]}.items():
+            with self.subTest(what):
+                self.assertEqual(self.sonoffs_networks(*starts), frozenset())
 
     def test_whether_its_emulator_was_started_again_from_outside_is_asked_of_its_own_container(self):
         # Not the Beken device's of the same number: never there, it would end every run at once

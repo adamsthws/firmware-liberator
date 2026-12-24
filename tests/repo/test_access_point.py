@@ -68,6 +68,19 @@ class NetworksPutOutTests(unittest.TestCase):
             # Read by another process, as the fault suite reads it.
             self.assertEqual(access_point.NetworksPutOut(record.path).read(), record.read())
 
+    def test_each_with_how_long_the_serial_log_was_as_it_was_heard(self) -> None:
+        # So what ran as it came on the air can be told, whatever ran since.
+        with tempfile.TemporaryDirectory() as tmp:
+            record = access_point.NetworksPutOut.for_state(Path(tmp))
+            record.heard("a network")   # no log yet
+            for said in (b"started\n", b"more\n"):
+                with open(Path(tmp) / "serial.log", "ab") as serial:
+                    serial.write(said)
+                record.heard(None)
+                record.heard("esphome-abcdef")
+            self.assertEqual(record.heard_at(), [(0, "a network"), (8, "esphome-abcdef"), (13, "esphome-abcdef")])
+            self.assertEqual(record.read(), ["a network", "esphome-abcdef", "esphome-abcdef"])
+
     def test_cleared_for_a_new_start(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             record = access_point.NetworksPutOut(Path(tmp) / access_point.NETWORKS_PUT_OUT)

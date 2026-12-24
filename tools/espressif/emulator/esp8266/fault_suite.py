@@ -1584,8 +1584,8 @@ class Instance(check.Instance):
         self.env[CHIP_SETTING] = str(CHIP)
         self.serial_from = 0   # where its serial output was as it last started (ready)
 
-    def mac(self) -> str | None:
-        return flash.otp_mac(CHIP)
+    def identity(self) -> flash.Identity:
+        return flash.made_up(CHIP)
 
     def start(self, firmware: str, wait: float = runner.ONLINE_WITHIN) -> bool:
         """The device started and waited for on the firmware a start runs

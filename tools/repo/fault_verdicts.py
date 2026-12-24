@@ -19,7 +19,7 @@ import tarfile
 import threading
 import time
 import traceback
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from pathlib import Path
 from types import ModuleType
 
@@ -1340,14 +1340,15 @@ def folded(names: Iterable[str]) -> list[str]:
 
 
 def names_judged(notes: dict, mac: str | None, kind: kinds.Kind, names: list[str], networks: list[str],
-                 target: str, runs: Iterable[Path] = (), own_network: bool = False) -> list[str]:
+                 target: str, runs: Iterable[Path] = (), own_network: bool = False,
+                 sonoffs: Collection[str] = ()) -> list[str]:
     """The step both families' suites take at the end of every scenario,
     whatever its outcome: the device's names and networks kept in its
     `notes`, and what is wrong of them (name_problems). Each suite then gives
     BAD-NAME where nothing else failed and the device was converted, or read
     out."""
     notes["names"], notes["networks"] = names, networks
-    return name_problems(mac, kind, names, networks, target, runs, own_network)
+    return name_problems(mac, kind, names, networks, target, runs, own_network, sonoffs)
 
 
 def reached_installer(run: Path, family: ModuleType) -> bool:
@@ -1417,7 +1418,8 @@ def given_joined(runs: Iterable[Path]) -> bool:
 
 
 def name_problems(mac: str | None, kind: kinds.Kind, names: list[str], networks: list[str],
-                  target: str, runs: Iterable[Path] = (), own_network: bool = False) -> list[str]:
+                  target: str, runs: Iterable[Path] = (), own_network: bool = False,
+                  sonoffs: Collection[str] = ()) -> list[str]:
     """What is wrong of a device's names, by both families' suites alike
     (BAD-NAME): of those a device of `kind` asked DHCP for (`names`, in
     order) and the networks it put out (`networks`, in order: the record
@@ -1434,7 +1436,9 @@ def name_problems(mac: str | None, kind: kinds.Kind, names: list[str], networks:
     the installer up on its own network, its Wi-Fi unread (the ESP8266
     suite's stopped-user2): until a run gives it the Wi-Fi and it joins the
     home network (given_joined), it asks DHCP for no name, and its
-    network's name is its interim one instead."""
+    network's name is its interim one instead. `sonoffs` are the networks its
+    suite saw put out by Sonoff's firmware alone, each time (Instance's
+    sonoffs_networks): right as a network, never as a hostname."""
     from tools.autoflash import routes   # the routes build on much this module stands apart from
     runs = list(runs)
     mac = known_mac(mac)
@@ -1460,7 +1464,8 @@ def name_problems(mac: str | None, kind: kinds.Kind, names: list[str], networks:
 
     ran_tasmota = any(n == own.get("tasmota") or numbered(n) for n in names + networks)
     problems = [f"a name it should never have: {n}" for n in dict.fromkeys(names + networks)
-                if n not in allowed and not numbered(n) and not (n == default and n not in names and ran_tasmota)]
+                if n not in allowed and not numbered(n) and not (n == default and n not in names and ran_tasmota)
+                and not (n in sonoffs and n not in names)]
     own_network = own_network and not given_joined(runs)
     if interim_name not in names and not (own_network and interim_name in networks) and ran_installer(runs, kind):
         problems.append(f"never asked DHCP as {interim_name}, the interim firmware's name")

@@ -162,8 +162,8 @@ a real network, the firmware's half and the tool's:
   network's name while its access point is on; `network`, the device's own
   network's while the station hears it; `networks_put_out`, each network
   the station heard since the emulator started, a line each time one comes
-  on the air (`access_point.NetworksPutOut`), which the fault suite judges
-  by name; and `station`, the station's MAC.
+  on the air, after how many bytes of `serial.log`
+  (`access_point.NetworksPutOut`), which the fault suite judges by name; and `station`, the station's MAC.
   The computer reads it from `/device/air`. Each `wifi join` writes the
   state's `joins`, and the station joins the device's network afresh
   (`station join`), as a laptop does when the network is chosen: ESPHome

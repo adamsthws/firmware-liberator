@@ -234,7 +234,7 @@ class EndChecksTests(unittest.TestCase):
                                      all_events=lambda: output.events(run.parent),
                                      records=lambda: run.parents[2],
                                    dhcp_names=lambda: seen or ["autoflash-recovery-CDEF", ended_as], mac=lambda: MAC,
-                                   networks=lambda: ["autoflash-recovery-CDEF"],
+                                   networks=lambda: ["autoflash-recovery-CDEF"], sonoffs_networks=frozenset,
                                    last_log=lambda: log, state=Path(tmp),
                                    dhcp_log=lambda: "DHCPACK(br0) 198.18.62.51 12:34:56:ab:cd:ef openbeken-abcdef\n",
                                    last_outcome=lambda since: outcome, run_texts=lambda: [said + log],
@@ -3441,7 +3441,7 @@ class InstallerTests(unittest.TestCase):
             self.assertEqual(instance.networks(), [])
             (Path(tmp) / "air").mkdir()
             (Path(tmp) / "air" / "networks_put_out").write_text(
-                "autoflash-recovery-CDEF\nautoflash-recovery-CDEF\nopenbeken-abcdef\n", encoding="utf-8")
+                "0 autoflash-recovery-CDEF\n70 autoflash-recovery-CDEF\n900 openbeken-abcdef\n", encoding="utf-8")
             self.assertEqual(instance.networks(), ["autoflash-recovery-CDEF", "openbeken-abcdef"])
 
     def test_its_mac_is_its_flashs_factory_records_read_once_a_scenario(self):
