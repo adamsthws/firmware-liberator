@@ -8,9 +8,15 @@
   "labels": [
     "repo"
   ],
+  "comments": [
+    {
+      "text": "2026-12-24: again, BackupTests.test_stop_ends_a_batch_and_the_runs_it_started_as_process_groups_of_their_own: 137, not 143, on a loaded machine; passed alone and in two other full runs.",
+      "timestamp": "2026-12-24T14:06:46Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "test_remote_tree's stop test sometimes sees 137 where 143 is wanted",
   "type": "bug",
-  "updated_at": "2026-12-24T07:44:59Z"
+  "updated_at": "2026-12-24T14:06:46Z"
 }
