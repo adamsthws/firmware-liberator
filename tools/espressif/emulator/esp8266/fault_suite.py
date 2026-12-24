@@ -218,9 +218,13 @@ def sent_again(instance, sc: dict, runs: int) -> bool:
 # commands, after its settings' reset (the step's events, seen). L1 on an
 # unprobed route, after a power cut: Sonoff's firmware back, the installer
 # sent again (seen: "firmware" moved at L1, its first never left the device
-# on the installer).
+# on the installer). W2 on the direct route only waits for the full Tasmota,
+# which joins the Wi-Fi meanwhile with the settings W1 wrote: as it tries to,
+# by its serial output.
+TASMOTA_JOINS = r"WIF: Connecting to AP"
 AGAIN_AT = {("sonoff>tasmota", "F4", "deviceoff-1"): {"event": "phase", "phase": "template", "by": "commands"},
             ("sonoff>tasmota", "F4", "outage-30"): {"event": "phase", "phase": "template", "by": "commands"},
+            **{("sonoff>tasmota", "W2", arg): {"serial": TASMOTA_JOINS} for arg in ("deviceoff-1", "outage-30")},
             **{(route, "L1", "deviceoff-1"): {"moved": 0, "what": "firmware"}
                for route in ("unprobed>tasmota", "unprobed>esphome")}}
 # Where a readdress (the router giving the device another address once the
@@ -230,9 +234,6 @@ READDRESS_NOT_AT = {("sonoff>tasmota", "F4"): "F4 is the route's last step: only
                                               "the pool changed as F4 ended, no DHCP request after, NOT-FIRED)"}
 # The doubles at a still step with no second moment, left out, and why.
 DOUBLE_NOT_AT = {
-    ("sonoff>tasmota", "W2", "deviceoff-1"): "W2 there only waits for the full Tasmota W1 wrote to answer: a first "
-                                             "fault leaves nothing of the step to go on for a second to land in",
-    ("sonoff>tasmota", "W2", "outage-30"): "as its deviceoff-1",
     **{(route, "L1", "outage-30"): "L1 there only asks the installer where it runs and keeps the run's record, "
                                    "as it ends (seen: the record 4 ms before its end): an outage leaves the "
                                    "installer as it was, nothing for a second to land in"

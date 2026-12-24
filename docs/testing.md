@@ -2699,10 +2699,11 @@ data are faulted as they begin (`STILL_STEPS`, and `STILL_ON` by route: W2
 on the direct route, L1 by option A); a double's second fault there comes
 as the step goes on to its own next work (`AGAIN_AT`: F4's template, sent
 by commands; L1's installer sent again once a power cut put Sonoff's
-firmware back), never as the transfer before it moves again, and where a
-step has none the double is left out, with why (`DOUBLE_NOT_AT`: W2 on the
-direct route only waits for Tasmota to answer; L1 by option A, after an
-outage, only reads where the installer runs and keeps the record). A bad
+firmware back; at W2 on the direct route, which only waits, the full
+Tasmota joining the Wi-Fi, by its serial output), never as the transfer
+before it moves again, and where a step has none the double is left out,
+with why (`DOUBLE_NOT_AT`: L1 by option A, after an outage, only reads where
+the installer runs and keeps the record). A bad
 image at W1, I1 or R1 is refused by the installer block by block and sent
 again by the run's own write, within the step (`sent_again`: the
 installer's refusal in its serial output, and the run that spoilt it
@@ -2821,8 +2822,8 @@ Tasmota from Sonoff's firmware in user2), and the five `STOPPED` starts, in
 which the way back writes, and the run it stopped; it then runs each
 stopped start, and each live one, back to Sonoff's firmware with no fault,
 its journal walked. Every other start is built fresh for
-each scenario, or made live as it begins. `list` has 763 scenarios, `list
-quick` 610, `list gate` 673 and `list gate small` 87, 196 of them cuts at a
+each scenario, or made live as it begins. `list` has 765 scenarios, `list
+quick` 612, `list gate` 675 and `list gate small` 87, 196 of them cuts at a
 write or after a commit (24 December 2026). Its instances are one chip
 (`AUTOFLASH_ESP8266_EMU_CHIP`, `CHIP`), so a saved device, its backup held to
 its chip, starts on any of them. `prep`

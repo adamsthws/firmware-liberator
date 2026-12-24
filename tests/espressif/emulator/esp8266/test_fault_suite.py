@@ -211,9 +211,9 @@ class DoubleStillTests(unittest.TestCase):
         for route, step, arg in suite.DOUBLE_NOT_AT:
             self.assertNotIn(f"{route}:{step}:double-{arg}", ids)
             self.assertTrue(suite.DOUBLE_NOT_AT[(route, step, arg)])
-        # The seven seen NOT-FIRED: three left out with their reasons, four
-        # with a moment of their own.
-        for i in ("sonoff>tasmota:F4:double-deviceoff-1", "sonoff>tasmota:F4:double-outage-30",
+        # The seven seen NOT-FIRED: one left out with its reason, six with a
+        # moment of their own.
+        for i in ("sonoff>tasmota:W2:double-deviceoff-1", "sonoff>tasmota:W2:double-outage-30", "sonoff>tasmota:F4:double-deviceoff-1", "sonoff>tasmota:F4:double-outage-30",
                   "unprobed>tasmota:L1:double-deviceoff-1", "unprobed>esphome:L1:double-deviceoff-1"):
             self.assertIn(i, ids)
 
@@ -738,10 +738,10 @@ class ListsTests(unittest.TestCase):
         # 8 cancel-switch scenarios came with the route from the installer, 47
         # write cuts and 4 after commits with the way back from where a stopped
         # conversion left it, and one run there naming no device.
-        # Less 4 doubles at still steps with no second moment (DOUBLE_NOT_AT),
+        # Less 2 doubles at still steps with no second moment (DOUBLE_NOT_AT),
         # and F4's readdress (READDRESS_NOT_AT), and those not yet (NOT_YET:
         # three of them in a routine run).
-        self.assertEqual((len(suite.scenarios()), len(suite.scenarios(quick=True))), (763, 610))
+        self.assertEqual((len(suite.scenarios()), len(suite.scenarios(quick=True))), (765, 612))
         self.assertEqual(len([sc for sc in writes_of() if sc["arg"] == 5]), 186)
         self.assertEqual(len([sc for sc in writes_of() if sc["route"].split(">")[0] in
                               (*suite.STOPPED, *suite.LIVE)]), 47)
