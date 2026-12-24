@@ -249,11 +249,15 @@
     {
       "text": "2026-12-24: website test 'held by AUTOFLASH_LOCAL_WANTED_AFTER_OFFER' again ('held 6160 ms'), the computer short of memory; passed when run again.",
       "timestamp": "2026-12-24T18:02:11Z"
+    },
+    {
+      "text": "FLAKE 2026-12-24 | tests: repo.test_esp8266_helper.LayerTests.test_the_core_on_an_esp8266_sonoffs_layout | a test machine, load ~25 | unit-suite-lost-worker (fw-liberator-s0w) | building esp8266_tests still running after 45 s; passed alone and in the other full runs",
+      "timestamp": "2026-12-24T18:13:05Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-24T18:02:11Z"
+  "updated_at": "2026-12-24T18:13:05Z"
 }
