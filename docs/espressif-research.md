@@ -2029,6 +2029,38 @@ the builds on NONOS SDK 2.0.0 (1.5.5, 1.6.0, 1.8.1) call as their radio
 starts, `uart_div_modify` (`0x400039d8`): those three ran with the one
 address in the app that names it changed to a `ret.n` of the app's own.
 
+### Its timers over a restart (ESP8266)
+
+Some versions of Sonoff's ESP8266 firmware write the timers you made in
+eWeLink to their flash, in clear, in the sector at 0x80000, between the two
+app slots. Read from the published builds' code (24 December 2026), and seen
+in the emulator on the L1's 3.4.3:
+
+- **When.** With no connection to eWeLink the firmware counts seconds, and
+  after a number it draws as it starts, 1,800 to 3,600, restarts itself. Just
+  before, it writes the sector: the time, its table of eight timers, and up to
+  three texts for each, such as what it does (`{"switch":"on"}`).
+- **Then.** As it starts after a restart of its own (the SDK's reason 4) it
+  reads the sector and erases it. After any other start, such as a power cut's,
+  it leaves it, so timers can stay there: until its next restart of its own.
+- **Which versions.** The published builds from 1.8.1 to 3.5.0 whose code has
+  that table call what writes it, the L1's 3.4.3 and the 4CH Pro's 3.4.1 among
+  them; when they do was read in the L1's alone. In those from 3.6.1 on, and
+  in the POWR3's 1.2.1, nothing was found that calls it, though they still read
+  the sector as they start.
+
+In the emulator the stub gave a 3.4.3 two made-up timers, and its home Wi-Fi was
+switched off. 58 minutes later it wrote the sector, both timers' `do` in clear
+there, and the emulator was stopped as it did. The scrub's copy of that flash
+had the sector erased and neither text anywhere.
+
+A device's readout, on any ESP8266 kind, therefore has that sector erased in the
+copy it sends, whatever is there, and a copy with anything left in it is not
+sent (`TIMERS` in
+[`esp8266_scrub.py`](../tools/espressif/esp8266_scrub.py)). Nothing is lost by
+it: a start needs none of it, and asks eWeLink for its timers. No app reaches
+it, as neither slot does.
+
 ### The chip seal (ESP8266)
 
 Sonoff's ESP8266 firmware keeps a sector at `0xF8000` that binds the flash to

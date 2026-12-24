@@ -501,6 +501,10 @@ check.
   anything left there is not sent
   ([what is taken out](docs/readouts.md#what-is-taken-out)). Nor does the
   log of an upgrade show a code, or when a sensor was last heard.
+- A readout of an ESP8266 device no longer sends the timers you made in
+  eWeLink, which some versions of Sonoff's firmware leave in its memory as
+  they restart themselves after a long time offline
+  ([what is taken out](docs/readouts.md#what-is-taken-out)).
 - The Sonoff Dual R3 is now **Supported**: two real ones, with the CSE7761
   meter, were converted to ESPHome and reported, one in motor mode, which the
   tool carried across, and another to Tasmota. The go-ahead before a run's

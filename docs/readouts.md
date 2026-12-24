@@ -215,6 +215,10 @@ computer:
   None of what is kept is known to hold a code
   ([what that rests on](espressif-research.md#the-rf-bridge-433s-build)).
   The device and your backup keep them.
+- **The timers you made in eWeLink**: some versions of Sonoff's firmware for an
+  ESP8266 device leave them in its memory as they restart. The part they are
+  left in is erased in the copy of every ESP8266 device
+  ([when they are](espressif-research.md#its-timers-over-a-restart-esp8266)).
 - **On an ESP8266 device** also any network the chip's own Wi-Fi settings
   keep and the run record a conversion may have left are cleared, as is any
   part of its settings the tool cannot read; and the Sonoff identity a

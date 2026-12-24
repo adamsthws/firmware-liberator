@@ -154,6 +154,24 @@ class ScrubTests(unittest.TestCase):
         self.assertEqual(self.after[0x7B000:0x7C000], b"\xff" * 0x1000)
         self.assertEqual(self.after[images.RECORD_AT:images.TAIL_END], b"\xff" * (images.TAIL_END - images.RECORD_AT))
 
+    def test_the_timers_kept_over_a_restart_are_erased_on_every_device(self):
+        # As 3.4.3 writes them (docs/espressif-research.md), clear JSON.
+        timers = b'\x55\x00\x40\x00\x01\x00\x00\x00{"switch":"on","mode":1,"colorR":255}\0'
+        flash = bytearray(self.before)
+        flash[scrub.TIMERS.start:scrub.TIMERS.stop] = bytes(0x230) + timers + bytes(0x1000 - 0x230 - len(timers))
+        out, _ = scrub.scrub(bytes(flash), macs=[IDENTITY.mac])
+        self.assertEqual(out[scrub.TIMERS.start:scrub.TIMERS.stop], b"\xff" * 0x1000)
+        self.assertEqual(out, scrub.scrub(self.before, macs=[IDENTITY.mac])[0], "nothing else changed")
+        # Left, whatever is there, nothing is sent.
+        with mock.patch.object(scrub, "_erased", return_value=0), self.assertRaisesRegex(scrub.Missed, "its timers"):
+            scrub.scrub(bytes(flash), macs=[IDENTITY.mac])
+
+    def test_no_app_reaches_the_timers(self):
+        # An app in either slot, as long as Sonoff's updater writes one.
+        user2 = esp8266_boot.layout(self.before).user2
+        self.assertLessEqual(esp8266_boot.USER1 + scrub.STOCK_SLOT, scrub.TIMERS.start)
+        self.assertLessEqual(scrub.TIMERS.stop, user2)
+
     def test_the_seal_is_made_for_the_made_up_mac_and_the_same_flash_chip(self):
         sector = self.after[esp8266_seal.AT:esp8266_seal.AT + 0x1000]
         self.assertTrue(esp8266_seal.binds(sector, esp8266_seal.chip_id(scrub.MADE_UP_MAC), FLASH_ID))
@@ -758,7 +776,8 @@ class RfBridgeTests(unittest.TestCase):
 
     def test_another_models_copy_keeps_what_is_there(self):
         for shape, (at, data) in SHAPES.items():
-            if at not in range(images.RECORD_AT, images.TAIL_END):
+            # Its timers' sector and the helper's tail are erased on any model's.
+            if at not in scrub.TIMERS and at not in range(images.RECORD_AT, images.TAIL_END):
                 with self.subTest(shape):
                     out, _ = scrub.scrub(with_codes(self.plain, at, data), macs=[IDENTITY.mac], model="PSF-B01-GL")
                     self.assertEqual(out[at:at + len(data)], data)

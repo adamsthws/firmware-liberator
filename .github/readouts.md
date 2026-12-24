@@ -64,7 +64,9 @@ its Sonoff backup. The copy that is sent is anonymised first.
   bridge (`PSF-BRA-GL`), everything but its firmware, the settings known and
   the chip's own parameters, erased whatever it is, as where it keeps the
   radio codes it learnt is known of one firmware version alone; what is kept
-  could hold one only if a version not seen writes it there.
+  could hold one only if a version not seen writes it there. On every
+  ESP8266 device, the sector some versions leave the owner's timers in is
+  erased too.
 - **Left:** the firmware itself, byte for byte, as it is Sonoff's published
   code. The device's own setup network's name stays, with its device id made
   up. On a Beken device the `factory` record stays, as it holds the device's

@@ -54,6 +54,11 @@ the chip seal):
   and an app is kept only where it is whole (whole_apps). A code found in
   the shape 3.6.2 keeps it in (RADIO_SLOT) is noted first, to be replaced in
   what is kept. No other device's flash is changed by this.
+- **Its timers** (TIMERS), of which each holds up to three texts, such
+  as what it switches: some versions write them there as they restart
+  themselves, and any reads them and erases the sector only after such a
+  restart, so one can still hold them. Erased whole, on every copy: a
+  start needs none, and asks eWeLink for them.
 - **The helper's tail** (routes/esp8266/images.py, RECORD_AT to TAIL_END):
   the run's record - the device's MAC as its SHA-256 - and the Wi-Fi sector,
   from a conversion before, erased: Sonoff's firmware keeps nothing there.
@@ -93,8 +98,8 @@ calibration on an ESP8266".)
 Last, the copy is searched for every value taken out, in all those forms
 (anonymise.check); and, this family's own, every store in it read again,
 each sector of the stores found erased or a sound record, the SDK's Wi-Fi
-fields found starred or empty, the seal made again, the helper's tail and
-all an RF bridge's copy must have erased found so, its records found with no
+fields found starred or empty, the seal made again, its timers, the helper's
+tail and all an RF bridge's copy must have erased found so, its records found with no
 field not known, no whole kept identity left holding a value taken out, and
 nothing else left that says it is such a record (TRACES): anything left
 raises Missed, and nothing is sent.
@@ -130,6 +135,10 @@ LAYOUT = images.LAYOUTS["esp8266-1m"]
 STORE_SECTORS = stores.SECTORS
 # The run's record and the Wi-Fi sector a conversion before left.
 TAIL = range(images.RECORD_AT, images.TAIL_END)
+# Where Sonoff's firmware keeps its timers over a restart of its own: the
+# sector between its app slots, which no app reaches (docs/espressif-research.md,
+# "Its timers over a restart (ESP8266)").
+TIMERS = range(0x80000, 0x81000)
 # The made-up MAC a copy holds in place of its router's, beside the one in
 # place of the device's (anonymise.MADE_UP_MAC).
 MADE_UP_ROUTER = "12:34:56:00:00:01"
@@ -717,7 +726,7 @@ def scrub(flash: bytes, macs: Iterable[str] = (), values: Iterable[str] = (),
     written += kept
     changed += _sdk_wifi(flash, out, taken)
     changed += _seal(flash, out, taken)
-    changed += _erased(out, [TAIL, *room])
+    changed += _erased(out, [TAIL, TIMERS, *room])
     # The rewritten records are kept too: written under the stores' key, no
     # value is there as it was, and bytes of them changed would spoil them.
     changed += replace_taken(out, taken, code + written)
@@ -739,7 +748,7 @@ def family_leftovers(out: bytes, flash: bytes, taken: Taken, key: bytes, code: l
                      room: Iterable[range] = ()) -> list[str]:
     """What an ESP8266 copy alone may still hold: a record that reads with
     a value or MAC taken out in it, a store that does not read, the SDK's
-    Wi-Fi, the seal as it was, the helper's tail, a whole identity record
+    Wi-Fi, the seal as it was, its timers, the helper's tail, a whole identity record
     a conversion kept that holds a value taken out, anything else that says
     it is one (traces), and, of an RF bridge, anything at all in `room`
     (rf_bridge_room) and a field not known (_known)."""
@@ -770,6 +779,8 @@ def family_leftovers(out: bytes, flash: bytes, taken: Taken, key: bytes, code: l
         left.add("the chip seal")
     if out[TAIL.start:TAIL.stop].strip(b"\xff"):
         left.add("the helper's tail")
+    if out[TIMERS.start:TIMERS.stop].strip(b"\xff"):
+        left.add("its timers")
     if any(out[area.start:area.stop].strip(b"\xff") for area in room):
         left.add("what an RF bridge may keep its radio codes in")
     return sorted(left)
