@@ -217,11 +217,17 @@ def board_inputs(kind: kinds.Kind) -> dict[str, tuple[int, ...]]:
     return board.inputs(kind)
 
 
+# Tasmota's code for relay 1 on a pin that is low while it is on (Relay_i1;
+# Relay_i2 to 8 follow), as board.RELAY1 is for one that is high.
+RELAY1_INVERTED = 256
+
+
 def relay_pins(kind: kinds.Kind) -> dict[int, int]:
     """The GPIO of each of `kind`'s relays, by number (1 the first), from its
-    Tasmota template."""
-    return {code - board.RELAY1 + 1: gpio for gpio, code in zip(board.TEMPLATE_GPIOS[kind.chip], kind.tasmota_gpio)
-            if board.RELAY1 <= code < board.RELAY1 + 8}
+    Tasmota template, whichever level has it on: relay_problem looks for a
+    change alone."""
+    return {code - first + 1: gpio for gpio, code in zip(board.TEMPLATE_GPIOS[kind.chip], kind.tasmota_gpio)
+            for first in (board.RELAY1, RELAY1_INVERTED) if first <= code < first + 8}
 
 
 def relay_pin(kind: kinds.Kind) -> int:
@@ -231,7 +237,8 @@ def relay_pin(kind: kinds.Kind) -> int:
 
 def fan_lines(kind: kinds.Kind) -> dict[int, int]:
     """The GPIO of each relay of `kind`'s fan (Kind.fan_speeds), by number,
-    from its Tasmota template."""
+    from its Tasmota template. fan_problem takes each to be on while its pin
+    is high: a test holds every kind to it."""
     return {n: gpio for n, gpio in relay_pins(kind).items() if n in kind.fan_relays}
 
 

@@ -112,6 +112,22 @@ class WaysTests(unittest.TestCase):
         self.assertEqual(check.relay_pins(kinds.SONOFF_L1), {})
 
 
+class FanLinesTests(unittest.TestCase):
+    def test_a_relay_on_while_its_pin_is_low_is_a_relay_all_the_same(self):
+        # Tasmota's Relay_i1, in place of the S20's Relay1.
+        kind = dataclasses.replace(kinds.SONOFF_S20, tasmota_gpio=tuple(
+            check.RELAY1_INVERTED if code == check.board.RELAY1 else code for code in kinds.SONOFF_S20.tasmota_gpio))
+        self.assertEqual(check.relay_pins(kind), check.relay_pins(kinds.SONOFF_S20))
+
+    def test_every_fans_relays_are_on_while_their_pins_are_high(self):
+        # fan_problem reads a pin that is high as its relay on.
+        for kind in kinds.EVERY:
+            if kind.fan_speeds and kind.family == "esp8266":
+                with self.subTest(kind.key):
+                    self.assertFalse({check.RELAY1_INVERTED + n - 1 for n in kind.fan_relays} & set(kind.tasmota_gpio))
+                    self.assertEqual(tuple(sorted(check.fan_lines(kind))), kind.fan_relays)
+
+
 class IdentityTests(unittest.TestCase):
     """A conversion to Tasmota or ESPHome keeps the device's Sonoff identity, as its report says."""
 

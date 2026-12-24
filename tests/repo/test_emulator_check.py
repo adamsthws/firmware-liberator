@@ -1311,7 +1311,7 @@ class FanCheckTests(unittest.TestCase):
                          ["FanSpeed 1", "FanSpeed 2", "FanSpeed 3", "FanSpeed 0"])
 
     def test_a_request_that_did_not_get_through_is_sent_again(self):
-        # Each timed out, past SHOWS_WITHIN.
+        # Each timed out, past any wait for what a firmware shows.
         for firmware in ("tasmota", "esphome"):
             with self.subTest(firmware):
                 fan = Fan(dropped=2)
@@ -1374,7 +1374,21 @@ class FanCheckTests(unittest.TestCase):
         self.assertEqual(self.problem("esphome", Fan(), lines=lambda: None),
                          "set to speed 1, the fan said speed 1, its relays could not be read")
 
-    def test_a_slow_fan_is_waited_for_within_shows_within(self):
+    def test_a_fan_started_at_another_speed_first_is_waited_for(self):
+        # As Sonoff's firmware and Tasmota's iFan03 module start one, saying the speed asked for meanwhile.
+        for held, wrong in ((5.0, None), (check.FAN_SHOWS_WITHIN + 1, "set to speed 1, the fan said speed 1, relays 2, 3 on")):
+            with self.subTest(held=held):
+                fan = Fan()
+                device, set_at = self.device("tasmota", fan), []
+                said = fan.set
+                fan.set = lambda speed: set_at.append(check.time.monotonic()) or said(speed)
+
+                def lines():
+                    started = set_at and len(set_at) == 1 and check.time.monotonic() - set_at[0] < held
+                    return {n: n in (2, 3) for n in (2, 3, 4)} if started else fan.lines()
+                self.assertEqual(self.run_check(device, lines), wrong)
+
+    def test_a_slow_fan_is_waited_for(self):
         fan = Fan()
         reads = []
 

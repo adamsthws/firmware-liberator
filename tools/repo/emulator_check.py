@@ -654,6 +654,9 @@ def owner_rule_problem(instance: int, saved: str, stub: tuple[str, ...], log: Pa
 # How long a firmware is given to show what a press or a wall switch did (s),
 # asked every LOOK_EVERY.
 SHOWS_WITHIN, LOOK_EVERY = 6.0, 0.25
+# How long a fan is given to have a speed's relays on (s): from a stop, some
+# firmware starts it at another speed for 5 s, as Sonoff's own does.
+FAN_SHOWS_WITHIN = 15.0
 # How long after a press shows before the next: more than Tasmota waits for a
 # second press of a double press (SetOption13 off), so each is a press of its own.
 BETWEEN_PRESSES = 1.5
@@ -864,8 +867,8 @@ class Device:
         has passed since the first; an HTTP error answered fails at once - it
         must say that speed and have exactly that speed's relays on -
         `lines`: whether each of the fan's relays is on, by number, as the
-        emulator reads its pins, None where it cannot - within SHOWS_WITHIN
-        of the answer; and relay 1, which is not the fan's, must stay as it
+        emulator reads its pins, None where it cannot - within
+        FAN_SHOWS_WITHIN of the answer; and relay 1, which is not the fan's, must stay as it
         was, read until it answers."""
         speeds = kind.fan_speeds
         light = self.relay_becomes(1)
@@ -886,7 +889,7 @@ class Device:
                 said, found = self.fan(), lines()
                 if said == speed and found == wanted:
                     break
-                if time.monotonic() - started > SHOWS_WITHIN:
+                if time.monotonic() - started > FAN_SHOWS_WITHIN:
                     on = "its relays could not be read" if found is None else (
                         "relays " + ", ".join(str(n) for n in kind.fan_relays if found[n]) + " on"
                         if any(found.values()) else "none of its relays on")
