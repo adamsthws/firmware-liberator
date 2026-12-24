@@ -23,11 +23,15 @@
     {
       "text": "2026-12-10: fw-liberator-grh (the ESP8266 fault suite) is now a child of this epic. It builds on the Beken suite's runner (the bekensim side, as agreed) and leaves these pieces shared, for phases B-C to take into the shared core:\n- fault_verdicts.brick_verdict: one brick verdict for the Espressif suite, the write cut and the Beken runner.\n- fault_verdicts.switch_offered: cancel-switch offered only where the routes' tables have a writing route, used by all three suites.\n- A power cut at a flash write as a fault point (fault_points; bekensim cut-at). QEMU has none yet (fw-liberator-jyc), so write cuts are bekensim-only: a parity gap.\n- The Beken runner takes a suite (suite_of(instance)); the revive rule (UNSEEN_OFF) shared.\n- Deterministic scenario lists, held by a test over every declared suite under two hash seeds.\n- tools/repo/attended_bekensim.py: one attended engine for both bekensim families (the S61's and the S20's).\n- Instance.named / tool(named=...): one runner option naming the device (--device-mac), shared by both bekensim suites.\n- installer.on_its_network with each family's installer_mac: one check on every family's way to its installer.\n- A run's deadlines: keep_cut_off, end_if_bricked and finish share start + RUN_LIMIT; in_emulator has its own deadline.\nCost to note for phase C: grh adds code to the Beken runner (tools/beken/emulator/fault_suite.py) that phase C must move into fault_core.py.",
       "timestamp": "2026-12-10T18:00:08Z"
+    },
+    {
+      "text": "2026-12-24: fw-liberator-grh landed (caf086b9a), with the shared pieces listed above, plus fault suites' prep running its chains side by side and spreading saved starts over test machines, shared by all three suites (tools/repo/saved_starts.py, remote_tree.py). Phases B and C not started.",
+      "timestamp": "2026-12-24T00:48:45Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "One test harness drives both emulator engines",
   "type": "epic",
-  "updated_at": "2026-12-10T18:00:08Z"
+  "updated_at": "2026-12-24T00:48:45Z"
 }
