@@ -253,11 +253,15 @@
     {
       "text": "FLAKE 2026-12-24 | tests: repo.test_esp8266_helper.LayerTests.test_the_core_on_an_esp8266_sonoffs_layout | a test machine, load ~25 | unit-suite-lost-worker (fw-liberator-s0w) | building esp8266_tests still running after 45 s; passed alone and in the other full runs",
       "timestamp": "2026-12-24T18:13:05Z"
+    },
+    {
+      "text": "FLAKE 2026-12-24 | tests: test_esp8266_emu_sh ComputerTests.test_its_readouts_go_to_the_api_beside_the_device | a test machine | grh-review12 (fw-liberator-grh) | temp dir ENOTEMPTY; passed alone; fixed later on that branch",
+      "timestamp": "2026-12-24T18:34:11Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-24T18:13:05Z"
+  "updated_at": "2026-12-24T18:34:11Z"
 }
