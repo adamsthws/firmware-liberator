@@ -2668,7 +2668,8 @@ for the installer, above), and none of these applies:
 | FAIL-HANDSHAKE-SLOW | the device's quickest finished TLS handshake with the stub, in the device's own time, took over `HANDSHAKE_FAIL`, or the run failed and every handshake it ended took `HANDSHAKE_FAIL` or more (a device never online, a CPU too slow the cause) - unless the scenario's fault holds up the network (`NETWORK_STALLS`), which could have ended them: the run then stays a plain FAIL, and the notes say why. Over `HANDSHAKE_WARN`, or a try ended after `HANDSHAKE_FAIL` or more though another finished or ended sooner, the notes say so (`handshake_warning`). Both lines, and why each is where it is, are in `tools/repo/fault_verdicts.py`, against the 20 s connect timeout Sonoff's firmware gives its connection, handshake included. A handshake the stub could only time by the wall's clock is noted (`handshake_wall`), never judged. Each handshake's time is in the scenario's `stub.log`, and the notes keep the quickest and slowest (`handshakes`). Judged by the quickest: the emulated CPU's speed slows every handshake alike, where a fault slows only those it falls on. The Espressif suite has no such check: its devices' handshakes run on QEMU, timed by the wall |
 | FAIL-SCREEN | as on the Espressif suite, each run recorded through `tools/repo/unattended_run.py` |
 | FAIL-NOT-LATEST | a device converted to OpenBeken or ESPHome, updated from an earlier release's or not, does not run your checkout's release of it |
-| FAIL-SPOILT-FIRMWARE | a device converted to Tasmota on an ESP8266 does not hold the pinned Tasmota byte for byte (`spoilt_firmware`): its own update checks none of an upload's bytes |
+| FAIL-SPOILT-FIRMWARE | a device converted to Tasmota on an ESP8266 does not hold the pinned Tasmota byte for byte, or a packet was changed in what its Tasmota fetched as its own update and Tasmota refused none of it (`spoilt_firmware`) |
+| FAIL-OTA-URL | after a Tasmota's own update given up, on an ESP8266 (`ownupdate`): Tasmota's update address is not the one it had, or it was asked for something meanwhile |
 | FAIL-UNEXPECTED | as on the Espressif suite: a run stopped by an error the tool did not see coming, even if the next run converts the device, and whatever else the scenario came to, an EXPECTED-BRICK too: only BRICK is said before it - by its words, or by the run's own outcome classing its stop a crash (`tools/repo/fault_verdicts.py`, both suites') |
 | NOT-REACHED, NOT-FIRED | as on the Espressif suite |
 | MISTIMED | the fault took hold only once its step was done (`bring`: the device seen off, the router or computer off, the signal given), or a packet was found changed only then; or in safe mode, ESPHome started as itself again before the run came (it lasts five minutes) |
@@ -2802,7 +2803,7 @@ family); `token-login` at B2,
 `diskfull-once` at B4, `ownnet-given` at N1, the end-of-run check faulted
 at the end of each conversion to Tasmota and to ESPHome
 (`fault_points.END_CHECK_ROUTES`: its outages, and the device itself off for
-30 s, `deviceoff-30`), and a bad image at B2, W1, I1 and R1
+30 s, `deviceoff-30`), and a bad image at B2, W1, I1, R1, L2 and W2
 (`BAD_IMAGE_STEPS`). The steps that move no
 data are faulted as they begin (`STILL_STEPS`, and `STILL_ON` by route: W2
 on the direct route, L1 by option A); a double's second fault there comes
@@ -2817,13 +2818,31 @@ image at W1, I1 or R1 is refused by the installer block by block and sent
 again by the run's own write, within the step (`sent_again`: the
 installer's refusal in its serial output and a write after it, the step
 begun once, and the run that spoilt it converting), where B2's is sent again
-as the Beken suite's are. A readout of a fresh device, sent to the API beside
+as the Beken suite's are. At L2 and W2, which have Tasmota fetch the image as
+its own update, it is judged by Tasmota refusing a send, as the run records it,
+and the image served again in the same run, and a packet changed on its way
+(`corrupt-once`) by the refusal too: never by the device living, which one that
+took a spoilt installer has been seen to.
+
+That update given up is this suite's own fault, `ownupdate`
+(`own_update_scenario`), at the same two steps: the image spoilt every time it
+is sent (`ownupdate-spoilt`), or the device kept from the computer's ports as
+the step begins (`ownupdate-unreachable`); and at L2 that too, with Ctrl-C
+twice while Tasmota still tries to reach it (`ownupdate-stopped`), when the
+address must wait for its restart. The run must stop
+(FAIL-NOT-STOPPED), Tasmota answering with the update address it had; the tool
+run again, with nothing in its way, converts the device. On `tasmota>sonoff`
+that address is set first to one inside the emulator that writes down what asks
+there (`owners_address`), and it must never be asked (FAIL-OTA-URL): Tasmota
+reads its address afresh for each try, so one put back before it has restarted
+is fetched from, and installed unchecked.
+
+A readout of a fresh device, sent to the API beside
 the emulator, is the one readout scenario; the check reads out a device and
 starts its kept copy too. Not here, each with its reason
 beside `BAD_IMAGE_STEPS` in the module, and its cell in
-`tools/repo/fault_coverage.py`: a bad image at X3, L2 and W2
-(Tasmota on an ESP8266 checks nothing of an upload's bytes, so it takes one
-at L2 and W2: fw-liberator-0cj); `badimage-restart`, the Beken bootloader's;
+`tools/repo/fault_coverage.py`: a bad image at X3, which ESPHome on an
+ESP8266 takes; `badimage-restart`, the Beken bootloader's;
 the update routes (fw-liberator-jve) and an earlier release's run taken up;
 the shared families fw-liberator-yvi is for; faults inside a readout
 (fw-liberator-5z2); the way back with no backup on the computer
@@ -2838,9 +2857,7 @@ are fixed, each naming its issue (`NOT_YET`, by id), and `list`, a batch and
 the gate say how many, by issue: the end-of-run check's outages, all four,
 and `sonoff>tasmota:F4:outage-5` (fw-liberator-f41: in the emulator, a
 joined device, whatever firmware it runs, never joins the Wi-Fi again once
-the access point was off), and `corrupt-once` at the uploads to Tasmota,
-`tasmota>sonoff:L2` and `unprobed>tasmota:W2` (fw-liberator-0cj: Tasmota on
-an ESP8266 takes an upload spoilt on its way, and eboot copies it).
+the access point was off).
 
 **A power cut at each write** (the write table, `sequences` and
 `ROUTE_WRITES`). Every write a fault-free conversion makes is a part of a
@@ -2935,8 +2952,8 @@ Tasmota from Sonoff's firmware in user2), and the five `STOPPED` starts, in
 which the way back writes, and the run it stopped; it then runs each
 stopped start, and each live one, back to Sonoff's firmware with no fault,
 its journal walked. Every other start is built fresh for
-each scenario, or made live as it begins. `list` has 765 scenarios, `list
-quick` 612, `list gate` 675 and `list gate small` 87, 196 of them cuts at a
+each scenario, or made live as it begins. `list` has 774 scenarios, `list
+quick` 621, `list gate` 684 and `list gate small` 90, 196 of them cuts at a
 write or after a commit (24 December 2026). Its instances are one chip
 (`AUTOFLASH_ESP8266_EMU_CHIP`, `CHIP`), so a saved device, its backup held to
 its chip, starts on any of them. `prep`
@@ -3085,8 +3102,8 @@ December 2026), before the whole list ran (11 December 2026).
     answering nothing - a device only a serial cable brings back. Tasmota's
     upload page on an ESP8266 checks no digest of what it takes (its
     `HandleUploadLoop` never calls `Update.setMD5`), and eboot copies
-    without a check. The tool's, still open, below (fw-liberator-0cj), the
-    scenario left out of the list till then (`NOT_YET`).
+    without a check. Tasmota has fetched it as its own update since, held to
+    its MD5 (below).
 - **`unprobed>tasmota:W2:corrupt-once`** (24 December 2026) had passed with
   its packet changed at the step's start, before the upload: an answer of
   Tasmota's uptime. Changed in the upload (one packet of `tasmota.bin.gz`),
@@ -3096,19 +3113,30 @@ December 2026), before the whole list ran (11 December 2026).
   another run the same fault left 35 bytes wrong, and a Tasmota that stopped
   as it started, every time, which only a serial cable brings back. A
   converted Tasmota is now held to the pinned one byte for byte
-  (FAIL-SPOILT-FIRMWARE), and this one is left out with L2's.
+  (FAIL-SPOILT-FIRMWARE).
+- **Tasmota's own update, held to its MD5** (24 December 2026):
+  `corrupt-once` and `badimage-once` at `tasmota>sonoff:L2` and
+  `unprobed>tasmota:W2` each had one send refused, the image served again and
+  the device converted in that run. Given up (`ownupdate`), spoilt three times
+  or never fetched, each run stopped with Tasmota's update address as it was
+  and nothing asked for at it, and the next converted the device.
+  Each check was broken to see them fail. With no MD5 sent, L2's spoilt
+  installer started and converted the device, `badimage-once` FAIL,
+  `corrupt-once` FAIL-SPOILT-FIRMWARE and `ownupdate-spoilt` FAIL-NOT-STOPPED;
+  W2's left a device eboot could not start. With the address put back before
+  Tasmota had restarted, `ownupdate-stopped` was FAIL-OTA-URL: Tasmota asked
+  there four times, though the address read as it was.
+- **A run stopped at L2 or W2 and begun anew at once** (24 December 2026):
+  Tasmota, its transfer cut, answered nothing for several minutes more. At L2
+  the second run said the device already runs Sonoff's own firmware, and the
+  scenario ended on the wrong device name (BAD-NAME); at W2 four runs looked
+  for it in eWeLink and failed. The second run now waits for it (about two and
+  a half minutes more, after the first run's own wait) and converts it, and a
+  run killed there and carried on converts in its second run, where it took
+  four.
 
 #### Still open (ESP8266)
 
-- **L2 takes an installer spoilt on its way, and W2 a full Tasmota**
-  (`tasmota>sonoff:L2:corrupt-once`, `unprobed>tasmota:W2:corrupt-once`,
-  above): Tasmota 16's own update from a URL (`OtaUrl`, `Upgrade 1`) runs the
-  Arduino core's ESP8266HTTPUpdate, which checks an `x-MD5` header the server
-  sends (`Update.setMD5`) before eboot's copy is armed, and refuses the
-  image otherwise, Tasmota running on and trying again; served so by the
-  run, L2 (and W2's full build, sent the same way) would refuse it. Not
-  built yet: fw-liberator-0cj, both scenarios left out of the list till then
-  (`NOT_YET`).
 - **A joined device never joins again after the access point was off, in the
   emulator**, whatever firmware it runs (above): the end-of-run check's
   outages and F4's 5 s one fail on it, and the outages named above that pass
@@ -3118,6 +3146,10 @@ December 2026), before the whole list ran (11 December 2026).
   emulator image: fw-liberator-f41, the five left out of the list till then
   (`NOT_YET`).
 
+- **The firewall prompt on the way back from Tasmota**, where L2 opens a port
+  for Tasmota to fetch the installer from: the emulated S20's computer has no
+  firewall, so no attended scenario meets it, though each would answer it
+  (`SHARED_ANSWERS`).
 - **The whole list** ran on 11 December 2026 (above), the gate's lists in
   it. What was put right after it was run again on its own, not the whole
   list again: every scenario has passed since, or ended as its list
@@ -3334,7 +3366,8 @@ convert when tried again, exactly as many (`I1:9`). Only where the installer
 moves itself first (Sonoff's firmware in `ota_1`) is its copy of itself at S1
 refused whole, failing the run at once, so no scenario counts on that move.
 On an ESP8266 the option takes W1, I1 and R1, each write refused by the
-installer as an S60's is, and B2, whose two files are served spoilt while
+installer as an S60's is, L2 and W2, where Tasmota is given the good image's
+MD5 with the spoilt one and refuses it whole, and B2, whose two files are served spoilt while
 the update names the good files' SHA-256: Sonoff's 3.8.2 updater, as read
 from its binary, checks the slot it wrote against that digest and stays on
 Sonoff's firmware on a mismatch - as seen in the ESP8266 emulator, where it

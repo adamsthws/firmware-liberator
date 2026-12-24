@@ -8,6 +8,8 @@ import hashlib
 import io
 import json
 import re
+import socket
+import sys
 import tempfile
 import threading
 import time
@@ -17,7 +19,7 @@ from unittest import mock
 
 from tools.autoflash import kinds, plans, run_record
 from tools.autoflash.routes import esp8266 as routes
-from tools.autoflash.routes.esp8266 import images
+from tools.autoflash.routes.esp8266 import images, own_update
 from tools.beken.emulator import fault_suite as runner
 from tools.espressif.emulator.esp8266 import check, fault_suite as suite
 from tools.repo import fault_gate, fault_points, fault_verdicts
@@ -99,10 +101,18 @@ class RouteTests(unittest.TestCase):
 
     def test_a_bad_image_is_tried_where_the_device_checks_it(self):
         found = {sc["step"] for sc in suite.scenarios() if sc["fault"] == "badimage"}
-        # Sonoff's updater's digest, and each step whose writes the tool sends
-        # spoilt where asked (routes/esp8266/helper.py SPOILT_WRITES).
-        self.assertEqual(found, {"B2", *suite.helper.SPOILT_WRITES})
+        # Sonoff's updater's digest, each step whose writes the tool sends
+        # spoilt where asked (routes/esp8266/helper.py SPOILT_WRITES), and
+        # Tasmota's own update, held to its MD5.
+        self.assertEqual(found, {"B2", *suite.helper.SPOILT_WRITES, "L2", "W2"})
         self.assertNotIn("X3", found, "ESPHome on an ESP8266 takes a spoilt installer")
+        # W2 sends nothing on the direct route: only lite takes the full build.
+        for fault in ("badimage", suite.OWN_UPDATE):
+            self.assertEqual([sc["route"] for sc in suite.scenarios() if sc["fault"] == fault and sc["step"] == "W2"],
+                             ["unprobed>tasmota"] * (1 if fault == "badimage" else 2))
+        # Stopped as it still tries, only where there is an address of the person's to be fetched from.
+        self.assertEqual([sc["route"] for sc in suite.scenarios() if sc["arg"] == suite.STOPPED_TRYING],
+                         ["tasmota>sonoff"])
 
 
 class BadImageJudgedTests(unittest.TestCase):
@@ -152,6 +162,20 @@ class BadImageJudgedTests(unittest.TestCase):
         self.assertEqual(self.verdict("W1", self.REFUSED, events=[begun, {"event": "again", "step": "W1"}, begun]),
                          "FAIL")
 
+    def test_at_tasmotas_own_update_by_the_refusal_and_the_second_send(self):
+        serving = {"event": "phase", "phase": "serving"}
+        for step in own_update.STEPS:
+            begun = {"event": "began", "step": step}
+            for refused, events, runs, verdict in (
+                    (1, [begun, serving, serving], 1, "PASS"),
+                    (0, [begun, serving], 1, "FAIL"),   # it took the spoilt one, and the device lived all the same
+                    (1, [begun, serving], 1, "FAIL"),
+                    (1, [begun, serving, serving], 2, "FAIL")):
+                states = [{"inputs": {own_update.UPDATES: {"step": step, "refused": refused, "never_fetched": 0}}}]
+                with self.subTest(step=step, refused=refused, events=events, runs=runs), \
+                        mock.patch.object(suite, "run_states", return_value=states):
+                    self.assertEqual(self.verdict(step, b"", runs_needed=runs, events=events), verdict)
+
     def test_at_b2_it_is_judged_as_the_beken_suite_judges_it(self):
         self.assertEqual(self.verdict("B2", self.REFUSED), "FAIL")
         self.assertEqual(self.verdict("B2", b"", events=[{"event": "again", "step": "B2"}]), "PASS")
@@ -162,8 +186,7 @@ class CorruptTests(unittest.TestCase):
     def test_a_packet_is_changed_once_the_steps_data_moves_and_at_a_still_step_from_its_start(self):
         """From a step's start, W2's changed packet was an answer of Tasmota's uptime, asked before the
         upload: PASS, the upload never touched."""
-        with mock.patch.object(suite, "NOT_YET", {}):
-            found = [sc for sc in suite.scenarios() if sc["fault"] == "corrupt"]
+        found = [sc for sc in suite.scenarios() if sc["fault"] == "corrupt"]
         self.assertLessEqual({("unprobed>tasmota", "W2"), ("tasmota>sonoff", "L2")},
                              {(sc["route"], sc["step"]) for sc in found})
         for sc in found:
@@ -185,6 +208,18 @@ class CorruptTests(unittest.TestCase):
 
 
 class SpoiltFirmwareTests(unittest.TestCase):
+    CRASHED = {"fault": "crash", "step": "W2", "route": "unprobed>tasmota"}
+
+    def test_a_changed_packet_tasmota_refused_nothing_for_was_taken(self):
+        """Seen: an installer with a byte wrong, sent with no MD5, started and converted the device."""
+        def judged(refused, step="L2", route="tasmota>sonoff"):
+            states = [{"inputs": {own_update.UPDATES: {"step": "L2", "refused": refused, "never_fetched": 0}}}, {}]
+            with mock.patch.object(suite, "run_states", return_value=states):
+                return suite.spoilt_firmware(mock.Mock(), "sonoff", {"fault": "corrupt", "step": step, "route": route})
+        self.assertIn("refused no send", judged(0))
+        self.assertIsNone(judged(1))
+        self.assertIsNone(judged(0, "R1"))   # the installer's checked blocks
+        self.assertIsNone(judged(0, "W2", "sonoff>tasmota"))   # nothing sent there
 
     def test_a_converted_tasmota_must_be_the_pinned_one_to_the_byte(self):
         """Seen at W2: one byte of the app wrong, from a packet changed in the upload lite took, and PASS."""
@@ -196,13 +231,13 @@ class SpoiltFirmwareTests(unittest.TestCase):
             instance = mock.Mock(state=Path(tmp))
             flash = Path(tmp, "flash.bin")
             flash.write_bytes(app + b"settings after it")
-            self.assertIsNone(suite.spoilt_firmware(instance, "tasmota"))
+            self.assertIsNone(suite.spoilt_firmware(instance, "tasmota", self.CRASHED))
             flash.write_bytes(app[:0xb85] + b"\0" + app[0xb86:] + b"settings after it")
-            self.assertIn("not the pinned tasmota.bin", suite.spoilt_firmware(instance, "tasmota"))
-            self.assertIsNone(suite.spoilt_firmware(instance, "esphome"))
-            self.assertIsNone(suite.spoilt_firmware(instance, "sonoff"))
+            self.assertIn("not the pinned tasmota.bin", suite.spoilt_firmware(instance, "tasmota", self.CRASHED))
+            self.assertIsNone(suite.spoilt_firmware(instance, "esphome", self.CRASHED))
+            self.assertIsNone(suite.spoilt_firmware(instance, "sonoff", self.CRASHED))
             flash.unlink()
-            self.assertIn("could not be read", suite.spoilt_firmware(instance, "tasmota"))
+            self.assertIn("could not be read", suite.spoilt_firmware(instance, "tasmota", self.CRASHED))
 
 
 class DoubleStillTests(unittest.TestCase):
@@ -241,16 +276,117 @@ class ReaddressTests(unittest.TestCase):
                     self.assertIn(f"{route}:{step}:readdress-new", ids)
 
 
+class OwnUpdateGivenUpTests(unittest.TestCase):
+    """Tasmota's own update given up (own_update_scenario): the run stops,
+    Tasmota's update address as it was and never asked for anything."""
+
+
+    def outcome(self, step="L2", arg="spoilt", *, converts=(False, True), counted=1, left=None, fetched=(),
+                reaches=True, blocked=0):
+        """The scenario's outcome: whether each run converts, how many sends the first gave up, the address
+        Tasmota has after it, what is asked of the person's meanwhile."""
+        route = {"L2": "tasmota>sonoff", "W2": "unprobed>tasmota"}[step]
+        sc = {"id": "x", "route": route, "step": step, "fault": suite.OWN_UPDATE, "arg": arg, "at": 40}
+        ran, asked, url = [], [], [suite.sonoff.OFFICIAL_OTA_URL]
+        kept = {own_update.UPDATES: {"step": step, "refused": counted if arg == "spoilt" else 0,
+                                     "never_fetched": counted if arg == "unreachable" else 0}}
+
+        def says(_instance, command):
+            name, _, value = command.partition(" ")
+            if name == "WebSend":
+                asked.extend([suite.PROBE] if reaches else [])
+                return {"WebSend": "Done"}
+            url[0] = value or url[0]
+            return {"OtaUrl": url[0]}
+
+        def finish(*_args):
+            if len(ran) == 1:
+                asked.extend(fetched)
+                url[0] = left or url[0]
+        instance = mock.Mock(device="device", state=Path("/nonexistent"))
+        instance.lease.return_value = "198.18.63.57"
+        instance.tool.side_effect = lambda target, log, new=False, more=(): ran.append((new, tuple(more)))
+        self.ran, self.notes = ran, {}
+        answered = mock.Mock(returncode=0, stderr="")
+        with mock.patch.object(suite, "tasmota_says", says), mock.patch.object(suite.time, "sleep"), \
+                mock.patch.object(suite, "owners_asked", lambda _instance: list(asked)), \
+                mock.patch.object(suite, "run_states", return_value=[{"inputs": kept}]), \
+                mock.patch.object(runner, "must", return_value=answered), \
+                mock.patch.object(runner, "as_root", return_value=mock.Mock(returncode=blocked, stderr="")) as self.root, \
+                mock.patch.object(runner, "at_point", return_value="reached"), \
+                mock.patch.object(suite, "served", return_value=counted), \
+                mock.patch.object(runner, "inject") as self.injected, \
+                mock.patch.object(runner, "finish", side_effect=finish), mock.patch.object(runner, "recover"), \
+                mock.patch.object(runner, "converted", side_effect=lambda log: bool(ran) and converts[len(ran) - 1]):
+            return suite.own_update_scenario(instance, sc, route.split(">")[1], Path("tool.log"), self.notes)["verdict"]
+
+    def test_stopped_and_left_as_it_was_then_converted_passes(self):
+        for step in own_update.STEPS:
+            for arg in suite.GIVEN_UP:
+                with self.subTest(step=step, arg=arg):
+                    self.assertEqual(self.outcome(step, arg), "PASS")
+                    spoil = ("--simulate-bad-image", f"{step}:{runner.SPOILT_PAST_LIMIT}")
+                    self.assertEqual(self.ran, [(True, spoil if arg == "spoilt" else ()), (False, ())])
+                    self.assertEqual(self.root.call_count, arg != "spoilt")
+                    self.assertEqual([call.args[1:3] for call in self.injected.call_args_list],
+                                     [("cancel", "new")] if arg == suite.STOPPED_TRYING else [])
+
+    def test_what_is_at_the_address_put_back_fetched_is_put_back_too_early(self):
+        self.assertEqual(self.outcome(fetched=[suite.OWNERS_PATH]), "FAIL-OTA-URL")
+        self.assertEqual(self.notes["asked_there"], [suite.OWNERS_PATH])
+
+    def test_another_address_left_is_not_as_it_was(self):
+        for step in own_update.STEPS:
+            with self.subTest(step):
+                self.assertEqual(self.outcome(step, left="http://198.18.63.129:8088/autoflash/0a/x.bin"), "FAIL-OTA-URL")
+
+    def test_a_run_that_goes_on_or_never_gave_up_a_send_is_not_that(self):
+        self.assertEqual(self.outcome(converts=(True,)), "FAIL-NOT-STOPPED")
+        self.assertEqual(self.outcome(counted=0), "NOT-FIRED")
+        self.assertEqual(self.outcome(arg="unreachable", blocked=1), "NOT-FIRED")
+        self.assertEqual(self.outcome(reaches=False), "NOT-FIRED")
+
+    def test_never_converted_after_is_a_failure(self):
+        self.assertEqual(self.outcome(converts=(False,) * 9), "FAIL")
+
+    def test_the_owners_server_writes_down_what_asks(self):
+        import subprocess
+        import urllib.error
+        import urllib.request
+        with tempfile.TemporaryDirectory() as tmp:
+            with socket.socket() as free:
+                free.bind(("127.0.0.1", 0))
+                port = free.getsockname()[1]
+            asked = Path(tmp, "asked")
+            serving = subprocess.Popen([sys.executable, "-I", "-c", suite.OWNERS_SERVER, str(port), str(asked)])
+            try:
+                deadline = time.monotonic() + 20
+                while time.monotonic() < deadline:
+                    try:
+                        urllib.request.urlopen(f"http://127.0.0.1:{port}{suite.OWNERS_PATH}", timeout=5)
+                    except urllib.error.HTTPError as refused:
+                        self.assertEqual(refused.code, 404)
+                        refused.close()
+                        break
+                    except OSError:
+                        time.sleep(0.05)
+                self.assertEqual(suite.owners_asked(mock.Mock(state=Path(tmp))), [])
+                self.assertEqual(asked.read_text(encoding="utf-8").splitlines(), [suite.OWNERS_PATH])
+            finally:
+                serving.kill()
+                serving.wait()
+
+
 class NotYetTests(unittest.TestCase):
 
     def test_the_scenarios_that_cannot_pass_yet_are_left_out_each_naming_its_issue(self):
         rejoin = {"sonoff>tasmota:end:outage-30", "sonoff>tasmota:end:outage-120", "sonoff>esphome:end:outage-30",
                   "sonoff>esphome:end:outage-120", "sonoff>tasmota:F4:outage-5"}
         self.assertEqual(set(suite.NOT_YET),
-                         rejoin | {"tasmota>sonoff:L2:corrupt-once", "unprobed>tasmota:W2:corrupt-once"})
+                         rejoin)
         for i, why in suite.NOT_YET.items():
             with self.subTest(i):
-                self.assertTrue(why.startswith("fw-liberator-0cj: " if "corrupt" in i else "fw-liberator-f41: "))
+                self.assertTrue(why.startswith("fw-liberator-f41: "))
         for quick in (True, False):
             listed = {sc["id"] for sc in suite.scenarios(quick)}
             with mock.patch.object(suite, "NOT_YET", {}):
@@ -787,8 +923,9 @@ class ListsTests(unittest.TestCase):
         # conversion left it, and one run there naming no device.
         # Less 2 doubles at still steps with no second moment (DOUBLE_NOT_AT),
         # and F4's readdress (READDRESS_NOT_AT), and those not yet (NOT_YET:
-        # three of them in a routine run).
-        self.assertEqual((len(suite.scenarios()), len(suite.scenarios(quick=True))), (765, 612))
+        # one of them in a routine run). 7 more with Tasmota's own update
+        # refused or given up (badimage, OWN_UPDATE).
+        self.assertEqual((len(suite.scenarios()), len(suite.scenarios(quick=True))), (774, 621))
         self.assertEqual(len([sc for sc in writes_of() if sc["arg"] == 5]), 186)
         self.assertEqual(len([sc for sc in writes_of() if sc["route"].split(">")[0] in
                               (*suite.STOPPED, *suite.LIVE)]), 47)

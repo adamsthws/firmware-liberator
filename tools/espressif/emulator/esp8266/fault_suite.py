@@ -50,7 +50,8 @@ the fault at a point of the step under test, then the tool run again as a
 person would until the device is converted or RECOVERY_RUNS runs fail. The
 routes are ROUTES; the faults are the Beken suite's core, timing, handling,
 network, token, disk, own-network, bad-image and end-of-run check ones, at
-the ESP8266's steps.
+the ESP8266's steps, and one of its own: Tasmota's own update given up
+(own_update_scenario).
 
 And a power cut at each flash write (WRITES, the write table): each write a
 conversion makes, from the routes' own plans and the pinned images' sizes
@@ -95,11 +96,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT))
 
-from tools.autoflash import esphome as esphome_api, helper_protocol, kinds, plans, records, run_record  # noqa: E402
+from tools.autoflash import device as tasmota_device, esphome as esphome_api, firewall, helper_protocol, kinds, plans, records, run_record  # noqa: E402
 from tools.autoflash.routes import esp8266 as routes  # noqa: E402
-from tools.autoflash.routes.esp8266 import esphome, helper, images, sonoff, tasmota  # noqa: E402
+from tools.autoflash.routes.esp8266 import esphome, helper, images, own_update, sonoff, tasmota  # noqa: E402
 from tools.autoflash.routes.espressif import images as espressif_images  # noqa: E402
 from tools.beken.emulator import fault_suite as runner  # noqa: E402
+from tools.checks.waits import wait_until  # noqa: E402
 from tools.espressif import esp8266_boot, esp8266_tasmota, tasmota_release  # noqa: E402
 from tools.espressif.emulator import public_dump  # noqa: E402
 from tools.espressif.emulator.esp8266 import check, flash  # noqa: E402
@@ -183,13 +185,13 @@ OWNNET_STEPS = {"N1"}
 INSTALLER_STARTS = r"joining the home network; own network only if that fails"
 FAULT_POINTS = {("N1", "ownnet"): [{"serial": INSTALLER_STARTS}]}
 # The steps whose image the device refuses where it is spoilt
-# (--simulate-bad-image STEP): Sonoff's updater's digest at B2, and the
-# installer's checked blocks at W1, I1 and R1. Not X3: ESPHome on an ESP8266
-# takes a spoilt installer, checking only the upload's MD5 and first byte
-# (devices/sonoff-s20/research.md); bytes spoilt in transit are corrupt-once's.
-# Not L2 or W2: Tasmota on an ESP8266 checks nothing of an upload's bytes
-# (the same page), so takes one too (fw-liberator-0cj).
-BAD_IMAGE_STEPS = {"B2", *helper.SPOILT_WRITES}
+# (--simulate-bad-image STEP): Sonoff's updater's digest at B2, the
+# installer's checked blocks at W1, I1 and R1, and at L2 and W2 the MD5 that
+# goes with what Tasmota fetches as its own update (own_update.py). Not X3:
+# ESPHome on an ESP8266 takes a spoilt installer, checking only the upload's
+# MD5 and first byte (devices/sonoff-s20/research.md); bytes spoilt in
+# transit are corrupt-once's.
+BAD_IMAGE_STEPS = {"B2", *helper.SPOILT_WRITES, *own_update.STEPS}
 # The installer refusing a write whose bytes are not its SHA-256
 # (firmware/helper/core/helper_core.c's write handler): nothing of it
 # written, and the run's Helper.write sends it again at once, which it then
@@ -208,12 +210,33 @@ def sent_again(instance, sc: dict, runs: int) -> bool:
     device itself (runs == 1), its step begun once: sent again by the write,
     not by the step done again (seen: one refusal each at W1,
     I1 and R1, the same address written next, converted - judged FAIL by the
-    Beken rule, which looks only for an "again" event)."""
+    Beken rule, which looks only for an "again" event). At L2 and W2
+    (own_update.STEPS), the one run saw Tasmota refuse a send and served the
+    image again: never by the device living, which one that took a spoilt
+    installer may (seen)."""
+    if sc["step"] in own_update.STEPS:
+        return runs == 1 and own_updates(instance, sc["step"], "refused") > 0 and served(instance, sc["step"]) > 1
     if sc["step"] not in helper.SPOILT_WRITES:
         return runner.sent_again(instance, sc, runs)
     begun = [item for item in instance.all_events() if item["event"] == "began" and item.get("step") == sc["step"]]
     return runs == 1 and len(begun) == 1 and bool(
         SPOILT_REFUSED.search(serial_since(instance, instance.serial_from)))
+
+
+def own_updates(instance, step: str, how: str) -> int:
+    """How many sends of `step` went as `how` (own_update.COUNTS), as the scenario's runs recorded them."""
+    kept = [((state.get("inputs") or {}).get(own_update.UPDATES) or {}) for state in run_states(instance)]
+    return sum(found.get(how, 0) for found in kept if found.get("step") == step)
+
+
+def served(instance, step: str) -> int:
+    """How many times the scenario's runs offered `step`'s image to Tasmota (own_update's "serving")."""
+    at, times = None, 0
+    for item in instance.all_events():
+        if item["event"] == "began":
+            at = item.get("step")
+        times += at == step and item["event"] == "phase" and item.get("phase") == "serving"
+    return times
 
 
 # A double's second fault comes as its step's data moves again after the
@@ -244,6 +267,12 @@ DOUBLE_NOT_AT = {
                                    "installer as it was, nothing for a second to land in"
        for route in ("unprobed>tasmota", "unprobed>esphome")},
 }
+# Tasmota's own update given up (own_update_scenario), at own_update.STEPS: the
+# image spoilt every time it is sent, or the device kept from this computer;
+# and that, the run stopped with Ctrl-C twice while Tasmota still tries, on a
+# device with an update address of the person's own to be fetched from.
+OWN_UPDATE, STOPPED_TRYING = "ownupdate", "stopped"
+GIVEN_UP = ("spoilt", "unreachable", STOPPED_TRYING)
 # Scenarios that cannot pass yet, each for its issue's reason, left out until
 # it is fixed, which puts them back, by id.
 BEKENSIM_REJOIN = ("fw-liberator-f41: in the emulator, a joined device, whatever firmware it runs, never joins the "
@@ -252,8 +281,6 @@ NOT_YET = {
     **{f"sonoff>{firmware}:end:outage-{seconds}": BEKENSIM_REJOIN
        for firmware in ("tasmota", "esphome") for seconds in (30, 120) if STATS_DEVICE.has_relay},
     "sonoff>tasmota:F4:outage-5": BEKENSIM_REJOIN,
-    **{i: "fw-liberator-0cj: Tasmota on an ESP8266 takes an upload spoilt on its way, checking no digest of it, "
-          "and eboot copies it" for i in ("tasmota>sonoff:L2:corrupt-once", "unprobed>tasmota:W2:corrupt-once")},
 }
 # Not tried here, each for its reason (fault_coverage holds the cells): the
 # Beken suite's badimage-restart and apply are its bootloader's; the update
@@ -751,9 +778,17 @@ def scenarios(quick: bool = False) -> list[dict]:
             if step in OWNNET_STEPS:
                 found.append(dict(id=sid(route, step, "ownnet", "given"), route=route, step=step, fault="ownnet",
                                   arg="given", at=40))
-        for step in [step for step in steps if step in BAD_IMAGE_STEPS]:
+        # Not where the step sends nothing: W2 on the direct route.
+        sending = [step for step in steps if step not in STILL_ON.get(route, set())]
+        for step in [step for step in sending if step in BAD_IMAGE_STEPS]:
             found.append(dict(id=sid(route, step, "badimage", "once"), route=route, step=step, fault="badimage",
                               arg="once", at=40))
+        for step in [step for step in sending if step in own_update.STEPS]:
+            for arg in GIVEN_UP:
+                if arg == STOPPED_TRYING and start_of(route) != "tasmota":
+                    continue
+                found.append(dict(id=sid(route, step, OWN_UPDATE, arg), route=route, step=step, fault=OWN_UPDATE,
+                                  arg=arg, at=40))
         found += after_commit(route)
     for route in CUT_ROUTES:
         found += after_commit(route)
@@ -1670,6 +1705,138 @@ class Instance(check.Instance):
             shutil.copytree(saved(start), self.state)
 
 
+# -- Tasmota's own update given up -------------------------------------------------
+# An update address of the person's, answered inside the emulator: what asks
+# there is written down, and refused. Tasmota reads its address afresh for each
+# of its tries, so an address put back while it still tries is fetched from,
+# and what is there installed with no MD5 (seen in the emulator).
+OWNERS_PORT = 8199
+OWNERS_PATH = "/theirs/tasmota.bin.gz"
+OWNERS_ASKED = "owners-update.log"
+OWNERS_SERVER = """
+import http.server, sys
+class Asked(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        with open(sys.argv[2], "a") as asked:
+            asked.write(self.path + "\\n")
+        self.send_error(404)
+    def log_message(self, *said):
+        pass
+http.server.HTTPServer(("", int(sys.argv[1])), Asked).serve_forever()
+"""
+PROBE = "/probe"
+# How long after a run gave up it is watched for being asked: past Tasmota's
+# tries, which end within own_update.FETCH_WITHIN where nothing answers.
+OWNERS_WATCH = own_update.FETCH_WITHIN + 20.0
+# How long Tasmota is asked for an answer: one just restarted, or still held.
+ASKED_WITHIN = 120.0
+
+
+def tasmota_says(instance, command: str) -> dict:
+    """Tasmota's answer to `command`, {} where it gives none within ASKED_WITHIN."""
+    def asked(_waited: float) -> dict | None:
+        address = instance.lease()
+        try:
+            said = tasmota_device.Device(address, timeout=15.0).command(command) if address else None
+        except (tasmota_device.DeviceError, OSError):
+            return None
+        return said if isinstance(said, dict) else None
+    return wait_until(asked, ASKED_WITHIN, 5.0) or {}
+
+
+def owners_asked(instance) -> list[str]:
+    """What asked at the person's own update address (OWNERS_SERVER), in order."""
+    try:
+        return (instance.state / OWNERS_ASKED).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+
+
+def owners_address(instance, notes: dict) -> str | None:
+    """The device's Tasmota given an update address of the person's own,
+    answered inside the emulator at its router's address, and seen to reach
+    it: the address, or None where either did not happen (`not_applied`)."""
+    router = f"{str(instance.lease() or '').rpartition('.')[0]}.1"
+    runner.must(notes, "exec", "-d", instance.device, "python3", "-I", "-c", OWNERS_SERVER, str(OWNERS_PORT),
+                f"/state/{OWNERS_ASKED}")
+    time.sleep(2)
+    url = f"http://{router}:{OWNERS_PORT}{OWNERS_PATH}"
+    said = tasmota_says(instance, f"OtaUrl {url}")
+    tasmota_says(instance, f"WebSend [{router}:{OWNERS_PORT}] {PROBE}")
+    if said.get("OtaUrl") != url or not owners_asked(instance):
+        runner.not_applied(notes, f"the person's own update address: {said}, asked there {owners_asked(instance)}")
+        return None
+    return url
+
+
+def keep_from_computer(instance, notes: dict) -> None:
+    """What the device sends this run's computer at the ports it is sent firmware from, dropped."""
+    first, last = firewall.DELIVERY_PORTS[1], firewall.DELIVERY_PORTS[-1]
+    done = runner.as_root(instance, f"iptables -I INPUT -p tcp -s {instance.lease()} -m multiport --dports "
+                                    f"{firewall.DELIVERY_PORTS[0]},{first}:{last} -j DROP")
+    if done.returncode:
+        runner.not_applied(notes, f"the device kept from this computer: {done.stderr.strip()[-120:]}")
+
+
+# How long after Tasmota is told to fetch from a computer it cannot reach the
+# run is stopped: into its tries, which go on for a minute and a half.
+TRYING = 10.0
+
+
+def own_update_scenario(instance, sc: dict, target: str, log: Path, notes: dict) -> dict:
+    """Tasmota's own update given up (GIVEN_UP): spoilt every time it is
+    sent, or the device kept from this computer, the run left to give up or
+    stopped with Ctrl-C twice while Tasmota still tries. The run must stop
+    (FAIL-NOT-STOPPED), Tasmota answering as before and its update address the
+    one it had, never asked for anything meanwhile (FAIL-OTA-URL): one put back
+    before Tasmota was restarted is fetched from. On a device on Tasmota,
+    that address is one of the person's own that writes down what asks
+    (owners_address); lite, which the run itself wrote, begins with official
+    Tasmota's (sonoff.OFFICIAL_OTA_URL, seen). Then the tool run again as a person would, nothing in its
+    way, converts it (a plain FAIL)."""
+    owners = None
+    if start_of(sc["route"]) == "tasmota":
+        owners = owners_address(instance, notes)
+        if owners is None:
+            return dict(verdict="NOT-FIRED", runs=0)
+    asked_before = len(owners_asked(instance))
+    spoilt = sc["arg"] == "spoilt"
+    since = time.time()
+    run = instance.tool(target, log, new=True,
+                        more=("--simulate-bad-image", f"{sc['step']}:{runner.SPOILT_PAST_LIMIT}") if spoilt else ())
+    began = {"event": "began", "step": sc["step"]}
+    if not spoilt and runner.at_point(instance, [began], [], run, since) == "reached":
+        keep_from_computer(instance, notes)
+    if sc["arg"] == STOPPED_TRYING and runner.at_point(
+            instance, [began, {"event": "phase", "phase": "serving"}], [], run, since) == "reached":
+        time.sleep(TRYING)
+        runner.inject(instance, "cancel", "new", notes)
+    runner.finish(run, instance)
+    # Stopped, it had been told to fetch it (served), and is not counted as never having come.
+    notes["given_up"] = (served(instance, sc["step"]) if sc["arg"] == STOPPED_TRYING else
+                         own_updates(instance, sc["step"], "refused" if spoilt else "never_fetched"))
+    if runner.converted(log):
+        return dict(verdict="FAIL-NOT-STOPPED", runs=1)
+    if notes.get("not_applied") or not notes["given_up"]:
+        return dict(verdict="NOT-FIRED", runs=1)
+    if owners:
+        time.sleep(OWNERS_WATCH)
+    notes["ota_url"] = tasmota_says(instance, "OtaUrl").get("OtaUrl")
+    notes["asked_there"] = owners_asked(instance)[asked_before:]
+    if notes["ota_url"] != (owners or sonoff.OFFICIAL_OTA_URL) or notes["asked_there"]:
+        return dict(verdict="FAIL-OTA-URL", runs=1)
+    runs = 1
+    while not runner.converted(log) and runs <= runner.RECOVERY_RUNS:
+        runner.recover(instance, target, notes)
+        runner.finish(instance.tool(target, log), instance)
+        runs += 1
+    return dict(verdict="PASS" if runner.converted(log) else "FAIL", runs=runs)
+
+
+# The scenarios of this suite's own, by fault (the runner's run_scenario).
+OWN_SCENARIOS = {OWN_UPDATE: own_update_scenario}
+
+
 # -- what a converted device must end on ------------------------------------------
 BUILT_HERE = ("esphome",)
 # The device's TLS handshakes with its stub are noted, not judged: the Beken
@@ -1695,13 +1862,19 @@ def release_of(instance, firmware: str) -> str | None:
     return None
 
 
-def spoilt_firmware(instance, target: str) -> str | None:
+def spoilt_firmware(instance, target: str, sc: dict) -> str | None:
     """Why the Tasmota a converted device runs is not the pinned one byte for
-    byte, or cannot be told, by its flash: Tasmota's own update (W2) checks
-    none of an upload's bytes, and one spoilt may run all the same (seen: a
-    packet of tasmota.bin.gz changed, one byte of the app wrong for it, and
-    every other check passed). None where it is, or for any other firmware,
-    whose bytes the installer hashes as it writes them."""
+    byte, or cannot be told, by its flash: one spoilt may run all the same
+    (seen, sent through Tasmota's upload page, which checks none of its
+    bytes: a packet of tasmota.bin.gz changed, one byte of the app wrong for
+    it, and every other check passed). Or, of a packet changed in what
+    Tasmota fetched as its own update (`sc`, corrupt at own_update.STEPS),
+    that it refused no send: an installer with a byte wrong may start too,
+    and nothing of it is left to look at. None otherwise, or for any other
+    firmware, whose bytes the installer hashes as it writes them."""
+    if (sc["fault"] == "corrupt" and sc["step"] in own_update.STEPS
+            and sc["step"] not in STILL_ON.get(sc["route"], set()) and not own_updates(instance, sc["step"], "refused")):
+        return "Tasmota refused no send of the image a packet was changed in"
     if target != "tasmota":
         return None
     app = tasmota_release.tasmota_pin(tasmota.CHIP)["files"]["app"]

@@ -48,6 +48,12 @@ NOT_EVERYWHERE: dict[str, tuple[tuple[str, ...], str]] = {
                                                   "update's (B2) - and a readout's refused reader ends it on every "
                                                   "family, the device on Sonoff's firmware; the next sends it again "
                                                   "(badimage-once)"),
+    **{f"ownupdate-{given_up}": (("conversion", "esp8266"),
+                                 "Tasmota's own update from this computer given up, its update address left as it "
+                                 "was: only an ESP8266's Tasmota is sent an image so (own_update.py) - an ESP32's "
+                                 "takes one through its safeboot, and an S61 runs no Tasmota; and a readout sends a "
+                                 "Tasmota nothing")
+       for given_up in ("spoilt", "unreachable", "stopped")},
     **{f"end-check-{fault}": (("conversion",), "the end-of-run check of the relay: a readout makes none")
        for fault in ("outage", "deviceoff")},
     "bootloop-fallback": (("conversion", "espressif"), f"Tasmota's boot loop falling back to its safeboot: {SAFEBOOT}; "

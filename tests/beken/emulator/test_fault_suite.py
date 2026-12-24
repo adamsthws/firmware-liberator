@@ -4788,7 +4788,7 @@ class OtherSuiteTests(unittest.TestCase):
             cannot_make=lambda start, maker: None, dump_absent=lambda: None,
             keep_for_saving=fault_suite.keep_for_saving, suite_roots=lambda: [Path(tmp, "suite")],
             migrate=lambda: ["moved nothing"], start_held=lambda instance, sc: None, NOT_YET={},
-            spoilt_firmware=lambda instance, target: None,
+            spoilt_firmware=lambda instance, target, sc: None,
             bricked=mock.Mock(return_value=False),
             latest=lambda firmware: "2026.1.0", release_of=lambda instance, firmware: "2025.12.0",
             meter_demand=mock.Mock(return_value=None), prep=mock.Mock())
@@ -4882,9 +4882,9 @@ class OtherSuiteTests(unittest.TestCase):
             # Converted to a firmware built here, but not on this checkout's release (its suite's latest).
             built = self.run_judged(instance, dict(sc, route="sonoff>esphome"), ended("PASS"))
             # A fault in the end-of-run check, which no run waited for the device in.
-            suite.spoilt_firmware = lambda instance, target: "not the pinned one"
+            suite.spoilt_firmware = lambda instance, target, sc: "not the pinned one"
             spoilt = self.run_judged(instance, sc, ended("PASS"))
-            suite.spoilt_firmware = lambda instance, target: None
+            suite.spoilt_firmware = lambda instance, target, sc: None
             suite.start_held = lambda instance, sc: "the route went another way"
             # Its start not held: what would count as done is NOT-FIRED - a brick in its window too,
             # which came on another route's write of the same span - and a failure stands.

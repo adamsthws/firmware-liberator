@@ -239,10 +239,13 @@ def suite_of(instance) -> object:
         start_held(instance, sc)
                         why a scenario's start was not what its route means,
                         once its runs are done (NOT-FIRED), or None
-        spoilt_firmware(instance, target)
+        spoilt_firmware(instance, target, sc)
                         why the firmware a converted device holds is not, byte
-                        for byte, the one the run was to put on it
+                        for byte, the one the run was to put on it, or that
+                        one spoilt on its way was not refused
                         (FAIL-SPOILT-FIRMWARE), or None
+        OWN_SCENARIOS   where it has any, what runs the scenarios of its own,
+                        by fault: called as bad_image_scenario is
         NOT_YET         its scenarios left out of every list, each with why
         backup_whole(instance)
                         whether the backup a run took is whole, by its
@@ -1941,6 +1944,8 @@ def run_scenario(instance: Instance, sc: dict) -> dict:
                 outcome = write_cut_scenario(instance, sc, target, log, notes)
             elif sc["step"] == "apply":
                 outcome = apply_scenario(instance, sc, target, log, notes)
+            elif sc["fault"] in getattr(suite, "OWN_SCENARIOS", {}):
+                outcome = suite.OWN_SCENARIOS[sc["fault"]](instance, sc, target, log, notes)
             elif sc["fault"] == "badimage":
                 outcome = bad_image_scenario(instance, sc, target, log, notes)
             elif sc["fault"] == "safemode":
@@ -2048,7 +2053,7 @@ def judged(instance: Instance, sc: dict, outcome: dict, target: str, log: Path, 
             # earlier one, or a conversion that release began, left behind.
             outcome = dict(outcome, verdict="FAIL-NOT-LATEST")
             notes["release"] = f"{target} {release}"
-        if outcome["verdict"] == "PASS" and (spoilt := suite.spoilt_firmware(instance, target)):
+        if outcome["verdict"] == "PASS" and (spoilt := suite.spoilt_firmware(instance, target, sc)):
             # Converted, but by an image spoilt on its way that nothing refused.
             outcome = dict(outcome, verdict="FAIL-SPOILT-FIRMWARE")
             notes["spoilt_firmware"] = spoilt
@@ -2941,7 +2946,7 @@ def bricked(instance: Instance, within: float | None = None) -> bool:
     return False
 
 
-def spoilt_firmware(instance: Instance, target: str) -> str | None:
+def spoilt_firmware(instance: Instance, target: str, sc: dict) -> str | None:
     """Why the firmware the converted device on `instance` holds is not the
     one the run was to put on it: None, as what takes each on a Beken device
     (the installer, the stock bootloader, ESPHome's update) checks the whole
