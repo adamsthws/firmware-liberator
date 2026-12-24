@@ -88,6 +88,9 @@ class WaysTests(unittest.TestCase):
         # The first Basic's, the S20's too; its header's GPIO14 no input to press.
         self.assertEqual(check.board_inputs(kinds.SONOFF_BASIC), {"buttons": (0,), "switches": (), "pushed": ()})
         self.assertEqual(check.relay_pin(kinds.SONOFF_BASIC), 12)
+        # The RF's, whose second chip presses the same pin for a remote.
+        self.assertEqual(check.board_inputs(kinds.SONOFF_RF), {"buttons": (0,), "switches": (), "pushed": ()})
+        self.assertEqual(check.relay_pin(kinds.SONOFF_RF), 12)
         # The iFan02's four key lines, as Tasmota's iFan02 module has them its
         # buttons; its light, relay 1; its fan, relays 2 to 4.
         self.assertEqual(check.board_inputs(kinds.SONOFF_IFAN02),
@@ -212,6 +215,7 @@ class RelayTests(unittest.TestCase):
         self.assertNotEqual(check.board_inputs(kinds.SONOFF_DUALR2)["buttons"][0], 0)
         self.assertEqual(check.sonoff_button(kinds.SONOFF_S20), check.board_inputs(kinds.SONOFF_S20)["buttons"][0])
         self.assertEqual(check.sonoff_button(kinds.SONOFF_BASIC), check.board_inputs(kinds.SONOFF_BASIC)["buttons"][0])
+        self.assertEqual(check.sonoff_button(kinds.SONOFF_RF), check.board_inputs(kinds.SONOFF_RF)["buttons"][0])
         # The TX two- and three-gang's touch panel 1, their Button1, is the pin that build switches relay 1 from.
         for kind in (kinds.SONOFF_TX2C, kinds.SONOFF_TX3C):
             self.assertEqual(check.sonoff_button(kind), check.board_inputs(kind)["buttons"][0])

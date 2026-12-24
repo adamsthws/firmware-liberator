@@ -649,6 +649,11 @@ class MainTests(unittest.TestCase):
         self.assertEqual(flash.release(kinds.SONOFF_BASIC), flash.Release("3.8.1", flash.ITA_USER1, flash.ITA_USER2))
         self.assertIs(flash.donor(kinds.SONOFF_BASIC), flash.DONOR)
 
+    def test_the_rfs_release_is_the_basics_on_the_s26r2s_flash(self):
+        from tools.autoflash import kinds
+        self.assertIs(flash.release(kinds.SONOFF_RF), flash.release(kinds.SONOFF_BASIC))
+        self.assertIs(flash.donor(kinds.SONOFF_RF), flash.DONOR)
+
     def test_a_device_with_no_app_published_for_its_model_is_refused(self):
         from tools.autoflash import kinds
         with mock.patch.object(flash.public_dump, "fetched", return_value=donor()):

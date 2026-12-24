@@ -1560,6 +1560,12 @@ the S20's 3.8.2 holds of it. On 1.6.0 it keeps
 read. A device whose firmware calls itself `ITA-GZ1-GL` is not always a Basic
 ([the Basic's research](../devices/sonoff-basic/research.md#which-basic-it-is)).
 
+One is the Sonoff RF (product model `RF`), the Basic with a 433 MHz receiver:
+its first stages show 1.6.0 and 3.5.0, and eWeLink offers it the same 3.8.1. That
+app knows nothing of a remote, and writes no code of one: every place its own
+code calls the SDK's erase and write was read
+([what it writes where](../devices/sonoff-rf/research.md#where-a-remotes-code-is-kept)).
+
 ### The Dual R2's build
 
 Another build of 3.8.2, `FWSWES-0485`, serves a group of devices whose

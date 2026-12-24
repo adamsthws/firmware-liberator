@@ -68,9 +68,10 @@ Read off it:
 - **The chip** is an ESP8266 with a separate 25Q80 flash, 8 Mbit, 1 MB.
 - **The relay** is an HK32F-G-005-HS. No datasheet of it was read. Itead's page
   rates the Sonoff "Max current: 10A", "Max Wattage: 2200 watts", "90-250v AC".
-- The schematic draws a 433 MHz receiver and an EFM8BB1 chip beside it too.
-  Itead's page for the Sonoff names no radio: that a Basic's board leaves them
-  out, one drawing serving it and the Sonoff RF, is inferred.
+- The schematic draws a 433 MHz receiver and an EFM8BB1 chip beside it too:
+  Itead's page for the [Sonoff RF](../sonoff-rf/research.md#its-second-chip)
+  gave the same file. The page for the Sonoff names no radio: that a Basic's
+  board leaves them out is inferred.
 
 [Blakadder's template](https://github.com/blakadder/templates/blob/30d9c9b16014817641f83a0cf8f2f266a0dbaef2/_templates/sonoff_basic),
 which [Tasmota 16.0.0's `TEMPLATES.md`](https://github.com/arendst/Tasmota/blob/v16.0.0/TEMPLATES.md)

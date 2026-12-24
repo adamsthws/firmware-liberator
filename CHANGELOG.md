@@ -413,6 +413,14 @@ check.
   switch is read from its name. Its page says what is known of touches nobody
   made on such switches
   ([its page](devices/sonoff-tx3c/README.md#touches-nobody-made)).
+- The Sonoff RF (eWeLink's `RF`), the Basic with a 433 MHz receiver, is now
+  **Readout wanted**, read out as the Basic is, on the same Sonoff firmware.
+  Shown in the emulator with the 3.8.1 eWeLink offers it, on the S26R2's
+  published flash; the 3.5.0 some report is not published, so 3.4.1 of another
+  Sonoff build was run in its place. By its schematic and that 3.8.1, its
+  receiver keeps the remotes taught to it and a second chip presses the button's
+  pin for them: so a readout sends no code of one, and a remote is a button to
+  Tasmota and ESPHome too ([its page](devices/sonoff-rf/README.md#your-remote)).
 - A readout of a device on the RF Bridge 433's Sonoff firmware
   (`PSF-BRA-GL`) sends nothing known to hold a radio code its remotes and
   sensors taught it: all of the copy but its firmware, the settings the tool

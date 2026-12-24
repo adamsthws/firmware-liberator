@@ -1726,7 +1726,8 @@ class ChooseTests(unittest.TestCase):
                               ("4CHPROR2", kinds.SONOFF_4CHPROR2),
                               ("MINI", kinds.SONOFF_MINI), ("TH16R2", kinds.SONOFF_TH16R2),
                               ("RFBRIDGE433", kinds.SONOFF_RFBRIDGE433), ("TH10R2", kinds.SONOFF_TH10R2),
-                              ("BASIC", kinds.SONOFF_BASIC), ("TX3C", kinds.SONOFF_TX3C)):
+                              ("BASIC", kinds.SONOFF_BASIC), ("TX3C", kinds.SONOFF_TX3C),
+                              ("RF", kinds.SONOFF_RF)):
             with self.subTest(product):
                 device = record(product, kind.stock_model)
                 self.assertIs(readout.kind_of(device), kind)

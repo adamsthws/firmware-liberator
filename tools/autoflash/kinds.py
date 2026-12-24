@@ -888,6 +888,21 @@ SONOFF_SV = replace(SONOFF_S20, key="sonoff-sv", name="Sonoff SV", short="SV", p
 SONOFF_BASIC = replace(SONOFF_S20, key="sonoff-basic", name="Sonoff Basic", short="BASIC",
                        product=re.compile(r"BASIC"), stock_model="ITA-GZ1-GL", example_product_model="BASIC",
                        tasmota_gpio=(32, 1, 0, 1, 0, 0, 0, 0, 224, 320, 1, 0, 0, 0))
+# The Sonoff RF, the Basic with a 433 MHz receiver (devices/sonoff-rf/):
+# eWeLink's product model RF, on the Basic's firmware model and release, told
+# apart by its product model alone, matched whole, as RFBRIDGE433 and RFR2
+# start with it. Its pins are Itead's schematic's, which its page gave as the
+# Basic's did, and those of the Sonoff RF template in Tasmota's TEMPLATES.md:
+# the S20's, with GPIO1 to 4 and 14 free. That template is on Tasmota's Sonoff
+# RF module (BASE 2), which in 16.0.0 is its Sonoff Basic under another name
+# (tasmota_template.h); this one is on Sonoff Basic. A second chip reads the
+# receiver and the button, and presses GPIO0 for both, so a remote is a
+# button to every firmware. No SetOption1 for it, though a remote held about
+# 10 seconds reset one on the Tasmota of 2017 (Tasmota issue #954): that took
+# a hold of 4 seconds, today's takes 40.
+SONOFF_RF = replace(SONOFF_BASIC, key="sonoff-rf", name="Sonoff RF", short="RF", product=re.compile(r"RF"),
+                    example_product_model="RF",
+                    tasmota_gpio=(32, 1, 1, 1, 1, 0, 0, 0, 224, 320, 1, 0, 0, 0))
 # The S26R2, an ESP8285 (devices/sonoff-s26r2/): another build of Sonoff's
 # 3.8.2 (FWSW-0185, the Basic R2's and S26's file), whose firmware calls itself
 # PSF-B01-GL, as other devices' does: eWeLink's product model alone says it is
@@ -1154,7 +1169,8 @@ EVERY = (SONOFF_S60, SONOFF_S61, SONOFF_POW_ELITE, SONOFF_POW_ELITE_20A, SONOFF_
          SONOFF_RFBRIDGE433,
          SONOFF_TH10R2,
          SONOFF_BASIC,
-         SONOFF_TX3C)
+         SONOFF_TX3C,
+         SONOFF_RF)
 # Every kind the tool converts.
 READY = tuple(kind for kind in EVERY if kind.ready)
 # Being worked on: not converted yet. For the emulator, this variable has the

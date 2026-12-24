@@ -106,6 +106,10 @@ What was found out about one device is kept with its files, in its
   its relays' ratings, the second chip sources give the earlier T1, touches
   nobody made, its Sonoff firmware's fourth channel, and its check in the
   ESP8266 emulator, on 3.8.2 and 3.5.1.
+- [Sonoff RF](../devices/sonoff-rf/research.md): the second chip that reads its
+  433 MHz receiver and its button, where a remote's code is kept and what the
+  3.8.1 writes in the flash, what a remote held down does to Tasmota, and its
+  check in the ESP8266 emulator, on 3.8.1 and on another build's 3.4.1.
 
 The emulators most of it was found with are described in
 [emulator.md](emulator.md) and

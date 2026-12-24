@@ -1291,6 +1291,6 @@ kind.
   S26R2's, `flash --device`). The first Basic's published one, on 1.6.0, keeps
   its settings in
   [Sonoff's earlier record](espressif-research.md#sonoffs-earlier-record-esp8266),
-  which `flash.py` does not read, so its 3.8.1 runs on the S26R2's too; that
-  flash itself was run made an S20
+  which `flash.py` does not read, so its 3.8.1, the Sonoff RF's too, runs on
+  the S26R2's; that flash itself was run made an S20
   ([how](../devices/sonoff-basic/research.md#a-public-flash)).
