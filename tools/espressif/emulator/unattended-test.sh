@@ -184,6 +184,11 @@ stop_api() {
 keep_device() {
     [ -n "$save" ] || return 0
     docker exec "$NAME" /opt/autoflash-emu/bin/device off >/dev/null 2>&1 || true
+    # Until QEMU, told to end, is gone: it may write to the flash until then.
+    for _ in $(seq 100); do
+        [[ $(docker exec "$NAME" /opt/autoflash-emu/bin/device status 2>/dev/null) =~ Power:\ +on ]] || break
+        sleep 0.1
+    done
     rm -rf "${SAVED:?}/$save" && mkdir -p "$SAVED/$save"
     cp "$STATE/flash.bin" "$SAVED/$save/flash.bin"
     cat "$STATE/.flash-mode" 2>/dev/null > "$SAVED/$save/flash-mode" || echo plain > "$SAVED/$save/flash-mode"

@@ -333,6 +333,8 @@ TASMOTA_LOOKS = 5
 # command restarts it (s), as it runs one each 200 ms (SetOption34), and to
 # begin a restart it was given a template for, about 2 s after.
 TASMOTA_BACKLOG = 5.0
+# How long an emulated device switched off is given to be off (s).
+OFF_WITHIN = 30.0
 # How long a device switched off and on is given to answer again.
 BACK_WITHIN = 240.0
 # How long a firmware asked to move the motor is given to start it: Tasmota's
@@ -553,10 +555,17 @@ def motor_problem(instance: int, saved: str, firmware: str, stub: tuple[str, ...
 def keep_as(instance: int, saved: str) -> None:
     """The device on emulator `instance` kept as `saved`, as
     unattended-test.sh --save keeps a device: switched off, its flash as it
-    was."""
+    was once QEMU, told to end, is gone, and so writes to it no more."""
     from tools.espressif.emulator import fault_suite, public_devices
-    subprocess.run(["docker", "exec", fault_suite.name(instance), fault_suite.DEVICE_CMD, "off"],
-                   capture_output=True, check=False)
+    device = lambda what: subprocess.run(   # noqa: E731
+        ["docker", "exec", fault_suite.name(instance), fault_suite.DEVICE_CMD, what],
+        capture_output=True, text=True, check=False).stdout
+    device("off")
+    started = time.monotonic()
+    while re.search(r"^Power: +on$", device("status"), re.MULTILINE):
+        if time.monotonic() - started > OFF_WITHIN:
+            raise RuntimeError(f"emulator {instance}'s device was still on {OFF_WITHIN:g} s after it was switched off")
+        time.sleep(0.1)
     shutil.copyfile(fault_suite.EMU / f"state-{instance}" / "flash.bin", public_devices.SAVED / saved / "flash.bin")
 
 

@@ -1900,6 +1900,34 @@ class MotorInputsTests(unittest.TestCase):
                     self.assertIn(problem, found)
 
 
+class KeepAsTests(unittest.TestCase):
+    def keep(self, answers):
+        """The device kept, its status answered from `answers`: what was done, in turn."""
+        done, answers = [], iter(answers)
+
+        def run(command, **_):
+            done.append(command[-1])
+            return mock.Mock(stdout=f"Power:    {next(answers)}\nIts own network: (none)\n"
+                             if command[-1] == "status" else "Device switched off.\n")
+        with mock.patch.object(check.subprocess, "run", side_effect=run), \
+                mock.patch.object(check.time, "sleep"), mock.patch.object(check.time, "monotonic", ticking()), \
+                mock.patch.object(check.shutil, "copyfile", side_effect=lambda *_: done.append("copied")):
+            try:
+                check.keep_as(1, "kept")
+            except RuntimeError as exc:
+                done.append(str(exc))
+        return done
+
+    def test_the_flash_is_copied_only_once_qemu_is_gone(self):
+        # Told to end, it may still be writing it.
+        self.assertEqual(self.keep(["on", "on", "off"]), ["off", "status", "status", "status", "copied"])
+
+    def test_one_that_stays_on_is_not_copied(self):
+        done = self.keep(itertools.repeat("on"))
+        self.assertIn("still on", done[-1])
+        self.assertNotIn("copied", done)
+
+
 class SideBySideTests(unittest.TestCase):
     def test_a_job_that_raises_has_failed_and_says_why(self):
         import io
