@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-24T14:06:45Z",
+  "description": "The Dual R3's 1.6.1 keeps inching (a relay switching itself off after a time) as pulse\u003cn\u003eState and pulse\u003cn\u003eTime in its user settings, and a conversion dropped it until fw-liberator-fjk. The published Sonoff firmware of the S60, POW Elite, POWCT, TH Elite and M5 holds the same names and a pulse%daction beside them; the NSPanel's the same names without it; the BASICR4's and MINIR4's only pulses. So an owner who set inching in the eWeLink app probably loses it on conversion, and nothing tells them: a relay then stays on. Not yet tried on any of them. Done when: for each kind the tool converts, what its firmware keeps and does is seen in the emulator, pulse%daction (perhaps a direction) with it; the setting goes across to Tasmota as the Dual R3's does (tools/autoflash/inching.py), or the device's page says it does not; and nothing is guessed.",
+  "id": "fw-liberator-tbj",
+  "labels": [
+    "espressif"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "Inching on the other ESP32 devices: whether a conversion drops it, and carrying it across",
+  "type": "bug",
+  "updated_at": "2026-12-24T14:06:45Z"
+}
