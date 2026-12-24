@@ -48,7 +48,7 @@ Sonoff's ESP32-C3 inline switch, model **BASICR4**.
 | Firmware name | `FWSW-E32R4-BASICR4-ESP32C3` |
 | Flash | 4 MB: flash id 0x204016 on the one read out, as the header of its official update file says |
 | Stock model | `SN-ESP32C3-BASICR4-01`, 1.1.0 in the public file |
-| Relay | GPIO4 |
+| Relay | GPIO4. Sonoff's firmware drives it for a tenth of a second as the relay comes on, and GPIO10 for as long as it is on (seen in the emulator, 24 December 2026); what GPIO10 does on the board is not known, and Tasmota and ESPHome here hold GPIO4 |
 | LED | GPIO6: lit high by the Tasmota template, lit low by the ESPHome sources |
 | Button | GPIO9, active low |
 | Zero-cross input | GPIO5: a pulse at each mains zero crossing, read for Sonoff's Magic Switch. Left unset here |
