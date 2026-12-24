@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-24T14:31:40Z",
+  "description": "remote_tree.py gives a command the first free instance, by what runs then. Two detached runs started a few seconds apart both found the same one free (seen 2026-12-24: both were killed, exit 137). Until fixed, name --first-instance when starting several. Done when: an instance given to a run is held from then until its emulator is up or the run ends, over every tree and session on that machine.",
+  "id": "fw-liberator-xrx",
+  "labels": [
+    "emulator"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "remote_tree.py run --detach: two started seconds apart get the same free emulator instance",
+  "type": "bug",
+  "updated_at": "2026-12-24T14:31:40Z"
+}
