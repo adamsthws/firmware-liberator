@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-23T19:34:18Z",
@@ -10,8 +10,8 @@
   ],
   "parent": "fw-liberator-xq7",
   "priority": 4,
-  "status": "open",
+  "status": "in_progress",
   "title": "DW2-WI-FI is listed: an OPL1000 device, which no route takes",
   "type": "task",
-  "updated_at": "2026-12-23T19:34:18Z"
+  "updated_at": "2026-12-24T08:29:30Z"
 }
