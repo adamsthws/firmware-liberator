@@ -712,7 +712,9 @@ class BrickedTests(unittest.TestCase):
     def test_a_loader_or_an_app_starting_after_it_is_not(self):
         cut = b"[!] power cut at program 0x001800 (change #12)\n"
         for started in (b"2nd boot version : 1.7(5d6f877)\n", b"jump to run user2 @ 81000\n",
-                        b"[I][app:029]: Running through setup()\n", b"autoflash_bridge: joined the home network\n"):
+                        b"[I][app:029]: Running through setup()\n", b"autoflash_bridge: joined the home network\n",
+                        # Tasmota's own, eboot saying nothing before it: its name in lower case.
+                        b"00:00:00.040 Project tasmota - tasmota-e38e00 Version 16.0.0(release-tasmota)-2.7.8\n"):
             with self.subTest(started):
                 self.assertFalse(self.bricked(cut + started))
         self.assertFalse(self.bricked(b"no cut at all\n"))

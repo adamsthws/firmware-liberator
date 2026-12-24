@@ -922,7 +922,7 @@ def window_of(sc: dict) -> str | None:
 # 0x1000). The loader's line alone is a refused flash: the supervisor's says
 # so of any option bekensim refuses, a harness's misstart too.
 REFUSED = re.compile(rb"invalid ESP image magic")
-STARTED = re.compile(rb"2nd boot version|jump to run|SDK ver|\[app:|Tasmota|autoflash_bridge")
+STARTED = re.compile(rb"2nd boot version|jump to run|SDK ver|\[app:|Project tasmota|autoflash_bridge")
 BOOTS_SEEN = 3
 BOOT_ENDS = re.compile(rb"\[device\] (halted|restarted|switched off)")
 BRICK_WAIT = 120.0
