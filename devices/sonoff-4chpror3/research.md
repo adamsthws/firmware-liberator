@@ -291,6 +291,37 @@ does not show is a 4CHPROR3's own flash, boot.bin, flash chip and app, of
 which a first stage gives only the version, or its board: its buttons, relays,
 LED and second chip, and whether they are where the sources put them.
 
+## Interlock and inching
+
+**On Sonoff's firmware.** Sonoff's own page and guide for the two R3s,
+[as the Internet Archive kept it on 6 August 2020](https://web.archive.org/web/20200806200222/https://sonoff.tech/product/wifi-diy-smart-switches/4chr3-4chpror3),
+draws lights, a DC motor and an AC motor on the 4CHPROR3's outputs, both motors
+with "Interlock mode should be activated", and says of the wiring for a motor
+that one direction goes to channel 1 and the other to channel 2, or to the
+channels you like; "Device must be set in interlock mode while connecting with
+motor"; and "when interlock is activated, all four channels are in interlock
+mode, it is impossible to set two channel with interlock while the other two
+channel with self-locking mode". Both are set in the eWeLink app. The 3.8.2 does
+as it says in the emulator
+([what was seen](../../docs/espressif-research.md#its-interlock-and-inching)). The
+tool reads neither setting, so neither goes with a conversion.
+
+**On Tasmota**, on 24 December 2026, on this kind's test copy as the tool
+converted it, its template on Tasmota's Sonoff 4CH Pro module, the outputs read
+on GPIO12, 5, 4 and 15:
+
+| Typed | Relays 1, 2, 3, 4 and 1 switched on in turn |
+|---|---|
+| nothing, as converted | 1 to 4 all on together |
+| `Backlog Interlock 1,2,3,4; Interlock 1` | one on at a time, each going off as the next came on |
+| `Backlog Interlock 1,2; Interlock 1` | 1 and 2 never on together, 3 and 4 on beside either |
+
+The four button lines, each held low 0.4 seconds, kept to it as the network did,
+and it held after a power cut, after which the relay last on came back on.
+`PulseTime3 130` switched relay 3 off about 30 seconds after it came on.
+
+None of this shows what the real device's second chip does with its relays.
+
 ## Questions still open
 
 - Whether a device eWeLink calls `4CHPROR3` has the board the sources

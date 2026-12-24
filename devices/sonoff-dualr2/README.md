@@ -12,6 +12,17 @@ ESPHome, and back to Sonoff's firmware, are the
 [S20's](../sonoff-s20/README.md#where-it-stops), with this device's own
 template and ESPHome. No real one has been converted, nor read out.
 
+**If you set interlock or inching in the eWeLink app, it stops once the device
+is converted.** Sonoff's firmware for it has both: interlock lets only one relay
+be on, inching switches a relay off by itself after a time
+([what was seen](../../docs/espressif-research.md#its-interlock-and-inching)).
+Whether the app offers them for a Dual R2 is not known. The tool does not carry
+them across, so both relays can then be on together, and a relay stays on until
+it is switched off. With a motor on the two relays, one for each direction, take
+it off before you convert the device. Tasmota
+[has both](../sonoff-4chpror3/README.md#interlock-and-inching-stop-with-sonoffs-firmware),
+to set yourself; this project's ESPHome has neither.
+
 **A readout is safe, and wanted** ([`docs/readouts.md`](../../docs/readouts.md)):
 the tool's installer goes into the device's spare app slot through Sonoff's
 own updater, as Sonoff's updates do, reads the whole flash, checks the

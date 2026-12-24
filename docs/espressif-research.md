@@ -1645,6 +1645,24 @@ after GPIO0's 10 seconds, switched GPIO5 as it was let go after 4 seconds, but
 only 1.4 to 1.5 seconds later after 2, and after 0.3 not in the 4 seconds
 watched; whether the hold before had a part in that was not looked into.
 
+#### Its interlock and inching
+
+It has both, for its four channels, whatever the device, and reports them to
+eWeLink as `lock` and `pulses`. Set through the cloud stub as the app sets them
+(24 December 2026, 3.8.2, on the S26R2's flash):
+
+- **`lock` 1**: only one of the four outputs is on. Each button pressed switched
+  its own output on and the one before off, within the tenth of a second or so
+  between two readings of the pins. Setting it switched every output off.
+- **`pulses`**: each channel's inching, on or off, and its `width` in
+  milliseconds. With 3000 on channel 4, GPIO15 went off about 3 seconds after its
+  button switched it on.
+- **Not both**: setting `lock` cleared the inching, and `pulses` sent with `lock`
+  on was refused (error 400).
+
+Both held after a power cut. The firmware does this, so on any other firmware
+neither happens unless it is set up there.
+
 ### The MINI's build
 
 Sonoff's firmware for the MINI is another build, `FWSW-01DIY85`, which calls

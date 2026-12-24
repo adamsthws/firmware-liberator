@@ -33,6 +33,14 @@ here ([open](research.md#questions-still-open)). Relays of a 4CH Pro have been
 reported to switch by themselves: read
 [what to keep off them](#relays-that-switch-by-themselves) first.
 
+**Interlock or inching set in the eWeLink app, not by the board's switches,
+stops once it is converted.** Those are Sonoff's firmware's, and the tool does
+not carry them across: two relays can then be on together, and a relay stays on
+until it is switched off. If you set either in the app, take off a motor, or
+anything else that is unsafe without it, before you convert the device. Tasmota
+[has both](../sonoff-4chpror3/README.md#interlock-and-inching-stop-with-sonoffs-firmware),
+to set yourself; this project's ESPHome has neither.
+
 **A readout is safe, and wanted** ([`docs/readouts.md`](../../docs/readouts.md)):
 the tool's installer goes into the device's spare app slot through Sonoff's
 own updater, as Sonoff's updates do, reads the whole flash, checks the

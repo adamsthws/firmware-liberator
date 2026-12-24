@@ -122,6 +122,19 @@ kind's `tasmota_base`), where for Blakadder's templates, on the T1 2CH module, i
 it while both are off
 ([`support_tasmota.ino`](https://github.com/arendst/Tasmota/blob/v16.0.0/tasmota/tasmota_support/support_tasmota.ino#L1370-L1376)).
 
+### Interlock and inching
+
+If you set interlock (only one gang on at a time) or inching (a gang that
+switches off by itself after a time) in the eWeLink app, it stops once the switch
+is converted: both gangs can then be on together, and a gang stays on until it is
+switched off. Sonoff's firmware for the TX 2-gang has both settings
+([what was seen](../../docs/espressif-research.md#its-interlock-and-inching));
+whether the app offers them for it is not known. The tool does not carry them
+across. Take off anything that is unsafe without them before you convert the
+switch. Tasmota
+[has both](../sonoff-4chpror3/README.md#interlock-and-inching-stop-with-sonoffs-firmware),
+to set yourself; this project's ESPHome has neither.
+
 ### Touches nobody made
 
 **Do not connect a motor, a heater or anything else that is unsafe if it starts

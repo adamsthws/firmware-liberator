@@ -53,6 +53,11 @@ Pins from [Blakadder's template](https://templates.blakadder.com/sonoff_DUALR3.h
 whose warning stands: **its GPIOs are connected to AC power. Never connect
 anything to its pins with it on the mains.**
 
+**As two relays, inching set in the eWeLink app is not carried across**: a relay
+you had switch off by itself after a time stays on, once converted, until it is
+switched off. Sonoff's 1.6.1 has a setting for it (`pulses`); none by the name
+its other firmware has for interlock (`lock`) was found in it.
+
 ## A motor
 
 Sonoff's firmware runs a Dual R3 either as two relays or as a motor - Sonoff's

@@ -108,6 +108,19 @@ The LED on GPIO13 is the Wi-Fi LED on Sonoff's firmware and on Tasmota, which
 blinks it while it has no network, and otherwise leaves it off. ESPHome makes
 it its status LED.
 
+### Interlock and inching
+
+If you set interlock (only one gang on at a time) or inching (a gang that
+switches off by itself after a time) in the eWeLink app, it stops once the switch
+is converted: two or three gangs can then be on together, and a gang stays on until it is
+switched off. Sonoff's firmware for the TX 3-gang has both settings
+([what was seen](../../docs/espressif-research.md#its-interlock-and-inching));
+whether the app offers them for it is not known. The tool does not carry them
+across. Take off anything that is unsafe without them before you convert the
+switch. Tasmota
+[has both](../sonoff-4chpror3/README.md#interlock-and-inching-stop-with-sonoffs-firmware),
+to set yourself; this project's ESPHome has neither.
+
 ### Touches nobody made
 
 **Do not connect a motor, a heater or anything else that is unsafe if it starts

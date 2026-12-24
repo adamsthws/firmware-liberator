@@ -441,6 +441,12 @@ check.
   tool carried across, and another to Tasmota. The go-ahead before a run's
   first write no longer says it is not yet proven
   ([its page](devices/sonoff-dualr3/README.md#testing)).
+- The Sonoff Dual R3's page now says that inching set in the eWeLink app is not
+  carried across, as it never was: a relay you had switch off by itself after a
+  time stays on, once converted, until it is switched off
+  ([its page](devices/sonoff-dualr3/README.md#the-device)). The pages of the
+  4CH Pro R3 and R2, the Dual R2, and the TX 2-gang and 3-gang say so of inching
+  and of interlock, which keeps two relays from being on together.
 - A run's report on an ESP8266 device converted to Tasmota (so far only the
   S20's, in the emulator) says which way Tasmota went on - written whole, or
   by way of Tasmota lite - why, and how much room the full Tasmota left in
