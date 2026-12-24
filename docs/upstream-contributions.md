@@ -35,6 +35,7 @@ fixes. Where the tool works around a bug meanwhile, a check in
   Tasmota, ESPHome, OpenBeken
 - [The POWCT's status LED](#the-powcts-status-led) - Tasmota, ESPHome
 - [The TH Elite 20A's main relay](#the-th-elite-20as-main-relay) - ESPHome
+- [Motors and fans on relays](#motors-and-fans-on-relays) - Tasmota, ESPHome
 - [Other people's reports, reproduced on the emulator](#other-peoples-reports-reproduced-on-the-emulator) -
   Tasmota
 - [The issue tracker's push and its upgrade check](#the-issue-trackers-push-and-its-upgrade-check) -
@@ -330,6 +331,26 @@ page had the two swapped, and this project's ESPHome config with it until
 | Project | Pull request | Status | What it fixes |
 |---|---|---|---|
 | ESPHome | [devices.esphome.io #2102](https://github.com/esphome/devices.esphome.io/pull/2102) | ![state](https://img.shields.io/github/pulls/detail/state/esphome/devices.esphome.io/2102?label=) | ESPHome's page for the THR320D switched the main relay off when its switch went on, since its relays' `inverted` setting was taken out in March 2024 without swapping the pins |
+
+<br>
+
+## Motors and fans on relays
+
+A Dual R3 can drive a motor with its two relays, and an iFan04 sets its fan's
+speed with three. The emulator's record of the output pins showed relays left
+on, or the wrong one on, while the firmware said otherwise
+([the Dual R3's motor](../devices/sonoff-dualr3/README.md#turned-round-twice-in-half-a-second),
+[the iFan04's speeds](../devices/sonoff-ifan04/research.md)). Meanwhile the rule
+the tool gives a motor's Tasmota works around the first two
+(`tools/autoflash/motor.py`), and the ESPHome config for a motor waits in a
+script of its own, not by `interlock_wait_time`:
+
+| Project | Pull request | Status | What it fixes |
+|---|---|---|---|
+| Tasmota | [#25486](https://github.com/arendst/Tasmota/pull/25486) | ![state](https://img.shields.io/github/pulls/detail/state/arendst/Tasmota/25486?label=) | A shutter's command given while another waited for the motor to stop was lost, so the motor ran the wrong way, or on after a stop |
+| Tasmota | [#25487](https://github.com/arendst/Tasmota/pull/25487) | ![state](https://img.shields.io/github/pulls/detail/state/arendst/Tasmota/25487?label=) | A restart while a shutter moved left its relay on, and nothing switched it off |
+| Tasmota | [#25488](https://github.com/arendst/Tasmota/pull/25488) | ![state](https://img.shields.io/github/pulls/detail/state/arendst/Tasmota/25488?label=) | An iFan03, or an iFan04, set from speed 1 to 3 kept relay 2 on beside relay 4 |
+| ESPHome | [#24747](https://github.com/esphome/esphome/pull/24747) | ![state](https://img.shields.io/github/pulls/detail/state/esphome/esphome/24747?label=) | An interlocked switch waiting to turn on (`interlock_wait_time`) did so even after another of its group was turned on, so the last command did not hold |
 
 <br>
 

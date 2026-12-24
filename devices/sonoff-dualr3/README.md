@@ -207,6 +207,9 @@ seen in the emulator on the output pins:
   command in the queue. It says which way it runs, `Stop` stops it, and it ends
   at its travel time.
 
+Fixes for Tasmota's part of this, and for its restart while the motor moves,
+are [sent to Tasmota](../../docs/upstream-contributions.md#motors-and-fans-on-relays).
+
 #### Home Assistant through Tasmota's Backlog
 
 A command sent over MQTT to `cmnd/<topic>/Backlog` waits its turn, but only if

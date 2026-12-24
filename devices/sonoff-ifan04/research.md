@@ -120,7 +120,8 @@ its own, and differed so:
   they stayed on as long as it was watched, 5 s, twice over, until the next
   speed was set. The motor is on the mains through relay 4 whatever relay 2 does,
   and Sonoff's firmware has the same two on for half a second: that it does no
-  harm is inferred. The fault is Tasmota's, for its iFan03 as well.
+  harm is inferred. The fault is Tasmota's, for its iFan03 as well, and a fix is
+  [sent to it](../../docs/upstream-contributions.md#motors-and-fans-on-relays).
 - From off to 3 it goes from 2 and 3 to 4 with no step between, and from 3 to off
   from 2 and 4 to none.
 - **As the power comes on** it puts the relays back as they were saved, with no

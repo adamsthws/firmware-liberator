@@ -121,6 +121,7 @@ TASMOTA_TRAVEL = f"{TASMOTA_OPEN} and {TASMOTA_CLOSE}"
 # hold to run, with neither switch held. Backlog holds the second until the
 # first is done. The device's button is in the rule for the same reason, and to
 # stop a motor that closes, which it turned round, by relay 1.
+# Until arendst/Tasmota#25486 is in the pinned tasmota: tools/repo/upstream_integration/tasmota_25486_shutter_wait.py
 #
 # RESTARTS ends the motor's run as Tasmota restarts. PowerOnState is for
 # power-on alone: after a restart by software Tasmota puts each relay back as it
@@ -139,6 +140,7 @@ TASMOTA_TRAVEL = f"{TASMOTA_OPEN} and {TASMOTA_CLOSE}"
 # nothing is saved first, as in a crash, the two pins (OUTPUT_PINS) are driven
 # low as Tasmota starts, by themselves: its own commands leave a relay it takes
 # for off as it is.
+# Until arendst/Tasmota#25487 is in the pinned tasmota: tools/repo/upstream_integration/tasmota_25487_shutter_restart.py
 #
 # Hold to run works without a rule too, a relay on while its switch is held,
 # but for those presses: it is what a device with no rule set free is given.
