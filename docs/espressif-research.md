@@ -2172,6 +2172,21 @@ finding the key in the app. A device not yet paired has a network in
 `staSsid` but no `distorHost`, and starts in SmartConfig; given a dispatch
 address, it joins its network and dials it.
 
+**Settings that are not all UTF-8.** A real device's public flash has a byte in
+its settings that is not. The tool reads the Wi-Fi from such settings all the
+same (`stock_wifi` in
+[`helper.py`](../tools/autoflash/routes/esp8266/helper.py)), to give the
+installer's next link and the firmware to come. Where the Wi-Fi's own name or
+password holds the byte, which this tool cannot write into either, it says so
+and asks for the Wi-Fi, as it does where it can read none, and with `--wifi`.
+Shown in the emulator (24 December 2026) on a test copy on the iFan04's 3.6.1, a
+byte `E9` put into its own network's name, which that firmware kept through a
+start: the tool as it was stopped as the installer was to move (L1), and as it
+is it converted the copy to Tasmota. Given `--wifi` on such a copy of the
+S26R2's, it asked for the Wi-Fi there, once, and went on to ESPHome with what
+was typed. A readout's copy has such settings erased, as what is in them cannot
+be taken out.
+
 Paired, 3.8.2 asks `eu-disp.coolkit.cc` on port 443 over TLS 1.2, its
 pinned `ca-17727.cer` (712 bytes) the trust anchor, offering RSA key
 exchange only (`0x003d`, `0x0035`, `0x003c`, `0x002f`, and RSA-PSK suites):

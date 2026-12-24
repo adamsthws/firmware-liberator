@@ -26,6 +26,7 @@ from tools.autoflash.routes import helper_steps
 from tools.autoflash.routes.espressif import images as espressif_images, installer
 from tools.autoflash.routes.esp8266 import helper, images
 from tools.autoflash.state import DONE, RunState
+from tools.beken import aes
 from tools.espressif import esp8266_boot, esp8266_stores
 
 SECTOR = plans.SECTOR
@@ -800,6 +801,61 @@ class PlanMakerTests(unittest.TestCase):
                                                  LAYOUT.params[0], now, param, self.TABLE, flash_size=LAYOUT.size))
 
 
+def settings_with(byte: bytes, field: str) -> bytes:
+    """The stand-in's flash, the setting `field` starting with `byte`, as
+    another firmware could have left it."""
+    flash = bytearray(Esp8266StandIn().flash)
+    whole = json.dumps(SETTINGS, separators=(",", ":")).encode()
+    body = whole.replace(f'"{field}":"'.encode(), f'"{field}":"'.encode() + byte)
+    assert body != whole, field
+    body = aes.cbc_encrypt(KEY, esp8266_stores.IV, body)
+    sector = esp8266_stores.HEADER.pack(1, esp8266_stores.crc16_kermit(body), len(body)) + body + b"\0"
+    for at in esp8266_stores.SETTINGS:
+        flash[at:at + SECTOR] = sector.ljust(SECTOR, b"\xff")
+    return bytes(flash)
+
+
+class JoinedWifiTests(Esp8266HelperTestCase):
+    """The Wi-Fi the installer is on, for its next link and the firmware to
+    come: read where it can be, else asked for."""
+    TYPED = ("typed-wifi", "typed-password")
+
+    def setUp(self):
+        super().setUp()
+        self.ctx.wifi = mock.Mock(return_value=self.TYPED)
+
+    def joined(self, flash=None):
+        if flash is not None:
+            self.device.flash[:] = flash
+        installer = helper.reach(self.ctx)
+        return helper.joined_wifi(self.ctx, installer, installer.info())
+
+    def test_it_is_read_where_another_setting_is_not_utf8(self):
+        self.assertEqual(self.joined(settings_with(b"\xe9", "sapSsid")), (SETTINGS["staSsid"], SETTINGS["staPwd"]))
+        self.ctx.wifi.assert_not_called()
+
+    def test_it_is_asked_for_saying_why_where_it_cannot_be_read_or_written(self):
+        erased = bytearray(Esp8266StandIn().flash)
+        for at in esp8266_stores.SETTINGS:
+            erased[at:at + SECTOR] = b"\xff" * SECTOR
+        for flash, why in ((bytes(erased), helper.WIFI_NOT_READ),
+                           (settings_with(b"\xe9", "staSsid"), helper.WIFI_NAME_NOT_TEXT),
+                           (settings_with(b"\xe9", "staPwd"), helper.WIFI_PASSWORD_NOT_TEXT)):
+            with self.subTest(why[0]):
+                self.assertEqual(self.joined(flash), self.TYPED)
+                self.ctx.wifi.assert_called_once_with(why=why)
+                self.ctx.wifi.reset_mock()
+
+    def test_it_is_asked_for_with_wifi_whatever_can_be_read(self):
+        self.ctx.args.wifi = True
+        self.assertEqual(self.joined(), self.TYPED)
+        self.ctx.wifi.assert_called_once()
+        # Typed once a run.
+        self.ctx.held_wifi = lambda: self.TYPED
+        self.assertEqual(self.joined(), self.TYPED)
+        self.ctx.wifi.assert_called_once()
+
+
 class WifiTests(unittest.TestCase):
     def test_a_wifi_sector_is_read_back_as_the_network_it_holds(self):
         sector = helper_protocol.wifi_sector("home-wifi", "made-up-password")
@@ -812,6 +868,12 @@ class WifiTests(unittest.TestCase):
         self.assertEqual(helper.stock_wifi(bytes(flash)), (SETTINGS["staSsid"], SETTINGS["staPwd"]))
         flash[0x1000:0x2000] = b"\xff" * SECTOR
         self.assertIsNone(helper.stock_wifi(bytes(flash)))
+
+    def test_a_byte_that_is_not_utf8_spoils_only_the_setting_it_is_in(self):
+        self.assertEqual(helper.stock_wifi(settings_with(b"\xe9", "sapSsid")),
+                         (SETTINGS["staSsid"], SETTINGS["staPwd"]))
+        name, password = helper.stock_wifi(settings_with(b"\xe9", "staPwd"))
+        self.assertEqual((name, helper.is_text(name), helper.is_text(password)), (SETTINGS["staSsid"], True, False))
 
     def test_the_wifi_sector_follows_the_runs_record(self):
         self.assertEqual(helper.wifi_sector_at({"run record": "0xf5000"}), 0xF5000 + run_record.SIZE)

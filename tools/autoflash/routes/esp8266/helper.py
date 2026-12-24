@@ -558,9 +558,12 @@ def from_wifi_sector(sector: bytes) -> tuple[str, str] | None:
 
 def stock_wifi(flash: bytes) -> tuple[str, str] | None:
     """The network Sonoff's settings name, decrypted with the key in its app
-    (esp8266_stores), from whichever user slot holds it."""
+    (esp8266_stores), from whichever user slot holds it. A byte in the
+    settings that is not UTF-8, as one public flash has, is kept in the text
+    it is in (surrogateescape), so it spoils that alone (is_text)."""
     try:
-        settings = esp8266_stores.read_store(flash, esp8266_stores.SETTINGS, identity.slot_apps(flash))
+        settings = esp8266_stores.read_store(flash, esp8266_stores.SETTINGS, identity.slot_apps(flash),
+                                             errors="surrogateescape")
     except ValueError:
         return None
     if isinstance(settings, dict) and settings.get("staSsid"):
@@ -568,25 +571,53 @@ def stock_wifi(flash: bytes) -> tuple[str, str] | None:
     return None
 
 
-def joined_wifi(ctx: Context, helper: Helper, info: dict[str, str]) -> tuple[str, str]:
-    """The network the helper joins with, for the Wi-Fi sector a move writes
-    so the next link joins it too (the high link reads no Sonoff settings):
-    the one given it this run, else the one its Wi-Fi sector holds already
-    (a move done before), else Sonoff's own from the backup, or read through
-    the helper while Sonoff's firmware is still whole. Never shown or logged."""
-    found = ctx.held_wifi()
-    if found is None:
-        found = from_wifi_sector(helper.read_checked(wifi_sector_at(info), SECTOR))
+def is_text(value: str) -> bool:
+    """Whether `value`, as stock_wifi reads it, is UTF-8 text throughout,
+    which is all the tool writes into a Wi-Fi sector or a firmware."""
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def kept_wifi(ctx: Context, helper: Helper, info: dict[str, str]) -> tuple[str, str] | None:
+    """The network the installer is on, as the device or its backup keeps
+    it: its Wi-Fi sector's (a move done before), else Sonoff's own from the
+    backup, or read through the helper while Sonoff's firmware is still
+    whole. None where none does."""
+    found = from_wifi_sector(helper.read_checked(wifi_sector_at(info), SECTOR))
     if found is None:
         mac = ctx.state.input("device_mac")
         backup = records.find_backup(mac) if mac else None
         if backup is not None and backup.family == "esp8266":
             found = stock_wifi((backup.directory / "flash.bin").read_bytes())
+    return found or stock_wifi(stock_parts(ctx, helper, ((esp8266_stores.SETTINGS[0], 2 * SECTOR),)))
+
+
+# Why the person is asked for the Wi-Fi the installer is on (joined_wifi).
+WIFI_NOT_READ = ["The installer needs them to go on, and they could not be read off the device."]
+WIFI_NAME_NOT_TEXT = [
+    "The name of the Wi-Fi the device is on holds a character that is not UTF-8,",
+    "which this tool cannot write. Give another network the device can reach."]
+WIFI_PASSWORD_NOT_TEXT = [
+    "The password the device keeps for its Wi-Fi holds a character that is not",
+    "UTF-8, which this tool cannot write."]
+
+
+def joined_wifi(ctx: Context, helper: Helper, info: dict[str, str]) -> tuple[str, str]:
+    """The network the helper joins with, for the Wi-Fi sector a move writes
+    so the next link joins it too (the high link reads no Sonoff settings),
+    and for the firmware to come: the one given it this run, else, but with
+    --wifi, the one it is on (kept_wifi), else asked for (Context.wifi).
+    Never shown or logged."""
+    found, why = ctx.held_wifi(), WIFI_NOT_READ
+    if found is None and not getattr(ctx.args, "wifi", False):
+        found = kept_wifi(ctx, helper, info)
+        if found is not None and not all(map(is_text, found)):
+            found, why = None, WIFI_PASSWORD_NOT_TEXT if is_text(found[0]) else WIFI_NAME_NOT_TEXT
     if found is None:
-        found = stock_wifi(stock_parts(ctx, helper, ((esp8266_stores.SETTINGS[0], 2 * SECTOR),)))
-    if found is None:
-        raise Abort("the name and password of the Wi-Fi the installer is on could not be told, so they cannot be "
-                    "given to its next link. Nothing has been written: run this again with --wifi to give them")
+        found = ctx.wifi(why=why)
     output.private(found[0], "wifi-name")
     output.private(found[1], "wifi-password")
     return found

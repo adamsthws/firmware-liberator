@@ -123,11 +123,11 @@ def key_of(flash: bytes, apps: Iterable[bytes], stores: Iterable[tuple[int, int]
     raise ValueError("no app holds a key the stores decrypt under")
 
 
-def read_store(flash: bytes, copies: tuple[int, int], apps: Iterable[bytes]) -> dict:
+def read_store(flash: bytes, copies: tuple[int, int], apps: Iterable[bytes], errors: str = "strict") -> dict:
     """The record of the store kept at `copies`, as the firmware reads it,
     under the key the first of `apps` that holds one carries (key_of).
-    ValueError where none does, or the record is not JSON."""
-    return read(current(flash, copies), key_of(flash, apps, (copies,)))
+    ValueError where none does, or the record is not JSON (read)."""
+    return read(current(flash, copies), key_of(flash, apps, (copies,)), errors)
 
 
 def key_in(app: bytes, known: tuple[str, ...] | None = None) -> bytes:
@@ -151,9 +151,10 @@ def current(flash: bytes, copies: tuple[int, int]) -> bytes:
     return second if sound(second) else flash[copies[0]:copies[0] + SECTOR]
 
 
-def read(sector: bytes, key: bytes) -> dict:
-    """A store's record, as the firmware reads it."""
-    return json.loads(aes.cbc_decrypt(key, IV, _body(sector)))
+def read(sector: bytes, key: bytes, errors: str = "strict") -> dict:
+    """A store's record, as the firmware reads it. `errors`: what becomes of
+    a byte that is not UTF-8, as bytes.decode takes it: "strict", ValueError."""
+    return json.loads(aes.cbc_decrypt(key, IV, _body(sector)).decode("utf-8", errors))
 
 
 def written(record: dict, key: bytes) -> bytes:
