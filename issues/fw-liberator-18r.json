@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-24T13:42:26Z",
+  "description": "For a pull request to Tasmota's fork of the ESP8266 Arduino core (tasmota/Arduino, Updater.cpp), found planning fw-liberator-0cj. Read in the source at 2.7.8, not yet shown running: the expected MD5 given with setMD5 is never cleared, and setMD5 refuses any string not 32 long, so Tasmota cannot clear it. After an update from a URL whose server sent x-MD5, an upload of another image by hand fails until the device restarts. The fix looks like one line in begin(). Check esp8266/Arduino for the same, where the fix may belong first. For later: the maintainer puts this project's own improvements first (2026-12-24), and approves a pull request before it is opened. Done when: the fault is shown and the fix tested in the ESP8266 emulator, and the pull request is opened with the maintainer's approval and listed in docs/upstream-contributions.md, or it is decided against.",
+  "id": "fw-liberator-18r",
+  "labels": [
+    "tasmota"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "The ESP8266 core's updater forgets the last update's expected MD5",
+  "type": "bug",
+  "updated_at": "2026-12-24T13:42:26Z"
+}
