@@ -286,11 +286,15 @@
     {
       "text": "2026-12-24: review round 13 (Opus 5.6) of grh-review12, attached: 1 bug (the end check's 'somebody waited' is read from the whole run, so a fault that missed the check can pass), 6 should-fix, 4 nits. No other way found for a scenario to pass without its fault landing. Not landed; fix round 13 next.",
       "timestamp": "2026-12-24T14:32:19Z"
+    },
+    {
+      "text": "2026-12-24: the end-of-run check with the device off on the ESP32 and Beken suites is follow-up fw-liberator-er0 (maintainer approved).",
+      "timestamp": "2026-12-24T15:56:22Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-24T15:56:21Z"
+  "updated_at": "2026-12-24T15:56:22Z"
 }
