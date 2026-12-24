@@ -16,11 +16,15 @@
     {
       "text": "2026-12-24: cause found and reproduced: a Pool worker killed while idle holds the shared queue's lock, and Pool.terminate waits for it for ever. Fixed on branch unit-suite-lost-worker (3 commits, 7kp's workers too, and no more workers than the free memory holds). In review, then landing.",
       "timestamp": "2026-12-24T17:39:30Z"
+    },
+    {
+      "text": "2026-12-24: reviewed (Opus 5.6), attached: 1 bug in a new test, 3 should-fix, 5 nits; no way found for it to end 0 with a test lost, nor to kill a process not its own in any ordinary case. Fix round next, then landing.",
+      "timestamp": "2026-12-24T17:44:17Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "tests/run.py hangs at its end with a worker dead, on the test VMs",
   "type": "bug",
-  "updated_at": "2026-12-24T17:39:30Z"
+  "updated_at": "2026-12-24T17:44:17Z"
 }
