@@ -102,7 +102,8 @@ that is neither mirrored nor listed.
 ### Side by side, in any order
 
 `tests/run.py` runs each test in its own turn on one of many processes (two a
-core, or `-j N`), in an order unittest never uses, so a test must pass
+core, or as many as the memory free then holds at `WORKER_MEMORY` each, if
+fewer; or `-j N`), in an order unittest never uses, so a test must pass
 whatever ran before it in its process and beside it in the others. A test
 still running after 60 seconds (`--timeout`; the longest takes about 10) is
 stopped, reported with where each of its threads was, and fails the run. A

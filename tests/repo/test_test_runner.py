@@ -2,10 +2,11 @@
 screen state set is reported, as it changes how the next test in the same
 worker process draws; so is one that leaves anything where the tool keeps
 what it records, which is never your captures/. A run that loses a worker
-ends, saying what it was running. Nothing a run or a C build starts outlives
-it (tests/subprocesses.py)."""
+ends, saying what it was running; no more start than the memory free holds.
+Nothing a run or a C build starts outlives it (tests/subprocesses.py)."""
 
 import contextlib
+import ctypes
 import io
 import json
 import os
@@ -60,6 +61,68 @@ class MainTests(unittest.TestCase):
                     contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(run.main(["-j", "64"]), 0)
                 self.assertEqual(worker.call_count, jobs)
+
+
+class JobsTests(unittest.TestCase):
+    def jobs(self, free: "int | None", cores: int = 8) -> int:
+        with mock.patch.object(run, "free_memory", return_value=free), \
+                mock.patch.object(run.os, "cpu_count", return_value=cores):
+            return run.default_jobs()
+
+    def test_no_more_workers_than_the_memory_free_holds(self):
+        self.assertEqual(self.jobs(5 * run.WORKER_MEMORY), 5)
+        self.assertEqual(self.jobs(5 * run.WORKER_MEMORY - 1), 4)
+        self.assertEqual(self.jobs(100 * run.WORKER_MEMORY), 16)   # two a core
+        self.assertEqual(self.jobs(0), 1)
+        self.assertEqual(self.jobs(None), 16)   # not known
+
+    def test_a_number_given_is_obeyed_short_of_memory_or_not(self):
+        for options, jobs in ((["-j", "3"], 3), ([], 1)):
+            with self.subTest(options), tempfile.TemporaryDirectory() as folder, \
+                    mock.patch.object(run, "TIMES", Path(folder) / "times.json"), \
+                    mock.patch.object(run, "free_memory", return_value=0), \
+                    mock.patch.object(run, "setup_path"), mock.patch.object(run, "collect", return_value=([], [])), \
+                    mock.patch.object(run, "Worker") as worker, contextlib.redirect_stdout(io.StringIO()) as said:
+                self.assertEqual(run.main(options), 0)
+                self.assertEqual(worker.call_count, jobs)
+                self.assertIn(f"on {jobs} processes", said.getvalue())
+
+    @unittest.skipUnless(sys.platform in ("linux", "darwin", "win32"), "where the memory free can be told")
+    def test_the_memory_free_here_is_told(self):
+        self.assertGreater(run.free_memory(), 1024 * 1024)
+
+    def test_the_memory_free_on_macos(self):
+        said = ("Mach Virtual Memory Statistics: (page size of 16384 bytes)\n"
+                "Pages free:                                5000.\n"
+                "Pages active:                            200000.\n"
+                "Pages inactive:                          190000.\n"
+                "Pages speculative:                         3000.\n"
+                "Pages wired down:                        100000.\n")
+        with mock.patch.object(run.sys, "platform", "darwin"), mock.patch.object(run.subprocess, "run") as vm_stat:
+            vm_stat.return_value.stdout = said
+            self.assertEqual(run.free_memory(), 198000 * 16384)
+            vm_stat.return_value.stdout = "something else"
+            self.assertIsNone(run.free_memory())
+
+    def test_the_memory_free_on_windows(self):
+        self.assertEqual(ctypes.sizeof(run.MemoryStatus), 64)   # as Windows has it, and checks
+        self.assertEqual(run.MemoryStatus.available.offset, 16)
+
+        def fill(status) -> int:
+            self.assertEqual(status._obj.length, 64)
+            status._obj.available = 12345
+            return 1
+        with mock.patch.object(run.sys, "platform", "win32"), \
+                mock.patch.object(run.ctypes, "windll", create=True) as windll:
+            windll.kernel32.GlobalMemoryStatusEx.side_effect = fill
+            self.assertEqual(run.free_memory(), 12345)
+            windll.kernel32.GlobalMemoryStatusEx.side_effect = lambda status: 0
+            self.assertIsNone(run.free_memory())
+
+    def test_the_memory_free_where_nothing_tells_it(self):
+        with mock.patch.object(run.memory_pressure, "memory_now", side_effect=FileNotFoundError), \
+                mock.patch.object(run.sys, "platform", "freebsd14"):
+            self.assertIsNone(run.free_memory())
 
 
 class CapturesTests(unittest.TestCase):

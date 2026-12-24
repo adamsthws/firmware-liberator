@@ -3,8 +3,9 @@
 runs, in a fraction of the time.
 
     python3 tests/run.py               all of them
-    python3 tests/run.py -j 4          on 4 processes (default: 2 per core;
-                                       on Windows, 61 at most)
+    python3 tests/run.py -j 4          on 4 processes (default: 2 per core, or as
+                                       many as the memory free now holds, if
+                                       fewer; on Windows, 61 at most)
     python3 tests/run.py autoflash.test_output autoflash.test_detect.EsphomeLoginTests
                                        those modules, classes or tests
     python3 tests/run.py espressif     one directory's tests: autoflash (the tool),
@@ -49,14 +50,17 @@ from __future__ import annotations
 import argparse
 import collections
 import contextlib
+import ctypes
 import faulthandler
 import io
 import json
 import multiprocessing
 import os
 import random
+import re
 import shutil
 import signal
+import subprocess
 import sys
 import tempfile
 import threading
@@ -72,6 +76,7 @@ ROOT = TESTS.parent
 sys.path[:0] = [path for path in (str(TESTS), str(ROOT)) if path not in sys.path]
 
 from tests import subprocesses  # noqa: E402 - importable once ROOT is on the path
+from tools.repo import memory_pressure  # noqa: E402
 
 TIMES = ROOT / "captures" / ".test-times.json"   # private and Git-ignored, like all of captures/
 # Classes whose tests share something of the whole computer's, so must not
@@ -83,6 +88,12 @@ TOGETHER = {
 # The most on Windows, whatever is asked: it waits for 63 things at once and
 # no more (hear), and concurrent.futures keeps to 61 for that.
 WINDOWS_WORKERS = 61
+
+# The most memory one worker was seen to take, a C build it had started
+# included: 562, 591 and 729 MB with zig's compiler in three whole runs on 4
+# processes, 440 MB on its own. Each worker's memory and its children's (Pss
+# in /proc/PID/smaps_rollup), added up ten times a second.
+WORKER_MEMORY = 750 * 1024 * 1024
 
 
 DUMPS: Path | None = None   # where a worker writes what it runs, and where a stuck test was
@@ -320,6 +331,36 @@ def stuck(waiting: list[str], where: dict[str, str], timeout: float) -> list[tup
              + where.get(test_id, "(not known: its process ended without saying)\n")) for test_id in waiting]
 
 
+class MemoryStatus(ctypes.Structure):
+    """Windows' MEMORYSTATUSEX."""
+    _fields_ = [("length", ctypes.c_uint32), ("load", ctypes.c_uint32),
+                *((name, ctypes.c_uint64) for name in ("total", "available", "total_page_file", "available_page_file",
+                                                       "total_virtual", "available_virtual", "available_extended"))]
+
+
+def free_memory() -> int | None:
+    """About the bytes of memory programs can still take; None where that
+    cannot be told. The computer's: a container's own limit is not read."""
+    try:
+        if sys.platform == "darwin":
+            said = subprocess.run(["vm_stat"], capture_output=True, text=True, timeout=10).stdout
+            page = int(re.search(r"page size of (\d+) bytes", said)[1])
+            return page * sum(int(re.search(rf"^Pages {kind}:\s+(\d+)", said, re.M)[1])
+                              for kind in ("free", "inactive", "speculative"))
+        if sys.platform == "win32":
+            status = MemoryStatus(length=ctypes.sizeof(MemoryStatus))
+            return status.available if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)) else None
+        return memory_pressure.memory_now()[0] * 1024
+    except (OSError, subprocess.SubprocessError, AttributeError, TypeError, ValueError):
+        return None
+
+
+def default_jobs() -> int:
+    """Two workers a core, or as many as the memory free now holds, if fewer."""
+    jobs, free = 2 * (os.cpu_count() or 2), free_memory()
+    return jobs if free is None else max(1, min(jobs, free // WORKER_MEMORY))
+
+
 def ended_as_by_ctrl_c() -> dict[int, object]:
     """SIGTERM and SIGHUP (an ssh session dropped) made SystemExit, as Ctrl-C
     is KeyboardInterrupt, so the run's end still kills what it started:
@@ -335,7 +376,8 @@ def ended_as_by_ctrl_c() -> dict[int, object]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("-j", "--jobs", type=int, default=2 * (os.cpu_count() or 2))
+    parser.add_argument("-j", "--jobs", type=int, default=default_jobs(),
+                        help="processes to run them on (default now: %(default)s; on Windows, 61 at most)")
     parser.add_argument("--shuffle", action="store_true", help="in a random order")
     parser.add_argument("--seed", type=int, help="that random order again")
     parser.add_argument("--timeout", type=float, default=TIMEOUT, help="seconds before a test is stopped")
