@@ -298,11 +298,15 @@
     {
       "text": "2026-12-24: review round 14 (Opus 5.6) of grh-review12 at ee6db084b, attached: on the ESP8266 and Beken suites it found the proof of landing sound but for two small gaps. 1 bug, on the Espressif suite and on main already: its faults brought from outside are never compared with their step's end, and of 202 kept runs with such faults at D4 or D5, 59 began after the step was done, 53 of them PASS. 5 should-fix, 6 nits. Decision (orchestrator): fix round 14 takes the should-fixes, the nits and the docs' claim, and this branch lands; the Espressif suite's own landing check, with its faults brought from inside the emulator, is built next as a piece of its own, as it is not this branch's doing and D5 would be MISTIMED a third of the time without the second half. The Espressif gate's past passes at its short steps are not to be relied on for those faults till then.",
       "timestamp": "2026-12-24T16:50:16Z"
+    },
+    {
+      "text": "2026-12-24: fix round 14 done, grh-review12 at 8e4c96746 (12 commits on main 21c6fa7a1): a device its run did not convert is FAIL or BRICK whatever else is said, on all three suites; two Ctrl-C not obeyed is a failure; the Espressif diskfull proves a refusal; a lost answer from the router's watch puts it back on. The docs say which suites hold a fault to its step (not yet the Espressif). Unit 8816 OK. About 440 lines, so a short review round 15 of this round alone before landing.",
+      "timestamp": "2026-12-24T18:34:12Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-24T16:50:16Z"
+  "updated_at": "2026-12-24T18:34:12Z"
 }
