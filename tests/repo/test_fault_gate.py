@@ -319,20 +319,43 @@ class DeclaredTests(unittest.TestCase):
             chips = [kind.chip for kind in gate.devices]
             self.assertEqual(len(chips), len(set(chips)), family)
 
-    def test_each_suites_lists_are_the_same_whatever_pythons_hash_seed(self):
+    def assert_the_same_whatever_the_hash_seed(self, family, *wanted):
         # A list made by looping over a set changes from one run of Python to
         # the next, and its gate's sample with it. Seen: the Beken suite's
         # bad-image steps, its small gate taking B2's one run and N3's the next.
-        for family, (path, gate) in fault_gate.declared().items():
-            args, env = gate.run(gate.wide)
-            for wanted in (["list"], ["list", "gate", "small"]):
-                with self.subTest(family=family, list=wanted):
-                    said = [subprocess.run([sys.executable, str(path), *args, *wanted], capture_output=True,
-                                           text=True, check=True, timeout=fault_gate.LIST_LIMIT,
-                                           env={**os.environ, **env, "PYTHONHASHSEED": seed}).stdout
-                            for seed in ("1", "2")]
-                    self.assertTrue(said[0].split())
-                    self.assertEqual(said[0], said[1])
+        path, gate = fault_gate.declared()[family]
+        args, env = gate.run(gate.wide)
+        said = [subprocess.run([sys.executable, str(path), *args, *wanted], capture_output=True, text=True, check=True,
+                               timeout=fault_gate.LIST_LIMIT, env={**os.environ, **env, "PYTHONHASHSEED": seed}).stdout
+                for seed in ("1", "2")]
+        self.assertTrue(said[0].split())
+        self.assertEqual(said[0], said[1])
+
+    # A test for each suite's list and each one's small gate: one of them all,
+    # some 18 s of one core, passed tests/run.py's limit on a busy machine.
+    def test_the_espressif_list_is_the_same_whatever_pythons_hash_seed(self):
+        self.assert_the_same_whatever_the_hash_seed("espressif", "list")
+
+    def test_the_espressif_small_gate_is_the_same_whatever_pythons_hash_seed(self):
+        self.assert_the_same_whatever_the_hash_seed("espressif", "list", "gate", "small")
+
+    def test_the_beken_list_is_the_same_whatever_pythons_hash_seed(self):
+        self.assert_the_same_whatever_the_hash_seed("beken", "list")
+
+    def test_the_beken_small_gate_is_the_same_whatever_pythons_hash_seed(self):
+        self.assert_the_same_whatever_the_hash_seed("beken", "list", "gate", "small")
+
+    def test_the_esp8266_list_is_the_same_whatever_pythons_hash_seed(self):
+        self.assert_the_same_whatever_the_hash_seed("esp8266", "list")
+
+    def test_the_esp8266_small_gate_is_the_same_whatever_pythons_hash_seed(self):
+        self.assert_the_same_whatever_the_hash_seed("esp8266", "list", "gate", "small")
+
+    def test_each_suites_lists_have_a_test_of_their_order(self):
+        for family in fault_gate.declared():
+            for what in ("list", "small_gate"):
+                self.assertTrue(hasattr(self, f"test_the_{family}_{what}_is_the_same_whatever_pythons_hash_seed"),
+                                f"{family}'s {what}")
 
     def test_each_devices_arguments_are_what_its_suite_takes(self):
         gate = espressif.GATE
