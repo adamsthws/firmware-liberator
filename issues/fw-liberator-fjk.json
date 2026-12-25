@@ -28,11 +28,15 @@
     {
       "text": "Paused 2026-12-24 at the maintainer's word. When work resumes: fw-liberator-wag, then steps 2 to 4 of the plan.",
       "timestamp": "2026-12-24T19:49:19Z"
+    },
+    {
+      "text": "ESPHome's steps 2 and 3 landed: 5a34042c2 and 1a408bdc0. Inching set in the eWeLink app goes to ESPHome too, and what the owner last had goes between ESPHome and Tasmota, none where they turned it off; a time the other firmware kept from before is cleared. Seen on the pins on the S60, Dual R3, TH Elite, BASICR4 and POWCT; on a MINIR4 one look of a relay still on after 6 s did not come again in 14 tries and the whole scenario again. Suite 8990 tests or as main's run says. Next: step 4, the emulator's standing check; then the ESP8266 kinds, with interlock and a packed store.",
+      "timestamp": "2026-12-25T02:36:38Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Interlock and inching set in the eWeLink app are carried across, first to Tasmota on the Dual R3",
   "type": "feature",
-  "updated_at": "2026-12-24T19:49:19Z"
+  "updated_at": "2026-12-25T02:36:38Z"
 }
