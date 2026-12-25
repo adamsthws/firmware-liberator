@@ -8,9 +8,15 @@
   "labels": [
     "repo"
   ],
+  "comments": [
+    {
+      "text": "Landed: 57b63f055 and 683b7be1a. remote_tree.py's send has zig build once in the tree it made, 300 s for it and no test's clock running; the tests' builds after it take under a second. BUILD_TIMEOUT is as it was, so a hung build is still stopped. The hash-order test of the three suites' lists, which passed 60 s under the same load, is now one for each. A whole suite passed with four workers held to one core beside two busy loops: 8953 tests.",
+      "timestamp": "2026-12-25T02:22:05Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Unit tests: a helper's C build in a new tree fails its test on a busy machine, past its 45 s",
   "type": "bug",
-  "updated_at": "2026-12-24T21:23:16Z"
+  "updated_at": "2026-12-25T02:22:05Z"
 }
