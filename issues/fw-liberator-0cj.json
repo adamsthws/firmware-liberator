@@ -47,11 +47,15 @@
     {
       "text": "2026-12-25: fix round done on esp8266-checked-upload, on main 6baa561e2: every finding of the review fixed. Finding 4 (an unattended run could take, and convert, another converted device that answers while the one its last run left part way is silent; main does so too) grew past a few lines and was held back; decision (orchestrator, the maintainer to overturn): taken in as a commit of its own, as the tool must never convert a device not meant. It acts only where this computer's last run wrote to a device and did not finish; then an unattended run stops and says how to name either. Unit 9006 OK with it. A short review of the round next, its merged report migration above all, then the proof.",
       "timestamp": "2026-12-25T01:29:57Z"
+    },
+    {
+      "text": "2026-12-25: second review (Opus 5.6), attached: the first round's fixes hold, nothing of main lost in the merge; 1 bug (an ESP32 run put back by a restart alone records no steps, and every later unnamed run then ends in an IndexError) and 1 should-fix hold up the proof, both in the wrong-device commit; 3 more should-fix, 6 nits. Fixed next, then the proof.",
+      "timestamp": "2026-12-25T02:33:39Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "An ESP8266 Tasmota upload at L2 and W2 is refused when spoilt on its way",
   "type": "bug",
-  "updated_at": "2026-12-25T01:29:57Z"
+  "updated_at": "2026-12-25T02:33:39Z"
 }
