@@ -51,11 +51,15 @@
     {
       "text": "2026-12-25: second review (Opus 5.6), attached: the first round's fixes hold, nothing of main lost in the merge; 1 bug (an ESP32 run put back by a restart alone records no steps, and every later unnamed run then ends in an IndexError) and 1 should-fix hold up the proof, both in the wrong-device commit; 3 more should-fix, 6 nits. Fixed next, then the proof.",
       "timestamp": "2026-12-25T02:33:39Z"
+    },
+    {
+      "text": "2026-12-25: second fix round done, tip 541ce47b9 (nine commits on main 1a408bdc0): all five findings fixed, two nits rejected with reasons. In the emulator, with a second converted device on the network: a run begun anew after a stop part way takes no neighbour, unattended (stops, naming the silent one) or attended (chosen, it is waited for and converted). Known limit, documented: an older part-way device that is off the network, its installer's own network included, is passed over by an unattended run. A last, narrow review of this round (which device a run takes, every family), then the proof, once the machines are free of the Espressif one.",
+      "timestamp": "2026-12-25T03:21:21Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "An ESP8266 Tasmota upload at L2 and W2 is refused when spoilt on its way",
   "type": "bug",
-  "updated_at": "2026-12-25T02:33:39Z"
+  "updated_at": "2026-12-25T03:21:21Z"
 }
