@@ -73,11 +73,15 @@
     {
       "text": "Step E landed: c64870ea2 to bdb27e8a3, six commits; suite 8910 tests. The installer reads or is told its flash's layout, goes on past a false key, and reads the earlier record's Wi-Fi. Step F is rebased onto it and being tested.",
       "timestamp": "2026-12-25T00:34:36Z"
+    },
+    {
+      "text": "Step F landed: adeb8f0f6 to 6baa561e2, four commits; suite passing on them. The wide gate starts now, on main, by script. Left: H (the POW R2, being built), I and J (the POW), K (the B1's plan).",
+      "timestamp": "2026-12-25T00:42:20Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "One new ESP8266 installer: flashes laid out for more than 1 MB, and Sonoff's earlier settings",
   "type": "feature",
-  "updated_at": "2026-12-25T00:34:36Z"
+  "updated_at": "2026-12-25T00:42:20Z"
 }
