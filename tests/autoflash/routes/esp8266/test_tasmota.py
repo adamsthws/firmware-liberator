@@ -181,6 +181,13 @@ class WriteTests(TasmotaTestCase):
         self.assertEqual(tasmota_settings.problems(settings, 0), [])
         self.assertEqual(tasmota_settings.text(settings, tasmota_settings.SET_STASSID1), SETTINGS["staSsid"])
 
+    def test_its_sdks_parameters_are_written_where_a_larger_flash_keeps_them_elsewhere(self):
+        self.on(0x81000, "option-a", "layout")
+        params = b"P" * 3 * SECTOR
+        with mock.patch.object(helper, "sdk_parameters", return_value=(0xE0000, params)):   # room of the stand-in's
+            tasmota.step_write(self.ctx)
+        self.assertEqual(self.written(0xE0000, len(params)), params)
+
     def test_from_user1_the_installer_moves_to_user2_first(self):
         self.on(0x1000, "option-a", "fell-back")
         result = tasmota.step_write(self.ctx)

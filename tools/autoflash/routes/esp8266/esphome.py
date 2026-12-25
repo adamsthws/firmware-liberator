@@ -135,15 +135,17 @@ def step_files(ctx: Context) -> dict[str, Any]:
 
 
 def esphome_plan(image: bytes, wifi: tuple[str, str], settings: bytes | None, link: int, table_sha256: str,
-                 layout: esp8266_boot.Layout) -> plans.Plan:
+                 layout: esp8266_boot.Layout, parameters: tuple[int, bytes] | None = None) -> plans.Plan:
     """The plan I1 writes ESPHome by: `image` with the network `wifi` (its
     name and password) written into it (imprint.py), below the installer's
     `link`, with `settings`, where given, at the sector that keeps the
-    device's Sonoff identity, on a device laid out as `layout` whose table
+    device's Sonoff identity, and its SDK's `parameters` where it needs them
+    (helper.sdk_parameters), on a device laid out as `layout` whose table
     is `table_sha256` (plans.esp8266_eboot_image). ImprintError or PlanError
     where it cannot be written."""
     return plans.esp8266_eboot_image("esphome", "ESPHome", imprint.imprint(image, *wifi), settings,
-                                     esp8266_identity.SETTINGS_AT, link, table_sha256, flash_size=layout.size)
+                                     esp8266_identity.SETTINGS_AT, link, table_sha256, flash_size=layout.size,
+                                     parameters=parameters)
 
 
 @said_cut_off
@@ -190,7 +192,8 @@ def step_write(ctx: Context) -> dict[str, Any]:
         wifi = helper.joined_wifi(ctx, installer, info)
         settings = None if found is None else esp8266_identity.esphome_settings(
             found, kinds.of_run(ctx.state).esphome_saved_words)
-        plan = esphome_plan(image, wifi, settings, running, facts(info)[2], helper.layout_of(ctx))
+        plan = esphome_plan(image, wifi, settings, running, facts(info)[2], helper.layout_of(ctx),
+                            helper.sdk_parameters(ctx, installer))
     except (imprint.ImprintError, plans.PlanError, esp8266_identity.IdentityError) as exc:
         raise Abort(f"ESPHome cannot be written: {exc}. Nothing of it has been written",
                     failure="preparation") from exc

@@ -621,7 +621,8 @@ def eboot_then_app(title: str, image: bytes) -> None:
 
 
 def esp8266_eboot_image(name: str, title: str, image: bytes, settings: bytes | None, settings_at: int | None,
-                        end: int, table_sha256: str, *, flash_size: int, clear: tuple[int, ...] = ()) -> Plan:
+                        end: int, table_sha256: str, *, flash_size: int, clear: tuple[int, ...] = (),
+                        parameters: tuple[int, bytes] | None = None) -> Plan:
     """Firmware an ESP8266 runs under Arduino's eboot, `image`, as it is
     published to be written raw (Tasmota's tasmota.bin): eboot's sector,
     then the app from 0x1000, which eboot starts; written by the helper
@@ -638,7 +639,9 @@ def esp8266_eboot_image(name: str, title: str, image: bytes, settings: bytes | N
     of `clear` is erased first: a record the firmware would read in place of
     `settings`. Without `settings`, none is written: ESPHome's are its
     preferences, its Wi-Fi in its image (imprint.py), given only to keep
-    the device's Sonoff identity (esp8266_identity.esphome_settings)."""
+    the device's Sonoff identity (esp8266_identity.esphome_settings).
+    `parameters`, where given, is where the firmware's SDK looks for its own
+    and what is written there (routes/esp8266/helper.sdk_parameters)."""
     eboot_then_app(title, image)
     if len(padded(image)) > end:
         raise PlanError(f"{title} ends at 0x{len(padded(image)):x}, past 0x{end:x}, where the helper runs")
@@ -646,9 +649,12 @@ def esp8266_eboot_image(name: str, title: str, image: bytes, settings: bytes | N
         raise PlanError(f"{title}'s settings are not one sector")
     first, last, blobs = app_steps(name, image[SECTOR:], SECTOR)
     written = [] if settings is None else [Write("settings", settings_at, whole=True)]
+    if parameters is not None:
+        written.append(Write("parameters", parameters[0]))
     return Plan(name=name, title=title, table_sha256=table_sha256,
                 steps=[*(Erase(at, SECTOR) for at in clear), *first, *written, *last, Write("eboot", 0, whole=True)],
-                blobs={**blobs, **({} if settings is None else {"settings": settings}), "eboot": image[:SECTOR]},
+                blobs={**blobs, **({} if settings is None else {"settings": settings}),
+                       **({} if parameters is None else {"parameters": parameters[1]}), "eboot": image[:SECTOR]},
                 commits_at=0, new_table_at=0, flash_size=flash_size).check()
 
 

@@ -741,6 +741,18 @@ def read_span(helper: Helper, at: int, length: int) -> bytes:
                     for part in range(at, at + length, READ_RANGE))
 
 
+def sdk_parameters(ctx: Context, helper: Helper) -> tuple[int, bytes] | None:
+    """Where the SDK of Tasmota and ESPHome looks for its parameters
+    (images.BUILT_FOR), and the device's own, its three sectors as they are now,
+    for W1 or I1 to write there: on a flash laid out larger, Sonoff's are at its
+    end, and nothing is there. Its SDK then starts from its defaults, with a
+    network of its own that no firmware the tool installs should put out
+    (ESP-ABCDEF, seen in the emulator on a POW R2). None on one that keeps them
+    there already."""
+    at, its_own = images.BUILT_FOR.params[0], layout_of(ctx).params[0]
+    return None if at == its_own else (at, helper.read_checked(its_own, 3 * SECTOR))
+
+
 def stock_parts(ctx: Context, helper: Helper, stores: tuple[tuple[int, int], ...]) -> bytes:
     """The flash as far as Sonoff's firmware and `stores` (at, length) of it
     are concerned, read through the installer while Sonoff's firmware is

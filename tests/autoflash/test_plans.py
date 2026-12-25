@@ -877,6 +877,16 @@ class Esp8266EbootImageTests(unittest.TestCase):
                          [("Erase", 0x1000), ("Write", 0x2000), ("Write", 0x1000), ("Write", 0)])
         self.assertNotIn("settings", plan.blobs)
 
+    def test_its_sdks_parameters_are_there_before_its_app_is_whole(self):
+        params = b"P" * 3 * SECTOR
+        plan = plans.esp8266_eboot_image("esphome", "ESPHome", self.IMAGE, b"S" * SECTOR, 0xFB000, self.END, "t" * 64,
+                                         flash_size=0x400000, parameters=(0xFD000, params))
+        self.assertEqual([(type(step).__name__, step.address) for step in plan.steps],
+                         [("Erase", 0x1000), ("Write", 0x2000), ("Write", 0xFB000), ("Write", 0xFD000),
+                          ("Write", 0x1000), ("Write", 0)])
+        self.assertEqual(plan.blobs["parameters"], params)
+        self.assertNotIn("parameters", self.plan().blobs)
+
     def test_a_sector_to_clear_is_erased_before_anything_is_written(self):
         plan = self.plan(clear=(0xF4000, 0xF9000))
         self.assertEqual([(type(step).__name__, step.address) for step in plan.steps[:3]],

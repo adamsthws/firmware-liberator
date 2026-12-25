@@ -245,6 +245,21 @@ class Esp8266HelperTestCase(Esp8266TestCase):
         return self.device.requests.count(("POST", "/write")) - posted - (len(self.device.writes) - written)
 
 
+class SdkParametersTests(unittest.TestCase):
+    def test_a_flash_laid_out_larger_gives_its_own_for_the_first_megabytes_end(self):
+        its_own = b"P" * 3 * SECTOR
+        device = mock.Mock(read_checked=mock.Mock(return_value=its_own))
+        with mock.patch.object(helper, "layout_of", return_value=FOUR_MB):
+            self.assertEqual(helper.sdk_parameters(None, device), (0xFD000, its_own))
+        device.read_checked.assert_called_once_with(0x3FD000, 3 * SECTOR)
+
+    def test_a_1_mb_flash_has_them_there_already_and_is_not_read(self):
+        device = mock.Mock()
+        with mock.patch.object(helper, "layout_of", return_value=LAYOUT):
+            self.assertIsNone(helper.sdk_parameters(None, device))
+        device.read_checked.assert_not_called()
+
+
 class ReachTests(Esp8266HelperTestCase):
     """The installer reached with its writes spoilt where a test asks for the
     step under way's (--simulate-bad-image): the ESP8266's alone."""

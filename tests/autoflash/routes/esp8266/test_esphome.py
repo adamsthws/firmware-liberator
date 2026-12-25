@@ -210,6 +210,15 @@ class WriteTests(EsphomeTestCase):
         self.assertEqual(len(self.device.writes), writes)
 
 
+class ParametersTests(EsphomeTestCase):
+    def test_its_sdks_parameters_are_written_where_a_larger_flash_keeps_them_elsewhere(self):
+        self.on(USER2, "option-a")
+        params = b"P" * 3 * SECTOR
+        with mock.patch.object(helper, "sdk_parameters", return_value=(0xE0000, params)):   # room of the stand-in's
+            esphome.step_write(self.ctx)
+        self.assertEqual(self.written(0xE0000, len(params)), params)
+
+
 class PlanMakerTests(unittest.TestCase):
     def test_esphome_plan_writes_the_image_its_wifi_in_it_as_i1_did(self):
         wifi = ("home-wifi", "made-up-password")

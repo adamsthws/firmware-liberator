@@ -42,6 +42,9 @@ USER1, USER2, HIGH, USER1_E9 = "user1.bin", "user2.bin", "high.bin", "user1-e9.b
 # and size map 4, 4 MB, which moves the parameters to its own end and nothing
 # else, so the installer's links are the same.
 LAYOUTS = {"esp8266-1m": esp8266_boot.layout_of(2), "esp8266-4m": esp8266_boot.layout_of(4)}
+# The one Tasmota and ESPHome are built for, on every device: whatever its
+# flash's size, their SDK keeps its parameters at the end of the first megabyte.
+BUILT_FOR = LAYOUTS["esp8266-1m"]
 # The helper's layout (firmware/helper/esp8266/main/layout_esp8266.h, a test
 # keeps them alike): where its run's record begins, which every link ends
 # before, and the most a user link's image may be, past which on user1 the

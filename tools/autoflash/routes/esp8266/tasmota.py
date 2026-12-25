@@ -94,16 +94,18 @@ WRITTEN = {"direct": ("app", "official Tasmota"), "via-lite": ("lite", "official
 
 
 def tasmota_plan(route: str, image: bytes, settings: bytes, link: int, table_sha256: str,
-                 layout: esp8266_boot.Layout, clear: tuple[int, ...] = ()) -> plans.Plan:
+                 layout: esp8266_boot.Layout, clear: tuple[int, ...] = (),
+                 parameters: tuple[int, bytes] | None = None) -> plans.Plan:
     """The plan W1 writes Tasmota by on `route` (one of ROUTES): `image`, the
     file WRITTEN names for it, below the installer's `link`, with the
     settings record it starts on at Tasmota's settings place, the sectors
-    `clear` names cleared first, on a device laid out as `layout` whose
+    `clear` names cleared first, its SDK's `parameters` where it needs them
+    (helper.sdk_parameters), on a device laid out as `layout` whose
     table is `table_sha256` (plans.esp8266_eboot_image). PlanError where it
     cannot be written."""
     return plans.esp8266_eboot_image("tasmota", WRITTEN[route][1], image, settings,
                                      tasmota_release.ESP8266_SETTINGS_AT, link, table_sha256,
-                                     flash_size=layout.size, clear=clear)
+                                     flash_size=layout.size, clear=clear, parameters=parameters)
 
 
 def official(name: str) -> bytes:
@@ -186,7 +188,8 @@ def step_write(ctx: Context) -> dict[str, Any]:
     try:
         plan = tasmota_plan(route, image, settings_record(ctx, installer, info, lite=route != "direct",
                                                           identity=found),
-                            running, facts(info)[2], helper.layout_of(ctx), clear=stale)
+                            running, facts(info)[2], helper.layout_of(ctx), clear=stale,
+                            parameters=helper.sdk_parameters(ctx, installer))
     except (plans.PlanError, IdentityError) as exc:   # IdentityError: the identity too long for Rule3
         raise Abort(f"{title} cannot be written: {exc}. Nothing of it has been written") from exc
     done = helper_steps.install(ctx, installer, plan, "tasmota", "Tasmota")
