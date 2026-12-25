@@ -8,9 +8,15 @@
   "labels": [
     "emulator"
   ],
+  "comments": [
+    {
+      "text": "Landed: 4735bd82b. ITEAD- and the device's id is right as a network only where Sonoff's firmware was what ran each time it was heard, told from the serial log; on any other firmware, or as a hostname, it is refused as before.",
+      "timestamp": "2026-12-25T02:22:06Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "Emulator check: Sonoff's own setup network at its start is not a name the device should never have",
   "type": "bug",
-  "updated_at": "2026-12-24T21:23:16Z"
+  "updated_at": "2026-12-25T02:22:06Z"
 }
