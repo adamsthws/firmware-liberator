@@ -1251,6 +1251,24 @@ SONOFF_IFAN04 = replace(SONOFF_S20, key="sonoff-ifan04", name="Sonoff iFan04", s
                         tasmota_gpio=(32, 3200, 0, 3232, 0, 0, 256, 512, 226, 320, 225, 227, 0, 0),
                         tasmota_base=TASMOTA_IFAN03, fan_speeds=((), (2,), (2, 3), (4,)), esphome_saved_words=14)
 
+# The POW R2, a 15 A switch with a power meter (devices/sonoff-powr2/):
+# eWeLink's product model POWR2, matched whole, its firmware a build of its own
+# (FWSW-01P76, 3.7.1 the version eWeLink offers) that calls itself PSC-B67-GL.
+# Its flash is laid out for 4 MB (size map 4), the one kind's here that is not
+# for 1 MB. Its pins are those of the Sonoff Pow R2 template in Tasmota's
+# TEMPLATES.md, as Tasmota's own module for it and ESPHome's page have them:
+# button GPIO0, relay GPIO12, LED GPIO13 (inverted), and the CSE7766 meter on
+# the ESP's serial line, GPIO3 (GPIO1 its other end, which that chip leaves
+# unread). That template is on Tasmota's Sonoff Pow R2 module (BASE 43), which
+# no code in 16.0.0 treats otherwise than Sonoff Basic, the module this one is
+# on: the meter's driver goes by the pin. Its ESPHome saves its relay's
+# entities, its overload's threshold, and three of the four energy totals with
+# their date: the yearly one too would leave the kept Sonoff identity no room.
+SONOFF_POWR2 = replace(SONOFF_S20, key="sonoff-powr2", name="Sonoff POW R2", short="POWR2",
+                       product=re.compile(r"POWR2"), stock_model="PSC-B67-GL", example_product_model="POWR2",
+                       tasmota_gpio=(32, 3072, 0, 3104, 0, 0, 0, 0, 224, 320, 0, 0, 0, 0),
+                       layout="esp8266-4m", has_meter=True, esphome_saved_words=17)
+
 
 def _sonoff_m5(gang: int, gpio: tuple[int, ...]) -> Kind:
     """An M5 wall switch of so many gangs: one firmware, wired each its own way.
@@ -1312,7 +1330,8 @@ EVERY = (SONOFF_S60, SONOFF_S61, SONOFF_POW_ELITE, SONOFF_POW_ELITE_20A, SONOFF_
          SONOFF_4CHR3,
          SONOFF_4CH,
          SONOFF_L1,
-         SONOFF_IFAN04)
+         SONOFF_IFAN04,
+         SONOFF_POWR2)
 # Every kind the tool converts.
 READY = tuple(kind for kind in EVERY if kind.ready)
 # Being worked on: not converted yet. For the emulator, this variable has the

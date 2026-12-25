@@ -241,8 +241,8 @@ computer:
   password in clear, the record of a conversion, and the timers some Sonoff
   versions leave there as they restart
   ([when they do](espressif-research.md#its-timers-over-a-restart-esp8266)).
-  Of a memory laid out for 4 MB, which no device it reads out in full has yet, a
-  meter's history of what you used goes too. If anything else is left, or
+  A POW R2's history of what you used, which its Sonoff firmware keeps in the rest
+  of its larger memory, goes too. If anything else is left, or
   the firmware it starts is not whole, or its memory is cut short or laid out in a
   way the tool does not know, the copy is not sent
   ([`tools/espressif/esp8266_scrub.py`](../tools/espressif/esp8266_scrub.py)

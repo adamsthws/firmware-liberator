@@ -10,7 +10,8 @@ import unittest
 from unittest import mock
 
 from tests.autoflash.test_readout import record, start_run
-from tests.espressif.test_esp8266_scrub import IDENTITY, RECORD, RECORD_TEXTS, device, identity_left, with_record
+from tests.espressif.test_esp8266_scrub import (IDENTITY, RECORD, RECORD_TEXTS, device, identity_left, on_map,
+                                                 with_record)
 from tools.autoflash import account, kinds, prompts, readout, readout_device, readout_esp8266, report_data
 from tools.autoflash.errors import Abort
 from tools.autoflash.routes import helper_steps
@@ -35,10 +36,17 @@ PUBLIC_FILES = [
 LEARN = firmware_name.learn   # which ReadoutTests stands in for
 LAYOUT = images.LAYOUTS[S20.layout]
 FLASH = device()
-INFO = {"name": "autoflash helper 5.0.0", "chip": "esp8266", "chip id": "0x0e8e07", "flash id": "0x1440ef",
-        "bootloader": helper.BOOT_BIN, "running slot": f"user2 at 0x{LAYOUT.user2:x}",
-        "flash size": str(LAYOUT.size), "size map": str(LAYOUT.size_map), "parameters": f"0x{LAYOUT.params[0]:x}",
-        "links": f"user1 0x{esp8266_boot.USER1:x}, user2 0x{LAYOUT.user2:x}, high 0xad000"}
+
+
+def info_of(layout: esp8266_boot.Layout) -> dict[str, str]:
+    """What the installer's /info says on a device laid out as `layout`."""
+    return {"name": "autoflash helper 5.0.0", "chip": "esp8266", "chip id": "0x0e8e07", "flash id": "0x1440ef",
+            "bootloader": helper.BOOT_BIN, "running slot": f"user2 at 0x{layout.user2:x}",
+            "flash size": str(layout.size), "size map": str(layout.size_map), "parameters": f"0x{layout.params[0]:x}",
+            "links": f"user1 0x{esp8266_boot.USER1:x}, user2 0x{layout.user2:x}, high 0xad000"}
+
+
+INFO = info_of(LAYOUT)
 PARAMS = LAYOUT.params[0]
 WANTED = readout.Wanted(True)   # the website's answer
 
@@ -63,6 +71,13 @@ def naming(flash: bytes, user2: bool) -> bytes:
 
 # As the installer leaves it, Sonoff's firmware chosen for the next start.
 READ = naming(FLASH, user2=False)
+
+
+def read_of(kind: kinds.Kind) -> bytes:
+    """READ, on a flash laid out as `kind`'s."""
+    return on_map(READ, images.LAYOUTS[kind.layout].size_map)
+
+
 # The same, its Sonoff firmware keeping the earlier settings record in place of the stores.
 EARLIER = naming(with_record(esp8266_record.written(RECORD), b""), user2=False)
 
@@ -81,7 +96,7 @@ class ReadoutTests(unittest.TestCase):
 
     def reading(self, *, answers: bool = False, flash: bytes = READ, on_device: str | None = None):
         """The device's side stood in for: the installer sent, found at
-        192.0.2.78, saying INFO, its flash read - the device's own hash of
+        192.0.2.78, saying what it does (info_of) of `flash`'s layout, that read - the device's own hash of
         it `on_device`, its own where not given - and kept, and the device
         back on Sonoff's firmware - each noted in self.events, in order."""
         def note(name, value=None):
@@ -101,7 +116,7 @@ class ReadoutTests(unittest.TestCase):
             self.consented.append(ctx.consented)
             self.events.append("sent")
             return {}
-        helper_now = mock.Mock(info=mock.Mock(return_value=INFO),
+        helper_now = mock.Mock(info=mock.Mock(return_value=info_of(esp8266_boot.layout(flash))),
                                read_checked=lambda at, length: bytes(self.device[at:at + length]))
         return [mock.patch.object(prompts, "require_word", return_value=True),
                 mock.patch.object(readout_device.installer, "bridge_answers", return_value=answers),
@@ -400,15 +415,38 @@ class ReadoutTests(unittest.TestCase):
                               ("RFBRIDGE433", kinds.SONOFF_RFBRIDGE433), ("TH10R2", kinds.SONOFF_TH10R2),
                               ("BASIC", kinds.SONOFF_BASIC), ("TX3C", kinds.SONOFF_TX3C),
                               ("RF", kinds.SONOFF_RF), ("4CHR3", kinds.SONOFF_4CHR3),
-                              ("4CH", kinds.SONOFF_4CH), ("L1", kinds.SONOFF_L1), ("IFAN04", kinds.SONOFF_IFAN04)):
+                              ("4CH", kinds.SONOFF_4CH), ("L1", kinds.SONOFF_L1), ("IFAN04", kinds.SONOFF_IFAN04),
+                              ("POWR2", kinds.SONOFF_POWR2)):
             with self.subTest(product):
                 self.events = []
                 start_run(self)
                 asked = account.Asked("3.8.2", kind.stock_model, product, [], {}, "1000abcdef")
                 with mock.patch.object(account, "ask_account", return_value=asked):
-                    self.assertEqual(self.run_it(self.reading(), record(product, kind.stock_model)), "done")
+                    self.assertEqual(self.run_it(self.reading(flash=read_of(kind)), record(product, kind.stock_model)), "done")
                 self.assertEqual(self.events, ["sent", "found", "read", "kept", "back"])
                 self.assertEqual(self.ctx.state.input("device_kind"), kind.key)
+
+    def test_a_pow_r2s_4_mb_is_read_whole_and_its_energy_history_sent_to_no_one(self):
+        kind = kinds.SONOFF_POWR2
+        flash, layout = bytearray(read_of(kind)), images.LAYOUTS[kind.layout]
+        for at in (*range(0x103000, 0x10C000, 0x1000), 0x11E000, 0x120000):   # where its 3.7.1 was seen to write
+            flash[at:at + 15] = b"a day's energy."
+        with mock.patch.object(account, "ask_account", return_value=dataclasses.replace(
+                AS_S20, version="3.7.1", model=kind.stock_model, product="POWR2")):
+            self.assertEqual(self.run_it(self.reading(flash=bytes(flash)), record("POWR2", kind.stock_model)), "done")
+        manifest, files = readout.offer.call_args.args[1:3]
+        self.assertEqual((manifest["layout"], manifest["flash"]["size"], len(files["flash.bin"])),
+                         ("esp8266-4m", layout.size, 0x400000))
+        end = layout.size - 5 * esp8266_boot.SECTOR   # the radio's data and the SDK's parameters
+        self.assertEqual(set(files["flash.bin"][0x100000:end]), {0xFF})
+        self.assertNotEqual(set(files["flash.bin"][end:]), {0xFF})
+        self.assertEqual(identity_left(files["flash.bin"]), [])
+
+    def test_a_pow_r2_whose_flash_is_laid_out_as_the_others_is_not_read(self):
+        kind = kinds.SONOFF_POWR2
+        with self.assertRaisesRegex(Abort, "the installer says size map 2, where it should say 4"):
+            self.run_it(self.reading(), self.as_ewelink_says("POWR2", kind.stock_model))
+        self.assertNotIn("read", self.events)
 
     def as_ewelink_says(self, product: str, stock_model: str) -> dict:
         """eWeLink's record of a device it knows as `product`, its firmware as
@@ -429,7 +467,8 @@ class ReadoutTests(unittest.TestCase):
             with self.subTest(product):
                 self.events = []
                 start_run(self)
-                self.assertEqual(self.run_it(self.reading(), self.as_ewelink_says(product, kind.stock_model)), "done")
+                self.assertEqual(self.run_it(self.reading(flash=read_of(kind)),
+                                             self.as_ewelink_says(product, kind.stock_model)), "done")
                 self.assertEqual(self.events, ["sent", "found", "read", "kept", "back"])
                 manifest = readout.offer.call_args.args[1]
                 self.assertEqual((manifest["read"], manifest["firmware_name"], manifest["chip"]), (True, "", "ESP8266"))

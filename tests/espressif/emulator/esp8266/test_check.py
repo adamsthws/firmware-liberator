@@ -106,6 +106,9 @@ class WaysTests(unittest.TestCase):
         self.assertEqual(check.board_inputs(kinds.SONOFF_IFAN04), {"buttons": (0,), "switches": (), "pushed": ()})
         self.assertEqual(check.relay_pins(kinds.SONOFF_IFAN04), {1: 9, 2: 14, 3: 12, 4: 15})
         self.assertEqual(check.fan_lines(kinds.SONOFF_IFAN04), {2: 14, 3: 12, 4: 15})
+        # The POW R2's button and relay, the S20's pins; its meter's serial line no input to press.
+        self.assertEqual(check.board_inputs(kinds.SONOFF_POWR2), {"buttons": (0,), "switches": (), "pushed": ()})
+        self.assertEqual(check.relay_pins(kinds.SONOFF_POWR2), {1: 12})
         # The MINI's button, and the wall switch across its S1 and S2, no push button.
         self.assertEqual(check.board_inputs(kinds.SONOFF_MINI), {"buttons": (0,), "switches": (4,), "pushed": ()})
         self.assertEqual(check.relay_pin(kinds.SONOFF_MINI), 12)
@@ -292,6 +295,8 @@ class RelayTests(unittest.TestCase):
             self.assertEqual(check.sonoff_button(kind), check.board_inputs(kind)["buttons"][0])
         # The iFan04's button, on a build of its own.
         self.assertEqual(check.sonoff_button(kinds.SONOFF_IFAN04), check.board_inputs(kinds.SONOFF_IFAN04)["buttons"][0])
+        # The POW R2's, on a build of its own too.
+        self.assertEqual(check.sonoff_button(kinds.SONOFF_POWR2), check.board_inputs(kinds.SONOFF_POWR2)["buttons"][0])
         # The 4CH's, its R3's and the 4CH Pro R2's and R3's button 1 too, the iFan02's key line 1, and
         # the MINI's and the TH R2s' buttons, on builds of their own.
         for kind in (kinds.SONOFF_4CH, kinds.SONOFF_4CHR3, kinds.SONOFF_4CHPROR2, kinds.SONOFF_4CHPROR3, kinds.SONOFF_IFAN02, kinds.SONOFF_MINI,

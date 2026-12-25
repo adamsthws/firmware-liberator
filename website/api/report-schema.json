@@ -200,7 +200,8 @@
     "sonoff-4chr3": "Sonoff 4CH R3",
     "sonoff-4ch": "Sonoff 4CH",
     "sonoff-l1": "Sonoff L1",
-    "sonoff-ifan04": "Sonoff iFan04"
+    "sonoff-ifan04": "Sonoff iFan04",
+    "sonoff-powr2": "Sonoff POW R2"
   },
   "convertedKinds": [
     "sonoff-s60",
@@ -259,12 +260,12 @@
       "4CHR3",
       "4CH",
       "L1",
-      "IFAN04"
+      "IFAN04",
+      "POWR2"
     ],
     "names": [
       "G1",
       "POW",
-      "POWR2",
       "B1",
       "MINI-1GSP",
       "MINI-1GSP-TEST",
@@ -445,6 +446,7 @@
           "sonoff-4ch",
           "sonoff-l1",
           "sonoff-ifan04",
+          "sonoff-powr2",
           null
         ]
       },
@@ -985,6 +987,7 @@
         "sonoff-4ch",
         "sonoff-l1",
         "sonoff-ifan04",
+        "sonoff-powr2",
         null
       ]
     },

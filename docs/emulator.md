@@ -1344,14 +1344,15 @@ kind.
 
 - **No power meter.** Nothing sends a firmware a meter's frames or pulses, so
   it reads nothing or 0, and the check asks nothing of the meter and says so
-  ([more](testing.md#reading-its-results-espressif)).
+  ([more](testing.md#reading-its-results-espressif)). By hand, a few frames can be
+  put on the serial line once
+  ([how](../tools/espressif/emulator/esp8266/README.md#the-check-checkpy)).
 - **A Linux computer only,** as the Beken emulator's.
 - **Few devices on a flash of their own.** The S26R2's public dump, or the
   one `DONORS` in `tools/espressif/emulator/esp8266/flash.py` names: the
   device's own, or for the MINI a Mini R2's and for the TH16 R2 and TH10 R2 a
-  TH10's or TH16's. FlashDumps' POW R2 is half of a 4 MB flash: `flash.py` can
-  make the whole of it (`one_flash`), but builds none by a command, as no
-  device the tool reads out is laid out so. No dump of an S20, an
+  TH10's or TH16's. The POW R2's own is half of a 4 MB flash, made whole with
+  the S26R2's last sectors (`one_flash`). No dump of an S20, an
   original S26, an S26R1 or an SV is published (their 3.8.2 runs on the
   S26R2's, `flash --device`). The first Basic's published one, on 1.6.0, keeps
   its settings in

@@ -49,6 +49,12 @@ SHARED_ONLY = {
     "derived-power.yaml": (r'name: "Apparent power', r'name: "(Reactive power|Power factor)', r"std::sqrt\(s \* s"),
     "meter-report.yaml": (r"^substitutions:", r"^  \w+_report_\w+: "),
 }
+# What a device's own config holds all the same: how often what is saved with
+# no sync() of its own, its energy totals, is written to flash. An ESP8266 has
+# one sector for all it saves, erased whole at each write, with the device's
+# Sonoff identity in it: at base.yaml's minute a load always on would wear it
+# out in some ten weeks (docs/espressif-research.md).
+ITS_OWN = {("sonoff-powr2", r"^preferences:")}
 
 
 def report_filter(kind: str, indent: int) -> str:
@@ -161,7 +167,7 @@ class SharedTests(unittest.TestCase):
             for shared, patterns in SHARED_ONLY.items():
                 for pattern in patterns:
                     with self.subTest(device=device, shared=shared, pattern=pattern):
-                        self.assertNotRegex(config, re.compile(pattern, re.M))
+                        self.assertEqual(bool(re.search(pattern, config, re.M)), (device, pattern) in ITS_OWN)
 
     def test_what_is_shared_is_in_its_shared_file(self):
         for shared, patterns in SHARED_ONLY.items():
@@ -487,7 +493,8 @@ class MeterTests(unittest.TestCase):
     def meters(self):
         found = {device: config for device, config in configs().items() if METER.search(config)}
         self.assertEqual(set(found), {"sonoff-s60", "sonoff-s61", "sonoff-pow-elite", "sonoff-pow-elite-20a",
-                                      "sonoff-powr316", "sonoff-powct", "sonoff-dualr3", "sonoff-ws01tpf-e"})
+                                      "sonoff-powr316", "sonoff-powct", "sonoff-dualr3", "sonoff-ws01tpf-e",
+                                      "sonoff-powr2"})
         return found
 
     def builds(self):
@@ -510,6 +517,13 @@ class MeterTests(unittest.TestCase):
         for device, config in [*configs().items(), ("sonoff-dualr3 motor", motor_build)]:
             with self.subTest(device=device):
                 self.assertEqual(len(METER_REPORT.findall(config)), 1 if ENERGY.search(config) else 0)
+
+    def test_an_esp8266s_totals_are_written_each_hour_and_any_others_as_the_base_says(self):
+        for device, config in self.builds().items():
+            kind = kinds.find(device.split(" ")[0])
+            with self.subTest(device=device):
+                self.assertEqual(re.findall(r"(?m)^preferences:\n((?:  .*\n)*)", config),
+                                 ["  flash_write_interval: 1h\n"] if kind.family == "esp8266" else [])
 
     def test_every_meter_is_read_every_2_s(self):
         # Every device alike, at the one rate every meter here manages: a
@@ -574,7 +588,7 @@ class MeterTests(unittest.TestCase):
         # Last, after any calibration and the CSE7766's average over 2 s.
         expected = {"sonoff-s60": 3, "sonoff-s61": 3, "sonoff-pow-elite": 3, "sonoff-pow-elite-20a": 3,
                     "sonoff-powr316": 3, "sonoff-powct": 3, "sonoff-dualr3": 5, "sonoff-dualr3 motor": 5,
-                    "sonoff-ws01tpf-e": 3}
+                    "sonoff-ws01tpf-e": 3, "sonoff-powr2": 3}
         for device, config in self.builds().items():
             found = readings(config)
             with self.subTest(device=device):

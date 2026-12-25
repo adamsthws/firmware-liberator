@@ -540,6 +540,14 @@ check.
   drive them. Its page says what to know before you start: switch the fan off
   first, and eWeLink's timers stop once it is converted
   ([its page](devices/sonoff-ifan04/README.md#where-it-stops)).
+- The Sonoff POW R2 (eWeLink's `POWR2`), a Wi-Fi switch with a power meter, is now
+  **Readout wanted**, read out as the S20 is, on its own Sonoff firmware
+  (`PSC-B67-GL`) and all 4 MB of its flash; your energy history is taken out of what
+  is sent. Shown in the emulator with the 3.7.1 eWeLink offers it and with 3.5.0, on
+  a POW R2's published flash. The emulator has no meter for it, so no firmware was
+  seen measuring a load. Its page says what to know before you start: the board
+  is live, and the energy history stays with Sonoff's firmware
+  ([its page](devices/sonoff-powr2/README.md#where-it-stops)).
 - A readout of a device on the RF Bridge 433's Sonoff firmware
   (`PSF-BRA-GL`) sends nothing known to hold a radio code its remotes and
   sensors taught it: all of the copy but its firmware, the settings the tool

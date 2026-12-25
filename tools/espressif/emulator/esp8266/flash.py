@@ -18,8 +18,8 @@ the S26R2's own. --app USER1 writes that file instead, a Sonoff app linked for
 user1. Either way the factory record then names the model the device KEY's
 firmware calls itself, where the app names it or names none, else one the
 app names. The flash is as large as the donor's header says it is laid out
-for (its size map, esp8266_boot.SIZE_MAPS): 1 MB on every kind's today.
-Of a dump that holds less, a 2 MB read of a 4 MB flash, one_flash makes the
+for (its size map, esp8266_boot.SIZE_MAPS): 4 MB on the POW R2's, 1 MB on
+every other kind's. Of a dump that holds less, a 2 MB read of a 4 MB flash, one_flash makes the
 whole.
 
 The donor is a stranger's device, so what identifies it is made up before
@@ -45,9 +45,9 @@ identity.
     python3 tools/espressif/emulator/esp8266/flash.py [--instance N] --model MODEL [--trust-ca CA] [OUT]
 
 writes the release published for MODEL (RELEASES), whether a kind's or, as
-the POW R2's PSC-B67-GL, the first POW's PSC-B01-GL and the B1's PSF-BLB-GL,
-no kind's yet, on the flash MODEL_DONORS names for it, the POW R2's own 4 MB,
-else the S26R2's, its record naming MODEL. Not with --device, --app or
+the first POW's PSC-B01-GL and the B1's PSF-BLB-GL, no kind's yet, on the
+S26R2's flash, or that of a kind on MODEL laid out otherwise (donor), its
+record naming MODEL. Not with --device, --app or
 --readout. The POW's and the B1's keep the earlier record (esp8266_record.py),
 not the stores, so the donor's stores become one (with_stores): the same
 made-up identity, the emulator's Wi-Fi and the same dispatch address in it.
@@ -317,10 +317,7 @@ POWR2_DONOR = Published("ESP8266_WS_04H1-aka-_Sonoff_POW_R2.bin",
 # and the Mini R2's, has the stub's account give -1 for it (stub_device),
 # where a real account gives eWeLink's number for the kind.
 DONORS = {"sonoff-dualr2": DUALR2_DONOR, "sonoff-basicr2": BASICR2_DONOR, "sonoff-mini": MINIR2_DONOR,
-          "sonoff-th16r2": TH_DONOR, "sonoff-th10r2": TH_DONOR}
-# The same for a model of no kind yet (--model), whose flash is laid out
-# another way than the S26R2's.
-MODEL_DONORS = {"PSC-B67-GL": POWR2_DONOR}
+          "sonoff-th16r2": TH_DONOR, "sonoff-th10r2": TH_DONOR, "sonoff-powr2": POWR2_DONOR}
 
 
 @dataclass(frozen=True)
@@ -359,9 +356,14 @@ def release(kind: kinds.Kind) -> Release:
 
 
 def donor(kind: kinds.Kind | None, model: str | None = None) -> Published:
-    """The flash `kind`'s test copy is built on (DONORS), or with none, that
-    of `model` (MODEL_DONORS); the S26R2's for any other."""
-    return DONORS.get(kind.key, DONOR) if kind else MODEL_DONORS.get(model, DONOR)
+    """The flash `kind`'s test copy is built on (DONORS), the S26R2's for one
+    not there. With no kind, the same for a kind whose firmware calls itself
+    `model` where its flash is laid out otherwise than the S26R2's, as the POW
+    R2's is; the S26R2's for any other."""
+    if kind is None:
+        kind = next((one for one in kinds.EVERY if one.family == "esp8266" and one.stock_model == model
+                     and one.layout != kinds.SONOFF_S26R2.layout), None)
+    return DONORS.get(kind.key, DONOR) if kind else DONOR
 
 
 def emulated_flash_id(size: int) -> int:

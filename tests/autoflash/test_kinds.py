@@ -583,6 +583,39 @@ class KnownByTests(unittest.TestCase):
                 self.assertFalse(kind.names_its_esphome("", name))
         self.assertFalse(kinds.SONOFF_RFBRIDGE433.names_its_tasmota("Sonoff-RF"))
 
+    def test_the_pow_r2_is_its_kind_by_its_product_model_alone(self):
+        kind = kinds.SONOFF_POWR2
+        for product in ("POWR2", "PowR2"):
+            for stock in ("PSC-B67-GL", ""):
+                with self.subTest(product=product, stock=stock):
+                    self.assertIs(kinds.for_account(product, stock, among=kinds.EVERY), kind)
+        self.assertTrue(kind.product_model_decides)
+        self.assertNotIn(kind, kinds.READY)
+        self.assertIsNone(kinds.for_account("POWR2", "PSC-B67-GL"))
+        # The first POW, the POW R3 and the PSF-X67 of its firmware's family, as
+        # SonoffLAN's list names them, and its name written otherwise, cut short
+        # or run on.
+        for other in ("POW", "POWR3", "PSF-X67", "POW R2", "POW-R2", "SONOFF POWR2", "POWR", "POWR2X", "POWR20", "XPOWR2",
+                      ""):
+            with self.subTest(other):
+                self.assertIsNone(kinds.for_account(other, "PSC-B67-GL", among=kinds.EVERY))
+                self.assertIsNone(kinds.for_account(other, "", among=kinds.EVERY))
+        # The later POWs that are kinds stay their own.
+        for product, own in (("POWR316D", kinds.SONOFF_POW_ELITE), ("POWR320D", kinds.SONOFF_POW_ELITE_20A),
+                             ("POWR316", kinds.SONOFF_POWR316)):
+            with self.subTest(product):
+                self.assertIs(kinds.for_account(product, "PSC-B67-GL", among=kinds.EVERY), own)
+                self.assertFalse(kind.names_its_tasmota(f"Sonoff-{product}"))
+        # The other model its app names is another device's, as far as is known.
+        self.assertTrue(kind.on_its_firmware("PSC-B67-GL"))
+        for stock in ("PSA-B67-GL", "PSC-B01-GL", "PSF-B67-GL"):
+            with self.subTest(stock):
+                self.assertIs(kinds.for_account("POWR2", stock, among=kinds.EVERY), kind)
+                self.assertFalse(kind.on_its_firmware(stock))
+        self.assertTrue(kind.names_its_tasmota("Sonoff-POWR2"))
+        # Its flash is laid out for 4 MB, and no other ESP8266 kind's is.
+        self.assertEqual({one.key for one in kinds.EVERY if one.layout == "esp8266-4m"}, {kind.key})
+
     def test_the_devices_made_from_another_kind_share_all_but_their_names_with_it(self):
         # Made from another kind (dataclasses.replace): its firmware, layout and
         # pins written once. Each row: the kind, the one it is made from, and
@@ -667,6 +700,11 @@ class KnownByTests(unittest.TestCase):
             # ESPHome saving its light's entities, its fan's and its buzzer.
             (kinds.SONOFF_IFAN04, kinds.SONOFF_S20,
              {"tasmota_gpio", "stock_model", "tasmota_base", "fan_speeds", "esphome_saved_words"}),
+            # The POW R2, on a build of its own (PSC-B67-GL), its flash laid out
+            # for 4 MB, wired as Tasmota's Sonoff Pow R2 template: the S20's
+            # button, relay and LED, and a meter; its ESPHome saving that's too.
+            (kinds.SONOFF_POWR2, kinds.SONOFF_S20,
+             {"tasmota_gpio", "stock_model", "layout", "has_meter", "esphome_saved_words"}),
         )
         for kind, base, own in made_from:
             with self.subTest(kind.key):
@@ -896,6 +934,30 @@ class KnownByTests(unittest.TestCase):
                 self.assertRegex(config, rf"  - platform: dht\n(?:    id: \w+\n)?    pin: GPIO{pin}\n    model: SI7021\n")
                 self.assertEqual(dict(zip(TEMPLATE_GPIOS[kind.chip], kind.tasmota_gpio))[pin], 1)
                 self.assertEqual(kind.sensors, ("temperature", "humidity"))
+
+    def test_the_pow_r2s_template_is_the_one_tasmota_publishes_for_it(self):
+        # The Sonoff Pow R2 template in Tasmota 16.0.0's TEMPLATES.md, but for
+        # its name and its module, Tasmota's Sonoff Pow R2 (43), which Tasmota
+        # runs no code of its own for: its meter's driver goes by the pin.
+        template = json.loads(kinds.SONOFF_POWR2.tasmota_template())
+        self.assertEqual({key: value for key, value in template.items() if key != "NAME"},
+                         {"GPIO": [32, 3072, 0, 3104, 0, 0, 0, 0, 224, 320, 0, 0, 0, 0], "FLAG": 0,
+                          "BASE": kinds.TASMOTA_BASIC})
+        self.assertEqual(kinds.SONOFF_POWR2.tasmota_settings(), ())
+
+    def test_the_pow_r2s_esphome_is_on_its_templates_pins(self):
+        from tools.espressif.emulator.board import BUTTON1, CSE7766_RX, RELAY1, TEMPLATE_GPIOS
+        kind = kinds.SONOFF_POWR2
+        pins = {code: gpio for gpio, code in zip(TEMPLATE_GPIOS[kind.chip], kind.tasmota_gpio)}
+        config = (ROOT / kind.folder / "esphome.yaml").read_text(encoding="utf-8")
+        for text in (f"  - id: relay\n    platform: gpio\n    name: \"Relay\"\n    pin: GPIO{pins[RELAY1]}\n",
+                     f"      number: GPIO{pins[BUTTON1]}\n      mode: INPUT_PULLUP\n      inverted: true\n",
+                     f"status_led:\n  pin:\n    number: GPIO{pins[320]}\n    inverted: true\n",
+                     # The meter's line, which nothing else is to print on or read.
+                     f"\nuart:\n  rx_pin: GPIO{pins[CSE7766_RX]}\n  baud_rate: 4800\n  parity: EVEN\n",
+                     "\nlogger:\n  baud_rate: 0\n"):
+            with self.subTest(text):
+                self.assertEqual(config.count(text), 1)
 
     def test_the_ifan02s_template_is_the_one_tasmota_publishes_for_it(self):
         # Blakadder's Sonoff iFan02 template, as Tasmota 16.0.0's TEMPLATES.md

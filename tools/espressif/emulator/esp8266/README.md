@@ -107,8 +107,7 @@ devices'. Nothing of Sonoff's or of the donor's is in this repository:
   `0x78000`, the CoolKit CA at `0x7F000`, RF calibration, PHY data and the
   SDK's parameters at the top. It ran 3.5.1 from user1, waiting to be paired.
   A device with a public flash of its own is built on that instead
-  (`DONORS` in `flash.py`, and `MODEL_DONORS` for a model of no device the tool
-  converts, the POW R2's, of which 2 MB of 4 is public: `one_flash` makes it whole): the Dual R2 on a real Dual R2's (an ESP8285),
+  (`DONORS` in `flash.py`): the Dual R2 on a real Dual R2's (an ESP8285),
   laid out the same, its boot.bin the S26R2's, on 3.4.1 and not paired, its
   factory record with no `uiid`, which `--stub-device` gives as -1
   ([the Dual R2's build](../../../../docs/espressif-research.md#the-dual-r2s-build));
@@ -124,6 +123,11 @@ devices'. Nothing of Sonoff's or of the donor's is in this repository:
   in its header, on 3.5.0 of the TH16's build and not paired: a 1 MB flash read
   as 2 MB, so the same megabyte twice, of which `one_flash` takes one
   ([its flash](../../../../devices/sonoff-th16r2/research.md#its-flash)).
+  The POW R2 is on a POW R2's, on 3.5.0 and not paired, laid out for 4 MB, of
+  which the file is the first 2: `one_flash` makes it whole, the last sectors, the
+  radio's init data and the SDK's parameters, the S26R2's, and its chip seal made
+  for them ([its flash](../../../../devices/sonoff-powr2/research.md#its-flash)).
+  `--model PSC-B67-GL` is on it too.
 - **The app** in its user1 slot is Sonoff's 3.8.2 for its model
   (`PSF-B01-GL`), from FlashDumps' published update files, the rest of the
   slot erased: the S26R2's own, which `--device sonoff-s26r2` writes too.
@@ -274,6 +278,9 @@ On the patches as they are now (26 November 2026):
 | The iFan04's check on 3.5.0 of that build (`AUTOFLASH_ESP8266_EMU_STOCK_APP`), a real iFan04-H's own user1, the stub offering 3.6.1 | run whole (24 December 2026), exit status 0, as on 3.6.1, each run starting from 3.5.0 ([how it went](../../../../devices/sonoff-ifan04/research.md#in-the-emulator)) |
 | The iFan04's fan set from each speed to each other by hand, on Sonoff's 3.6.1 and 3.5.0 (told as the app tells it, over the stub's WebSocket), Tasmota and ESPHome, GPIO12, 14 and 15 read on the control port every 20 ms | ESPHome's relays switched in the order and times Sonoff's do; Tasmota's the same at each speed but from 1 to 3, where relay 2 stayed on too (24 December 2026) ([each change](../../../../devices/sonoff-ifan04/research.md#the-order-they-switch-in)) |
 | The iFan04's remote, its second chip's bytes put on the serial port (`run FLASH --uart1-rx`), on Sonoff's 3.6.1, Tasmota and ESPHome | each set the fan and answered as the chip expects (24 December 2026) ([what each did](../../../../devices/sonoff-ifan04/research.md#the-remote-and-the-second-chip)) |
+| The POW R2's 3.7.1 (`PSC-B67-GL`) on the POW R2's public flash made 4 MB, its account naming product `POWR2`: its emulator check (`emulator_check.py sonoff-powr2`) | run whole (28 December 2026), exit status 0, each conversion's report saying the Sonoff identity was kept: read out first, all 4 MB, back online at the stub by itself, the readout kept whole, the kept copy started on the chip it is sealed for, then converted to Tasmota and back on one emulator and to ESPHome and back on another, each way passing, its button on GPIO0 switching its relay on GPIO12 on every firmware it ends on ([how it went](../../../../devices/sonoff-powr2/research.md#in-the-emulator)) |
+| The POW R2's check on 3.5.0 of that build (`AUTOFLASH_ESP8266_EMU_STOCK_APP`), that public flash's own user1, the stub offering 3.7.1 | run whole (28 December 2026), exit status 0, as on 3.7.1, each run starting from 3.5.0 ([how it went](../../../../devices/sonoff-powr2/research.md#in-the-emulator)) |
+| Five of a CSE7766's frames put on the POW R2's serial line by hand, once | Sonoff's 3.7.1, Tasmota and this project's ESPHome each read them, 230 V, 100 W and 0.43 A, Sonoff's with its calibration put on them (24 to 28 December 2026); before bekensim's patch 0042, Sonoff's faulted at them ([more](../../../../devices/sonoff-powr2/research.md#in-the-emulator)) |
 | This project's helper 5.0.0, sent the S26R2 as `esp8266-emu.sh upgrade` sends an update (`helper_check.py`) | starts from user2, joins the home Wi-Fi 3.8.2 saved; with the router off raises its own network after its window, tries the home network again only once the station has left it, a whole retry period's time later and more, and joins it with the router back, surveying its one access point once for that try (1 December 2026) |
 | The same helper on the POW R2's public flash made 4 MB, on Sonoff's 3.7.1 (`helper_check.py --only layout`) | finds the SDK's parameters at 0x3FD000 and chooses user1 again there; the 4 MB is read whole, as its own hash has it; restarted, the device is back online on 3.7.1; started by eboot, it writes nothing until told the layout, then past 1 MB and at the parameters (24 December 2026) |
 | The same helper on the B1's 2.6.0, its settings the earlier record (`helper_check.py --only record`) | joins the home Wi-Fi the record names; restarted, the device is back online on 2.6.0; with the record's word spoilt, it raises its own network (24 December 2026) |
@@ -356,12 +363,18 @@ a device started alone (`esp8266-emu.sh run FLASH --hold-clock --control 7000
 --uart1-rx '\xaa\x55...' --uart1-rx-delay INSNS`): bekensim gives them to UART0,
 whatever the option's name, once that many instructions have run, with a line
 end after them. The device runs far fewer a second than one on a network, as it
-idles: some 300,000, so 2,200,000 is about 4 s. Sonoff's firmware stops at the
-first byte (`unsupported memory write at 0x00000000`): its handler writes into a
-buffer the chip's ROM sets up as it starts, which the emulated ROM does not
+idles: some 300,000, so 2,200,000 is about 4 s. Sonoff's firmware stopped at the
+first byte (`unsupported memory write at 0x00000000`) before
+[patch 0042](../../../bekensim/README.md#the-esp8266s-mask-rom-emulated), its handler
+writing into a buffer the chip's ROM sets up as it starts
 ([what the iFan04's copy did about it](../../../../devices/sonoff-ifan04/research.md#the-remote-and-the-second-chip)).
 What a firmware sent back is in the run's output once a line ends or the
-emulator writes one of its own, as on `control power off`.
+emulator writes one of its own, as on `control power off`. A device on its
+network takes the same two options where `command` in `device.py` is given them, in
+a scratch copy: five of a CSE7766's frames, 120 bytes, after 5,000,000 instructions
+were read by a POW R2's ESPHome, and after 150,000,000 by its Tasmota, which runs
+more of them
+([what each firmware read](../../../../devices/sonoff-powr2/research.md#in-the-emulator)).
 
 The device runs the release published for its model (`flash.py --device`):
 the S20 FlashDumps' S26R1/SV files, byte for byte the app an eWeLink offer

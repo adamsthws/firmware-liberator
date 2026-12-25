@@ -442,7 +442,7 @@ class EarlierRecordTests(unittest.TestCase):
             self.assertEqual(out.read_bytes(), flash.on_user2(
                 flash.built(fetched[flash.DONOR.file], RECORD_APP, model="PSC-B01-GL"), RECORD_APP + b"2"))
             out.unlink()
-            # The POW R2's, on its own flash, 4 MB of which its dump holds half.
+            # That of a kind laid out for 4 MB, the POW R2, on its flash, of which its dump holds half.
             fetched |= {flash.POWR2_DONOR.file: half_read(), flash.B67_USER1.file: APP + b"R2"}
             self.assertEqual(flash.main(["--model", "PSC-B67-GL", str(out)]), 0)
             self.assertEqual(out.read_bytes(),
@@ -744,13 +744,15 @@ class MainTests(unittest.TestCase):
                 "PSF-B04-GL": APP + b"PSF-B04-GL\0\0", "PSF-BD1-GL": APP + b"PSF-BD1-GL\0\0",
                 "PSA-BHA-GL": APP + b"PSA-BHA-GL\0\0",
                 "PSF-BRA-GL": APP + b"PSF-BRA-GL\0\0", "PSF-BTA-GL": APP + b"PSF-BTA-GL\0\0",
-                "PSF-BFB-GL": APP + b"PSF-BFB-GL\0\0",
+                "PSF-BFB-GL": APP + b"PSF-BFB-GL\0\0", "PSC-B67-GL": APP + b"PSA-B67-GL\0\0PSC-B67-GL\0\0",
                 "ITA-GZ1-GL": APP + b"the 3.8.1 PSA-B01-GL\0\0ITA-GZ1-GL\0\0"}
         fetched = {flash.DONOR.file: donor(), flash.PSA_USER1.file: apps["PSA-B01-GL"],
                    flash.PSF_USER1.file: apps["PSF-B01-GL"], flash.B04_USER1.file: apps["PSF-B04-GL"],
                    flash.BD1_USER1.file: apps["PSF-BD1-GL"], flash.BRA_USER1.file: apps["PSF-BRA-GL"],
                    flash.ITA_USER1.file: apps["ITA-GZ1-GL"], flash.BTA_USER1.file: apps["PSF-BTA-GL"],
-                   flash.BFB_USER1.file: apps["PSF-BFB-GL"],
+                   flash.BFB_USER1.file: apps["PSF-BFB-GL"], flash.B67_USER1.file: apps["PSC-B67-GL"],
+                   # Half of a 4 MB flash, as the public one is.
+                   flash.POWR2_DONOR.file: half_read(),
                    flash.DUALR2_DONOR.file: donor(mac=bytes.fromhex("58cf79040506"),
                                                   factory={**FACTORY, "device_model": "PSF-B04-GL"}),
                    flash.BASICR2_DONOR.file: donor(mac=bytes.fromhex("58cf79070809")),
@@ -818,6 +820,12 @@ class MainTests(unittest.TestCase):
         # The TH16 R2's and TH10 R2's is a TH10's or TH16's, on their firmware build: none says it is an R2's.
         self.assertIs(flash.donor(kinds.SONOFF_TH16R2), flash.TH_DONOR)
         self.assertIs(flash.donor(kinds.SONOFF_TH10R2), flash.TH_DONOR)
+        # The POW R2's own, laid out for 4 MB, and so what its firmware's model alone names.
+        self.assertIs(flash.donor(kinds.SONOFF_POWR2), flash.POWR2_DONOR)
+        self.assertIs(flash.donor(None, kinds.SONOFF_POWR2.stock_model), flash.POWR2_DONOR)
+        # No other model's is, one with a public flash of its own too, as --model says nothing of a device.
+        for model in set(flash.RELEASES) - {kinds.SONOFF_POWR2.stock_model}:
+            self.assertIs(flash.donor(None, model), flash.DONOR, model)
         self.assertIs(flash.donor(None), flash.DONOR)
         for kind in kinds.EVERY:
             if kind.key not in flash.DONORS:
@@ -859,6 +867,11 @@ class MainTests(unittest.TestCase):
         self.assertIs(flash.release(kinds.SONOFF_TH10R2), flash.release(kinds.SONOFF_TH16R2))
         self.assertEqual(flash.release(kinds.SONOFF_TH16R2),
                          flash.Release("3.6.3", flash.BHA_USER1, flash.BHA_USER2))
+
+    def test_the_pow_r2s_release_is_its_own_models(self):
+        from tools.autoflash import kinds
+        self.assertEqual(flash.release(kinds.SONOFF_POWR2),
+                         flash.Release("3.7.1", flash.B67_USER1, flash.B67_USER2))
 
     def test_a_1_mb_flash_read_as_2_mb_is_taken_once_and_any_other_dump_as_it_is(self):
         one = donor()

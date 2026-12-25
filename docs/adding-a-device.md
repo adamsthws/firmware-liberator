@@ -298,15 +298,17 @@ to follow: the latest commit adding one shows every file it touches.
    `tasmota_gpio`, `tasmota_base`, `tasmota_options`, `esphome_saved_words`
    (what its ESPHome saves, in words: a relay's state and power-on choice are
    four, a fan's eight, a light that restores its state twelve, a meter's
-   energy totals fourteen), `fan_speeds`, `has_relay` (with no relay its config includes
-   no `relay.yaml`, and the tool knows its ESPHome by its `comment` alone),
-   `serial_radio` (a radio chip on its serial line) or `serial_light` (a chip
-   there that drives its light). The test that each made-from kind changes only
-   what it must lists what it may. A device eWeLink offers no version from
-   3.4.0 on, as the POW, sets `sonoff_keeps` to `"record"` and `sonoff_from`
-   to none: its Wi-Fi and identity are read from
-   [the earlier record](espressif-research.md#sonoffs-earlier-record-esp8266),
-   and it goes back to Sonoff's firmware from its own backup alone.
+   energy totals fourteen), `fan_speeds`, `has_relay` (with no relay its config
+   includes no `relay.yaml`, and the tool knows its ESPHome by its `comment`
+   alone), `serial_radio` (a radio chip on its serial line), `serial_light` (a
+   chip there that drives its light), `has_meter`, or `layout` (its flash's, by
+   the size map its boot header names: the POW R2's is 4 MB, `esp8266-4m`). The
+   test that each made-from kind changes only what it must lists what it may. A
+   device eWeLink offers no version from 3.4.0 on, as the POW, sets
+   `sonoff_keeps` to `"record"` and `sonoff_from` to none: its Wi-Fi and
+   identity are read from [the earlier
+   record](espressif-research.md#sonoffs-earlier-record-esp8266), and it goes
+   back to Sonoff's firmware from its own backup alone.
 2. **Its test copy.** `flash.py --device KEY` writes its model's release
    (`RELEASES`) into user1 of the S26R2's public flash, or of the one `DONORS`
    names for it: its own, or a near device's on the same build. To run an
@@ -316,8 +318,12 @@ to follow: the latest commit adding one shows every file it touches.
    record, so the tool takes it as that device.
 3. **Its ESPHome.** Write `esphome.yaml` before building it: every byte of
    it, comments too, goes into its pin's `inputs_sha256`, so a later comment
-   fix means building it again. Then `update_firmware.py esphome VERSION
-   --device KEY`, and `update_firmware.py inputs` to check the pin.
+   fix means building it again. One with a meter writes its energy totals each
+   hour, or they wear out the sector that keeps the device's Sonoff identity
+   ([why](espressif-research.md#keeping-the-identity-on-an-esp8266)), and what
+   must outlast a power cut is written as it is set, as the POW R2's is. Then
+   `update_firmware.py esphome VERSION --device KEY`, and `update_firmware.py
+   inputs` to check the pin.
 4. **Its check**, on a test machine with cores to spare
    ([several at once](emulator.md#several-at-once)), through
    [`remote_tree.py`](testing.md#running-it-espressif): `send` a tree,
@@ -326,6 +332,8 @@ to follow: the latest commit adding one shows every file it touches.
    published release and on any earlier app worth trying, each in a tree of its
    own where they run at once, as a check's logs are kept under the device's
    name alone; say in its research what each run showed and did not.
+   The emulator gives an ESP8266 no meter to read, so its check says nothing of
+   one: its page has to.
 5. **Show each new check fails** when what it checks is broken, once, in a
    copy with one change (the iFan02's fan step, with its template on the
    Sonoff Basic module and with two speeds swapped), and record that too.

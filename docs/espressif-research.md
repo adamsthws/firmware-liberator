@@ -1199,7 +1199,16 @@ official firmware - and in what is counted on when going back is chosen
   `base.yaml`'s `flash_write_interval` of a minute that is up to 1,440
   erases a day, where flash chips of this sort are commonly rated for about
   100,000 of a sector: some ten weeks of a load always on. Read from the
-  source and worked out, not measured. The identity is in the same sector.
+  source and worked out. The identity is in the same sector. So the POW R2's
+  config writes them once an hour, 24 erases a day, which is over eleven years.
+- **A relay that switches wears it too**, on every ESP8266 device: `relay.yaml`
+  has its state written as it switches, or a power cut would bring back an older
+  one. Each switch, on or off, is one erase, and takes along whatever totals have
+  changed. On and off ten times a day comes to 100,000 in some thirteen years, or
+  six with the POW R2's totals beside it; every five minutes, in under a year;
+  every minute, in ten weeks. An overload threshold or a power-on state
+  is written as it is set. Told what it is already, a relay writes nothing.
+  Worked out in the same way.
 
 A5, on the way back with no backup, reads Rule3 through Tasmota: only the
 rule Tasmota runs on, as an ESP8266's Tasmota has no Berry to read its flash
@@ -2085,10 +2094,18 @@ start-up choice among them, are at 0x3FD000. This tool's
 installer goes by the flash's own map
 ([how](../firmware/helper/esp8266/README.md#the-flashs-layout)): on a 4 MB copy
 in the emulator it chose Sonoff's firmware again there, and the device was back
-online on 3.7.1 after its restart (24 December 2026). Above the first megabyte
-3.7.1 keeps records, taken to be its energy history. It also keeps a
-calibration for its meter in the flash. All of it, and what a route would take,
-is in [the POW R2's research](../devices/sonoff-powr2/research.md).
+online on 3.7.1 after its restart (24 December 2026). Every way the S20 goes is
+the same on it but for two things. The boot.bin probe was run on size map 2 alone
+(`PROBE_SIZE_MAP` in `tools/espressif/esp8266_boot.py`), so the installer stays
+where Sonoff's updater put it, and writes from there (option A). And Tasmota and
+ESPHome, built for 1 MB, have their SDK look for its parameters at 0xFD000, where
+this flash has nothing: Tasmota then put out a network named `ESP-ABCDEF`, its SDK's
+own default, as it first started (seen in the emulator), where on the S20 it finds
+Sonoff's `ESP_ABCDEF`. So W1 and I1 write the device's own three sectors there too
+(`sdk_parameters` in `tools/autoflash/routes/esp8266/helper.py`). Above the first
+megabyte 3.7.1 keeps records, taken to be its energy history. It also keeps a
+calibration for its meter in the flash. All of it, and how its check went, is in
+[the POW R2's research](../devices/sonoff-powr2/research.md).
 
 The POWR3's 1.2.1 (`FWSW_01P76OYO`, `PSF-P76-R3`) and a 3.6.4 of
 `FWSW_01P761MB85` (`PSF-B67-GL`), both at that commit too, have the same

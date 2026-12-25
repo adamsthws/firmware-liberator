@@ -100,8 +100,8 @@ What was found out about one device is kept with its files, in its
   both did in the ESP8266 emulator.
 - [Sonoff POW R2](../devices/sonoff-powr2/research.md): its Sonoff firmware, its
   4 MB flash, the energy history it keeps there, its meter and the calibration
-  kept for it, its pins and rating, and why this tool's installer cannot read
-  it out yet, as seen in the ESP8266 emulator.
+  kept for it, its pins and rating, what its ESPHome saves and how often, and its
+  check in the ESP8266 emulator, on 3.7.1 and on 3.5.0.
 - [Sonoff Basic](../devices/sonoff-basic/research.md): which Basic eWeLink's
   `BASIC` is, Itead's schematic, its Sonoff firmware, the S20's but for its
   version, a public flash on 1.6.0, and its check in the ESP8266 emulator, on

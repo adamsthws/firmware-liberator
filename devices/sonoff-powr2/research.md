@@ -1,10 +1,11 @@
 # Sonoff POW R2: research
 
 What was found out about the POW R2, the device eWeLink calls `POWR2`
-(24 December 2026). It is not converted, nor read out in full: nothing here
-was seen on a real one. What every ESP8266 Sonoff shares is in
-[espressif-research.md](../../docs/espressif-research.md), and what was found
-of the first POW, whose firmware, flash and meter are others, in
+(24 to 28 December 2026). No real one has been converted, or read out in full: nothing
+here was seen on one. What it shares with the S20, whose route it takes, is in
+[the S20's research](../sonoff-s20/research.md), what every ESP8266 Sonoff shares
+in [espressif-research.md](../../docs/espressif-research.md), and what was found of
+the first POW, whose firmware, flash and meter are others, in
 [its research](../sonoff-pow/research.md).
 
 ## Its Sonoff firmware
@@ -72,16 +73,16 @@ came online. That they are the energy history is inferred: the app answers for
 says "the data is saved on the device every 30 minutes". They name no one, but
 such a history is a household's use, day by day.
 
-So in a readout's copy of such a flash `esp8266_scrub.py` keeps nothing above
-the first megabyte but the map's last five sectors, the radio's data and the SDK's
-parameters, as at the end of a 1 MB flash, nor anything where a 1 MB flash has
-those. It refuses one cut short, as
-the public file is. No copy reaches it yet: the readout never sends the installer
-to a POW R2, and stops at a flash that is not 1 MB. Erased from 0x100000 to
-0x3FAFFF, a test flash started once and came online, and wrote its records
-afresh: the firmware does not need them. A copy the scrub made of the public
-flash, whole, on 3.7.1, started once too, on the chip it is sealed for, and
-looked for its network.
+So in a readout's copy `esp8266_scrub.py` keeps nothing above the first megabyte
+but the map's last five sectors, the radio's data and the SDK's parameters, nor
+anything where a 1 MB flash has those. It refuses one cut short, as the public file
+is. The firmware does not need them: erased from 0x100000 to 0x3FAFFF, a test
+flash started once and came online, and wrote its records afresh, and the copy a
+readout kept [started](#in-the-emulator) too.
+
+A conversion leaves them where they are, as neither Tasmota nor ESPHome, built for
+1 MB, reaches there (seen after one to ESPHome). Tasmota's `Reset 2` erases to
+the end of the flash chip, them included (read in its `settings.ino`).
 
 ## Its calibration record
 
@@ -96,8 +97,19 @@ says):
   (`0x40234751` on), one of the factory's commands on the serial line, beside
   `AT+C76START`, `AT+C76CAPTURE`, `AT+C76END=` and `AT+C76CALIBRATION=`.
 - **On the public flash** they are 100, 0, -21, 102, 0, 103, -48, -21, 102 and 0.
-  The 100, 102, 103 and 102 look like factors in per cent, the rest like offsets
-  (inferred: what the firmware reckons with them was not traced).
+  The 100, 102, 103 and 102 are factors in per cent, and at least two of the rest
+  offsets in hundredths, by what 3.7.1 made of frames given it in the emulator, on
+  this record:
+
+  | The frames say | It sent |
+  |---|---|
+  | 230.08 V | 229.87 V: 0.21 less |
+  | 100 W; 1500 W | 102.51 W; 1544.08 W: 3 per cent more, less 0.48 |
+  | 20 W | 19.99 W: as it was |
+  | 0.435 A; 6.52 A | 0.44 A; 6.64 A: 2 per cent more |
+
+  Where between 20 and 100 W the power's correction starts, and which numbers are
+  the smaller load's, was not looked for.
 - **The relay's state** looks to be in it too: the public flash's two copies
   differ in one number, 0 in one and 1 in the other. The inching width looks to
   be as well: it holds 500, the `pulseWidth` the device reports. In the emulator
@@ -106,8 +118,8 @@ says):
   model's firmware notes there as it runs, where no text is in it.
 
 The CSE7766 sends its own coefficients with every reading, and Tasmota and
-ESPHome go by those. If the numbers above are factors, that is within a few per
-cent of what Sonoff's firmware shows, for that one device, the offsets aside.
+ESPHome go by those. So for that one device they read up to 3 per cent under what
+Sonoff's firmware shows.
 
 ## Its pins and its rating
 
@@ -151,50 +163,138 @@ takes nothing back: its receive pin is "reserved". So the serial line is the met
   asks for the same speed and parity, reckons each reading from the
   coefficients the chip sends, and drops a frame whose head says the chip is
   not calibrated.
+- **This tool's installer** reads nothing from the line
+  ([its console is written to alone](../../firmware/helper/esp8266/README.md)).
+
+**Tasmota has the line as its own console until it is given the device's template**,
+its last step (F4), at 115200 baud. A meter's bytes at 4800 cannot make a command
+there: each of their bits is some 24 of Tasmota's, so what it takes one for has
+at most one change in it, low to high, and is 0 or has its top bit set, which
+is no letter (worked out, not seen).
+
+## Its ESPHome
+
+[`esphome.yaml`](esphome.yaml) is the POW Origin's meter and overload
+([`sonoff-powr316`](../sonoff-powr316/esphome.yaml), a CSE7766 too) on the S20's
+button, relay and LED, with two things of its own.
+
+**No yearly total.** What an ESP8266's ESPHome saves shares 512 bytes with the
+device's Sonoff identity
+([how](../../docs/espressif-research.md#keeping-the-identity-on-an-esp8266)). With all
+four totals it would take 20 words beside its Wi-Fi's, and leave 224 bytes, where
+the identity of the public flash's factory record takes 228. Without the yearly
+one it takes 17 and leaves 236. On the test copy, converted by the tool, the
+identity began at byte 284 of the 512, 8 past the last ESPHome takes, and ended
+with them. A factory record more than 8 bytes longer would be refused before
+anything of ESPHome's was written.
+
+**Its totals written once an hour**, not each minute, as every write erases that
+one sector. So what must not wait an hour is written as it is set. Tried in the
+emulator on the image as published, converted by the tool, the power cut 3 s after
+each:
+
+| Set over the network | After the cut |
+|---|---|
+| relay on; off; on | as it was set, each time, on its page and on GPIO12 |
+| overload threshold 1200 W; 2500 W | 1200; 2500 |
+| power-on state `Off`, the relay on | `Off`, and the relay off |
+
+Each was one erase of 0xFB000 and one write of 512 bytes, in the emulator's journal
+of flash writes. Told to come on while on, it wrote nothing, nor did it in 150 s
+left alone. The identity was the same after all of it.
+
+With a load made up in a scratch build (100 W, on the published config with a few
+lines that make up readings), the relay left on: in 63 minutes the sector was
+written once, an hour after the start; the same build writing each minute, as the
+other devices' do, wrote it ten times in ten. Switched off, it was written again, and a
+power cut 3 s later lost nothing of the total, as each switch writes the totals too.
+What a power cut can lose is what was used since the last of either. In that build a
+load of 2100 W over a threshold of 2000 switched the relay off, and one of 1900
+did not.
 
 ## In the emulator
 
-Tried on 24 December 2026 in the ESP8266 emulator: the public flash made 4 MB,
-the S26R2's radio data and SDK parameters put where size map 4 keeps them,
-Sonoff's 3.7.1 in user1, its identity made up and its chip seal made for the
-emulated chips. Only 3.7.1 was run.
+Tried from 24 to 28 December 2026 in the ESP8266 emulator. The test copy
+(`flash.py --device sonoff-powr2`) is the public flash made 4 MB, the S26R2's radio
+data and SDK parameters put where size map 4 keeps them, Sonoff's 3.7.1 in user1,
+its identity made up and its chip seal made for the emulated chips; its account at
+the stub names the product `POWR2`, and the stub offers it both halves of that
+3.7.1, as eWeLink offers a `POWR2`.
 
-- **It starts and stays online.** It joined the Wi-Fi, registered at the stub as
+**The check** (`tools/repo/emulator_check.py sonoff-powr2`) ran whole, exit status
+0, all ten results passing, with no line in either device's serial log that the
+emulator had stopped it (28 December 2026):
+
+- **The readout.** The tool took it as a POW R2, read all 4 MB, matching the
+  device's own hash of it, and restarted it into 3.7.1, back online at the stub by
+  itself. The readout it kept was whole: 4 MB, with nothing left above the first
+  megabyte but its last four sectors, where the device's own had records in twelve
+  more. That copy started as it is on the chip it is sealed for.
+- **The conversions.** To Tasmota and back, and to ESPHome and back, each run's
+  report saying the Sonoff identity was kept, and the relay's end-of-run check
+  passing. The meter's was not asked: the emulator has none.
+- **The button** (GPIO0) switched the relay (GPIO12) on every firmware each way
+  ended on.
+
+Each run found the flash not laid out as the boot.bin probe was run on, so the
+installer stayed in user2, where Sonoff's updater had put it, and wrote Tasmota
+lite, which took the full build as its own update, or ESPHome, from there.
+
+It ran again on the public flash's own 3.5.0 (`AUTOFLASH_ESP8266_EMU_STOCK_APP`), the
+stub offering 3.7.1: exit status 0, all ten results passing, each run starting from
+3.5.0.
+
+**What the check catches**, each change made once in a copy:
+
+- Without the SDK's parameters written for it, the way to Tasmota failed on "a name it
+  should never have".
+- With the kind laid out for 1 MB, the readout stopped before it read anything: "the
+  installer says size map 4, where it should say 2".
+
+**What Sonoff's 3.7.1 did there**, by hand:
+
+- **It started and stayed online.** It joined the Wi-Fi, registered at the stub as
   `PSC-B67-GL` 3.7.1, and stayed up for the five minutes watched, started once.
 - **It checks the chip seal as it starts**, as the S20's does: with one made for
   a 2 MB flash chip's id, it started three times over and never got to its
   Wi-Fi.
-- **Its updater took this tool's installer** (5.0.0) into user2 and started it,
-  writing the choice of user2 at 0x3FD000 and 0x3FF000. The installer read the
-  Wi-Fi from the stores and joined the network.
-- **The installer could not go back.** It said `flash size: 1048576`, `boot:
-  normal 0x0`, and `fallback: none - nothing but this helper would start`: it
-  looks for the choice at 0xFD000, which this flash leaves erased. The choice
-  still named user2, so the next start would be the installer's too. The run was
-  stopped there. The installer goes by the flash's own map since
-  ([how](../../firmware/helper/esp8266/README.md#the-flashs-layout)): sent the
-  same copy, it chose user1 again at 0x3FD000, read the 4 MB whole, and restarted
-  into Sonoff's 3.7.1, back online.
-- **Its meter could not be shown.** The emulator can feed the serial line one
-  burst, once a start. Given five CSE7766 frames (230 V, 100 W), Sonoff's
-  firmware faulted in its receive handler (a write to address 0, at
-  `0x40101d9e`) and restarted; given them again as it started afresh, it read
-  nothing but 0.00. The likely cause is a pointer a real chip's ROM sets up and
-  the emulator's does not (inferred, not traced). So no firmware was seen
-  reading this meter.
 
-## What it would take
+**Its meter, by hand.** The emulator can put bytes on the serial line once a start
+([how](../../tools/espressif/emulator/esp8266/README.md#the-check-checkpy)). Given
+five of a CSE7766's frames for 230 V and 100 W:
 
-- **A kind on the second layout the tool has**, `esp8266-4m` in
-  `tools/autoflash/routes/esp8266/images.py`: no device is on it yet.
-- **A meter in the emulator**, or saying that its readings were not shown there.
+- **This project's ESPHome** showed 230.1 V, 0.43 A and 100.0 W on its page.
+- **Tasmota**, with the kind's template on its Sonoff Basic module and its relay on,
+  showed 230 V, 0.435 A and 100 W, for the 4 seconds it keeps a reading with no
+  other after it.
+- **Sonoff's 3.7.1**, its relay on, sent eWeLink 229.87 V, 0.44 A and 102.51 W:
+  [its calibration](#its-calibration-record) put on them. Given the
+  same on an emulator without
+  [patch 0042](../../tools/bekensim/README.md#the-esp8266s-mask-rom-emulated), which
+  sets up the ROM's record of the serial port, its receive handler faults (a write to
+  address 0, at `0x40101d9e`).
+
+So all three read the frames on this pin. Bytes put there have neither speed nor
+parity, and no meter ran on, so how a real one reads, and its energy, were not
+shown.
+
+**To Tasmota**, the first runs stopped. Tasmota's SDK found no parameters where it
+looks for them, and put out a network of its own, `ESP-ABCDEF`, as it first started
+([why](../../docs/espressif-research.md#the-pow-r2s-build)): the tool now writes the
+device's own there, and it goes as on the S20. And the emulator stopped as Arduino's
+eboot copied the full Tasmota over Tasmota lite, a fault of its own, since mended
+([patch 0041](../../tools/bekensim/README.md#the-esp8266s-mask-rom-emulated)).
 
 ## Questions still open
 
 - A real one's flash: its size, what it holds from 2 MB up, and whether its chip
-  seal reads back under a MAC it holds.
+  seal reads back under a MAC it holds. Where it does not, the copy a readout
+  sends starts on no chip.
+- What a real meter's readings are on Tasmota and on ESPHome, and how far they are
+  from Sonoff's.
 - What the records above the first megabyte hold, and how far they reach.
-- What the ten calibration numbers do, and how far they differ from device to
-  device.
+- What each of the ten calibration numbers does, and how far they differ from device
+  to device.
 - What GPIO5 is, and which relay, flash chip and shunt the board has.
-- Whether 3.7.0 and 3.5.0 run as 3.7.1 did.
+- Whether 3.7.0, and any version between 3.5.0 and 3.7.1, does as those two did.
+- What a real one's relay does as it restarts for a readout, and after it.

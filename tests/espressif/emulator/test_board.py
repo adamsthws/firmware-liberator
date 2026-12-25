@@ -1,4 +1,3 @@
-import dataclasses
 import io
 import json
 import socket
@@ -78,9 +77,9 @@ class WiringTests(unittest.TestCase):
                 self.assertEqual(board.Wiring.of(kind) is not None, kind.has_meter and kind.chip in board.SOCS)
 
     def test_no_meter_for_an_esp8266_whose_template_has_one(self):
-        # Tasmota's Sonoff Pow R2: its CSE7766 on GPIO3, which QEMU never runs.
-        kind = dataclasses.replace(kinds.SONOFF_S20, has_meter=True,
-                                   tasmota_gpio=(32, 3072, 0, 3104, 0, 0, 0, 0, 224, 320, 0, 0, 0, 0))
+        # The POW R2's CSE7766 on GPIO3, which QEMU never runs.
+        kind = kinds.SONOFF_POWR2
+        self.assertTrue(kind.has_meter)
         self.assertIn(board.CSE7766_RX, kind.tasmota_gpio)
         self.assertIsNone(board.Wiring.of(kind))
 
