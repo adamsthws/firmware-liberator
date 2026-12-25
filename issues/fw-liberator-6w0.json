@@ -8,9 +8,15 @@
   "labels": [
     "emulator"
   ],
+  "comments": [
+    {
+      "text": "Landed: 0b278cab4. A press is one docker exec, held by the container's clock, and the double press the same. The TH Elite's, the POW Elite 20A's and the S20's checks pass with it.",
+      "timestamp": "2026-12-25T02:22:06Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "Emulator check: a button press is made and let go in one docker exec",
   "type": "bug",
-  "updated_at": "2026-12-24T21:23:17Z"
+  "updated_at": "2026-12-25T02:22:06Z"
 }
