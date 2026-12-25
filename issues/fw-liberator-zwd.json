@@ -2,6 +2,7 @@
   "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-25T02:22:06Z",
   "created": "2026-12-24T19:07:35Z",
   "description": "The test machines have no cc, so tests/repo/test_helper_core.py and test_esp8266_helper.py build with zig, whose cache is one for each checkout: a new tree's first build makes zig's libraries and the sanitizers' too, 18 s on 8 idle cores, and passes BUILD_TIMEOUT (45 s, all of a test's builds together) once the load is about 15. Seen in at least nine full runs on 23 and 24 December 2026 (fw-liberator-nte), each run again for nothing, about ten minutes a time. Done when: a full suite in a new tree passes at a load of 25: by a cache filled before the tests start or shared safely by trees, a compiler on the test machines, or a limit that goes by the build's own CPU time; and a build that hangs is still stopped whole.",
   "id": "fw-liberator-zwd",
@@ -15,8 +16,8 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Unit tests: a helper's C build in a new tree fails its test on a busy machine, past its 45 s",
   "type": "bug",
-  "updated_at": "2026-12-25T02:22:05Z"
+  "updated_at": "2026-12-25T02:22:06Z"
 }
