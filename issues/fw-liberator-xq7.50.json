@@ -69,11 +69,15 @@
     {
       "text": "Step E's proofs, on its final bytes: 24 kinds' checks pass (the TH16 R2's failed once before anything was sent, then passed whole and in six more tries: an issue of its own); the fault suite's gate, 87 scenarios: 78 pass, 7 are the documented brick windows, 2 can be judged on no build (an issue of its own). Rebased onto main, the installer's files the proven ones; landing once the suite passes there. The wide gate, 672 scenarios, is still to be run after it.",
       "timestamp": "2026-12-25T00:26:40Z"
+    },
+    {
+      "text": "Step E landed: c64870ea2 to bdb27e8a3, six commits; suite 8910 tests. The installer reads or is told its flash's layout, goes on past a false key, and reads the earlier record's Wi-Fi. Step F is rebased onto it and being tested.",
+      "timestamp": "2026-12-25T00:34:36Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "One new ESP8266 installer: flashes laid out for more than 1 MB, and Sonoff's earlier settings",
   "type": "feature",
-  "updated_at": "2026-12-25T00:26:40Z"
+  "updated_at": "2026-12-25T00:34:36Z"
 }
