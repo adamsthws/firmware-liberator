@@ -339,11 +339,15 @@
     {
       "text": "2026-12-24: espressif-landing's second review (Opus 5.6), attached: 1 bug, new with the round (the look for a brick reads serial output of the scenario before, so a good readout after an expected brick is called BRICK), 3 should-fix, 4 nits, each a line or two. Fixed next, checked by the orchestrator, then the proof, with the two orders of scenarios the review adds.",
       "timestamp": "2026-12-24T23:41:40Z"
+    },
+    {
+      "text": "2026-12-25, 02:22: both agents stopped at a usage limit and are resumed: espressif-landing's last small fixes (92f34f7fd, its unit suites done), and fw-liberator-0cj's short review (branch at 6b3e58f20). Next as before: the orchestrator checks the first, then its proof; the review's findings, then 0cj's proof.",
+      "timestamp": "2026-12-25T02:21:21Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-24T23:41:40Z"
+  "updated_at": "2026-12-25T02:21:21Z"
 }
