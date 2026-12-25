@@ -50,7 +50,7 @@ from tools.autoflash.context import Context  # noqa: E402
 from tools.autoflash.errors import Abort  # noqa: E402
 from tools.autoflash.hostsys import FirewallRule  # noqa: E402
 from tools.autoflash.prompts import QuitRun  # noqa: E402
-from tools.autoflash.routes import helper_steps  # noqa: E402
+from tools.autoflash.routes import helper_steps, source  # noqa: E402
 from tools.autoflash.routes.beken import images as beken_images  # noqa: E402
 from tools.autoflash.routes.espressif import bundle, helper, identity, installer, sonoff_firmware  # noqa: E402
 from tools.autoflash.routes.espressif import images as espressif_images  # noqa: E402
@@ -120,7 +120,8 @@ def describe_run(directory: Path) -> str:
     if routes.past_the_point_of_no_return(state):
         details.append("past the point of no return")
     if not state.input("device_ip"):
-        return f"a run that had not found its device yet ({', '.join(details)})"
+        what = f"the device with MAC {mac}" if mac else "a run that had not found its device yet"
+        return f"{what} ({', '.join(details)})"
     return f"the device at {where} ({', '.join(details)})"
 
 
@@ -163,11 +164,14 @@ def superseded(directory: Path, directories: list[Path]) -> bool:
 
 
 def device_of_run(run: Path) -> str | None:
-    """The MAC of the device `run` is of, where it is known: none of a run
+    """The MAC of the device `run` is of, where it is known, or of the one
+    chosen for it that has not answered yet (source.CHOSEN): none of a run
     not yet made."""
     try:
-        return records.mac_of_run(run) or (RunState.open(run).input("device_mac")
-                                           if (run / "autoflash-state.json").is_file() else None)
+        if records.mac_of_run(run) or not (run / "autoflash-state.json").is_file():
+            return records.mac_of_run(run)
+        state = RunState.open(run)
+        return state.input("device_mac") or state.input(source.CHOSEN)
     except (OSError, ValueError):
         return None
 
@@ -234,16 +238,20 @@ def resolve_run_name(
     if device_mac:
         unfinished = [d for d in unfinished if device_of_run(d) == device_mac]
     if ask:
-        # Offered back only once it has written to its device: one stopped
-        # before - at a question, say, after "Convert another device" - loses
-        # nothing by starting afresh, and asking about it would be noise.
-        unfinished = [d for d in unfinished if wrote_to_device(d)]
+        # Offered back only where it leaves its device part way: one stopped
+        # before it wrote - at a question, say, after "Convert another device" -
+        # loses nothing by starting afresh, and asking about it would be noise,
+        # unless it found the device so: that stops a later run for another
+        # (source.silent_part_way), which removing it here ends.
+        unfinished = [d for d in unfinished if source.leaves_part_way(RunState.open(d))]
     if not unfinished:
         return start_new_run(device_ip)
 
     pointer = runs.read_current()
-    # Most recently touched first, so the likely answer is option 1.
-    unfinished.sort(key=lambda d: (runs.run_name(d) != pointer, -d.stat().st_mtime))
+    # Most recently touched first, so the likely answer is option 1; of the device named, one that found it before
+    # one it was only chosen for (source.CHOSEN).
+    unfinished.sort(key=lambda d: (bool(device_mac) and records.mac_of_run(d) is None,
+                                   runs.run_name(d) != pointer, -d.stat().st_mtime))
     if not ask:
         chosen = unfinished[0]
         output.say(f"Continuing {describe_run(chosen)}.")
@@ -251,7 +259,7 @@ def resolve_run_name(
         runs.remember_current(runs.run_name(chosen))
         return runs.run_name(chosen)
 
-    while unfinished:
+    while True:
         # The menu leaves the screen once answered; after a removal it is
         # shown again, not stacked under the old one.
         output.transient_begin(before_start=True)
@@ -283,10 +291,10 @@ def resolve_run_name(
             "Which run should be removed",
             [describe_run(d)[0].upper() + describe_run(d)[1:] for d in unfinished],
         )]
-        if remove_run(target):
-            unfinished.remove(target)
+        removed = remove_run(target)
         output.transient_end()  # the menu and the removal: shown again, or gone
-    return start_new_run(device_ip)
+        if removed:   # an earlier run of its device, superseded by it until now, is offered next
+            return resolve_run_name(None, False, device_ip, ask, leave_out, device_mac)
 
 
 def remove_run(directory: Path) -> bool:

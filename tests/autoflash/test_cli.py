@@ -945,6 +945,32 @@ class RunChoiceTests(unittest.TestCase):
         menu.assert_not_called()
         self.assertNotEqual(name, "1-stale")
 
+    def test_a_run_is_named_by_its_devices_mac_where_it_has_no_address(self):
+        # Seen: one that found it on the installer's own network was "a run that had not found its device yet".
+        for mac, said in (("12:34:56:ab:cd:ef", "the device with MAC 12:34:56:ab:cd:ef (stopped"),
+                          (None, "a run that had not found its device yet (stopped")):
+            self.device_run("half", mac, ["A0"], device_ip=None)
+            self.assertTrue(cli.describe_run(self.root / "half").startswith(said))
+
+    def test_after_a_removal_the_menu_is_for_the_same_device_and_leaves_the_same_run_out(self):
+        mine, wrote = "12:34:56:ab:cd:ef", ["A0", "A5", "A1", "A2", "C2"]
+        self.device_run("1-first", mine, wrote)   # superseded by the one removed
+        self.device_run("2-other", "12:34:56:00:00:01", wrote)
+        self.device_run("3-later", mine, wrote)
+        self.device_run("4-left-out", mine, ["A0"], source="installer")
+        menus = []
+
+        def pick(_question, options, **_named):
+            menus.append(options)
+            return len(options) - 1 if len(menus) == 1 else len(options) - 2   # remove one, then a new conversion
+        with mock.patch.object(prompts, "ask_choice", side_effect=pick), \
+                mock.patch.object(prompts, "ask_yes_no", return_value=True), \
+                mock.patch.object(cli, "start_new_run") as started:
+            cli.resolve_run_name(None, False, "10.0.0.54", ask=True, leave_out="4-left-out", device_mac=mine)
+        self.assertEqual([len(options) for options in menus], [3, 3])   # its one run, a new one, remove one
+        self.assertFalse((self.root / "3-later").exists())
+        started.assert_called_once_with("10.0.0.54")
+
     def test_not_asked_for_one_device_only_its_run_is_carried_on(self):
         from unittest import mock
         self.run_dir("half", ["A0"])

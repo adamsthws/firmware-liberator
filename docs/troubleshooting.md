@@ -499,10 +499,26 @@ it on other firmware than Sonoff's, or part way there, so the tool does not take
 it for a device on Sonoff's firmware. Leave it switched on for a few minutes and
 run the tool again: a device stopped in the middle of an update answers nothing
 until it gives that up. If it still does not answer, switch it off and on. To
-convert another device that is still on Sonoff's firmware, give its address with
-`--device-ip`. Asked to go back to Sonoff's firmware, the tool stops here for any
-device it left on other firmware, unless you name the one you mean with
-`--device-mac`.
+convert another device, give its address with `--device-ip`. Asked to go back to
+Sonoff's firmware, the tool stops here for any device it left on other firmware,
+unless you name the one you mean with `--device-mac`.
+
+While a device it left part way does not answer, the tool does not take another
+instead, whether others answer or none does. Run unattended, it stops with this
+message, for the device of its last run, and for any other it left part way that
+is still on your network. One that is off your network by then is passed over
+once the tool has run on another device. Otherwise you are asked which device
+the run is for, the ones that do not answer among them, or one still on Sonoff's
+firmware. Choose one, and the run is for that one alone, as with `--device-mac`:
+the tool looks for it on your network, on the installer's own network and
+through eWeLink, and does so again if you choose "Try this device again". If it
+is not in the eWeLink account you signed in to, you can use another account.
+
+A device that is on firmware you put on it by other means, or back on Sonoff's
+firmware with LAN Control off where the run was not given your eWeLink account
+to ask, stops an unattended run begun with `--new` in the same way each time. To
+end that, run the tool yourself and, in the menu it starts with, choose "Remove
+an unfinished run" for each run of that device.
 
 **"... was not seen on Sonoff's firmware, which this computer's last run of it
 was putting back"**

@@ -233,8 +233,8 @@ DEVICE_ADDRESS = "The device's address"
 
 def find_account_device(ctx: Context, devices: list[dict[str, Any]]) -> str:
     """The address of the device to convert, from the account's on this network:
-    with --device-mac, of the device it names alone (NothingWritten where
-    the account has no such device)."""
+    of the one the run names (source.named_mac), that alone. NothingWritten where
+    the account has it not, but someone who chose it on screen is asked."""
     started = time.monotonic()
     looked = 0
     from tools.autoflash.routes import source   # it builds on the routes, which import this
@@ -243,15 +243,17 @@ def find_account_device(ctx: Context, devices: list[dict[str, Any]]) -> str:
         supported = [device for device in map(account_device, devices) if device is not None]
         if named and devices:
             supported = [device for device in supported if device.mac == named]
-            if not supported:
+            if not supported and (prompts.UNATTENDED or getattr(ctx, "device_mac_given", None)):
                 raise NothingWritten(f"no device of a kind this tool converts in the eWeLink account {ctx.email()} "
-                                     f"has the MAC given with --device-mac, {named}. Nothing was written: check the "
-                                     "MAC, or that the device is in that account")
+                                     f"has the MAC {source.how_named(ctx)}, {named}. Nothing was written: check "
+                                     f"{'the MAC, or ' if getattr(ctx, 'device_mac_given', None) else ''}"
+                                     f"that the device is in that account{source.way_out(ctx, named)}")
         if not supported:
             output.transient_begin()
             others = [f"- '{str(d.get('name') or '').strip() or d.get('deviceid')}' "
                       f"({d.get('productModel') or 'unknown model'})" for d in devices]
-            prompts.section(f"{NO_SUPPORTED_DEVICE} {ctx.email()}", [
+            prompts.section(f"The device chosen for this run, MAC {named}, is not in the eWeLink account {ctx.email()}"
+                            if named and devices else f"{NO_SUPPORTED_DEVICE} {ctx.email()}", [
                 *(["It has:", *others] if others else ["It has no devices."]),
                 "",
                 "Add the device in the eWeLink app, or use the account it is in.",
@@ -259,8 +261,9 @@ def find_account_device(ctx: Context, devices: list[dict[str, Any]]) -> str:
             choice = prompts.ask_choice("What now", [
                 "Look again",
                 "Use a different eWeLink account",
-                "Type the device's address myself",
-                *(["Read out my device, to help add support for it"] if devices else []),
+                # Neither can reach a device the run names: another account may have it.
+                *([] if named else ["Type the device's address myself"]),
+                *(["Read out my device, to help add support for it"] if devices and not named else []),
             ], name=NONE_SUPPORTED)
             output.transient_end()
             if choice == 3:

@@ -1116,9 +1116,18 @@ check.
   run took another back to Sonoff's. A Tasmota left waiting
   for the rest of an update, on an ESP8266, is waited for until it answers.
   A run to other firmware goes on with a device on Sonoff's, as before,
-  unless the one not answering is part way and still on your network: then
-  you are asked which it is for, and an unattended run stops. What is known
+  unless the one not answering is part way (below). What is known
   of the device is said before your eWeLink sign-in is asked for.
+- Where this computer's last run left a device part way and it does not answer,
+  no other is taken in its place, one the tool converted that answers on your
+  network or one still on Sonoff's firmware: an unattended run stops and says
+  how to name either. So it does for a device an earlier run left part way that
+  is still on your network, and for one that wants a web password the run does
+  not have. With you there, it asks which device the run is for, the ones not
+  answering among them; choose one, and it is looked for as `--device-mac` does,
+  and stays the run's device when you try it again. A run that found its device
+  part way and stopped before it wrote is in the menu of unfinished runs too, to
+  carry on or remove.
 
 ## 3.3.0
 

@@ -135,6 +135,11 @@ def find_current_firmware(ctx: Context) -> str:
             # A neighbour's, locked, is no answer of the device waited for.
             found = wait_out_blocked(ctx, lambda: [device for device in search() if device.firmware not in unlock.LOCKED
                                                    or device.mac and hostsys.normalise_mac(device.mac) in known]) or found
+    # Where nothing answers a run back to Sonoff's firmware, refuse_silent stops for more than those part way.
+    silent, back = silent_part_way(ctx, found) if found or ctx.firmware_given != "sonoff" else ({}, False)
+    if back:
+        found = search() or found
+        silent, _ = silent_part_way(ctx, found)
     # A Tasmota or an OpenBeken with a web password, or an ESPHome with a web
     # login, says whether it is a device this tool converts only once given
     # it: offered, and it asked for if chosen, when someone can type it.
@@ -142,9 +147,12 @@ def find_current_firmware(ctx: Context) -> str:
     found = open_ones(found)
     if locked and prompts.UNATTENDED:
         ours = [device for device in locked if device.mac and hostsys.normalise_mac(device.mac) in known]
-        if ours and not found:
-            # A device this computer converted: the one the run is for, surely.
-            raise Abort(unlock.locked_out(ctx, ours[0]))
+        for device in ours:
+            # A device this computer converted: the one the run is for, surely,
+            # where no other answers, or its last run left it part way.
+            mac = hostsys.normalise_mac(str(device.mac))
+            if not found or left_unfinished(ctx, mac):
+                raise Abort(unlock.locked_out(ctx, device) + (NOT_ANOTHER.format(mac=mac) if found else ""))
         for kind, secret in detect.LOCKED_SECRETS.items():
             hosts = [device.host for device in locked if device.firmware == kind]
             if hosts:
@@ -155,26 +163,38 @@ def find_current_firmware(ctx: Context) -> str:
         locked = []
     if not found and not locked:
         on_its_network = installer_on_its_network(ctx)
-        if on_its_network is None and not told_on_sonoff(ctx):
+        if on_its_network or told_on_sonoff(ctx):
+            return on_its_network or "sonoff"
+        if named or ctx.firmware_given == "sonoff":
             refuse_silent(ctx, named)
             refuse_gone(ctx)
-        return on_its_network or "sonoff"
-    if prompts.UNATTENDED and len(found) == 1:
-        chosen = found[0]
-        prompts.answered_unattended(CHOOSE, chosen.describe())
+        if not silent:
+            return "sonoff"
+    if silent and prompts.UNATTENDED:
+        mac, known = next(iter(silent.items()))
+        raise Abort(SILENT.format(known=known, other=NOT_ANOTHER.format(mac=mac)))
+    offered = found + locked
+    if len(offered) == 1 and (named or prompts.UNATTENDED):
+        chosen = offered[0]   # named, it is the one: nothing to ask
+        if prompts.UNATTENDED:
+            prompts.answered_unattended(CHOOSE, chosen.describe())
     else:
-        offered = found + locked
         output.transient_begin()
         choice = prompts.ask_choice(CHOOSE,
                             [found_device.describe()[0].upper() + found_device.describe()[1:]
-                             for found_device in offered] + [ON_SONOFF])
+                             for found_device in offered]
+                            + [f"{known[0].upper()}{known[1:]}" for known in silent.values()] + [ON_SONOFF])
         output.transient_end()
-        if choice == len(offered):
-            ctx.on_sonoff_as_said = True
+        if len(offered) <= choice < len(offered) + len(silent):
+            # As --device-mac names it: that device alone looked for, in every way a run has.
+            ctx.state.set_input(CHOSEN, list(silent)[choice - len(offered)])
+            return find_current_firmware(ctx)
+        if choice >= len(offered):
+            said_on_sonoff(ctx)
             return "sonoff"
         chosen = offered[choice]
-        if chosen.firmware in unlock.LOCKED:
-            chosen = unlock.unlocked(ctx, chosen)
+    if chosen.firmware in unlock.LOCKED:
+        chosen = unlock.unlocked(ctx, chosen)
     if chosen.firmware == "installer":
         left_by = installer_left_by(ctx, chosen.host, chosen.mac)
         if left_by:
@@ -424,9 +444,11 @@ def wait_out_blocked(ctx: Context, look: Callable[[], T | None], mac: str | None
 LEFT_SILENT = "{device}, does not answer, and this computer's last run of it left it {left}"
 SILENT = ("{known}. Nothing has been done: leave it switched on for a few minutes, then run this again. If it still "
           "does not answer, switch it off and on, and run this again once it is back on your Wi-Fi{other}")
-ANOTHER = "; to convert another device, still on Sonoff's firmware, give its address with --device-ip"
-# The same, of a run back to Sonoff's firmware that names no device.
+# Of a run back to Sonoff's firmware that names no device.
 ANOTHER_BACK = "; if this run is for another device, name that one with --device-mac"
+# Of any other that names none (silent_part_way), and where this one answers but wants its password.
+NOT_ANOTHER = ("; no other device that answers is taken in its place: to convert another, give its address with "
+               "--device-ip, and to look for this one alone, give --device-mac {mac}")
 ON_SONOFF = "A device still on Sonoff's firmware (it is set up in the eWeLink app)"
 
 
@@ -462,6 +484,56 @@ class SignIn:
         return arrival.own_time() - self.took
 
 
+def leaves_part_way(state: RunState) -> bool:
+    """Whether the run `state` did not finish, and wrote to its device or
+    found it part way (WHOLE). One with no steps left, its device put back by
+    a restart, did finish."""
+    from tools.autoflash import routes
+    return bool(routes.steps_of(state)) and not routes.finished(state) and left_part_way_by(state)
+
+
+def left_unfinished(ctx: Context, mac: str | None = None) -> tuple[str, RunState] | None:
+    """last_word, where that run leaves its device part way."""
+    last = last_word(ctx, mac)
+    return last if last and leaves_part_way(last[1]) else None
+
+
+def silent_part_way(ctx: Context, found: list[detect.Found]) -> tuple[dict[str, str], bool]:
+    """The devices left part way (left_unfinished) that are not among
+    `found`: what is known of each (LEFT_SILENT), by MAC. Whether others
+    answer or none, a run that names no device takes none while there is one:
+    the person is asked (CHOOSE), or a run unattended stops. The one of this
+    computer's last run first, and any other still on the network: one given
+    away or broken would stop every run that names no device. Not one
+    Sonoff's firmware answers on, put back by other means: eWeLink is signed
+    in to for that only with nobody there, as someone there is asked first
+    which device the run is for. None where the run names its device
+    (named_mac), found alone. And whether one answers now, having restarted
+    as they were looked for."""
+    from tools.autoflash import routes
+    from tools.autoflash.routes import arrival   # it builds on the account, which builds on the routes
+    there = {hostsys.normalise_mac(str(device.mac or hostsys.mac_of(device.host) or "")) for device in found}
+    silent, back = {}, False
+    sign_in: Callable[[], bool] | None = None
+    last = left_unfinished(ctx)
+    for mac in [] if named_mac(ctx) else dict.fromkeys([*(last or ())[:1], *sorted(known_macs())]):
+        left = None if mac in there else left_unfinished(ctx, mac)
+        at = on_the_network(mac) if left else None
+        if left is None or not (at or last and mac == last[0]):
+            continue
+        to = routes.recorded_firmware(left[1])   # None: stopped before it was chosen
+        where = left_on(left[1]) or f"part way through a conversion{f' to {routes.FIRMWARES[to]}' if to else ''}"
+        known = LEFT_SILENT.format(device=described(ctx, mac), left=where)
+        running = unlock.identify(ctx, at) if at else None
+        if at and running is None:
+            sign_in = sign_in or (SignIn(ctx, known) if prompts.UNATTENDED else lambda: False)   # once for them all
+            running = "sonoff" if arrival.sonoff_answers(ctx, at, sign_in) else None
+        if running != "sonoff":
+            back = back or running is not None
+            silent[mac] = known
+    return silent, back
+
+
 def told_on_sonoff(ctx: Context) -> bool:
     """Whether the person said the run is for a device on Sonoff's firmware (CHOOSE)."""
     return bool(vars(ctx).get("on_sonoff_as_said"))
@@ -472,38 +544,22 @@ def refuse_silent(ctx: Context, mac: str | None = None, host: str | None = None)
     device this computer's last run of it left on another firmware than
     Sonoff's (left_on), never then taken for one on Sonoff's: the run names
     it (`mac`, at `host` where it was given that), or is to go back to
-    Sonoff's firmware, which only such a device can; or that run left it
-    part way and it is on the network, and nobody is there to say the run is
-    for another - someone who is, is asked (CHOOSE). Not where Sonoff's
+    Sonoff's firmware, which only such a device can. Not where Sonoff's
     firmware does answer there, put back by other means: eWeLink, which may
     have to be signed in to for that, is asked only once what is known is
-    said, and the person has said which device the run is for."""
-    from tools.autoflash import routes
+    said."""
     from tools.autoflash.routes import arrival   # it builds on the account, which builds on the routes
     last = last_word(ctx, mac)
     left = left_on(last[1]) if last else None
     if left is None:
         return
-    mac, state = last[0], last[1]
+    mac = last[0]
     at = host or on_the_network(mac)
-    sure = bool(host or named_mac(ctx)) or ctx.firmware_given == "sonoff"
-    if not sure and not (at and not routes.finished(state)):
-        return
     known = LEFT_SILENT.format(device=described(ctx, mac), left=left)
-    if not sure and not prompts.UNATTENDED:
-        if at and arrival.sonoff_answers(ctx, at, lambda: False):
-            ctx.seen_on_sonoff = True
-            return
-        output.transient_begin()
-        choice = prompts.ask_choice(CHOOSE, [f"{known[0].upper()}{known[1:]}", ON_SONOFF])
-        output.transient_end()
-        if choice == 1:
-            ctx.on_sonoff_as_said = True
-            return
     if at and arrival.sonoff_answers(ctx, at, SignIn(ctx, known)):
         ctx.seen_on_sonoff = True
         return
-    raise Abort(SILENT.format(known=known, other="" if host or named_mac(ctx) else ANOTHER_BACK if sure else ANOTHER))
+    raise Abort(SILENT.format(known=known, other=way_out(ctx, mac, ANOTHER_BACK)))
 
 
 # Asked for Sonoff's firmware, and no device seen to run it, or anything else (check_on_sonoff).
@@ -551,7 +607,7 @@ def check_on_sonoff(ctx: Context) -> None:
                       clock=sign_in.clock):
             return
     if going_back:
-        raise Abort(NOT_BACK_YET.format(known=sign_in.known) + ("" if host or named_mac(ctx) else ANOTHER_BACK))
+        raise Abort(NOT_BACK_YET.format(known=sign_in.known) + way_out(ctx, of, ANOTHER_BACK))
     raise Abort(NONE_TO_PUT_BACK.format(where=f"nothing at {host}" if host else "nothing on your network",
                                         address="" if host else ", or give its address with --device-ip"))
 
@@ -617,16 +673,43 @@ INSTALLER_LEFT_ON_ITS_NETWORK = ("the device is on this tool's installer, left b
                                  "back to Sonoff (settings kept), then try again")
 
 
-# The input a run keeps the MAC of its device in while that is looked for, and no other taken.
+# The input a run keeps the MAC of its device in while that is looked for, and no other taken: found by the run
+# before it was carried on (routes.hold_to_its_device), or chosen for it though it did not answer (CHOOSE).
 CHOSEN = "chosen_mac"
 
 
 def named_mac(ctx: Context) -> str | None:
     """The MAC of the device the run is for, and no other, as
-    hostsys.normalise_mac writes it: given with --device-mac, or found by the
-    run before it was carried on (CHOSEN). None where neither names one."""
+    hostsys.normalise_mac writes it: given with --device-mac, or looked for
+    by the run itself (CHOSEN) - kept in the run's record, so the run's
+    however often it is tried again, and never the next one's. None where
+    neither names one."""
     named = getattr(ctx, "device_mac_given", None) or ctx.state.input(CHOSEN)
     return named if isinstance(named, str) else None
+
+
+def how_named(ctx: Context) -> str:
+    """How the run got its named_mac, in words that follow a MAC or a device."""
+    return "given with --device-mac" if getattr(ctx, "device_mac_given", None) else "chosen for this run"
+
+
+def way_out(ctx: Context, mac: str, unnamed: str = "") -> str:
+    """What a stop over the device `mac` says of how to name another: nothing
+    where the command line named this one, `unnamed` where nothing did. One
+    chosen on screen is said only with nobody there, to a run that carries on
+    the one it was chosen in."""
+    if ctx.state.input("device_ip") or getattr(ctx, "device_mac_given", None):
+        return ""
+    if named_mac(ctx):
+        return NOT_ANOTHER.format(mac=mac) if prompts.UNATTENDED else ""
+    return unnamed
+
+
+def said_on_sonoff(ctx: Context) -> None:
+    """The person said the run is for a device on Sonoff's firmware (CHOOSE):
+    not, then, for one they chose before."""
+    ctx.on_sonoff_as_said = True
+    ctx.state.set_input(CHOSEN, None)
 
 
 def left_part_way(ctx: Context) -> dict[str, str]:
@@ -726,8 +809,7 @@ def installer_on_its_network(ctx: Context) -> str | None:
         # Named, that device alone is offered: never another whose network shares its name.
         mac = ask_which_installer(network, {named: devices[named]} if named else devices)
         if mac is None:
-            ctx.on_sonoff_as_said = True
-            ctx.state.set_input(CHOSEN, None)
+            said_on_sonoff(ctx)
             return None
     if left[mac] == "readout":
         raise Abort(INSTALLER_LEFT_ON_ITS_NETWORK.format(who="a readout stopped part way", network=network))
@@ -779,8 +861,8 @@ UNTOLD_ADVICE = (": switch the device off and on, which takes it back to its Son
                  "has not written over it yet, then run this again")
 # Where the chip a backup reads is not the device the run names
 # (refuse_another_than_named).
-NOT_THE_NAMED = ("the installer reached is on the device with MAC {found}, not on {named}, the one given with "
-                 "--device-mac, so it is not taken for this run's device. Nothing is written to it")
+NOT_THE_NAMED = ("the installer reached is on the device with MAC {found}, not on {named}, the one {how}, "
+                 "so it is not taken for this run's device. Nothing is written to it")
 
 
 def checks_installer(ctx: Context) -> bool:
@@ -826,7 +908,7 @@ def refuse_another_than_named(ctx: Context, mac: str) -> None:
         from tools.autoflash.routes.espressif import installer
         if join.on_a_device_network():
             installer.back_to_usual_wifi()
-        raise Abort(NOT_THE_NAMED.format(found=hostsys.normalise_mac(mac), named=named))
+        raise Abort(NOT_THE_NAMED.format(found=hostsys.normalise_mac(mac), named=named, how=how_named(ctx)))
 
 
 def check_installer_reached(ctx: Context, network: str, host: str) -> None:
