@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-25T02:37:15Z",
+  "description": "A bare commit or HEAD~1 fails with 'fetching what was sent: failed (128)' (seen three times, 24 and 25 December 2026), as send fetches the ref by that name from its bundle. Done when: any commit can be sent, or the help and the error say that it takes a name.",
+  "id": "fw-liberator-iww",
+  "labels": [
+    "repo"
+  ],
+  "priority": 4,
+  "status": "open",
+  "title": "remote_tree.py send takes only a branch's or tag's name, though its help says REF",
+  "type": "bug",
+  "updated_at": "2026-12-25T02:37:15Z"
+}
