@@ -2,6 +2,7 @@
   "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-25T02:22:06Z",
   "created": "2026-12-24T17:58:13Z",
   "description": "Sonoff's 3.8.2 on an ESP8266 raises its setup network (ITEAD- and its device id) for a moment as it starts. When a beacon of it is heard, the check fails with 'a name it should never have' though nothing is wrong (seen once on the S20, 2026-12-24, before the installer had been sent). Done when: that name is allowed as a network while Sonoff's firmware runs, and still refused as the name of the device on any other firmware.",
   "id": "fw-liberator-f0k",
@@ -15,7 +16,7 @@
     }
   ],
   "priority": 3,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Emulator check: Sonoff's own setup network at its start is not a name the device should never have",
   "type": "bug",
   "updated_at": "2026-12-25T02:22:06Z"
