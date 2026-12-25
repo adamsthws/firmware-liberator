@@ -344,18 +344,21 @@ class UnknownKindCarriedOnTests(unittest.TestCase):
 
 
 class MotorModeNotedTests(unittest.TestCase):
-    def test_the_firmware_found_is_asked_of_a_motor_before_the_device_leaves_it(self):
-        # Gone with that firmware: Tasmota's shutter, ESPHome's cover (tools/autoflash/motor.py).
+    def test_the_firmware_found_is_asked_of_a_motor_and_of_inching_before_the_device_leaves_it(self):
+        # Gone with that firmware: Tasmota's shutter, ESPHome's cover (tools/autoflash/motor.py),
+        # and what has a relay switch itself back (tools/autoflash/inching.py).
         state = SimpleNamespace(input={}.get, is_done=lambda step: False)
         ctx = SimpleNamespace(state=state, replace_own_build=False, firmware_given=None)
 
         class Noted(Exception):
             pass
         with mock.patch.object(routes.source, "find_current_firmware", return_value="tasmota"), \
-                mock.patch.object(routes.motor, "note_running", side_effect=Noted) as noted, \
+                mock.patch.object(routes.motor, "note_running") as motor, \
+                mock.patch.object(routes.inching, "note_running", side_effect=Noted) as inching, \
                 self.assertRaises(Noted):
             routes.settle_route(ctx)
-        self.assertEqual(noted.call_args.args, (ctx, "tasmota"))
+        for noted in (motor, inching):
+            self.assertEqual(noted.call_args.args, (ctx, "tasmota"))
 
 
 class BekenTargetTests(unittest.TestCase):
@@ -366,6 +369,10 @@ class BekenTargetTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
+        # No firmware found is there to be asked.
+        patch = mock.patch.object(routes.inching, "note_running")
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def state(self, **inputs):
         state = RunState.open(Path(self.tmp.name) / "run")

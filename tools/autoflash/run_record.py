@@ -56,8 +56,9 @@ DIGEST = 32
 PAYLOAD_MOST = SECTOR - HEADER.size - DIGEST
 # The options a run records, each a choice a fresh run cannot make again by
 # itself: a Dual R3's motor setup (motor.Setup's fields), read from the backup;
-# the SHA-256 of an ESPHome build of the person's own (--esphome).
-OPTIONS = ("motor", "esphome_build")
+# the inching the firmware a move left had (inching.NOTED); the SHA-256 of an
+# ESPHome build of the person's own (--esphome).
+OPTIONS = ("motor", "inching", "esphome_build")
 # The run's input on a computer that carries on a run by the device's record:
 # the record's own facts (run, begun, backup_taken, sonoff_whole, came_from).
 CARRIED = "carried_from_record"
@@ -268,11 +269,13 @@ def of_run(ctx: Context, *, chip: str, flash_size: int, table_sha256: str | None
            backup_taken: bool = False, sonoff_whole: bool = True, complete: bool = False) -> Record:
     """This run's record of itself, with the facts the device gave; COMPLETE
     where the helper is leaving (`complete`)."""
-    from tools.autoflash import motor, runs   # they build on the routes
+    from tools.autoflash import inching, motor, runs   # they build on the routes
     state = ctx.state
     options: dict[str, Any] = {}
     if motor.drives(ctx):
         options["motor"] = dataclasses.asdict(motor.motor_setup(ctx))
+    if state.input(inching.NOTED) is not None:
+        options["inching"] = state.input(inching.NOTED)
     if getattr(ctx, "esphome_firmware", None):
         options["esphome_build"] = hashlib.sha256(ctx.esphome_firmware.read_bytes()).hexdigest()
     carried = state.input(CARRIED) or {}
@@ -328,6 +331,9 @@ def take(ctx: Context, record: Record, source: str) -> None:
         from tools.autoflash import motor   # it builds on the routes
         state.set_input("motor_setup", record.options["motor"])
         state.set_input("motor_running", motor.FROM_RECORD)
+    if "inching" in record.options:
+        from tools.autoflash import inching   # it builds on this module
+        state.set_input(inching.NOTED, record.options["inching"])
     state.set_input(CARRIED, {"run": record.run, "begun": record.begun, "tool": record.tool,
                               "backup_taken": record.backup_taken, "sonoff_whole": record.sonoff_whole,
                               "came_from": record.came_from})

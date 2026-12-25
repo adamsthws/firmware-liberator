@@ -404,6 +404,11 @@ Elite and the MINIR4:
 - **Told to come on while on**, it does not start its time again, as on Sonoff's S60:
   ESPHome drops a state that is not new. With the Wi-Fi away it ran on, and a
   `Countdown` that switched the relay started its time as any switch does.
+- **A firmware keeps its settings while the device is on another**: on an S60 taken
+  from ESPHome to Tasmota, back, and to Tasmota again (25 December 2026), Tasmota
+  still had the `PulseTime1` it was given the first time, though inching had been
+  turned off on ESPHome since. So the tool gives each relay none where it had none,
+  and puts a `PowerOnState 5` left from then back to 3.
 
 ### Moving a device from ESPHome or Tasmota
 

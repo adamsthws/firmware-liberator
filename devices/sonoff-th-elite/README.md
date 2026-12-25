@@ -233,7 +233,7 @@ What to do:
 
 Inching set in the eWeLink app - the relay switches itself off a set time after it
 comes on, or on after it goes off - is carried across **from Sonoff's firmware to
-Tasmota or ESPHome**, and the end of the run says so.
+Tasmota or ESPHome, and between those two**, and the end of the run says so.
 [What happens to your device](../../docs/what-happens.md#inching) says how to
 change it on each, and what the run says of a time it cannot carry.
 

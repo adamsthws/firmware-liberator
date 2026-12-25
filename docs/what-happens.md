@@ -480,8 +480,12 @@ change either again if you run it once more on the device.
   ESPHome takes every time the app does, exactly.
 - **If the end of the run says it was not carried across**, the relay stays as it
   is switched. Set it as the run tells you.
-- **On a move between ESPHome and Tasmota it is not carried across**: set it again
-  on the firmware you moved to.
+- **On a move between ESPHome and Tasmota** the tool asks the firmware the device
+  runs as the run begins, and gives the other what you last had there, never what
+  the app had: none, if you turned it off since. A relay that comes on by itself on
+  a Dual R3's ESPHome does not go to Tasmota, whose `PowerOnState` is for both
+  relays; the end of the run says so. If the firmware it leaves does not answer, the
+  end of the run says that too.
 - **With auto mode on**, on a TH, a relay that comes on by itself is not carried
   across: auto mode stops with Sonoff's firmware, and nothing would turn it off.
 - **An ESPHome of your own** (`--esphome`) may have no such settings: the end of the

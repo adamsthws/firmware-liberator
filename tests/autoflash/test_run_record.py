@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from tools.autoflash import motor, output, run_record
+from tools.autoflash import inching, motor, output, run_record
 from tools.autoflash.errors import Abort
 from tools.autoflash.run_record import PLACES, SECTOR, SIZE, Record
 from tools.autoflash.state import RunState
@@ -290,6 +290,21 @@ class RunTests(unittest.TestCase):
         self.assertEqual(record.options, {"motor": {"open": 20.0, "close": 21.0, "reversed": False, "switches": 1,
                                                     "swapped": False},
                                           "esphome_build": hashlib.sha256(b"an ESPHome of its own").hexdigest()})
+
+    def test_the_inching_a_move_left_goes_with_the_run_to_another_computer(self):
+        # Gone from the device with the firmware that had it: none, as a time.
+        self.state.set_input("device_kind", "sonoff-dualr3")
+        self.state.set_input("device_mac", MAC)
+        self.state.set_input("source", "esphome")
+        self.assertNotIn("inching", run_record.of_run(self.ctx, chip="esp32", flash_size=0x800000).options)
+        for number, had in enumerate(({}, {"1": [30500, False], "2": [3000, True]})):
+            self.state.set_input(inching.NOTED, had)
+            record = run_record.of_run(self.ctx, chip="esp32", flash_size=0x800000)
+            kept = run_record.decode(run_record.encode(record, 1))[1]
+            self.assertEqual(kept, record)   # as read back: not written again for nothing
+            other = SimpleNamespace(state=RunState.open(self.tmp / f"other-{number}"), esphome_firmware=None)
+            run_record.take(other, kept, "installer")
+            self.assertEqual((inching.came_from(other), inching.noted(other)), ("esphome", inching.noted(self.ctx)))
 
     def test_a_run_carried_on_keeps_the_record_it_began_with(self):
         # Written again on the computer that carries it on: still that run's.

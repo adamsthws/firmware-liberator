@@ -28,7 +28,7 @@ from __future__ import annotations
 from types import ModuleType
 from typing import Any, Callable, NamedTuple, TYPE_CHECKING
 
-from tools.autoflash import account, detect, kinds, motor, output, records, prompts, runs
+from tools.autoflash import account, detect, inching, kinds, motor, output, records, prompts, runs
 from tools.autoflash.errors import Abort, Finished
 from tools.autoflash.routes import beken, esp8266, espressif, update
 from tools.autoflash.routes import source
@@ -383,6 +383,7 @@ def settle_route(ctx: Context, defer: bool = False) -> tuple[str | None, str]:
                         "or start again with --new")
         return carried, running
     motor.note_running(ctx, running)
+    inching.note_running(ctx, running)
     if running == "readout":
         # A readout stopped part way left a device of no kind on its readout
         # firmware: whatever was asked for, its Sonoff firmware goes back.

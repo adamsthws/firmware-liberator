@@ -1,7 +1,7 @@
 """Inching set in the eWeLink app - a relay that switches itself back a set time
 after it is switched - kept through a conversion from Sonoff's firmware to
-Tasmota or this project's ESPHome, on each kind whose firmware is known to keep
-it (kinds.Kind.inching).
+Tasmota or this project's ESPHome, and a move between those two, on each kind
+whose Sonoff firmware is known to keep it (kinds.Kind.inching).
 
 Most often the relay goes off a time after it comes on. The firmware of the
 kinds with one relay can have it the other way too: on a time after it goes
@@ -19,19 +19,20 @@ device with no other relay of its own (comes_on). To neither is it from a TH wit
 Sonoff's auto mode on, which stops with Sonoff's firmware: a heater would come
 back on with no thermostat to turn it off.
 
-It is given as a device arrives on Tasmota (F4) or ESPHome (I2) from Sonoff's
-firmware, and by no later run nor an update, so what its owner sets there since
-stays. Nor is it given to one that comes from the other of the two, where it was
-not in force: that relay stays as it is switched. Each relay is given what it had,
-none too: a firmware the device was on before may have kept its settings from
-then. A time Tasmota has no value for is given as the longest it has that is not
-longer, and the run's end says both.
+It is given as a device arrives on Tasmota (F4) or ESPHome (I2), and by no later
+run nor an update, so what its owner sets there since stays. One that comes from
+the other of the two is given what it had there, asked as the run begins
+(note_running), its owner's latest: none where it had none, whatever the Sonoff
+backup says. Each relay is given what it had, none too: a firmware the device was
+on before may have kept its settings from then. A time Tasmota has no value for is
+given as the longest it has that is not longer, and the run's end says both.
 
 A relay is left without, and the run's end says so and what to set, where its
 setting is not one Sonoff's firmware keeps, which is never guessed, where it is
 not to come on by itself, where the run does not know what the device ran before
-(came_from), or where the ESPHome on it has no such settings, as an earlier build
-or the owner's own may not: that never stops a run.
+(came_from) or that did not say what it had, or where the ESPHome on it has no
+such settings, as an earlier build or the owner's own may not: that never stops a
+run.
 """
 
 from __future__ import annotations
@@ -119,6 +120,12 @@ NOT_CARRIED = "Inching not carried across: {}."
 SET_IT = " Set {} {}."
 NO_SETTING = " The ESPHome on it gives no setting for it."
 NOT_READ = "Inching, if you had it set, not carried across: its Sonoff backup could not be read."
+NOT_SAID = "Inching, if you had it set, not carried across: {} did not say."
+# The firmwares a move leaves, as the person reads them, and the run's input
+# that keeps what the one it left had: each relay's number, as text, to its
+# time (ms) and whether it comes on by itself.
+MOVES = {"esphome": "ESPHome", "tasmota": "Tasmota"}
+NOTED = "inching_running"
 
 
 def understood(form: Form, width: Any, on: bool = False) -> Inching:
@@ -338,6 +345,63 @@ def relays(kind: kinds.Kind) -> list[int]:
     return [1] if comes_on(kind) else [1, 2]
 
 
+def tasmota_running(ctx: Context, relay: int) -> Inching | None:
+    """What a Tasmota has a relay do, a `width` of 0 for none set; None where
+    it does not say."""
+    try:
+        value = ctx.device.command(f"PulseTime{relay}")[f"PulseTime{relay}"]
+        value = value["Set"] if isinstance(value, dict) else value
+        return Inching(round(seconds(int(value)) * 1000), ctx.device.command("PowerOnState")["PowerOnState"] == COMES_ON)
+    except (DeviceError, OSError, KeyError, TypeError, ValueError):
+        return None
+
+
+def esphome_running(ctx: Context, relay: int) -> Inching | None:
+    """The same of an ESPHome: none set on one without the settings, an earlier
+    build, on which none is in force."""
+    host = ctx.state.input("device_ip")
+    found = esphome_inching(host, relay)
+    if found is None and esphome.lacks(host, "number", esphome_names(relay)[0]):
+        output.log_only(f"    The ESPHome on the device has no {esphome_names(relay)[0]}: none is carried from it.")
+        return Inching(0)
+    return found
+
+
+def note_running(ctx: Context, running: str) -> None:
+    """What the firmware the device runs as the run begins has each relay do,
+    the owner's latest, kept for the run (NOTED): it is gone once the device
+    leaves that firmware. Nothing is kept where it does not say."""
+    kind, read = kinds.recorded(ctx.state), {"esphome": esphome_running, "tasmota": tasmota_running,
+                                             "untemplated": tasmota_running}.get(running)
+    if not (kind and kind.inching and read and ctx.state.input("device_ip")):
+        return
+    found: dict[str, list[int | bool]] = {}
+    for relay in relays(kind):
+        for attempt in range(TRIES):
+            time.sleep(PAUSE if attempt else 0)
+            said = read(ctx, relay)
+            if said:
+                break
+        else:
+            output.log_only(f"    The {running} on the device did not say what relay {relay}'s inching is.")
+            return
+        if said.width:
+            found[str(relay)] = [said.width, said.on]
+    output.log_only(f"    {running} on the device has each relay's inching (ms, whether it comes on): {found or 'none'}")
+    ctx.state.set_input(NOTED, found)
+
+
+def noted(ctx: Context) -> dict[int, Inching] | None:
+    """What note_running kept, by this computer's run or the device's record
+    of it (run_record.take); None where nothing was."""
+    found = ctx.state.input(NOTED)
+    try:
+        return None if found is None else {int(relay): Inching(int(width), bool(on))
+                                           for relay, (width, on) in found.items()}
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
 @dataclass(frozen=True)
 class Firmware:
     """How one of the firmwares a run ends on has inching: whether it can have
@@ -355,9 +419,11 @@ class Firmware:
 
 
 # A relay is not to come on by itself where Sonoff's auto mode, which would
-# turn it off, was on.
+# turn it off, was on. A time under Tasmota's shortest, as ESPHome may have
+# been given by hand, would be none there.
 TASMOTA = Firmware(
-    "tasmota", lambda kind, inching: not inching.on or comes_on(kind) and not inching.auto, give_tasmota,
+    "tasmota", lambda kind, inching: bool(pulse_time(inching.width)) and (
+        not inching.on or comes_on(kind) and not inching.auto), give_tasmota,
     lambda width: seconds(pulse_time(width)) * 1000,
     lambda relay, inching: ([f"{command} {value}" for command, value in commands(relay, inching).items()]
                             if inching.width else [f"PulseTime{relay}"]),
@@ -370,31 +436,36 @@ ESPHOME = Firmware(
     "on the device's page")
 
 
-def said(relay: int, inching: Inching, to: Firmware) -> str:
-    """What a relay carried across does on firmware `to`."""
+def said(relay: int, inching: Inching, to: Firmware, where: str) -> str:
+    """What a relay carried across does on firmware `to`, its time `where` it
+    was set too, if another."""
     given = to.given(inching.width)
     value = f"{given / 1000:g} s"
-    app = f" ({inching.width / 1000:g} s in the eWeLink app)" if given != inching.width else ""
+    app = f" ({inching.width / 1000:g} s {where})" if given != inching.width else ""
     return (f"relay {relay} comes on {value} after it goes off{app}{to.after_a_cut}" if inching.on else
             f"relay {relay} goes off after {value}{app}")
 
 
 def set_up(ctx: Context, to: Firmware) -> dict[str, Any]:
-    """Each relay's inching from the device's Sonoff backup given to firmware
-    `to`, just arrived on from Sonoff's, and seen taken; none to a device whose
-    run does not know that it did; nothing for any other, nor for a device that
-    drives a motor. What was carried, and what was not, is kept for the end of
-    the run to say (left_to_say)."""
+    """Each relay's inching given to firmware `to`, just arrived on, and seen
+    taken: from the device's Sonoff backup where it came from Sonoff's, what it
+    had there (note_running) where from the other of the two, never the
+    backup's; none to a device whose run does not know what it ran; nothing on
+    an update, nor to a device that drives a motor. What was carried, and what
+    was not, is kept for the end of the run to say (left_to_say)."""
     before, kind = came_from(ctx), kinds.of_run(ctx.state)
-    if not kind.inching or before not in ("sonoff", None) or motor.drives(ctx):
+    if not kind.inching or before == to.name or motor.drives(ctx):
         return {}
     ctx.state.set_input("inching_said", None)   # the step may be done again
-    found = in_backup(ctx, FORMS[kind.inching])
+    if before in MOVES:
+        found, unread, where = noted(ctx), NOT_SAID.format(MOVES[before]), f"on {MOVES[before]}"
+    else:
+        found, unread, where = in_backup(ctx, FORMS[kind.inching]), NOT_READ, "in the eWeLink app"
     if found is None and before is None:
         output.log_only("    Neither what the device ran before nor its Sonoff inching settings are known.")
         return {}
     if found is None:
-        return say_at_the_end(ctx, [NOT_READ], "not read")
+        return say_at_the_end(ctx, [unread], "not read")
     possible = {relay: inching for relay, inching in found.items() if inching.width and to.can(kind, inching)}
     # Every relay's, none too: the firmware may still have what it had when the
     # device was on it before, its settings kept.
@@ -406,7 +477,7 @@ def set_up(ctx: Context, to: Firmware) -> dict[str, Any]:
     left = {relay: inching for relay, inching in found.items() if relay not in carried}
     lines = []
     if carried:
-        lines.append(CARRIED.format(", ".join(said(relay, inching, to) for relay, inching in carried.items())))
+        lines.append(CARRIED.format(", ".join(said(relay, inching, to, where) for relay, inching in carried.items())))
     if left:
         # What to set: the values where they are known, the setting alone where
         # it is not understood, nothing for one not to come on by itself, or

@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from tools.autoflash import cli, errors, esphome, esphome_ota, join, prompts, routes, runner
+from tools.autoflash import cli, errors, esphome, esphome_ota, inching, join, prompts, routes, runner
 from tools.autoflash.state import DONE, RunState
 from tools.autoflash.routes import espressif, update
 from tools.autoflash.routes.espressif import bundle, helper, identity
@@ -23,11 +23,11 @@ class RouteTestCase(unittest.TestCase):
         self.quiet.__enter__()
         self.addCleanup(self.quiet.__exit__, None, None, None)
         # No device's own network to be seen, nor joined, an ESPHome that
-        # wants nothing for an update and says nothing of what it is:
-        # nothing goes on the network.
+        # wants nothing for an update and says nothing of what it is, and no
+        # firmware asked for its inching: nothing goes on the network.
         for owner, name, value in ((join, "on_a_device_network", False), (prompts, "find_ssid", None),
                                    (esphome_ota, "wants", esphome_ota.NOTHING),
-                                   (esphome, "api_device_info", None)):
+                                   (esphome, "api_device_info", None), (inching, "note_running", None)):
             patch = mock.patch.object(owner, name, return_value=value)
             patch.start()
             self.addCleanup(patch.stop)

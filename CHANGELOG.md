@@ -590,9 +590,10 @@ check.
   direction`, to have it come on again instead. It works with Wi-Fi and Home
   Assistant away, starts its time again after a power cut, and leaves a relay its
   overload turned off as it is. **What you set in the eWeLink app goes with it**
-  from Sonoff's firmware, and the end of the run says so; again not one that comes
-  on by itself on a TH with auto mode on. A device already on this project's ESPHome
-  gets the settings with the update the tool offers it, for you to set
+  from Sonoff's firmware, and what you last had goes with a move between ESPHome and
+  Tasmota; the end of the run says so. Again not one that comes on by itself on a TH
+  with auto mode on. A device already on this project's ESPHome gets the settings
+  with the update the tool offers it, for you to set
   ([how](docs/what-happens.md#inching-on-esphome)).
 - **On ESPHome an overload threshold is kept from the moment you set it.** In
   3.3.0 and earlier, on the S60, S61, POW Elite and Dual R3, one lost its new value
