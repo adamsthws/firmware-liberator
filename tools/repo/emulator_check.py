@@ -33,7 +33,11 @@ for every device the tool converts, so a new one has it by being added.
         its serial line drives switched (light_problem), a dry contact seen
         to follow its relay until it is separated (ContactDevice.problem),
         and a latching relay's coils seen pulsed as it is switched
-        (LatchingDevice.problem). A device not ready yet is checked too where
+        (LatchingDevice.problem). A device whose Sonoff firmware's inching the
+        tool carries across (Kind.inching) has some set there first, as the
+        eWeLink app sets it (set_in_app), and must have it on every firmware
+        after, where its relay must then go off by itself
+        (InchingDevice.problem). A device not ready yet is checked too where
         it has a check, asked for by its key (CHECKED), though list leaves it
         out until it is ready.
     .venv/bin/python -I tools/repo/emulator_check.py DEVICE --motor [COPY] [--instances N,M]
@@ -80,7 +84,7 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from tools.autoflash import dry_contact, kinds, motor as motor_setup, tasmota_rules  # noqa: E402
+from tools.autoflash import dry_contact, esphome, inching, kinds, motor as motor_setup, tasmota_rules  # noqa: E402
 from tools.espressif import layouts  # noqa: E402
 from tools.repo import cpu_load, emulator_buttons, emulator_cap, emulator_stats  # noqa: E402
 
@@ -235,7 +239,8 @@ def check_public_dump(kind: kinds.Kind, instances: list[int], motor: str = "") -
     """An Espressif device from its public dump, on the cloud stub: with
     `motor`, that test copy of it that drives a motor, each firmware then put
     to motor_problem; in relay mode, the firmware each way ends on to
-    espressif_inputs_problem."""
+    espressif_inputs_problem, and each firmware first, on a kind whose inching
+    is carried across, to inching_problem."""
     from tools.espressif.emulator import fault_suite, public_dump, public_devices
 
     public_dump.make(kind.key, motor)
@@ -251,26 +256,44 @@ def check_public_dump(kind: kinds.Kind, instances: list[int], motor: str = "") -
                          workers=len(instances))
 
     def way(instance: int, firmwares: tuple[str, ...]) -> int:
-        saved, wanted = None, carried
+        saved, before, wanted = None, None, carried
+        goes_off = GOES_OFF if kind.inching and not motor else None
+        if goes_off:
+            problem = set_in_app(kind, instance, dump, folder / f"{instance}-inching.log")
+            if problem:
+                print(f"FAIL  {kind.key} on Sonoff's given inching: {problem}", flush=True)
+                return 1
         for firmware in firmwares:
-            # The last run of a way in relay mode leaves the device running
-            # for its inputs to be pressed; any other is kept for the next.
+            # In relay mode a run leaves the device running, to be looked at
+            # and for the way's next run; a motor's is kept for that.
             last = firmware == firmwares[-1] and not motor
-            keep = None if last else f"check-{kind.key}-{instance}-{firmware}"
+            keep = f"check-{kind.key}-{instance}-{firmware}" if motor else None
             log = folder / f"{instance}-{firmware}.log"
             began = time.time()
             converted, said = public_devices.run(instance, saved, firmware, keep, log, kind=kind,
-                                               extra=(*stub, *(() if saved else ("--fresh",)),
-                                                      *(("--keep",) if last else ())))
-            start = f"on {saved.rsplit('-', 1)[1]}" if saved else "from Sonoff's"
+                                               extra=(*stub, *(() if before or goes_off else ("--fresh",)),
+                                                      *(() if motor else ("--keep",))))
+            start = f"on {before}" if before else "from Sonoff's"
             print(f"{'PASS' if converted else 'FAIL'}  {kind.key} {start} to {firmware}: {said}", flush=True)
             emulator_stats.check_run(folder, family=kind.family, device=kind.key,
-                                     route=f"{saved.rsplit('-', 1)[1] if saved else 'sonoff'}>{firmware}",
+                                     route=f"{before or 'sonoff'}>{firmware}",
                                      passed=converted, seconds=round(time.time() - began), cloud="stub")
             if not converted:
-                if last:
-                    subprocess.run(["docker", "stop", fault_suite.name(instance)], capture_output=True, check=False)
                 return 1
+            if not motor and not last:
+                # The next starts from one that has started afresh on this.
+                power_cut(instance)
+            if goes_off:
+                goes_off = min(goes_off, INCHING_LONGEST.get(firmware, goes_off))
+                problem = inching_problem(kind, instance, firmware, goes_off, last,
+                                          folder / f"{instance}-{firmware}-inching.log")
+                done = f"off after {goes_off / 1000:g} s" + (
+                    f"; and given {SHORT_INCHING / 1000:g} s, off by itself, seen on its pin" if last else
+                    ", after a power cut")
+                print(f"{'FAIL' if problem else 'PASS'}  {kind.key} on {firmware} has its inching: "
+                      f"{problem or done}", flush=True)
+                if problem:
+                    return 1
             if last:
                 problem = espressif_inputs_problem(kind, instance, firmware)
                 if problem != NO_INPUTS:
@@ -313,13 +336,15 @@ def check_public_dump(kind: kinds.Kind, instances: list[int], motor: str = "") -
                           flush=True)
                     if problem:
                         return 1
-            saved = keep
+            saved, before = keep, firmware
         return 0
 
     try:
         return sum(public_devices.side_by_side([lambda i=instance, w=firmwares: way(i, w) for firmwares, instance
                                               in zip(ESPRESSIF_WAYS, instances)]))
     finally:
+        for instance in instances:
+            subprocess.run(["docker", "stop", fault_suite.name(instance)], capture_output=True, check=False)
         print(emulator_stats.send(folder), flush=True)
         for instance in instances:
             for firmware in ("tasmota", "esphome"):
@@ -452,6 +477,98 @@ def espressif_inputs_problem(kind: kinds.Kind, instance: int, firmware: str) -> 
     finally:
         if not kept:
             subprocess.run(["docker", "stop", container], capture_output=True, check=False)
+
+
+# The inching the check sets in Sonoff's firmware (ms): the longest that all
+# that keep it take (inching.FORMS), so that no relay goes off while the check
+# looks at anything else. And what a firmware has of that, where it has no
+# such time (inching.pulse_time): the next then has that too, as a move takes
+# what the firmware it leaves has.
+GOES_OFF = 3_599_500
+INCHING_LONGEST = {"tasmota": 3_599_000}
+# The time each relay is then given, to be seen to go off by itself (ms); how
+# much longer it may take, on a computer under load (s); and the least of it
+# it must be seen on, as its coming on may be seen late (of 1).
+SHORT_INCHING, OFF_LATE, SEEN_ON = 2_000, 10.0, 0.5
+# Run inside the emulator: the params of the device argv names set through the
+# stub, as eWeLink's app sets them. Prints the stub's answer, the device's own
+# error (stub_server.set_params).
+SET_PARAMS = """
+import json, sys
+sys.path.insert(0, "/state/work")
+from tools.ewelink.get_device_key import API, api_json, login_session
+region, session = login_session("stub@autoflash-stub.test", "stub", "+44", "eu")
+print(api_json(API[region] + "/v2/device/thing/status", timeout=30, headers={"Authorization": "Bearer " + session["at"]},
+               body=json.dumps({"type": 1, "id": sys.argv[1], "params": json.loads(sys.argv[2])}).encode())["error"])
+"""
+
+
+def inching_params(kind: kinds.Kind, width: int) -> dict:
+    """The params that have each relay of `kind`'s own go off `width` ms after
+    it comes on, as its Sonoff firmware takes them (docs/espressif-research.md
+    #inching): one relay's by itself where it takes its switch so, and with no
+    way to go where it can only go off."""
+    from tools.ewelink.stub_cloud import stub_server
+    way = {} if kind.inching == "off only" else {"switch": "off"}
+    if kind.stock_model in stub_server.ONE_SWITCH:
+        return {"pulseConfig": {"pulse": "on", "pulseWidth": width, **way}}
+    return {"pulses": [{"outlet": relay - 1, "pulse": "on", "width": width, **way} for relay in inching.relays(kind)]}
+
+
+def set_in_app(kind: kinds.Kind, instance: int, dump, log: Path) -> str | None:
+    """`kind`'s public `dump` started afresh on Sonoff's firmware in emulator
+    `instance`, and given GOES_OFF as inching in the eWeLink app, for a run to
+    carry on with; what is wrong where it does not take it."""
+    from tools.espressif.emulator import fault_suite
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with open(log, "w", encoding="utf-8") as out:
+        if subprocess.run([str(ROOT / "tools/espressif/emulator/emu.sh"), "--stub-cloud", "--detach", "--no-api", "--fresh",
+                           f"--device={dump.mac}", f"--instance={instance}"],
+                          stdout=out, stderr=subprocess.STDOUT, check=False).returncode:
+            return f"its emulator did not start ({log})"
+        params, started = json.dumps(inching_params(kind, GOES_OFF)), time.monotonic()
+        while True:
+            # 504 until it is on eWeLink. As the run's own user: root would
+            # leave files in the emulator's folder that nobody else can delete.
+            said = subprocess.run(["docker", "exec", "-u", f"{os.getuid()}:{os.getgid()}",
+                                   "-e", "SSL_CERT_FILE=/run/autoflash-emu/stub-ca-bundle.pem",
+                                   "-e", "OPENSSL_CONF=/stub-cloud/openssl.cnf",
+                                   "-e", "AUTOFLASH_EWELINK_API_BASE=https://apia.autoflash-stub.test",
+                                   fault_suite.name(instance), "python3", "-c", SET_PARAMS, dump.deviceid, params],
+                                  stdout=subprocess.PIPE, stderr=out, text=True, check=False).stdout.strip()
+            out.write(f"{time.monotonic() - started:7.1f} s  {params}: {said or 'no answer'}\n")
+            out.flush()
+            if said == "0":
+                return None
+            if time.monotonic() - started > BACK_WITHIN:
+                return f"it was not taken ({said or 'no answer'})"
+            time.sleep(3)
+
+
+def power_cut(instance: int) -> None:
+    """The device in Espressif emulator `instance` switched off and on again."""
+    from tools.espressif.emulator import fault_suite
+    subprocess.run(["docker", "exec", fault_suite.name(instance), fault_suite.DEVICE_CMD, "restart"],
+                   capture_output=True, check=False)
+
+
+def inching_problem(kind: kinds.Kind, instance: int, firmware: str, width: int, timed: bool, log: Path) -> str | None:
+    """What is wrong with the inching `kind` has on `firmware` in Espressif
+    emulator `instance`, left running (InchingDevice.problem); None if
+    nothing. What it saw is in `log`."""
+    from tools.espressif.emulator import board, fault_suite
+    with open(log, "w", encoding="utf-8") as out:
+        began = time.monotonic()
+
+        def note(text: str) -> None:
+            out.write(f"{time.monotonic() - began:7.1f} s  {text}\n")
+            out.flush()
+        device = InchingDevice(f"127.0.0.1:{8080 + instance}", firmware, note, board.relay_pins(kind),
+                               lambda: board.output_changes(fault_suite.name(instance)))
+        time.sleep(0 if timed else TASMOTA_BACKLOG)   # after a power cut, one that answers is the one started since
+        if not device.answers():
+            return "the device did not answer"
+        return device.problem(inching.relays(kind), width, timed)
 
 
 # What pins_problem looks at (pins_look), and finds right, as the check's line
@@ -1308,6 +1425,112 @@ class ContactDevice(LatchingDevice):
         if not found and self.coils and self.firmware == "esphome":
             found = self.fast_problem()
         return found
+
+
+class InchingDevice(Device):
+    """A device on Tasmota or ESPHome whose relays go off by themselves a time
+    after they come on (tools/autoflash/inching.py): the time each is set to,
+    and when `changes` (board.output_changes) says its pin was driven, `pins`
+    saying which is which (board.relay_pins)."""
+
+    def __init__(self, address: str, firmware: str, note, pins: dict[str, int],
+                 changes: Callable[[], list[tuple[float, int]]]) -> None:
+        super().__init__(address, firmware, note)
+        self.pins, self.changes = pins, changes
+
+    def has(self, relay: int) -> inching.Inching | None:
+        """What the firmware says `relay` is set to; None where it does not."""
+        if self.firmware == "esphome":
+            return inching.esphome_inching(self.address, relay)
+        return inching.tasmota_running(SimpleNamespace(device=SimpleNamespace(command=self.tasmota)), relay)
+
+    def carried(self, relay: int, width: int) -> inching.Inching | None:
+        """What `relay` has once it is a time of `width` ms, or as it last was:
+        a firmware busy with its start may not answer."""
+        found = []
+        self.seen(lambda: found.append(self.has(relay)) or found[-1] == inching.Inching(width))
+        return found[-1]
+
+    def give(self, relay: int, width: int) -> None:
+        if self.firmware == "esphome":
+            esphome.set_number(self.address, inching.esphome_names(relay)[0], width / 1000)
+        else:
+            self.tasmota(f"PulseTime{relay} {inching.pulse_time(width)}")
+
+    def switch(self, relay: int, on: bool) -> None:
+        if self.firmware == "esphome":
+            esphome.set_switch(self.address, "Relay" if relay == 1 else f"Relay {relay}", on)
+        else:
+            self.tasmota(f"Power{relay} {'ON' if on else 'OFF'}")
+
+    def driven(self, relay: int, on: bool, since: float) -> float | None:
+        """When `relay`'s pin, or a latching one's coil, first drove it `on`
+        or off after `since`; None where it has not."""
+        latching = "on" in self.pins
+        pin = self.pins[("on" if on else "off") if latching else str(relay)]
+        return next((at for at, pins in self.changes() if at > since and bool(pins >> pin & 1) is (on or latching)),
+                    None)
+
+    @staticmethod
+    def seen(look: Callable[[], object], within: float = SHOWS_WITHIN):
+        """What `look` finds, asked until it finds something or `within` ends."""
+        started = time.monotonic()
+        while not (found := look()) and time.monotonic() - started < within:
+            time.sleep(LOOK_EVERY)
+        return found
+
+    def told(self, tell: Callable[[], object], look: Callable[[], object]):
+        """What `look` finds once the firmware is told, again where a request
+        may have been lost."""
+        for _ in range(PRESSES):
+            tell()
+            if found := self.seen(look):
+                return found
+        return None
+
+    def takes(self, relay: int, width: int) -> str | None:
+        """What is wrong where `relay` does not take a time of `width` ms."""
+        if self.told(lambda: self.give(relay, width), lambda: self.has(relay) == inching.Inching(width)):
+            return None
+        return f"relay {relay} did not take {width / 1000:g} s"
+
+    def goes_off_problem(self, relay: int) -> str | None:
+        """What is wrong with how `relay` goes off by itself, given
+        SHORT_INCHING and switched on; None if nothing. It is left with no
+        time set."""
+        if not self.told(lambda: self.switch(relay, False), lambda: self.relay(relay) is False):
+            return f"relay {relay} could not be switched off"
+        problem = self.takes(relay, SHORT_INCHING)
+        if problem:
+            return problem
+        changes = self.changes()
+        if not changes:
+            return "the pins could not be read"
+        came_on = self.told(lambda: self.switch(relay, True), lambda: self.driven(relay, True, changes[-1][0]))
+        if not came_on:
+            return f"relay {relay} did not come on"
+        time_set = SHORT_INCHING / 1000
+        went_off = self.seen(lambda: self.driven(relay, False, came_on), time_set + OFF_LATE)
+        self.note(f"relay {relay}, set to {time_set:g} s, " + (
+            f"was on for {went_off - came_on:.2f} s" if went_off else "did not go off"))
+        if not went_off:
+            return f"relay {relay}, set to go off after {time_set:g} s, was still on {OFF_LATE:g} s after that"
+        if went_off - came_on < time_set * SEEN_ON:
+            return f"relay {relay}, set to go off after {time_set:g} s, did after {went_off - came_on:.2f} s"
+        return self.takes(relay, 0)
+
+    def problem(self, relays: list[int], width: int, timed: bool) -> str | None:
+        """What is wrong with the inching of `relays`, each to go off `width`
+        ms after it comes on; None if nothing. With `timed`, each is then
+        seen to go off by itself, and left with none."""
+        for relay in relays:
+            found = self.carried(relay, width)
+            self.note(f"relay {relay} has {found}")
+            if found != inching.Inching(width):
+                return f"relay {relay} is to go off after {width / 1000:g} s, and " + (
+                    "the firmware did not say what it has" if found is None else "has no time set" if not found.width
+                    else f"goes {'on' if found.on else 'off'} after {found.width / 1000:g} s")
+        return next(filter(None, map(self.goes_off_problem, relays)), None) if timed else None
 
 
 def turned_wrong(changes: list[tuple[float, int]], relays: tuple[int, int], last: int | None) -> str | None:

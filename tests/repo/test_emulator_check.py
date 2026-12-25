@@ -11,6 +11,7 @@ import json
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from tools.autoflash import kinds
@@ -452,7 +453,6 @@ class MotorCheckTests(unittest.TestCase):
                 self.assertEqual(check.main(["sonoff-dualr3", "--motor", copy]), 0)
 
     def test_each_ways_second_firmware_must_carry_what_its_first_was_set_to(self):
-        from types import SimpleNamespace
 
         from tools.espressif.emulator import public_devices, public_dump
         calls = []
@@ -482,7 +482,6 @@ class MotorCheckTests(unittest.TestCase):
                                  (82, "esphome", default, moved), (82, "tasmota", moved, None)])
 
     def test_the_owners_rule_over_the_tools_has_the_switches_from_the_backup_again(self):
-        from types import SimpleNamespace
 
         from tools.espressif.emulator import public_devices, public_dump
         calls = []
@@ -1807,32 +1806,178 @@ class ContactCheckTests(unittest.TestCase):
         self.assertNotIn(kind.key, keys(None))
 
 
-class PublicDumpInputsTests(unittest.TestCase):
-    """A public dump's check presses the inputs of the firmware each way ends on."""
+class GoesOff:
+    """A device on `firmware` whose relays go off by themselves, as
+    InchingDevice asks and switches it, on a clock of its own: `given` what
+    each relay has (ms), but for `fault`: "stays", never goes off; "late", 8 s
+    late; "at once", after 0.2 s; "deaf", takes no time given; "keeps", cannot
+    be left with none; "lost", every other request unheard; "dead", its relays
+    never come on. `pins` as board.relay_pins gives them."""
 
-    def check(self, problem):
-        from types import SimpleNamespace
+    def __init__(self, firmware, given, pins, fault=""):
+        self.fault, self.given, self.pins, self.now, self.asked = fault, dict(given), pins, 100.0, 0
+        self.on, self.off_at, self.history = {relay: False for relay in given}, {}, [(1.0, 0)]
+        self.device = check.InchingDevice("127.0.0.1:8081", firmware, lambda text: None, pins, self.changes)
+        self.device.has = lambda relay: check.inching.Inching(self.given[relay])
+        self.device.relay = lambda relay: self.on[relay]
+        self.device.give, self.device.switch = self.give, self.switch
+
+    def unheard(self):
+        self.asked += 1
+        return self.fault == "lost" and self.asked % 2 == 1
+
+    def give(self, relay, width):
+        if not self.unheard() and self.fault != "deaf" and (width or self.fault != "keeps"):
+            self.given[relay] = width
+
+    def switch(self, relay, on):
+        if not self.unheard() and on != self.on[relay] and not (on and self.fault == "dead"):
+            self.drive(relay, on, self.now)
+            width = self.given[relay] / 1000
+            if on and width and self.fault != "stays":
+                self.off_at[relay] = self.now + {"late": width + 8, "at once": 0.2}.get(self.fault, width)
+
+    def drive(self, relay, on, at):
+        self.on[relay] = on
+        if "on" in self.pins:   # a pulse of the coil
+            self.history += [(at, 1 << self.pins["on" if on else "off"]), (at + 0.05, 0)]
+        else:
+            self.history.append((at, sum(1 << self.pins[str(n)] for n, is_on in self.on.items() if is_on)))
+
+    def sleep(self, seconds):
+        self.now += seconds
+        for relay, at in list(self.off_at.items()):
+            if self.now >= at:
+                del self.off_at[relay]
+                self.drive(relay, False, at)
+
+    def changes(self):
+        return list(self.history)
+
+    def problem(self, width=check.GOES_OFF, timed=True):
+        with mock.patch.object(check.time, "sleep", self.sleep), \
+                mock.patch.object(check.time, "monotonic", lambda: self.now):
+            return self.device.problem(list(self.given), width, timed)
+
+
+class InchingCheckTests(unittest.TestCase):
+    """Inching set in Sonoff's firmware, found on each firmware after it."""
+    BOARDS = (({1: check.GOES_OFF}, {"1": 4}), ({1: check.GOES_OFF, 2: check.GOES_OFF}, {"1": 27, "2": 14}),
+              ({1: check.GOES_OFF}, {"off": 19, "on": 22, "3": 4}))
+
+    def test_each_relay_must_have_its_time_and_go_off_by_itself_and_is_left_with_none(self):
+        for (given, pins), fault in itertools.product(self.BOARDS, ("", "lost", "late")):
+            with self.subTest(pins=pins, fault=fault):
+                device = GoesOff("esphome", given, pins, fault)
+                self.assertIsNone(device.problem())
+                self.assertEqual(set(device.given.values()), {0})
+
+    def test_only_its_time_is_read_where_another_run_follows(self):
+        device = GoesOff("esphome", *self.BOARDS[0], fault="stays")
+        self.assertIsNone(device.problem(timed=False))
+        self.assertEqual((device.given, device.history), ({1: check.GOES_OFF}, [(1.0, 0)]))
+
+    def test_each_way_it_can_fail_does(self):
+        for (given, pins), (fault, said) in itertools.product(self.BOARDS, (
+                ("stays", "relay 1, set to go off after 2 s, was still on 10 s after that"),
+                ("at once", "relay 1, set to go off after 2 s, did after 0.20 s"),
+                ("deaf", "relay 1 did not take 2 s"), ("keeps", "relay 1 did not take 0 s"),
+                ("dead", "relay 1 did not come on"))):
+            with self.subTest(fault, pins=pins):
+                self.assertEqual(GoesOff("tasmota", given, pins, fault).problem(), said)
+
+    def test_a_time_not_carried_across_fails_on_whichever_relay(self):
+        self.assertEqual(GoesOff("esphome", {1: check.GOES_OFF, 2: 0}, {"1": 27, "2": 14}).problem(),
+                         "relay 2 is to go off after 3599.5 s, and has no time set")
+        self.assertEqual(GoesOff("tasmota", {1: check.GOES_OFF}, {"1": 4}).problem(3_599_000),
+                         "relay 1 is to go off after 3599 s, and goes off after 3599.5 s")
+        silent = GoesOff("tasmota", {1: 0}, {"1": 4})
+        silent.device.has = lambda relay: None
+        self.assertEqual(silent.problem(), "relay 1 is to go off after 3599.5 s, and the firmware did not say what it has")
+
+    def test_each_firmware_is_asked_and_told_as_it_names_it(self):
+        sent, answers = [], {"PulseTime2": {"Set": 3699, "Remaining": 0}, "PowerOnState": 3}
+        tasmota = check.InchingDevice("127.0.0.1:8081", "tasmota", lambda text: None, {}, list)
+        tasmota.tasmota = lambda command: sent.append(command) or {command: answers.get(command)}
+        self.assertEqual(tasmota.has(2), check.inching.Inching(check.INCHING_LONGEST["tasmota"]))
+        del sent[:]
+        tasmota.give(2, check.SHORT_INCHING)
+        tasmota.give(1, 0)
+        tasmota.switch(2, True)
+        self.assertEqual(sent, ["PulseTime2 20", "PulseTime1 0", "Power2 ON"])
+        esphome = check.InchingDevice("127.0.0.1:8081", "esphome", lambda text: None, {}, list)
+        with mock.patch.object(check.esphome, "_request") as asked:
+            esphome.give(2, check.SHORT_INCHING)
+            esphome.switch(1, True)
+            esphome.switch(2, False)
+        self.assertEqual([call.args[1] for call in asked.call_args_list],
+                         ["/number/Relay%202%20inching/set?value=2", "/switch/Relay/turn_on",
+                          "/switch/Relay%202/turn_off"])
+
+    def test_it_is_set_as_each_kinds_sonoff_firmware_takes_it_in_a_time_all_of_them_do(self):
+        one = {"pulse": "on", "width": check.GOES_OFF}
+        for key, params in (("sonoff-s60", {"pulses": [{"outlet": 0, **one, "switch": "off"}]}),
+                            ("sonoff-minir4", {"pulses": [{"outlet": 0, **one, "switch": "off"}]}),
+                            ("sonoff-dualr3", {"pulses": [{"outlet": 0, **one}, {"outlet": 1, **one}]}),
+                            ("sonoff-th-elite", {"pulseConfig": {"pulse": "on", "pulseWidth": check.GOES_OFF,
+                                                                 "switch": "off"}})):
+            with self.subTest(key):
+                self.assertEqual(check.inching_params(kinds.find(key), check.GOES_OFF), params)
+        for name, form in check.inching.FORMS.items():
+            with self.subTest(name):
+                self.assertEqual(check.inching.understood(form, check.GOES_OFF).width, check.GOES_OFF)
+        self.assertEqual(check.inching.TASMOTA.given(check.GOES_OFF), check.INCHING_LONGEST["tasmota"])
+
+    def test_it_is_asked_again_until_the_device_takes_it(self):
+        dump = SimpleNamespace(mac="12:34:56:ab:cd:ef", deviceid="1000000000")
+        for said, problem in ((["504", "", "0"], None), (["400"] * 999, "it was not taken (400)")):
+            clock, answers = iter(range(0, 100000, 10)), iter(said)
+
+            def run(command, answers=answers, **_):
+                if command[0] == "docker":
+                    self.assertEqual(command[2:4], ["-u", f"{os.getuid()}:{os.getgid()}"])
+                    return SimpleNamespace(returncode=0, stdout=next(answers))
+                self.assertTrue(os.access(command[0], os.X_OK), command[0])
+                return SimpleNamespace(returncode=0)
+            with self.subTest(problem), tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.object(check.subprocess, "run", side_effect=run), \
+                    mock.patch.object(check.time, "sleep"), \
+                    mock.patch.object(check.time, "monotonic", lambda clock=clock: next(clock)):
+                self.assertEqual(check.set_in_app(kinds.SONOFF_S60, 1, dump, Path(tmp) / "x/log"), problem)
+
+
+class PublicDumpInputsTests(unittest.TestCase):
+    """A public dump's check presses the inputs of the firmware each way ends
+    on, and looks for the inching set in Sonoff's on each firmware first."""
+
+    def check(self, problem, key="sonoff-dualr3", app=None, looked=lambda firmware: None, motor=""):
         from tools.espressif.emulator import public_devices, public_dump
         runs = []
 
         def run(instance, saved, firmware, keep, log, kind, extra):
-            runs.append((instance, firmware, keep, "--keep" in extra))
+            runs.append((instance, firmware, keep, "--keep" in extra, "--fresh" in extra))
             return True, "Converted"
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(check, "LOGS", Path(tmp)), \
                 mock.patch.object(public_dump, "make"), \
                 mock.patch.object(public_dump, "recipe", return_value=SimpleNamespace(mac="12:34:56:ab:cd:ef")), \
                 mock.patch.object(public_devices, "run", side_effect=run), \
+                mock.patch.object(check, "set_in_app", return_value=app) as self.set, \
+                mock.patch.object(check, "inching_problem", side_effect=lambda *a: looked(a[2])) as self.looked, \
+                mock.patch.object(check, "motor_problem", return_value=None), \
+                mock.patch.object(check, "owner_rule_problem", return_value=None), \
                 mock.patch.object(check, "espressif_inputs_problem", return_value=problem) as pressed, \
                 mock.patch.object(check.emulator_stats, "send", return_value=""), \
+                mock.patch.object(check, "power_cut") as self.cut, \
                 mock.patch.object(check.subprocess, "run"), redirect_stdout(io.StringIO()) as out:
-            code = check.check_public_dump(kinds.find("sonoff-dualr3"), [1, 2])
-        return code, sorted(runs), sorted(call.args[1:] for call in pressed.call_args_list), out.getvalue()
+            code = check.check_public_dump(kinds.find(key), [1, 2], motor)
+        return code, sorted(runs, key=str), sorted(call.args[1:] for call in pressed.call_args_list), out.getvalue()
 
     def test_each_way_ends_left_running_and_pressed(self):
         code, runs, pressed, said = self.check(None)
         self.assertEqual(code, 0)
-        self.assertEqual(runs, [(1, "esphome", None, True), (1, "tasmota", "check-sonoff-dualr3-1-tasmota", False),
-                                (2, "esphome", "check-sonoff-dualr3-2-esphome", False), (2, "tasmota", None, True)])
+        self.assertEqual(runs, [(1, "esphome", None, True, False), (1, "tasmota", None, True, False),
+                                (2, "esphome", None, True, False), (2, "tasmota", None, True, False)])
+        self.assertEqual(sorted(call.args for call in self.cut.call_args_list), [(1,), (2,)])
         self.assertEqual(pressed, [(1, "esphome"), (2, "tasmota")])
         self.assertIn("PASS  sonoff-dualr3 on tasmota follows its button and wall switches: each press and each "
                       "change switched its relay", said)
@@ -1841,6 +1986,33 @@ class PublicDumpInputsTests(unittest.TestCase):
         code, _, _, said = self.check("relay 2 stayed off with wall switch 2 closed (GPIO33)")
         self.assertEqual(code, 2)
         self.assertIn("FAIL  sonoff-dualr3 on esphome follows its button and wall switches: relay 2 stayed off", said)
+
+    def test_inching_set_in_sonoffs_is_looked_for_on_each_firmware_and_timed_on_each_ways_last(self):
+        code, _, _, said = self.check(None)
+        self.assertEqual((code, self.set.call_count), (0, 2))
+        # What ESPHome has after Tasmota is Tasmota's.
+        self.assertEqual(sorted(call.args[1:5] for call in self.looked.call_args_list),
+                         [(1, "esphome", 3_599_000, True), (1, "tasmota", 3_599_000, False),
+                          (2, "esphome", 3_599_500, False), (2, "tasmota", 3_599_000, True)])
+        self.assertIn("PASS  sonoff-dualr3 on esphome has its inching: off after 3599.5 s, after a power cut", said)
+
+    def test_inching_wrong_on_a_firmware_or_not_taken_by_sonoffs_ends_the_way(self):
+        code, runs, pressed, said = self.check(None, looked=lambda firmware: "none" if firmware == "tasmota" else None)
+        self.assertEqual((code, len(runs), pressed), (2, 3, []))
+        self.assertIn("FAIL  sonoff-dualr3 on tasmota has its inching: none", said)
+        code, runs, _, said = self.check(None, app="it was not taken (504)")
+        self.assertEqual((code, runs), (2, []))
+        self.assertIn("FAIL  sonoff-dualr3 on Sonoff's given inching: it was not taken (504)", said)
+
+    def test_a_device_that_drives_a_motor_or_whose_firmware_keeps_none_is_given_none(self):
+        for key, motor in (("sonoff-dualr3", "motor"), ("sonoff-m5-1c", "")):
+            with self.subTest(key):
+                code, runs, _, _ = self.check(None, key, motor=motor)
+                self.assertEqual((code, self.set.call_count, self.looked.call_count), (0, 0, 0))
+                kept = {(1, "tasmota"): f"check-{key}-1-tasmota", (1, "esphome"): f"check-{key}-1-esphome",
+                        (2, "tasmota"): f"check-{key}-2-tasmota", (2, "esphome"): f"check-{key}-2-esphome"}
+                self.assertEqual([run[2] for run in runs], [kept[run[:2]] if motor else None for run in runs])
+                self.assertEqual([run[:2] for run in runs if run[4]], [(1, "tasmota"), (2, "esphome")])
 
 
 class SwitchedMotor:

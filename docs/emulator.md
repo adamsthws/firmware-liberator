@@ -654,6 +654,17 @@ the pins as bits. It looks ten times a second (`RELAY_POLL` in the board), and
 on a device with a latching relay a hundred (`COIL_POLL`), as its coils' pulses
 are some tens of milliseconds. What it saw is in `N-FIRMWARE-contact.log`, or
 `N-FIRMWARE-coils.log` for a latching relay with no contact, beside the run's.
+A device whose Sonoff firmware's inching the tool carries across
+(`Kind.inching`) has some set there before its conversion, through the stub as
+the eWeLink app sets it (`set_in_app`): each relay off 3,599.5 s after it comes
+on, longer than a check takes. Each firmware must then have it, Tasmota as
+3,599 s, which an ESPHome after it has too; each way's first firmware after a
+power cut. On each way's last, each relay is then given 2 s and switched on, and
+its pin must go off by itself, up to 10 s late on a busy computer; it is left
+with none for the other looks (`InchingDevice.problem`). What was seen is in
+`N-inching.log` and `N-FIRMWARE-inching.log`. A relay that comes on by itself is
+not looked at: on Tasmota that needs a `PowerOnState` that changes what the
+power cuts show.
 On an ESP8266 device with a fan (`Kind.fan_speeds`), Tasmota and ESPHome
 have it set to each speed and off through their pages, each to say that
 speed and drive exactly that speed's relays (`Device.fan_problem`). Only
