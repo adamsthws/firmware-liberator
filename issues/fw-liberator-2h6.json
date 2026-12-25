@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-25T00:26:39Z",
+  "description": "W1@tasmota-restart:deviceoff-5 and I1@esphome-restart:deviceoff-5 are MISTIMED on every run (four of four, 2026-12-24 and 25). The step ends 0.12 to 0.13 s after the restart begins, while cut_power first looks 0.2 s after switching the device off, so the cut is always noted as late; since 795cf4a28 such a cut is no pass. In all four the device converted and its end checks passed, and the runs kept from before that commit have the same gap, so no build changed it. Done when: a cut at that moment is known to have landed in the step, or is shown not to have, and the two scenarios can pass or fail.",
+  "id": "fw-liberator-2h6",
+  "labels": [
+    "emulator"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "ESP8266 fault suite: a power cut as the installer restarts into Tasmota or ESPHome can never be judged",
+  "type": "bug",
+  "updated_at": "2026-12-25T00:26:39Z"
+}
