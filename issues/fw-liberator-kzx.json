@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-25T00:26:40Z",
+  "description": "emulator_check.py sonoff-th16r2, 2026-12-24: in sonoff\u003etasmota, just after its readout had passed on the same emulator, four runs in turn stopped at Discovering the device after about 41 s, before anything was sent. The stub had the device online; the computer's sweeps did not find it (inferred from the time: three sweeps, two pauses). Its serial and stub logs were lost. It did not come again in eight tries of the same sequence with the same installer nor in three with the one before; 23 other kinds passed it. Done when: seen again with its files kept, the cause found; or not seen in the wide gate.",
+  "id": "fw-liberator-kzx",
+  "labels": [
+    "emulator"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "ESP8266 check: a TH16 R2 on Sonoff's firmware was not found on the network, once",
+  "type": "bug",
+  "updated_at": "2026-12-25T00:26:40Z"
+}
