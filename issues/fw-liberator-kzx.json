@@ -8,9 +8,15 @@
   "labels": [
     "emulator"
   ],
+  "comments": [
+    {
+      "text": "Counted right: seven later tries with the same installer passed, one of them the whole check, not eight.",
+      "timestamp": "2026-12-25T00:34:37Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "ESP8266 check: a TH16 R2 on Sonoff's firmware was not found on the network, once",
   "type": "bug",
-  "updated_at": "2026-12-25T00:26:40Z"
+  "updated_at": "2026-12-25T00:34:37Z"
 }
