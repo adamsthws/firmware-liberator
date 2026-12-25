@@ -273,11 +273,15 @@
     {
       "text": "FLAKE 2026-12-24 | tests: test_fault_gate ..._whatever_pythons_hash_seed | a test machine, load 20 | esp8266-checked-upload 2eeb93e81 (fw-liberator-0cj) | over its 60 s; passed alone",
       "timestamp": "2026-12-24T23:28:55Z"
+    },
+    {
+      "text": "FLAKE 2026-12-25 | tests: test_remote_tree BackupTests.test_stop_ends_a_batch_and_the_runs_it_started_as_process_groups_of_their_own | a busy test machine | esp8266-checked-upload ff0045679 (fw-liberator-0cj) | exit 137 where 143 wanted; passed 3 of 3 alone and in the next full suite",
+      "timestamp": "2026-12-25T03:21:20Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-24T23:28:55Z"
+  "updated_at": "2026-12-25T03:21:20Z"
 }
