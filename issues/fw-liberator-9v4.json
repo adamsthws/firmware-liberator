@@ -24,11 +24,15 @@
     {
       "text": "Step 2 built and reviewed, not landed: ff24dc36a on inching-esp8266-tasmota. Inching and interlock go to Tasmota, seen on the pins on the S20, TH16 R2, MINI, 4CH R3, Dual R2 and TX3C test copies; the suite 9042 tests, 28 skipped, exit 0. It lands after the POW R2, whose kind gains its line. No move between Tasmota and ESPHome exists on an ESP8266, so nothing is noted for one: whoever builds that move carries both settings.",
       "timestamp": "2026-12-28T15:47:42Z"
+    },
+    {
+      "text": "Step 2 landed: 5f3584bec, the POW R2 with it. Inching and interlock go from Sonoff's firmware to Tasmota on every ESP8266 kind whose Sonoff firmware keeps them, seen on the pins on seven test copies. The suite: 9054 tests, 28 skipped, exit 0. The check of every kind is run once, after step 4. Step 3, the settings on this project's ESPHome, is under way.",
+      "timestamp": "2026-12-28T16:57:17Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Inching and interlock on the ESP8266 devices: carried across to Tasmota and ESPHome",
   "type": "feature",
-  "updated_at": "2026-12-28T15:47:42Z"
+  "updated_at": "2026-12-28T16:57:17Z"
 }
