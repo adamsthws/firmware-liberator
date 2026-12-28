@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-28T16:34:50Z",
+  "description": "Seen once: 2026-12-24, in the commit hook. Thought, not shown: another report's proof of work was valid by chance, which a low difficulty in the test allows. Done when: the test cannot pass another's work by chance, or is not seen for some months.",
+  "id": "fw-liberator-nte.3",
+  "labels": [
+    "website"
+  ],
+  "parent": "fw-liberator-nte",
+  "priority": 4,
+  "status": "open",
+  "title": "Flake: website test 'each report is held to the schema and its own work' takes another's proof of work",
+  "type": "bug",
+  "updated_at": "2026-12-28T16:34:50Z"
+}
