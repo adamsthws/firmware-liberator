@@ -441,8 +441,16 @@ the instance's network.
   MAC on this channel, so it is the MAC `emu.sh` runs the device with
   (`DEVICE_MAC`, `--sta-mac`).
 - `params.switches` is the relay off until the device reports it (for the TH
-  Elite's firmware `params.switch`, `stub_server.ONE_SWITCH`); from then on
-  only what the device reported, in its own shape.
+  Elite's firmware `params.switch`, `stub_server.ONE_SWITCH`), or takes one an
+  app set. Sonoff's S60 1.2.0 and POW Elite 1.0.0 answer a switch
+  `{"error": 0}` and mostly report nothing of it, so what an app set and the
+  device took goes into the record too (`stub_server.taken`). Until it did, a
+  relay check that had waited for its device read "off" there with the relay
+  on, and threw its reading away. That eWeLink's own record does the same is
+  inferred: the Home Assistant integration
+  [SonoffLAN](https://github.com/AlexxIT/SonoffLAN) notes that the cloud sends
+  no new state after a command, and asks it with a `query` instead, which
+  eWeLink answers from its record ([below](#every-exchange-with-examples)).
 - `productModel` (`S60TPG` UK, `S60TPF` Europe) names the region in the
   report and the Tasmota template. It is eWeLink's name, given at pairing,
   and not in the dump. `emu.sh` takes the one eWeLink gave this device from

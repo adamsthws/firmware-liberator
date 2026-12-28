@@ -927,6 +927,18 @@ keep one open with `emu.sh --detach`.
   while either relay is on (`Power` `[100,100]` with one relay on, seen with
   Tasmota 16.0.0); ESPHome reads each channel apart. So the motor check
   (`emulator_check.py sonoff-dualr3 --motor`) reads Tasmota's own relay states.
+- **Frames held back after a late join.** Sonoff's S60 firmware that finds the
+  Wi-Fi only some 13 s after it started (an outage across its restart, the
+  fault suite's `R2:outage-15`) may then take each frame sent to it about nine
+  frames late. With little sent but the access point's two beacons a second,
+  every answer takes up to 4.5 s, until it is restarted. Pinged five times a
+  second in that state, it answered five pings together, 0.4 to 1.2 s late,
+  and after two sent later, which it had answered in 10 ms: the frames wait in
+  the ring the emulated Wi-Fi writes them to (`dma_inlink_ptr` in the fork's
+  `hw/misc/esp32c3_wifi.c`) until later ones go round it. No real network
+  gives that order. How the ring gets out of step is not known; no frame was
+  dropped before it. The stub gives such a device `SET_PARAMS_WAIT` to answer,
+  then says 504, so the relay check waits for it and reads again.
 - **One device, one region.** Another model or region needs a dump of its own.
   A test copy made from an update file runs on another device's flash, so it
   tests the firmware, not the device's own layout or factory data.

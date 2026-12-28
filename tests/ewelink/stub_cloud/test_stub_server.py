@@ -289,9 +289,50 @@ class ReadingsTests(unittest.TestCase):
         self.handler.stub = stub_server.Stub("192.0.2.1", 443, 10, {"deviceid": "1000abcdef", "devicekey": "k"})
         for patcher in (mock.patch.dict(stub_server._subscribers, {}, clear=True),
                         mock.patch.dict(stub_server._answers, {}, clear=True),
+                        mock.patch.dict(stub_server._set, {}, clear=True),
                         mock.patch.object(stub_server, "log")):
             patcher.start()
             self.addCleanup(patcher.stop)
+
+    def switched(self, error, params):
+        """The record's params once an app set `params` and the device, which
+        reports nothing of it, answered `error`."""
+        app, device = mock.Mock(peer="app"), mock.Mock(peer="device")
+        with mock.patch.dict(stub_server._devices, {"1000abcdef": device}, clear=True):
+            self.handler._app_message(app, {"action": "update", "deviceid": "1000abcdef", "apikey": "k",
+                                            "sequence": "7", "params": params})
+            self.handler._device_message(device, {"error": error, "deviceid": "1000abcdef", "userAgent": "device",
+                                                  "sequence": "7"}, "1000abcdef")
+        return self.handler.stub.device_thing()["data"]["thingList"][0]["itemData"]["params"]
+
+    def test_a_switch_the_device_took_is_in_its_record_though_it_reports_nothing(self):
+        # The S60's 1.2.0 and the POW Elite's 1.0.0 answer a switch error 0 alone.
+        self.handler.stub.heard({"action": "update", "deviceid": "1000abcdef", "params": {
+            "switches": [{"switch": "off", "outlet": 0}, {"switch": "on", "outlet": 1}]}})
+        self.assertEqual(self.switched(0, {"switches": [{"switch": "on", "outlet": 0}]})["switches"],
+                         [{"switch": "on", "outlet": 0}, {"switch": "on", "outlet": 1}])
+
+    def test_a_switch_the_device_refused_is_not(self):
+        self.assertEqual(self.switched(400, {"switches": [{"switch": "on", "outlet": 0}]})["switches"],
+                         [{"switch": "off", "outlet": 0}])
+
+    def test_a_command_for_a_device_gone_as_it_is_sent_is_answered_404(self):
+        app = mock.Mock(peer="app")
+        with mock.patch.dict(stub_server._devices, {"1000abcdef": mock.Mock()}, clear=True), \
+                mock.patch.object(stub_server, "send_to_device", return_value=False):
+            self.handler._app_message(app, {"action": "update", "deviceid": "1000abcdef", "sequence": "7",
+                                            "params": {"switches": [{"switch": "on", "outlet": 0}]}})
+        self.assertEqual(json.loads(app.send.call_args.args[0]),
+                         {"error": 404, "deviceid": "1000abcdef", "sequence": "7"})
+
+    def test_what_a_device_never_answered_is_forgotten_as_it_registers_again(self):
+        update = {"action": "update", "sequence": "7", "params": {"switches": [{"switch": "on", "outlet": 0}]}}
+        with mock.patch.dict(stub_server._devices, clear=True):
+            for deviceid in ("1000abcdef", "1000fedcba"):
+                stub_server._register_device(deviceid, mock.Mock())
+                stub_server.send_to_device(deviceid, update)
+            stub_server._register_device("1000abcdef", mock.Mock())
+        self.assertEqual(set(stub_server._set), {("1000fedcba", "7")})
 
     def test_a_uiactive_on_the_apps_socket_is_answered_and_goes_no_further(self):
         device, app = mock.Mock(), mock.Mock(peer="app")
@@ -322,6 +363,7 @@ class ReadingsTests(unittest.TestCase):
             reply = self.handler.stub.thing_status(json.dumps(
                 {"type": 1, "id": "1000abcdef", "params": {"uiActive": 60}}).encode())
         self.assertEqual(reply["error"], 0)
+        self.assertNotIn("uiActive", self.handler.stub.device_thing()["data"]["thingList"][0]["itemData"]["params"])
         self.assertEqual(json.loads(device.send.call_args_list[0].args[0])["params"], {"uiActive": 60})
         told = [json.loads(call.args[0]) for call in app.send.call_args_list]
         self.assertIn({"voltage": 23008, "power": 9999}, [msg.get("params") for msg in told])

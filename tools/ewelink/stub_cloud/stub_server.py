@@ -260,6 +260,7 @@ _relay_lock = threading.Lock()
 _devices: dict[str, Conn] = {}          # deviceid -> the device's WebSocket
 _subscribers: dict[str, set[Conn]] = {}  # deviceid -> app WebSockets watching it
 _answers: dict[str, "queue.Queue[dict]"] = {}  # sequence -> where the device's answer to it goes (set_params)
+_set: dict[tuple[str, str], dict] = {}  # (deviceid, sequence) -> the params an app set, not yet answered (taken)
 # How long a device's params set over the API wait for its answer (seconds).
 SET_PARAMS_WAIT = 5.0
 
@@ -268,6 +269,8 @@ def _register_device(deviceid: str, conn: Conn) -> None:
     with _relay_lock:
         _devices[deviceid] = conn
         _subscribers.setdefault(deviceid, set())
+        for unanswered in [key for key in _set if key[0] == deviceid]:   # its last connection's: no answer comes now
+            del _set[unanswered]
 
 
 def _drop_device(deviceid: str, conn: Conn) -> set[Conn]:
@@ -277,10 +280,9 @@ def _drop_device(deviceid: str, conn: Conn) -> set[Conn]:
         return set(_subscribers.get(deviceid, ()))
 
 
-def _subscribe(deviceid: str, app: Conn) -> Conn | None:
+def _subscribe(deviceid: str, app: Conn) -> None:
     with _relay_lock:
         _subscribers.setdefault(deviceid, set()).add(app)
-        return _devices.get(deviceid)
 
 
 def _subscribers_of(deviceid: str) -> set[Conn]:
@@ -319,8 +321,32 @@ def send_to_device(deviceid: str, msg: dict) -> bool:
         conn = _devices.get(deviceid)
     if conn is None:
         return False
+    if msg.get("action") == "update" and isinstance(msg.get("params"), dict):
+        with _relay_lock:
+            _set[deviceid, str(msg.get("sequence"))] = msg["params"]
     conn.send(wire(msg))
     return True
+
+
+def taken(deviceid: str, msg: dict) -> dict | None:
+    """The params an app set that `msg` is the device's answer to, where it
+    took them (error 0); None for anything else."""
+    if msg.get("action"):
+        return None
+    with _relay_lock:
+        params = _set.pop((deviceid, str(msg.get("sequence"))), None)
+    return params if msg.get("error") == 0 else None
+
+
+def recorded(record: dict, params: dict) -> dict:
+    """A device's `record` with `params` set in it: of a list of switches, only
+    the outlets given, as an app switches one of a device's several."""
+    params = dict(params)
+    if isinstance(params.get("switches"), list) and isinstance(record.get("switches"), list):
+        outlets = {one.get("outlet"): one for one in (*record["switches"], *params["switches"])}
+        params["switches"] = list(outlets.values())
+    return {**record, **params}
+
 
 def set_params(deviceid: str, apikey: str, params: dict) -> int:
     """A device's params set over the API (POST /v2/device/thing/status), as an
@@ -427,6 +453,12 @@ class Stub:
             # Its state as it reports it (its network, its version): eWeLink's
             # record of a device carries the params it last sent.
             seen.setdefault("params", {}).update(params)
+        elif (set_by_app := taken(deviceid, msg)) is not None:
+            # What an app set and the device took is in eWeLink's record too:
+            # Sonoff's firmware answers a switch and need not report it
+            # (docs/cloud-stub.md).
+            seen["params"] = recorded(seen.get("params", {}), {k: v for k, v in set_by_app.items()
+                                                               if k not in ANSWERED_HERE})
         if version:
             seen["fwVersion"] = version
         if msg.get("model"):
@@ -516,9 +548,9 @@ class Stub:
         # eWeLink's record holds the relay's state from the device's earlier
         # reports; this one starts each run with none, and the POW Elite's and
         # POWCT's firmware reports it only when it changes. So until the device
-        # reports it, it is off, in the shape its firmware takes: one switch
-        # for the TH Elite's (ONE_SWITCH), a list for those two. Once reported
-        # it is only the device's own.
+        # reports it, or takes a switch an app sent (heard), it is off, in the shape
+        # its firmware takes: one switch for the TH Elite's (ONE_SWITCH), a list
+        # for those two.
         params = {**seen.get("params", {}), "model": model}
         if "switch" not in params and "switches" not in params:
             params.update({"switch": "off"} if model in ONE_SWITCH else {"switches": [{"switch": "off", "outlet": 0}]})
@@ -894,16 +926,15 @@ class Handler(socketserver.BaseRequestHandler):
         if target_id and msg.get("action") not in (None, "userOnline"):
             # A command for a device: hand it to that device and watch for its
             # replies. The device's answer (relayed back) is the app's ack.
-            device = _subscribe(target_id, conn)
+            _subscribe(target_id, conn)
             params = msg.get("params")
             if msg.get("action") == "update" and isinstance(params, dict) and params and params.keys() <= ANSWERED_HERE:
                 log(conn.peer, "ws -> answered here, not passed on (uiActive)")
                 conn.send(wire({"error": 0, "deviceid": target_id, "apikey": msg.get("apikey"),
                                 "sequence": msg.get("sequence")}))
                 return
-            if device is not None:
+            if send_to_device(target_id, msg):
                 log(conn.peer, f"relay app->device ({msg.get('action')})")
-                device.send(wire(msg))
             else:
                 log(conn.peer, "relay: no such device online")
                 conn.send(wire({"error": 404, "deviceid": target_id, "sequence": msg.get("sequence")}))
