@@ -347,11 +347,15 @@
     {
       "text": "2026-12-25: espressif-landing's last round done and read by the orchestrator: 15 lines of tools, all the review's findings answered; tip af2d20ab6, eight commits on main 1a408bdc0, unit suite exit 0 at each. The proof starts: the plan's list (its section 10 and 9), the first review's five runs and the second's two orders. FAIL is run again once, alone; failing twice is real and goes to a fix round.",
       "timestamp": "2026-12-25T03:06:53Z"
+    },
+    {
+      "text": "2026-12-28: resumed after a weekly usage limit (stopped 2026-12-25, about 04:10). Nothing moved meanwhile: main 1a408bdc0, espressif-landing af2d20ab6, esp8266-checked-upload 541ce47b9. The Espressif proof had made its saved starts on three machines and run no scenario: it goes on from there. fw-liberator-0cj's narrow review of which device a run takes goes on too. Left before this issue can close: that proof and landing; 0cj's review, fixes if any, proof and landing; fw-liberator-f41; the whole ESP8266 list in one run at the final code.",
+      "timestamp": "2026-12-28T11:13:21Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-25T03:06:53Z"
+  "updated_at": "2026-12-28T11:13:21Z"
 }
