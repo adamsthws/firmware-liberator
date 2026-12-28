@@ -55,11 +55,15 @@
     {
       "text": "2026-12-25: second fix round done, tip 541ce47b9 (nine commits on main 1a408bdc0): all five findings fixed, two nits rejected with reasons. In the emulator, with a second converted device on the network: a run begun anew after a stop part way takes no neighbour, unattended (stops, naming the silent one) or attended (chosen, it is waited for and converted). Known limit, documented: an older part-way device that is off the network, its installer's own network included, is passed over by an unattended run. A last, narrow review of this round (which device a run takes, every family), then the proof, once the machines are free of the Espressif one.",
       "timestamp": "2026-12-25T03:21:21Z"
+    },
+    {
+      "text": "2026-12-28: third, narrow review (Opus 5.6) of which device a run takes, attached, with a table of people and outcomes: no crash or loop left; 1 bug ('Try this device again' forgets the device the person chose, and can take another from the account), 4 should-fix, 5 nits. All fixed next, in the few lines the review names, checked by the orchestrator, then the proof.",
+      "timestamp": "2026-12-28T11:17:13Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "An ESP8266 Tasmota upload at L2 and W2 is refused when spoilt on its way",
   "type": "bug",
-  "updated_at": "2026-12-25T03:21:21Z"
+  "updated_at": "2026-12-28T11:17:13Z"
 }
