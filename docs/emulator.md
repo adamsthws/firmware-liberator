@@ -665,6 +665,22 @@ with none for the other looks (`InchingDevice.problem`). What was seen is in
 `N-inching.log` and `N-FIRMWARE-inching.log`. A relay that comes on by itself is
 not looked at: on Tasmota that needs a `PowerOnState` that changes what the
 power cuts show.
+An ESP8266 device has it looked for the same way, on Tasmota and ESPHome, its
+pins read over and over on its control port (`PinLooks` in
+[check.py](../tools/espressif/emulator/esp8266/check.py)); read out, and taken
+back, Sonoff's firmware must report it as it was set, since it started
+(`reported_problem`).
+With `--interlock`, for a device whose Sonoff firmware has it (`Kind.interlock`),
+interlock is set there instead, as turning it on clears inching in that firmware.
+Tasmota and ESPHome must then say they have it for every relay; each relay
+switched on in turn is on alone; relay 2, given 2 s, goes off by itself all the
+same; and a power cut with the last on leaves every relay off
+(`InterlockDevice.interlock_problem`). Each look at the pins takes about 0.15 s,
+up to 0.3 s on a busy computer (each log's last line says), so two relays on
+together for less may go unseen: that this project's ESPHome leaves a gap
+between them was shown apart, with each change of a pin written down
+([how](espressif-research.md#inching-and-interlock-on-esphome-on-an-esp8266)).
+`list` gives such a device this as a second job once it is ready.
 On an ESP8266 device with a fan (`Kind.fan_speeds`), Tasmota and ESPHome
 have it set to each speed and off through their pages, each to say that
 speed and drive exactly that speed's relays (`Device.fan_problem`). Only

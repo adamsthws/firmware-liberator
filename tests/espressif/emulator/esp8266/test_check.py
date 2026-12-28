@@ -3,12 +3,15 @@ check (check_way), given the ESP8266 emulator's device."""
 
 import dataclasses
 import io
+import json
 import lzma
 import os
 import shutil
 import subprocess
 import tarfile
 import tempfile
+import threading
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -17,7 +20,7 @@ from unittest import mock
 from tools.autoflash import kinds
 from tools.autoflash.routes import esp8266
 from tools.espressif.emulator.esp8266 import check, flash
-from tools.repo import access_point, emulator_instances, fault_verdicts
+from tools.repo import access_point, emulator_check, emulator_instances, fault_verdicts
 
 
 class WaysTests(unittest.TestCase):
@@ -391,6 +394,153 @@ class FanTests(unittest.TestCase):
                 mock.patch.object(instance, "lease", return_value="192.0.2.53"), \
                 mock.patch.object(emulator_check.Device, "answers", return_value=False):
             self.assertEqual(check.fan_problem(instance, "esphome"), "the device did not answer")
+
+
+class CarriedTests(unittest.TestCase):
+    """Inching, or interlock, set in Sonoff's firmware and looked for on each
+    firmware after."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.instance = check.Instance(4)
+        self.instance.state = Path(tmp.name)
+        self.instance.lease = lambda: "192.0.2.53"
+        for patch in (mock.patch.object(check, "OUT", Path(tmp.name)), mock.patch.object(check, "tasmota_settled"),
+                      mock.patch.object(check, "SAVED_AFTER", 0.0), mock.patch.object(check, "REPORTS_WITHIN", 0.0)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def of(self, kind, carried):
+        for name, value in (("STATS_DEVICE", kind), ("CARRIED", carried)):
+            patch = mock.patch.object(check, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_inching_is_set_on_each_kind_that_has_it_and_interlock_where_it_is_asked_for(self):
+        for kind in kinds.EVERY:
+            with mock.patch.dict(os.environ, {check.INTERLOCK_SETTING: ""}):
+                self.assertEqual(check.carried(kind), "inching" if kind.inching else "", kind.key)
+            with mock.patch.dict(os.environ, {check.INTERLOCK_SETTING: "1"}):
+                if kind.interlock:
+                    self.assertEqual(check.carried(kind), "interlock", kind.key)
+                else:
+                    self.assertRaises(SystemExit, check.carried, kind)
+        self.assertEqual({what for what, _ in check.CARRIED_DONE}, {"inching", "interlock"})
+
+    def test_each_relay_looked_at_is_on_while_its_pin_is_high(self):
+        for kind in kinds.EVERY:
+            if kind.family == "esp8266" and kind.inching:
+                with self.subTest(kind.key):
+                    relays = check.inching.relays(kind)
+                    self.assertFalse({check.RELAY1_INVERTED + n - 1 for n in relays} & set(kind.tasmota_gpio))
+                    self.assertLessEqual(set(relays), set(check.relay_pins(kind)))
+
+    def test_it_is_set_at_the_stub_on_the_devices_own_router(self):
+        for kind, carried, params in ((kinds.SONOFF_S20, "inching", {"pulse": "on", "pulseWidth": emulator_check.GOES_OFF}),
+                                      (kinds.SONOFF_4CHR3, "interlock", {"lock": 1})):
+            self.of(kind, carried)
+            for said in (None, "it was not taken (400)"):
+                with self.subTest(carried, said=said), \
+                        mock.patch.object(emulator_check, "taken_in_app", return_value=said) as taken:
+                    self.assertEqual(check.set_in_app(self.instance), said)
+                container, checkout, env, deviceid, given, _ = taken.call_args.args
+                self.assertEqual((container, checkout, deviceid, given),
+                                 (self.instance.device, "/work", flash.made_up(4).deviceid, params))
+                self.assertEqual(env["AUTOFLASH_EWELINK_API_BASE"], "https://192.0.2.1")
+        self.instance.lease = lambda: None
+        self.assertEqual(check.set_in_app(self.instance), "the device has no address")
+
+    @staticmethod
+    def told(params, agent="device"):
+        """A line of the stub's log as it hears an update."""
+        return ("14:27:08.006 192.0.2.53:4171 ws <- " + json.dumps(
+            {"userAgent": agent, "apikey": "<redacted>", "action": "update", "params": params}) + "\n").encode()
+
+    def test_back_on_sonoffs_firmware_it_must_report_what_was_set_since_it_started(self):
+        self.of(kinds.SONOFF_S20, "inching")
+        wanted = {"pulse": "on", "pulseWidth": emulator_check.GOES_OFF}
+        none = {"pulse": "off", "pulseWidth": 500}
+        before, other = self.told(wanted), b"14:27:08.100 192.0.2.53:4171 ws -> {}\nws <- (non-JSON) {\n"
+        for since, problem in (
+                (other + self.told({**wanted, "rssi": -39}) + self.told({"switch": "on"}), None),
+                (self.told({"pulse": "on"}) + self.told({"pulseWidth": wanted["pulseWidth"]}), None),
+                (self.told(none), none), (self.told({"switch": "on"}), {}),   # said before it started: not now
+                (self.told(none) + self.told(wanted, agent="app"), none)):   # nor by the device
+            self.instance.stub_said = lambda since=since: before + since
+            self.instance.since = len(before)
+            self.assertEqual(check.carried_problem(self.instance, "sonoff"), problem if problem is None else
+                             f"it reports {json.dumps(problem)}, not {json.dumps(wanted)}")
+
+    def test_back_on_sonoffs_firmware_interlock_is_reported(self):
+        self.of(kinds.SONOFF_4CHR3, "interlock")
+        self.instance.since = 0
+        for lock, problem in ((1, None), (0, 'it reports {"lock": 0}, not {"lock": 1}')):
+            self.instance.stub_said = lambda lock=lock: self.told({"lock": lock, "pulses": []})
+            self.assertEqual(check.carried_problem(self.instance, "sonoff"), problem)
+
+    def look_at(self, changes, count):
+        """Until `changes` has `count` looks, a few milliseconds' work here."""
+        deadline = time.monotonic() + 30
+        while len(changes()) < count:
+            self.assertLess(time.monotonic(), deadline, "the pins are no longer looked at")
+            time.sleep(0.01)
+
+    def looked(self, kind, carried, firmware, answers=True):
+        """The device carried_problem judges, and what it is asked."""
+        self.of(kind, carried)
+        self.instance.sh = lambda *args, **options: mock.Mock(stdout="ok high=0x1000 enabled=0x9030")
+        judged = []
+
+        def look(device, *asked, **named):
+            judged.append((device, asked, named))
+            self.look_at(device.changes, 1)
+            return "what it finds"
+        with mock.patch.object(emulator_check.Device, "answers", return_value=answers), \
+                mock.patch.object(emulator_check.InchingDevice, "problem", look), \
+                mock.patch.object(emulator_check.InterlockDevice, "interlock_problem", look):
+            found = check.carried_problem(self.instance, firmware)
+        return found, *(judged[0] if judged else ())
+
+    def test_inching_is_judged_as_the_espressif_checks_with_the_time_the_firmware_has(self):
+        for firmware, width in (("tasmota", emulator_check.INCHING_LONGEST["tasmota"]), ("esphome", emulator_check.GOES_OFF)):
+            found, device, asked, named = self.looked(kinds.SONOFF_4CHR3, "inching", firmware)
+            self.assertEqual((found, asked, named), ("what it finds", ([1, 2, 3, 4], width), {"timed": True}))
+            self.assertEqual((device.address, device.firmware, device.pins, device.way),
+                             ("192.0.2.53", firmware, {"1": 12, "2": 5, "3": 4, "4": 15}, False))
+            self.assertEqual({pins for _, pins in device.changes()}, {0x1000})
+        self.assertFalse([thread for thread in threading.enumerate() if isinstance(thread, check.PinLooks)])
+
+    def test_interlock_is_judged_on_its_own_relays_through_a_power_cut_of_the_device(self):
+        found, device, (relays, power_cut), _ = self.looked(kinds.SONOFF_DUALR2, "interlock", "esphome")
+        self.assertEqual((found, relays, device.pins), ("what it finds", [1, 2], {"1": 12, "2": 5}))
+        with mock.patch.object(check.fault_suite, "cut_power", return_value=False) as cut:
+            self.assertIs(power_cut(), False)
+        cut.assert_called_once_with(self.instance, check.OFF_FOR)
+
+    def test_a_device_with_no_address_or_no_answer_fails(self):
+        self.assertEqual(self.looked(kinds.SONOFF_S20, "inching", "esphome", answers=False), ("the device did not answer",))
+        self.instance.lease = lambda: None
+        self.assertEqual(self.looked(kinds.SONOFF_S20, "inching", "tasmota"), ("the device has no address",))
+
+    def test_a_look_that_reads_nothing_or_too_late_is_none(self):
+        said = iter([None, subprocess.TimeoutExpired("control", 60), 0x20])
+
+        def levels(_instance):
+            found = next(said, 0x20)
+            if isinstance(found, Exception):
+                raise found
+            return found
+        with mock.patch.object(check, "output_levels", side_effect=levels), check.PinLooks(self.instance) as looks:
+            self.look_at(looks.seen, 2)
+        self.assertEqual({pins for _, pins in looks.seen()}, {0x20})
+
+    def test_how_far_apart_the_looks_were_is_said(self):
+        looks = check.PinLooks(self.instance)
+        self.assertEqual(looks.apart(), "0 looks at the pins, none after another")
+        looks.looks = [(10.0, 0), (10.1, 0), (10.25, 0), (14.0, 0)]
+        self.assertEqual(looks.apart(),
+                         "4 looks at the pins, half of them within 0.15 s of the last, the longest 3.75 s")
 
 
 class RadioTests(unittest.TestCase):

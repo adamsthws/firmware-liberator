@@ -1730,7 +1730,7 @@ class CheckTests(unittest.TestCase):
                 Instance=mock.Mock(return_value=device), OUT=Path(tmp), STATS_DEVICE=kinds.SONOFF_S20,
                 meter_demand=mock.Mock(return_value=None), identity_problem=mock.Mock(return_value=None),
                 board_inputs=lambda kind: {"buttons": (0,), "switches": ()},
-                inputs_problem=mock.Mock(return_value=None))
+                inputs_problem=mock.Mock(return_value=None), CARRIED="")
             self.assertEqual(fault_suite.check_way(5, ("sonoff>tasmota", "tasmota>sonoff"), suite=suite), 0)
             self.assertEqual(device.tool.call_args_list[0].args[:2], ("tasmota", Path(tmp, "check-sonoff-tasmota.log")))
         suite.Instance.assert_called_once_with(5)
@@ -1770,7 +1770,7 @@ class CheckTests(unittest.TestCase):
                 STATS_DEVICE=dataclasses.replace(kinds.SONOFF_4CHPROR3, fan_speeds=((), (2,), (2, 3), (2, 4)), **own),
                 meter_demand=mock.Mock(return_value=None), identity_problem=mock.Mock(return_value=None),
                 board_inputs=lambda kind: {"buttons": (0,), "switches": ()},
-                inputs_problem=mock.Mock(return_value=None), FAN_FIRMWARES=("tasmota", "esphome"),
+                inputs_problem=mock.Mock(return_value=None), CARRIED="", FAN_FIRMWARES=("tasmota", "esphome"),
                 fan_problem=mock.Mock(return_value=fan))
             status = fault_suite.check_way(5, ("sonoff>tasmota", "tasmota>sonoff"), suite=suite)
         return status, out.getvalue(), device, suite
@@ -1791,6 +1791,54 @@ class CheckTests(unittest.TestCase):
         self.assertTrue(said.endswith("FAIL  sonoff>tasmota, its fan: set to speed 2, the fan said speed 2, "
                                       "relays 2, 4 on\n"), said)
         self.assertEqual(device.tool.call_count, 1, "the way stops there")
+
+    def carried_way(self, routes=("sonoff>readout", "sonoff>tasmota", "tasmota>sonoff"), taken=None, looked=lambda on: None):
+        """The ESP8266 check's way along `routes` on a kind whose inching is
+        carried across: `taken`, what is wrong with setting it, and `looked`,
+        with what the firmware it ends on has."""
+        import types
+        from contextlib import redirect_stdout
+        from tools.autoflash import kinds
+        log = "[10:00:00] === run started ===\n[10:00:02]     Checks passed: True\n"
+        device = mock.Mock(all_runs=list, last_state=dict, name_problems=mock.Mock(return_value=[]),
+                           last_log=lambda: log)
+        steps = []
+        device.tool.side_effect = lambda target, *_args, **_named: steps.append(target) or mock.Mock()
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite, "converted", return_value=True), \
+                mock.patch.object(fault_suite, "readout_way_problems", side_effect=lambda *_: steps.append("readout") or []), \
+                mock.patch.object(fault_suite.emulator_stats, "check_run"), redirect_stdout(io.StringIO()) as out:
+            suite = types.SimpleNamespace(
+                Instance=mock.Mock(return_value=device), OUT=Path(tmp), STATS_DEVICE=kinds.SONOFF_S20,
+                meter_demand=mock.Mock(return_value=None), identity_problem=mock.Mock(return_value=None),
+                board_inputs=lambda kind: {"buttons": (0,), "switches": ()}, copy_problem=mock.Mock(return_value=None),
+                inputs_problem=mock.Mock(return_value=None), CARRIED="inching",
+                CARRIED_DONE={("inching", False): "as set", ("inching", True): "reported"},
+                set_in_app=lambda instance: steps.append("set") or taken,
+                carried_problem=lambda instance, on: steps.append(f"looked {on}") or looked(on))
+            status = fault_suite.check_way(5, routes, suite=suite)
+        return status, out.getvalue().splitlines(), steps
+
+    def test_what_is_carried_is_set_before_anything_else_and_looked_for_on_each_firmware_after(self):
+        status, said, steps = self.carried_way()
+        # Before the readout: the conversion after it uses the backup that took.
+        self.assertEqual((status, steps), (0, ["set", "readout", "looked sonoff", "tasmota", "looked tasmota", "sonoff",
+                                               "looked sonoff"]))
+        self.assertIn("PASS  sonoff>tasmota, its inching: as set", said)
+        self.assertIn("PASS  tasmota>sonoff, its inching: reported", said)
+
+    def test_a_way_whose_setting_was_not_taken_or_not_carried_has_failed(self):
+        status, said, steps = self.carried_way(taken="it was not taken (400)")
+        self.assertEqual((status, steps), (1, ["set"]))
+        self.assertEqual(said[-1], "FAIL  sonoff>readout, its inching set in Sonoff's firmware: it was not taken (400)")
+        for wrong, count in (("tasmota", 5), ("sonoff", 3)):
+            status, said, steps = self.carried_way(looked=lambda on, wrong=wrong: "none" if on == wrong else None)
+            self.assertEqual((status, len(steps)), (1, count))
+            self.assertEqual(said[-1], f"FAIL  sonoff>{'readout' if wrong == 'sonoff' else wrong}, its inching: none")
+
+    def test_no_beken_kinds_inching_or_interlock_is_carried_to_look_for(self):
+        from tools.autoflash import kinds
+        self.assertEqual(fault_suite.CARRIED, "")
+        self.assertFalse([kind.key for kind in kinds.EVERY if kind.family == "beken" and (kind.inching or kind.interlock)])
 
     def test_no_beken_kind_has_a_fan_to_set(self):
         from tools.autoflash import kinds
@@ -1818,7 +1866,7 @@ class CheckTests(unittest.TestCase):
                 meter_demand=mock.Mock(return_value=None), identity_problem=mock.Mock(return_value=None),
                 board_inputs=lambda kind: {"buttons": (0,), "switches": ()},
                 inputs_problem=mock.Mock(return_value="relay 1 could not be read before its button pressed"),
-                RADIO_FIRMWARES=("tasmota", "esphome"), radio_problem=mock.Mock(return_value=radio),
+                CARRIED="", RADIO_FIRMWARES=("tasmota", "esphome"), radio_problem=mock.Mock(return_value=radio),
                 LIGHT_FIRMWARES=("sonoff", "tasmota", "esphome"), light_problem=mock.Mock(return_value=light))
             status = fault_suite.check_way(5, ("sonoff>tasmota", "tasmota>sonoff"), suite=suite)
         return status, out.getvalue(), device, suite
@@ -1888,7 +1936,7 @@ class CheckTests(unittest.TestCase):
                 meter_demand=mock.Mock(return_value=None),
                 identity_problem=mock.Mock(return_value="the Sonoff identity not kept (W1 said so)"),
                 board_inputs=lambda kind: {"buttons": (0,), "switches": ()},
-                inputs_problem=mock.Mock(return_value=None))
+                inputs_problem=mock.Mock(return_value=None), CARRIED="")
             self.assertEqual(fault_suite.check_way(5, ("sonoff>tasmota", "tasmota>sonoff"), suite=suite), 1)
         self.assertIn("FAIL  sonoff>tasmota: the Sonoff identity not kept (W1 said so)", out.getvalue())
         suite.inputs_problem.assert_not_called()
@@ -1919,7 +1967,8 @@ class CheckTests(unittest.TestCase):
                 Instance=mock.Mock(return_value=device), OUT=Path(tmp), STATS_DEVICE=kinds.SONOFF_S20,
                 meter_demand=mock.Mock(return_value=None),
                 board_inputs=lambda kind: {"buttons": (0,), "switches": ()},
-                inputs_problem=mock.Mock(return_value=None), copy_problem=copy or mock.Mock(return_value=None))
+                inputs_problem=mock.Mock(return_value=None), copy_problem=copy or mock.Mock(return_value=None),
+                CARRIED="")
             status = fault_suite.check_way(5, ("sonoff>readout",), suite=suite)
             self.assertEqual(device.tool.call_args_list,
                              [mock.call("readout", Path(tmp, "check-sonoff-readout.log"), new=True)])

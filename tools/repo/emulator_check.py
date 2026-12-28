@@ -6,7 +6,8 @@ for every device the tool converts, so a new one has it by being added.
         as JSON, the devices to check and the emulator image each needs: those a
         change since COMMIT could affect, or every one that has something to run
         from (NOTHING_TO_RUN names those that have not); a device with a motor
-        mode once more for each of its motor copies (--motor)
+        mode once more for each of its motor copies (--motor), and one whose
+        Sonoff firmware has interlock once more with it set (--interlock)
     .venv/bin/python -I tools/repo/emulator_check.py DEVICE [--instances N,M]
         its check: each final firmware installed, then each device taken to the
         other, two ways side by side (a way goes on as soon as its own run is
@@ -37,7 +38,8 @@ for every device the tool converts, so a new one has it by being added.
         tool carries across (Kind.inching) has some set there first, as the
         eWeLink app sets it (set_in_app), and must have it on every firmware
         after, where its relay must then go off by itself
-        (InchingDevice.problem). A device not ready yet is checked too where
+        (InchingDevice.problem); an ESP8266 device must report it back on
+        Sonoff's too. A device not ready yet is checked too where
         it has a check, asked for by its key (CHECKED), though list leaves it
         out until it is ready.
     .venv/bin/python -I tools/repo/emulator_check.py DEVICE --motor [COPY] [--instances N,M]
@@ -54,6 +56,13 @@ for every device the tool converts, so a new one has it by being added.
         carry across; Tasmota there then given a rule of its owner's in Rule1
         and the tool run on it again, which must leave the rule as it is
         (owner_rule_problem)
+    .venv/bin/python -I tools/repo/emulator_check.py DEVICE --interlock [--instances N,M]
+        the same for a device whose Sonoff firmware has interlock
+        (Kind.interlock), with that set there in place of inching, which that
+        firmware clears as it is turned on: on each firmware it must have it,
+        no two relays on together, one with a time set go off by itself all
+        the same, and every relay be off after a power cut
+        (InterlockDevice.interlock_problem)
     .venv/bin/python -I tools/repo/emulator_check.py DEVICE --back [--instances N]
         an Espressif device with a public dump taken to Tasmota, its own
         partitions behind its app slots (Layout.after_slots) written over as
@@ -80,11 +89,13 @@ import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
+from typing import IO
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from tools.autoflash import dry_contact, esphome, inching, kinds, motor as motor_setup, tasmota_rules  # noqa: E402
+from tools.autoflash import (dry_contact, esphome, inching, interlock, kinds, motor as motor_setup,  # noqa: E402
+                             tasmota_rules)
 from tools.espressif import layouts  # noqa: E402
 from tools.repo import cpu_load, emulator_buttons, emulator_cap, emulator_stats  # noqa: E402
 
@@ -148,9 +159,10 @@ def changed_since(commit: str) -> list[str] | None:
 
 
 def jobs(changed: list[str] | None) -> list[dict[str, str]]:
-    """Each device's check, and a device with a motor mode's motor checks
-    beside it, one job each (public_dump.MOTOR_COPIES): each runs on a
-    runner of its own, so none waits for another. `name` tells them apart."""
+    """Each device's check, and beside it a device with a motor mode's motor
+    checks (public_dump.MOTOR_COPIES) and that of one with interlock
+    (Kind.interlock), one job each: each runs on a runner of its own, so none
+    waits for another. `name` tells them apart."""
     from tools.espressif.emulator import public_dump
     found = []
     for kind in kinds.READY:
@@ -160,7 +172,8 @@ def jobs(changed: list[str] | None) -> list[dict[str, str]]:
         family = kinds.chip_maker(kind)
         job = {"device": kind.key, "name": kind.key, "family": family, **EMULATORS[kind.family]}
         found += [job, *({**job, "motor": copy, "name": f"{kind.key} motor{'' if copy == 'motor' else ' ' + copy}"}
-                         for copy in public_dump.MOTOR_COPIES.get(kind.key, ()))]
+                         for copy in public_dump.MOTOR_COPIES.get(kind.key, ())),
+                  *([{**job, "interlock": "interlock", "name": f"{kind.key} interlock"}] if kind.interlock else [])]
     return found
 
 
@@ -490,29 +503,67 @@ INCHING_LONGEST = {"tasmota": 3_599_000}
 # much longer it may take, on a computer under load (s); and the least of it
 # it must be seen on, as its coming on may be seen late (of 1).
 SHORT_INCHING, OFF_LATE, SEEN_ON = 2_000, 10.0, 0.5
-# Run inside the emulator: the params of the device argv names set through the
-# stub, as eWeLink's app sets them. Prints the stub's answer, the device's own
-# error (stub_server.set_params).
+# How long after a firmware answers again its relays are watched (s): each puts
+# its relays as it starts them before it answers.
+BACK_SETTLES = 5.0
+# Run inside an emulator, in the checkout argv names first: the params of the
+# device it names next set through the stub, as eWeLink's app sets them. Prints
+# the stub's answer, the device's own error (stub_server.set_params).
 SET_PARAMS = """
 import json, sys
-sys.path.insert(0, "/state/work")
+sys.path.insert(0, sys.argv[1])
 from tools.ewelink.get_device_key import API, api_json, login_session
 region, session = login_session("stub@autoflash-stub.test", "stub", "+44", "eu")
 print(api_json(API[region] + "/v2/device/thing/status", timeout=30, headers={"Authorization": "Bearer " + session["at"]},
-               body=json.dumps({"type": 1, "id": sys.argv[1], "params": json.loads(sys.argv[2])}).encode())["error"])
+               body=json.dumps({"type": 1, "id": sys.argv[2], "params": json.loads(sys.argv[3])}).encode())["error"])
 """
 
 
 def inching_params(kind: kinds.Kind, width: int) -> dict:
     """The params that have each relay of `kind`'s own go off `width` ms after
-    it comes on, as its Sonoff firmware takes them (docs/espressif-research.md
-    #inching): one relay's by itself where it takes its switch so, and with no
-    way to go where it can only go off."""
+    it comes on, as its Sonoff firmware takes them, and reports them
+    (docs/espressif-research.md#inching): one relay's by itself where it takes
+    its switch so, and with no way to go where it can only go off. An ESP8266's
+    build for one relay takes the two by themselves, and the four-channel one
+    every channel's, those with no relay here off, as it starts them."""
     from tools.ewelink.stub_cloud import stub_server
+    shape = inching.FORMS[kind.inching].shape
+    if shape and shape.channels == 1:
+        return {"pulse": "on", "pulseWidth": width}
+    if shape:
+        return {"pulses": [{"outlet": n, "pulse": "on", "width": width} if n + 1 in inching.relays(kind) else
+                           {"outlet": n, "pulse": "off", "width": 1000} for n in range(shape.channels)]}
     way = {} if kind.inching == "off only" else {"switch": "off"}
     if kind.stock_model in stub_server.ONE_SWITCH:
         return {"pulseConfig": {"pulse": "on", "pulseWidth": width, **way}}
     return {"pulses": [{"outlet": relay - 1, "pulse": "on", "width": width, **way} for relay in inching.relays(kind)]}
+
+
+# Interlock's params, as the four-channel build takes and reports them.
+INTERLOCK_PARAMS = {"lock": 1}
+
+
+def taken_in_app(container: str, checkout: str, env: dict[str, str], deviceid: str, params: dict,
+                 out: IO[str]) -> str | None:
+    """`params` set on Sonoff's firmware as the eWeLink app sets them
+    (SET_PARAMS), in the emulator `container`, with this checkout at `checkout`
+    there and `env` for its stub; what is wrong where the device does not take
+    them within BACK_WITHIN: 504 until it is on eWeLink. Each answer is in `out`."""
+    text, started = json.dumps(params), time.monotonic()
+    while True:
+        # As the run's own user: root would leave files in the emulator's
+        # folder that nobody else can delete.
+        said = subprocess.run(["docker", "exec", "-u", f"{os.getuid()}:{os.getgid()}",
+                               *(word for name, value in env.items() for word in ("-e", f"{name}={value}")),
+                               container, "python3", "-c", SET_PARAMS, checkout, deviceid, text],
+                              stdout=subprocess.PIPE, stderr=out, text=True, check=False).stdout.strip()
+        out.write(f"{time.monotonic() - started:7.1f} s  {text}: {said or 'no answer'}\n")
+        out.flush()
+        if said == "0":
+            return None
+        if time.monotonic() - started > BACK_WITHIN:
+            return f"it was not taken ({said or 'no answer'})"
+        time.sleep(3)
 
 
 def set_in_app(kind: kinds.Kind, instance: int, dump, log: Path) -> str | None:
@@ -526,23 +577,11 @@ def set_in_app(kind: kinds.Kind, instance: int, dump, log: Path) -> str | None:
                            f"--device={dump.mac}", f"--instance={instance}"],
                           stdout=out, stderr=subprocess.STDOUT, check=False).returncode:
             return f"its emulator did not start ({log})"
-        params, started = json.dumps(inching_params(kind, GOES_OFF)), time.monotonic()
-        while True:
-            # 504 until it is on eWeLink. As the run's own user: root would
-            # leave files in the emulator's folder that nobody else can delete.
-            said = subprocess.run(["docker", "exec", "-u", f"{os.getuid()}:{os.getgid()}",
-                                   "-e", "SSL_CERT_FILE=/run/autoflash-emu/stub-ca-bundle.pem",
-                                   "-e", "OPENSSL_CONF=/stub-cloud/openssl.cnf",
-                                   "-e", "AUTOFLASH_EWELINK_API_BASE=https://apia.autoflash-stub.test",
-                                   fault_suite.name(instance), "python3", "-c", SET_PARAMS, dump.deviceid, params],
-                                  stdout=subprocess.PIPE, stderr=out, text=True, check=False).stdout.strip()
-            out.write(f"{time.monotonic() - started:7.1f} s  {params}: {said or 'no answer'}\n")
-            out.flush()
-            if said == "0":
-                return None
-            if time.monotonic() - started > BACK_WITHIN:
-                return f"it was not taken ({said or 'no answer'})"
-            time.sleep(3)
+        return taken_in_app(fault_suite.name(instance), "/state/work",
+                            {"SSL_CERT_FILE": "/run/autoflash-emu/stub-ca-bundle.pem",
+                             "OPENSSL_CONF": "/stub-cloud/openssl.cnf",
+                             "AUTOFLASH_EWELINK_API_BASE": "https://apia.autoflash-stub.test"},
+                            dump.deviceid, inching_params(kind, GOES_OFF), out)
 
 
 def power_cut(instance: int) -> None:
@@ -1430,18 +1469,20 @@ class ContactDevice(LatchingDevice):
 class InchingDevice(Device):
     """A device on Tasmota or ESPHome whose relays go off by themselves a time
     after they come on (tools/autoflash/inching.py): the time each is set to,
-    and when `changes` (board.output_changes) says its pin was driven, `pins`
-    saying which is which (board.relay_pins)."""
+    and when `changes` says its pin was driven, `pins` saying which is which
+    (board.output_changes and relay_pins, or an ESP8266's PinLooks.seen and
+    relay_pins in its check.py). `way`: whether its ESPHome has each one's way
+    beside its time (inching.has_way)."""
 
     def __init__(self, address: str, firmware: str, note, pins: dict[str, int],
-                 changes: Callable[[], list[tuple[float, int]]]) -> None:
+                 changes: Callable[[], list[tuple[float, int]]], way: bool = True) -> None:
         super().__init__(address, firmware, note)
-        self.pins, self.changes = pins, changes
+        self.pins, self.changes, self.way = pins, changes, way
 
     def has(self, relay: int) -> inching.Inching | None:
         """What the firmware says `relay` is set to; None where it does not."""
         if self.firmware == "esphome":
-            return inching.esphome_inching(self.address, relay)
+            return inching.esphome_inching(self.address, relay, self.way)
         return inching.tasmota_running(SimpleNamespace(device=SimpleNamespace(command=self.tasmota)), relay)
 
     def carried(self, relay: int, width: int) -> inching.Inching | None:
@@ -1459,7 +1500,7 @@ class InchingDevice(Device):
 
     def switch(self, relay: int, on: bool) -> None:
         if self.firmware == "esphome":
-            esphome.set_switch(self.address, "Relay" if relay == 1 else f"Relay {relay}", on)
+            esphome.set_switch(self.address, inching.esphome_relay(relay), on)
         else:
             self.tasmota(f"Power{relay} {'ON' if on else 'OFF'}")
 
@@ -1531,6 +1572,71 @@ class InchingDevice(Device):
                     "the firmware did not say what it has" if found is None else "has no time set" if not found.width
                     else f"goes {'on' if found.on else 'off'} after {found.width / 1000:g} s")
         return next(filter(None, map(self.goes_off_problem, relays)), None) if timed else None
+
+
+class InterlockDevice(InchingDevice):
+    """One of whose relays only one may be on at a time
+    (tools/autoflash/interlock.py), seen as `changes` looks at their pins: two
+    on for less than the time between two looks may go unseen."""
+
+    def interlocked(self, relays: list[int]) -> bool:
+        """Whether the firmware says it has interlock for `relays`."""
+        if self.firmware == "esphome":
+            return esphome.entity(self.address, "switch", interlock.ESPHOME_INTERLOCK) is True
+        return motor_setup.interlocked(self.tasmota("Interlock"), relays)
+
+    def on(self, since: float) -> list[list[int]]:
+        """The relays on at each look after `since`, each as it changed."""
+        looks = [[int(n) for n, pin in self.pins.items() if pins >> pin & 1] for at, pins in self.changes() if at > since]
+        return [relays for relays, _ in itertools.groupby(looks)]
+
+    def alone_problem(self, relay: int) -> str | None:
+        """What is wrong where `relay`, switched on, is not then on alone, and
+        still so BETWEEN_PRESSES later."""
+        since = time.monotonic()
+        self.told(lambda: self.switch(relay, True), lambda: self.on(since)[-1:] == [[relay]])
+        time.sleep(BETWEEN_PRESSES)
+        seen = self.on(since)
+        self.note(f"relay {relay} switched on, the relays on: {seen}")
+        return None if seen[-1:] == [[relay]] else f"relay {relay} switched on, the relays on were then {seen[-1:]}"
+
+    def together_problem(self) -> str | None:
+        """What is wrong where any look found two relays on."""
+        both = next((relays for relays in self.on(0) if len(relays) > 1), None)
+        return both and f"relays {' and '.join(map(str, both))} were on together"
+
+    def cut_problem(self, relay: int, power_cut: Callable[[], object]) -> str | None:
+        """What is wrong where a relay is on after a power cut with `relay` on:
+        long enough before it for a firmware to have saved that. `power_cut`
+        says False where the device never went off."""
+        time.sleep(SAVED_WITHIN)
+        self.note(f"a power cut, relay {relay} on")
+        if power_cut() is False:
+            return "the device could not be switched off for a power cut"
+        back = time.monotonic()
+        if not self.answers():
+            return "the device did not answer after a power cut"
+        time.sleep(BACK_SETTLES)
+        seen = self.on(back)
+        self.note(f"after the power cut, the relays on: {seen}")
+        return None if seen == [[]] else f"after a power cut the relays on were {seen or 'not read'}"
+
+    def interlock_problem(self, relays: list[int], power_cut: Callable[[], object]) -> str | None:
+        """What is wrong with the interlock of `relays`; None if nothing: the
+        firmware has it; each switched on in turn is then on alone; the second,
+        given a time, goes off by itself all the same (goes_off_problem); and a
+        power cut leaves every one off, the firmware still with interlock: with
+        the last on, as of several that would come on ESPHome has that one do so
+        (interlock.yaml)."""
+        for step in (lambda: None if self.seen(lambda: self.interlocked(relays)) else "it has no interlock",
+                     *(lambda relay=relay: self.alone_problem(relay) for relay in relays),
+                     lambda: self.goes_off_problem(relays[1]), lambda: self.alone_problem(relays[-1]),
+                     lambda: self.cut_problem(relays[-1], power_cut),
+                     lambda: None if self.seen(lambda: self.interlocked(relays)) else "after a power cut it has none"):
+            wrong = step()
+            if found := self.together_problem() or wrong:
+                return found
+        return None
 
 
 def turned_wrong(changes: list[tuple[float, int]], relays: tuple[int, int], last: int | None) -> str | None:
@@ -2245,14 +2351,15 @@ def check_beken(kind: kinds.Kind, numbers: list[str]) -> int:
     return subprocess.call([str(ROOT / "tools/beken/emulator/fault_suite.py"), "check", *numbers], env=env)
 
 
-def check_esp8266(kind: kinds.Kind, numbers: list[str]) -> int:
+def check_esp8266(kind: kinds.Kind, numbers: list[str], interlock_set: bool = False) -> int:
     """An ESP8266 device, on its own Sonoff app, on the emulators `numbers`
     gives (--instances N,M), else on free ones the check claims, as a Beken
     device's, named to it as the Beken suite is told its device
-    (tools/espressif/emulator/esp8266/check.py). Its logs are kept as every
-    device's are (LOGS)."""
-    env = {**os.environ, "AUTOFLASH_ESP8266_EMU_SUITE_DIR": str(LOGS / kind.key),
-           "AUTOFLASH_ESP8266_EMU_FLASH_DEVICE": kind.key}
+    (tools/espressif/emulator/esp8266/check.py), with `interlock_set` that in
+    place of inching. Its logs are kept as every device's are (LOGS)."""
+    env = {**os.environ, "AUTOFLASH_ESP8266_EMU_SUITE_DIR": str(LOGS / f"{kind.key}{'-interlock' * interlock_set}"),
+           "AUTOFLASH_ESP8266_EMU_FLASH_DEVICE": kind.key,
+           "AUTOFLASH_ESP8266_EMU_INTERLOCK": "1" if interlock_set else ""}
     return subprocess.call([sys.executable, "-I", str(ROOT / "tools/espressif/emulator/esp8266/check.py"), *numbers],
                            env=env)
 
@@ -2268,7 +2375,7 @@ CHECKED = kinds.READY + tuple(kind for kind in kinds.NOT_READY_YET if kind.statu
 SIDE_BY_SIDE = len(ESPRESSIF_WAYS)
 
 
-def check_device(kind: kinds.Kind, instances: list[int] | None, motor: str = "") -> int:
+def check_device(kind: kinds.Kind, instances: list[int] | None, motor: str = "", interlock_set: bool = False) -> int:
     """`kind`'s check on `instances`, else on free ones: chosen here, or by the
     suite run for it, which claims them for as long as it runs."""
     short = cpu_load.cores_short([kind.chip] * SIDE_BY_SIDE)
@@ -2278,7 +2385,7 @@ def check_device(kind: kinds.Kind, instances: list[int] | None, motor: str = "")
     if kinds.chip_maker(kind) == "beken":
         return check_beken(kind, numbers)
     if kind.family == "esp8266":
-        return check_esp8266(kind, numbers)
+        return check_esp8266(kind, numbers, interlock_set)
     claimed = emulator_cap.chosen("espressif", instances, SIDE_BY_SIDE, chip=kind.chip)
     return check_public_dump(kind, claimed, motor)
 
@@ -2292,6 +2399,8 @@ def main(argv: list[str] | None = None) -> int:
                                              "(default: the first free here)")
     parser.add_argument("--motor", nargs="?", const="motor", default="", choices=("motor", "calibrated", "one-button"),
                         help="a test copy of the device that drives a motor (public_dump.MOTOR_COPIES)")
+    parser.add_argument("--interlock", action="store_true",
+                        help="the device with interlock set in Sonoff's firmware in place of inching")
     parser.add_argument("--back", action="store_true",
                         help="to Tasmota and back to Sonoff's firmware, on the first emulator (check_back)")
     args = parser.parse_args(argv)
@@ -2305,6 +2414,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"--motor and --back are not for {kind.key}: its check is the ESP8266 emulator's")
     if args.motor and not kind.motor_mode:
         parser.error(f"{kind.key} has no motor mode")
+    if args.interlock and not kind.interlock:
+        parser.error(f"{kind.key}'s Sonoff firmware has no interlock")
     if args.back:
         from tools.espressif.emulator import public_dump
         if kinds.chip_maker(kind) != "espressif" or kind.key not in {**public_dump.DUMPS, **public_dump.UPDATES}:
@@ -2320,7 +2431,7 @@ def main(argv: list[str] | None = None) -> int:
         os.environ["AUTOFLASH_NOT_READY_YET"] = "1"
     if args.back:
         return check_back(kind, emulator_cap.chosen("espressif", given, 1, chip=kind.chip)[0])
-    return check_device(kind, given, args.motor)
+    return check_device(kind, given, args.motor, args.interlock)
 
 
 # What an Espressif device's check needs beyond the standard library: ESP-IDF's

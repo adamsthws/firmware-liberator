@@ -280,6 +280,7 @@ On the patches as they are now (26 November 2026):
 | The iFan04's remote, its second chip's bytes put on the serial port (`run FLASH --uart1-rx`), on Sonoff's 3.6.1, Tasmota and ESPHome | each set the fan and answered as the chip expects (24 December 2026) ([what each did](../../../../devices/sonoff-ifan04/research.md#the-remote-and-the-second-chip)) |
 | The POW R2's 3.7.1 (`PSC-B67-GL`) on the POW R2's public flash made 4 MB, its account naming product `POWR2`: its emulator check (`emulator_check.py sonoff-powr2`) | run whole (28 December 2026), exit status 0, each conversion's report saying the Sonoff identity was kept: read out first, all 4 MB, back online at the stub by itself, the readout kept whole, the kept copy started on the chip it is sealed for, then converted to Tasmota and back on one emulator and to ESPHome and back on another, each way passing, its button on GPIO0 switching its relay on GPIO12 on every firmware it ends on ([how it went](../../../../devices/sonoff-powr2/research.md#in-the-emulator)) |
 | The POW R2's check on 3.5.0 of that build (`AUTOFLASH_ESP8266_EMU_STOCK_APP`), that public flash's own user1, the stub offering 3.7.1 | run whole (28 December 2026), exit status 0, as on 3.7.1, each run starting from 3.5.0 ([how it went](../../../../devices/sonoff-powr2/research.md#in-the-emulator)) |
+| Inching set in Sonoff's firmware as each way of a check began, on the S20, TH16 R2, POW R2 and 4CH R3, and interlock (`--interlock`) on the Dual R2 and 4CH R3 | each check run whole (28 December 2026), exit status 0: Tasmota and ESPHome had what was set and did it on the relays' pins, looked at about every 0.15 s, up to 0.3 s apart on a busy computer; Sonoff's firmware reported it once read out and once back ([the check](#the-check-checkpy)). With the tool made to give neither, the same checks failed |
 | Five of a CSE7766's frames put on the POW R2's serial line by hand, once | Sonoff's 3.7.1, Tasmota and this project's ESPHome each read them, 230 V, 100 W and 0.43 A, Sonoff's with its calibration put on them (24 to 28 December 2026); before bekensim's patch 0042, Sonoff's faulted at them ([more](../../../../devices/sonoff-powr2/research.md#in-the-emulator)) |
 | This project's helper 5.0.0, sent the S26R2 as `esp8266-emu.sh upgrade` sends an update (`helper_check.py`) | starts from user2, joins the home Wi-Fi 3.8.2 saved; with the router off raises its own network after its window, tries the home network again only once the station has left it, a whole retry period's time later and more, and joins it with the router back, surveying its one access point once for that try (1 December 2026) |
 | The same helper on the POW R2's public flash made 4 MB, on Sonoff's 3.7.1 (`helper_check.py --only layout`) | finds the SDK's parameters at 0x3FD000 and chooses user1 again there; the 4 MB is read whole, as its own hash has it; restarted, the device is back online on 3.7.1; started by eboot, it writes nothing until told the layout, then past 1 MB and at the parameters (24 December 2026) |
@@ -357,6 +358,19 @@ judged as the frame is (`light_problem`, `problem_on_serial`). Then it is
 switched off, on and off at once, and must send the last.
 Between Tasmota and ESPHome no
 move is built on the ESP8266, so no way takes one.
+
+One whose inching the tool carries across (`Kind.inching`) has some set as each
+way begins (`set_in_app`): each relay off 3,599.5 s after it comes on, through the
+stub as the app sets it, by the Espressif check's own code
+(`emulator_check.taken_in_app`), and 2 s waited, as a one-relay build saves it in
+two goes. That is before the readout, as a conversion uses the backup a readout
+took, and reads none again. Tasmota and ESPHome must then have it, and each relay,
+given 2 s, go off by itself, seen on its pin; Sonoff's firmware, read out or
+once back, must report it as it was set (`carried_problem`). With `emulator_check.py DEVICE
+--interlock` interlock is set in its place
+([what is looked for](../../../../docs/emulator.md#buttons-and-wall-switches)).
+What was seen is in `check-sonoff-FIRMWARE-inching.log` or `-interlock.log`, the
+stub's answers in `check-sonoff-N-inching.log`, beside the runs'.
 
 **Bytes from a second chip** can be put on the ESP8266's serial port by hand, on
 a device started alone (`esp8266-emu.sh run FLASH --hold-clock --control 7000

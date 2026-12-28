@@ -6,6 +6,8 @@ import io
 import itertools
 import os
 import re
+import subprocess
+import sys
 import tempfile
 import json
 import unittest
@@ -134,10 +136,20 @@ class WhichDevicesTests(unittest.TestCase):
         self.assertEqual(len({job["name"] for job in every}), len(every), "each job's logs are kept under its name")
         self.assertFalse([job for job in every if job.get("motor") and not kinds.find(job["device"]).motor_mode])
 
-    def test_the_workflow_runs_a_motor_job_as_its_motor_copy_under_its_own_name(self):
+    def test_a_device_with_interlock_has_a_job_with_it_set_beside_its_own_once_it_is_ready(self):
+        self.assertFalse([job["name"] for job in check.jobs(None)
+                          if "interlock" in job or kinds.find(job["device"]).family == "esp8266"])
+        with mock.patch.object(kinds, "READY", (kinds.SONOFF_4CHR3, kinds.SONOFF_S20)):
+            found = check.jobs(None)
+        self.assertEqual([(job["name"], bool(job.get("interlock"))) for job in found],
+                         [("sonoff-4chr3", False), ("sonoff-4chr3 interlock", True), ("sonoff-s20", False)])
+        self.assertEqual(found[1]["device"], "sonoff-4chr3")
+
+    def test_the_workflow_runs_a_motor_or_interlock_job_as_that_under_its_own_name(self):
         workflow = (ROOT / ".github/workflows/emulator-check.yml").read_text(encoding="utf-8")
-        self.assertIn('emulator_check.py "$DEVICE" ${MOTOR:+--motor "$MOTOR"}', workflow)
+        self.assertIn('emulator_check.py "$DEVICE" ${MOTOR:+--motor "$MOTOR"} ${INTERLOCK:+--interlock}', workflow)
         self.assertIn("MOTOR: ${{ matrix.motor }}", workflow)
+        self.assertIn("INTERLOCK: ${{ matrix.interlock }}", workflow)
         self.assertIn("name: emulator (${{ matrix.name }})", workflow)
         self.assertIn("name: emulator-logs-${{ matrix.name }}", workflow)
 
@@ -361,6 +373,22 @@ class Esp8266CheckTests(unittest.TestCase):
     def test_it_needs_no_espressif_package(self):
         with mock.patch("importlib.util.find_spec", return_value=None):
             self.assertIsNone(check.missing_packages(kinds.SONOFF_S20))
+
+    def test_with_interlock_it_is_told_so_and_its_logs_are_kept_apart(self):
+        # Told by its environment, one the check of another kind could have been left with.
+        for asked, value, folder in (([], "", "sonoff-4chr3"), (["--interlock"], "1", "sonoff-4chr3-interlock")):
+            with self.subTest(asked), mock.patch.object(check.subprocess, "call", return_value=0) as call, \
+                    mock.patch.dict(os.environ, {"AUTOFLASH_ESP8266_EMU_INTERLOCK": "1"}):
+                self.assertEqual(check.main(["sonoff-4chr3", *asked]), 0)
+                env = call.call_args.kwargs["env"]
+                self.assertEqual((env["AUTOFLASH_ESP8266_EMU_INTERLOCK"], env["AUTOFLASH_ESP8266_EMU_SUITE_DIR"]),
+                                 (value, str(check.LOGS / folder)))
+
+    def test_interlock_is_for_a_device_whose_sonoff_firmware_has_it_all_of_them_the_esp8266_checks(self):
+        for key in ("sonoff-s20", "sonoff-dualr3", "sonoff-s61"):
+            with self.subTest(key), mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+                check.main([key, "--interlock"])
+        self.assertEqual({kind.family for kind in kinds.EVERY if kind.interlock}, {"esp8266"})
 
     def test_neither_motor_nor_back_is_for_it(self):
         for option in ("--motor", "--back"):
@@ -1860,6 +1888,96 @@ class GoesOff:
             return self.device.problem(list(self.given), width, timed)
 
 
+class Interlocked(GoesOff):
+    """GoesOff's device with interlock for its relays, but for `fault`: "none",
+    not on; "together", relays switched on stay on together; "both", as one
+    comes on, both are for 0.3 s; "back", the relay on comes back on after a
+    power cut; "back briefly", for 1 s; "lost by a cut", interlock too; "no cut", it
+    never goes off."""
+
+    def __init__(self, firmware, relays, fault=""):
+        super().__init__(firmware, dict.fromkeys(relays, 0), {str(n): pin for n, pin in relays.items()}, fault)
+        self.relays, self.interlock, plain = list(relays), fault != "none", self.device
+        self.device = check.InterlockDevice("127.0.0.1:8081", firmware, lambda text: None, self.pins, self.changes)
+        for name in ("has", "relay", "give", "switch"):
+            setattr(self.device, name, getattr(plain, name))
+        self.device.interlocked = lambda asked: self.interlock and asked == self.relays
+        self.device.answers = lambda: True
+
+    def changes(self):
+        # A look at the pins as they are now, as PinLooks makes them.
+        self.history.append((self.now, self.history[-1][1]))
+        return list(self.history)
+
+    def drive(self, relay, on, at):
+        others = [n for n, is_on in self.on.items() if on and is_on and n != relay]
+        if self.fault != "together":
+            for other in others:
+                self.on[other] = False
+                self.off_at.pop(other, None)
+        if self.fault == "both" and others:
+            self.history.append((at, 1 << self.pins[str(relay)] | 1 << self.pins[str(others[0])]))
+            at += 0.3
+        super().drive(relay, on, at)
+
+    def cut(self):
+        if self.fault == "no cut":
+            return False
+        was, self.on, self.off_at = self.history[-1][1], dict.fromkeys(self.on, False), {}
+        self.now += 3
+        self.interlock = self.fault != "lost by a cut"
+        # Its relays as the firmware starts them, just after the power is back.
+        self.history += [(self.now + 0.1, was if self.fault.startswith("back") else 0),
+                         *([(self.now + 1, 0)] if self.fault == "back briefly" else [])]
+        return True
+
+    def problem(self):
+        with mock.patch.object(check.time, "sleep", self.sleep), \
+                mock.patch.object(check.time, "monotonic", lambda: self.now):
+            return self.device.interlock_problem(self.relays, self.cut)
+
+
+class InterlockCheckTests(unittest.TestCase):
+    """Interlock set in Sonoff's firmware, found on each firmware after it."""
+    TWO, FOUR = {1: 12, 2: 5}, {1: 12, 2: 5, 3: 4, 4: 15}
+
+    def test_one_relay_on_at_a_time_one_with_a_time_goes_off_and_all_are_off_after_a_power_cut(self):
+        for relays, fault in itertools.product((self.TWO, self.FOUR), ("", "lost")):
+            with self.subTest(relays=relays, fault=fault):
+                device = Interlocked("esphome", relays, fault)
+                self.assertIsNone(device.problem())
+                self.assertEqual(device.given, dict.fromkeys(relays, 0))
+                on = device.device.on(0)
+                self.assertEqual([seen for seen in on if seen][:len(relays)], [[n] for n in relays])
+
+    def test_each_way_it_can_fail_does(self):
+        for relays, (fault, said) in itertools.product((self.TWO, self.FOUR), (
+                ("none", "it has no interlock"), ("together", "relays 1 and 2 were on together"),
+                ("both", "relays 1 and 2 were on together"),
+                ("dead", "relay 1 switched on, the relays on were then [[]]"),
+                ("stays", "relay 2, set to go off after 2 s, was still on 10 s after that"),
+                ("deaf", "relay 2 did not take 2 s"),
+                ("back", "after a power cut the relays on were [[{last}]]"),
+                ("back briefly", "after a power cut the relays on were [[{last}], []]"),
+                ("lost by a cut", "after a power cut it has none"),
+                ("no cut", "the device could not be switched off for a power cut"))):
+            with self.subTest(fault, relays=relays):
+                found = Interlocked("tasmota", relays, fault).problem()
+                self.assertEqual(found, said.format(last=max(relays)))
+
+    def test_each_firmware_says_whether_it_has_it_for_every_relay(self):
+        tasmota = check.InterlockDevice("127.0.0.1:8081", "tasmota", lambda text: None, {}, list)
+        for said, has in (({"Interlock": "ON", "Groups": "1,2,3,4"}, True), ({"Interlock": "OFF", "Groups": "1,2,3,4"}, False),
+                          ({"Interlock": "ON", "Groups": "1,2 3,4"}, False), ({}, False)):
+            tasmota.tasmota = lambda command, said=said: said
+            self.assertIs(tasmota.interlocked([1, 2, 3, 4]), has, said)
+        esphome = check.InterlockDevice("127.0.0.1:8081", "esphome", lambda text: None, {}, list)
+        for said, has in ((True, True), (False, False), (None, False)):
+            with mock.patch.object(check.esphome, "entity", return_value=said) as asked:
+                self.assertIs(esphome.interlocked([1, 2]), has)
+            asked.assert_called_once_with("127.0.0.1:8081", "switch", "Interlock")
+
+
 class InchingCheckTests(unittest.TestCase):
     """Inching set in Sonoff's firmware, found on each firmware after it."""
     BOARDS = (({1: check.GOES_OFF}, {"1": 4}), ({1: check.GOES_OFF, 2: check.GOES_OFF}, {"1": 27, "2": 14}),
@@ -1914,6 +2032,13 @@ class InchingCheckTests(unittest.TestCase):
                          ["/number/Relay%202%20inching/set?value=2", "/switch/Relay/turn_on",
                           "/switch/Relay%202/turn_off"])
 
+    def test_an_esphome_with_no_way_is_asked_its_time_alone(self):
+        for way, wanted in ((True, None), (False, check.inching.Inching(2000))):
+            device = check.InchingDevice("127.0.0.1:8081", "esphome", lambda text: None, {}, list, way)
+            with mock.patch.object(check.esphome, "number", return_value=2.0), \
+                    mock.patch.object(check.esphome, "entity", return_value=None):
+                self.assertEqual(device.has(1), wanted)
+
     def test_it_is_set_as_each_kinds_sonoff_firmware_takes_it_in_a_time_all_of_them_do(self):
         one = {"pulse": "on", "width": check.GOES_OFF}
         for key, params in (("sonoff-s60", {"pulses": [{"outlet": 0, **one, "switch": "off"}]}),
@@ -1923,10 +2048,36 @@ class InchingCheckTests(unittest.TestCase):
                                                                  "switch": "off"}})):
             with self.subTest(key):
                 self.assertEqual(check.inching_params(kinds.find(key), check.GOES_OFF), params)
+        # An ESP8266's: one relay's two alone, or the four-channel build's
+        # whole list, with no way, a channel with no relay here off.
+        four = [{"outlet": n, **one} for n in range(4)]
+        off = [{"outlet": n, "pulse": "off", "width": 1000} for n in (2, 3)]
+        for key, params in (("sonoff-s20", {"pulse": "on", "pulseWidth": check.GOES_OFF}),
+                            ("sonoff-th16r2", {"pulse": "on", "pulseWidth": check.GOES_OFF}),
+                            ("sonoff-powr2", {"pulse": "on", "pulseWidth": check.GOES_OFF}),
+                            ("sonoff-4chr3", {"pulses": four}), ("sonoff-dualr2", {"pulses": four[:2] + off})):
+            with self.subTest(key):
+                self.assertEqual(check.inching_params(kinds.find(key), check.GOES_OFF), params)
         for name, form in check.inching.FORMS.items():
             with self.subTest(name):
                 self.assertEqual(check.inching.understood(form, check.GOES_OFF).width, check.GOES_OFF)
+        # An ESP8266's ESPHome keeps it whole.
+        self.assertEqual(check.inching.ESPHOME_PACKED.given(check.GOES_OFF), check.GOES_OFF)
         self.assertEqual(check.inching.TASMOTA.given(check.GOES_OFF), check.INCHING_LONGEST["tasmota"])
+
+    def test_what_runs_in_the_emulator_sets_them_by_the_checkout_it_is_told_is_there(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp, "tools/ewelink")
+            package.mkdir(parents=True)
+            (package / "get_device_key.py").write_text(
+                "import sys\nAPI = {'eu': 'https://stub'}\ndef login_session(*asked): return 'eu', {'at': 'token'}\n"
+                "def api_json(url, *, timeout, headers, body):\n"
+                "    print(url, body.decode(), file=sys.stderr)\n    return {'error': 0}\n", encoding="utf-8")
+            ran = subprocess.run([sys.executable, "-c", check.SET_PARAMS, tmp, "1000abcdef", '{"lock": 1}'],
+                                 capture_output=True, text=True, cwd=package, check=False)
+        self.assertEqual((ran.returncode, ran.stdout), (0, "0\n"), ran.stderr)
+        self.assertEqual(ran.stderr, 'https://stub/v2/device/thing/status '
+                                     '{"type": 1, "id": "1000abcdef", "params": {"lock": 1}}\n')
 
     def test_it_is_asked_again_until_the_device_takes_it(self):
         dump = SimpleNamespace(mac="12:34:56:ab:cd:ef", deviceid="1000000000")
@@ -1936,6 +2087,10 @@ class InchingCheckTests(unittest.TestCase):
             def run(command, answers=answers, **_):
                 if command[0] == "docker":
                     self.assertEqual(command[2:4], ["-u", f"{os.getuid()}:{os.getgid()}"])
+                    self.assertIn("OPENSSL_CONF=/stub-cloud/openssl.cnf", command)
+                    self.assertEqual(command[-7:-4] + command[-3:-1],
+                                     ["autoflash-emu-1", "python3", "-c", "/state/work", dump.deviceid])
+                    self.assertEqual(json.loads(command[-1]), check.inching_params(kinds.SONOFF_S60, check.GOES_OFF))
                     return SimpleNamespace(returncode=0, stdout=next(answers))
                 self.assertTrue(os.access(command[0], os.X_OK), command[0])
                 return SimpleNamespace(returncode=0)

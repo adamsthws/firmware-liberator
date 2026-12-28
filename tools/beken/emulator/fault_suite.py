@@ -753,6 +753,11 @@ def identity_problem(state: dict, firmware: str) -> str | None:
 # none, as no Beken kind has a fan (Kind.fan_speeds), so this suite has no
 # fan_problem. The ESP8266's check has its own (check.py).
 FAN_FIRMWARES: tuple[str, ...] = ()
+# What the check sets in Sonoff's firmware as a way begins, to be on every
+# firmware after: nothing, as no Beken kind's inching is carried across
+# (Kind.inching), so this suite has no set_in_app nor carried_problem. The
+# ESP8266's check has its own too.
+CARRIED = ""
 # The firmwares the check asks to learn a radio code: none, as no Beken kind
 # has a radio chip on its serial line (Kind.serial_radio), so this suite has
 # no radio_problem. The ESP8266's check has its own too.
@@ -3498,7 +3503,9 @@ def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
     firmwares that have them, RADIO_FIRMWARES and radio_problem, which ask a
     device with a radio chip on its serial line (Kind.serial_radio) to learn a
     code, LIGHT_FIRMWARES and light_problem, which switch a light a chip on its
-    serial line drives (Kind.serial_light), and copy_problem, which judges the readout's kept copy with the
+    serial line drives (Kind.serial_light), CARRIED, what set_in_app sets in
+    Sonoff's firmware as the way begins and carried_problem looks for on each
+    firmware after, as CARRIED_DONE says, and copy_problem, which judges the readout's kept copy with the
     device off. A button is pressed for its relay to switch, so on a kind with
     no relay (Kind.has_relay) it is not pressed: started again on Sonoff's
     firmware, such a device is held to coming online alone.
@@ -3511,6 +3518,11 @@ def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
         instance.reset("sonoff")
         if not instance.start("sonoff"):
             print(f"FAIL  {routes[0]}: the device did not come online", flush=True)
+            return 1
+        # Before a readout too: a conversion after it uses the backup that took.
+        problem = suite.set_in_app(instance) if suite.CARRIED else None
+        if problem:
+            print(f"FAIL  {routes[0]}, its {suite.CARRIED} set in Sonoff's firmware: {problem}", flush=True)
             return 1
         for route in routes:
             started = time.time()
@@ -3566,6 +3578,12 @@ def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
                 problem = suite.inputs_problem(instance, ends_on)
                 print(f"{'FAIL' if problem else 'PASS'}  {route}, its button: "
                       f"{problem or 'each press switched its relay'}", flush=True)
+                if problem:
+                    return 1
+            if suite.CARRIED:
+                problem = suite.carried_problem(instance, ends_on)
+                print(f"{'FAIL' if problem else 'PASS'}  {route}, its {suite.CARRIED}: "
+                      f"{problem or suite.CARRIED_DONE[suite.CARRIED, ends_on == 'sonoff']}", flush=True)
                 if problem:
                     return 1
             if suite.STATS_DEVICE.fan_speeds and ends_on in suite.FAN_FIRMWARES:

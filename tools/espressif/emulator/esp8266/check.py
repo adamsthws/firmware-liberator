@@ -28,6 +28,10 @@ from Tasmota or ESPHome as the Beken check reads them, and on Sonoff's
 firmware, which has no page, from the relay's pin, pressing the button it
 switches relay 1 from (relay_problem, SONOFF_BUTTON); and a fan's set to each
 speed on Tasmota and ESPHome, its relays read at their pins (fan_problem);
+and one whose inching the tool carries across (Kind.inching) has some set as
+the app sets it before anything else, or, with INTERLOCK_SETTING, interlock,
+and must have it on Tasmota and ESPHome, seen at its relays' pins, and report
+it back on Sonoff's (set_in_app, carried_problem);
 and one with a radio chip on its serial line asked on Tasmota and ESPHome to
 learn a code, the frame that tells the chip to read in its serial output
 (radio_problem). A device with no relay has its button left alone. The two
@@ -41,11 +45,13 @@ AUTOFLASH_ESP8266_EMU_SUITE_DIR names (emulator_check.py's device-check/).
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -53,7 +59,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT))
 
-from tools.autoflash import anonymise, kinds, records  # noqa: E402
+from tools.autoflash import anonymise, inching, kinds, records  # noqa: E402
 from tools.beken.emulator import board as state_board, fault_suite  # noqa: E402  (the device's state folder's buttons)
 from tools.espressif import esp8266_sdk  # noqa: E402
 from tools.espressif.emulator import board, public_dump  # noqa: E402
@@ -78,6 +84,22 @@ def suite_device() -> kinds.Kind:
 
 
 STATS_DEVICE = suite_device()
+# Set, interlock is what the check sets in Sonoff's firmware (emulator_check.py
+# --interlock): that firmware has it or inching, never both.
+INTERLOCK_SETTING = "AUTOFLASH_ESP8266_EMU_INTERLOCK"
+
+
+def carried(kind: kinds.Kind) -> str:
+    """What the check sets in `kind`'s Sonoff firmware as each way begins, for
+    the tool to carry across: "" for a kind with nothing to."""
+    if not os.environ.get(INTERLOCK_SETTING):
+        return "inching" if kind.inching else ""
+    if not kind.interlock:
+        raise SystemExit(f"{INTERLOCK_SETTING}: {kind.key}'s Sonoff firmware has no interlock")
+    return "interlock"
+
+
+CARRIED = carried(STATS_DEVICE)
 EMU = records.CAPTURES / "emulation/esp8266"
 OUT = Path(os.environ.get("AUTOFLASH_ESP8266_EMU_SUITE_DIR") or EMU / "suite")
 # The device read out first, as a person's is before a conversion, from a
@@ -374,6 +396,150 @@ def inputs_problem(instance: Instance, firmware: str) -> str | None:
     if firmware == "tasmota" and address:
         tasmota_settled(address)
     return fault_suite.inputs_problem(instance, firmware, board_inputs(STATS_DEVICE))
+
+
+class PinLooks(threading.Thread):
+    """The device's output pins, looked at over and over while it is entered:
+    `seen`, each look that could be made (output_levels), with when it began
+    (s, monotonic). A look takes about 0.15 s, more on a busy computer, and
+    what a pin does between two is not seen."""
+
+    def __init__(self, instance: Instance) -> None:
+        super().__init__(daemon=True)
+        self.instance, self.ended = instance, threading.Event()
+        self.looks: list[tuple[float, int]] = []
+
+    def run(self) -> None:
+        while not self.ended.is_set():
+            at = time.monotonic()
+            try:
+                levels = output_levels(self.instance)
+            except subprocess.TimeoutExpired:
+                continue
+            if levels is not None:
+                self.looks.append((at, levels))
+
+    def seen(self) -> list[tuple[float, int]]:
+        return list(self.looks)
+
+    def apart(self) -> str:
+        """How far apart the looks began, for the log: over a power cut, as
+        long as it lasted."""
+        gaps = sorted(after - at for (at, _), (after, _) in zip(self.looks, self.looks[1:]))
+        return f"{len(self.looks)} looks at the pins, " + (
+            f"half of them within {gaps[len(gaps) // 2]:.2f} s of the last, the longest {gaps[-1]:.2f} s" if gaps else
+            "none after another")
+
+    def __enter__(self) -> PinLooks:
+        self.start()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.ended.set()
+        self.join()
+
+
+# What carried_problem finds right, by what is CARRIED and whether the device is
+# back on Sonoff's firmware, as the check's line says it.
+CARRIED_DONE = {
+    ("inching", False): "each relay's time as set in Sonoff's, and given a short one, off by itself, seen on its pin",
+    ("interlock", False): "no two relays seen on together on their pins, one with a time set off by itself, and every "
+                          "one off after a power cut",
+    ("inching", True): "reported as it was set there",
+    ("interlock", True): "reported as it was set there",
+}
+# How long after its params are taken Sonoff's firmware has saved them (s): a
+# one-relay build saves inching and its time one after the other.
+SAVED_AFTER = 2.0
+# How long Sonoff's firmware is given to report its settings (s): it does as it
+# starts, a second or so after it is online.
+REPORTS_WITHIN = 10.0
+OFF_FOR = 3.0   # how long a power cut lasts (s)
+
+
+def carried_params() -> dict:
+    """The params that set what is CARRIED, which the firmware reports so too."""
+    from tools.repo import emulator_check
+    return (emulator_check.INTERLOCK_PARAMS if CARRIED == "interlock"
+            else emulator_check.inching_params(STATS_DEVICE, emulator_check.GOES_OFF))
+
+
+def set_in_app(instance: Instance) -> str | None:
+    """What is CARRIED set on Sonoff's firmware, as the eWeLink app sets it
+    (emulator_check.taken_in_app); what is wrong where it is not taken."""
+    from tools.repo import emulator_check
+    address = instance.lease()
+    if not address:
+        return "the device has no address"
+    with open(OUT / f"check-sonoff-{instance.n}-{CARRIED}.log", "w", encoding="utf-8") as out:
+        # Its router's address, where its stub is, as esp8266-emu.sh at_stub has it.
+        problem = emulator_check.taken_in_app(
+            instance.device, "/work", {"SSL_CERT_FILE": "/state/stub-cloud/ca.crt",
+                                       "OPENSSL_CONF": "/state/stub-cloud/openssl.cnf",
+                                       "AUTOFLASH_EWELINK_API_BASE": f"https://{address.rpartition('.')[0]}.1"},
+            instance.identity().deviceid, carried_params(), out)
+    time.sleep(SAVED_AFTER)
+    return problem
+
+
+def reported(instance: Instance) -> dict:
+    """The params Sonoff's firmware has told its stub since the device last
+    started, each as it last did: not what the stub keeps from before."""
+    found: dict = {}
+    for line in instance.stub_said()[instance.since:].decode(errors="replace").splitlines():
+        try:
+            message = json.loads(line.partition(" ws <- ")[2])
+        except ValueError:
+            continue
+        if isinstance(message, dict) and message.get("userAgent") == "device" and message.get("action") == "update":
+            found.update(message.get("params") or {})
+    return found
+
+
+def reported_problem(instance: Instance) -> str | None:
+    """What is wrong with what Sonoff's firmware, back on the device, reports
+    of what was set there; None if nothing."""
+    wanted, deadline = carried_params(), time.monotonic() + REPORTS_WITHIN
+    while (found := {name: value for name, value in reported(instance).items() if name in wanted}) != wanted:
+        if time.monotonic() > deadline:
+            return f"it reports {json.dumps(found)}, not {json.dumps(wanted)}"
+        time.sleep(RELAY_LOOK_EVERY)
+    return None
+
+
+def carried_problem(instance: Instance, firmware: str) -> str | None:
+    """What is wrong with what `firmware` has of what was set in Sonoff's
+    (CARRIED); None if nothing: on Tasmota and ESPHome as emulator_check's
+    InchingDevice or InterlockDevice judges it, its relays read at their pins
+    (PinLooks), on Sonoff's again by what it reports (reported_problem). What was
+    seen is in OUT, in the route's log's name with what is CARRIED added."""
+    from tools.repo import emulator_check
+    if firmware == "sonoff":
+        return reported_problem(instance)
+    address = instance.lease()
+    if not address:
+        return "the device has no address"
+    if firmware == "tasmota":
+        tasmota_settled(address)
+    relays, pins = inching.relays(STATS_DEVICE), relay_pins(STATS_DEVICE)
+    with open(OUT / f"check-sonoff-{firmware}-{CARRIED}.log", "w", encoding="utf-8") as out, PinLooks(instance) as looks:
+        began = time.monotonic()
+
+        def note(text: str) -> None:
+            out.write(f"{time.monotonic() - began:7.1f} s  {text}\n")
+            out.flush()
+        device = (emulator_check.InterlockDevice if CARRIED == "interlock" else emulator_check.InchingDevice)(
+            address, firmware, note, {str(relay): pins[relay] for relay in relays}, looks.seen,
+            inching.has_way(STATS_DEVICE))
+        if not device.answers(ANSWERS_WITHIN):
+            return "the device did not answer"
+        if isinstance(device, emulator_check.InterlockDevice):
+            problem = device.interlock_problem(relays, lambda: fault_suite.cut_power(instance, OFF_FOR))
+        else:
+            width = emulator_check.GOES_OFF
+            problem = device.problem(relays, min(width, emulator_check.INCHING_LONGEST.get(firmware, width)), timed=True)
+        note(looks.apart())
+        return problem
 
 
 # The firmwares whose fan the check sets at each of its speeds, on a kind

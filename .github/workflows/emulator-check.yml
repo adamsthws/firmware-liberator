@@ -155,9 +155,10 @@ jobs:
           [ "$EVERY" != true ] && [ -n "$BASE" ] || since=()
           echo "jobs=$(python3 -I tools/repo/emulator_check.py list "${since[@]}")" >> "$GITHUB_OUTPUT"
 
-  # Each device's check, and a Dual R3's in motor mode (--motor) beside it, one
-  # runner for each motor copy: run one after another, they would take as long
-  # as all of them.
+  # Each device's check, and beside it a Dual R3's in motor mode (--motor), one
+  # runner for each motor copy, and one with interlock set (--interlock) where a
+  # device's Sonoff firmware has it: run one after another, they would take as
+  # long as all of them.
   device:
     needs: devices
     if: ${{ needs.devices.outputs.jobs != '[]' }}
@@ -174,6 +175,7 @@ jobs:
     env:
       DEVICE: ${{ matrix.device }}
       MOTOR: ${{ matrix.motor }}
+      INTERLOCK: ${{ matrix.interlock }}
       NAME: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -220,7 +222,7 @@ jobs:
           EMULATOR_STATS_CLIENT_SECRET: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && secrets.EMULATOR_STATS_CLIENT_SECRET || '' }}
         run: |
           set -o pipefail
-          .venv/bin/python -I tools/repo/emulator_check.py "$DEVICE" ${MOTOR:+--motor "$MOTOR"} | tee test.txt
+          .venv/bin/python -I tools/repo/emulator_check.py "$DEVICE" ${MOTOR:+--motor "$MOTOR"} ${INTERLOCK:+--interlock} | tee test.txt
           {
             echo "### $NAME's final firmware on the emulator"
             echo
