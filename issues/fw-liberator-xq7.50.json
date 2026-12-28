@@ -85,11 +85,15 @@
     {
       "text": "The wide gate's one failure, repeated 8 times on 2026-12-28: 7 PASS, 1 the same hang. Correction: the address is epc1 0x40100DE8 (1074793960), not 0x401021E8 as said above. What the installer wrote back is sound: the failed run's flash, started cold, switched its relay 28 times of 28. The hang needs something outside the flash that a restart keeps; whether the installer leaves it or the emulator does is not known: fw-liberator-yi4.",
       "timestamp": "2026-12-28T12:10:23Z"
+    },
+    {
+      "text": "Finished. The wide gate's one failure was the emulator's (fw-liberator-yi4, fixed 2b180d2b1 and a0c5db4ef): the installer needs no change. Its scenario passes 32 of 32 on the fixed emulator, and the two whose passes had hidden an emulator's stop, tasmota\u003esonoff:R1:double-outage-30 and R1:outage-180, pass 3 of 3 each with no stop in any of the 12 serial logs. Not run again on the fixed emulator: the rest of the wide gate. Not shown: any real device. Steps A to H are done; I and J are the POW's (fw-liberator-xq7.15), K the B1's (fw-liberator-xq7.41).",
+      "timestamp": "2026-12-28T18:38:03Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "One new ESP8266 installer: flashes laid out for more than 1 MB, and Sonoff's earlier settings",
   "type": "feature",
-  "updated_at": "2026-12-28T12:10:23Z"
+  "updated_at": "2026-12-28T18:38:03Z"
 }
