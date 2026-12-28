@@ -330,12 +330,14 @@ the `0x1e1000` config offset) are in
 
 **For reading a store, and the offline route:**
 
-- **`ef40_dump.py`** lists the stock EasyFlash V4 (EF40) key-value stores in a
-  flash dump, checking each node's CRC. It shows `wifi-ssid`/`wifi-pass`,
-  `elecCalibCoef` and the rest. `python3 ef40_dump.py <flash.bin>`
-- **`ef40.py`** is the EF40 reader and writer library. `parse_store()` reads
-  KV40 nodes, `live()` those the firmware would find, by each one's status, and
-  `build()` lays a store out anew; `provision()` writes synthetic `wifi-ssid`/`wifi-pass` nodes,
+- **`ef40_dump.py`** lists what the firmware finds in the stock EasyFlash V4
+  (EF40) key-value stores of a flash dump: `wifi-ssid`/`wifi-pass`,
+  `elecCalibCoef` and the rest. `python3 ef40_dump.py <flash.bin>`; with
+  `--all`, every older copy still there too, and what its marks say of it.
+- **`ef40.py`** is the EF40 reader and writer library. `nodes()` reads every
+  KV40 node, `live()` and `parse_store()` the values the firmware would find, by
+  each node's status, and `build()` lays a store out anew; `provision()` writes
+  synthetic `wifi-ssid`/`wifi-pass` nodes, marked as the firmware marks its own,
   for building a provisioned test dump, since the public dump holds no Wi-Fi
   to join.
 - **`outlet_settings.py`** reads what Sonoff's firmware keeps of its relay's

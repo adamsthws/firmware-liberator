@@ -220,7 +220,7 @@ command: no overheat watch like the BASICR4's (no `TEMP_EVENT` or
 
 An EasyFlash V4 store: its sector magic is `"EF40"` and its nodes are `KV40`
 records. [`tools/beken/ef40_dump.py <flash.bin>`](../tools/beken/ef40_dump.py)
-lists every node of a dump, checking each CRC. These are the keys on the public
+lists what the firmware finds in a dump's, and with `--all` every copy still there. These are the keys on the public
 dump, a device that was paired, then reset, and never joined a network (values of
 per-device secrets are left out):
 
@@ -273,20 +273,20 @@ values kept alone (`ef40.build`), is read by the firmware as its own.
 the firmware writes in each in turn. Each has a sector's header on the public dump,
 and with the sectors turned round so that the one in use was the last, `0x3ec000`,
 the S61's 1.0.2 came online with its settings and wrote the next ones there (28
-December 2026, in the emulator). `outlet_settings.py` and `scrub.py` read all of it.
-`ef40.APP_STORE`, which `ef40.py`'s other readers go by, and the readers of the
+December 2026, in the emulator). The tools in `tools/beken/` read all of it (`ef40.APP_STORE`). The readers of the
 Wi-Fi and the calibration in the helper, OpenBeken's driver (`store_end`) and ESPHome
 (`ef40.h`) stop at `0x3ec000`, so they miss a value whose one copy is in the last
 sector. Those three also take the last copy by its place, not by its status (read),
 which would be an old one where the firmware has begun again from the first sector
 and an old copy further on is not yet erased (inferred).
 
-As the region is raw, nodes can be written in place: valid `wifi-ssid` and
-`wifi-pass` nodes appended to the write sector (`0x3e3000`) parse with the
-right CRC, and the firmware finds them as on a provisioned device
-(`ef40.provision`, which the emulated device's flash is made with, `stage_apply.stage`). In the
-emulator the firmware reads them only once it is past
-[the integrity gate](#the-flash-uid-integrity-gate).
+As the region is raw, nodes can be written in place: `ef40.provision`, which the
+emulated device's flash is made with (`stage_apply.stage`), writes `wifi-ssid` and
+`wifi-pass` after the last node of the sector in use (`0x3e3000` on the public dump),
+marked written as the firmware marks its own. The firmware the tool installs reads
+them there. Sonoff's asks for the two only once it is past
+[the integrity gate](#the-flash-uid-integrity-gate), and the emulator then answers for the
+store (`stock_hooks.py`).
 
 ### The system store at `0x3f6000`
 

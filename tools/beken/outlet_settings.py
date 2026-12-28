@@ -13,18 +13,15 @@ import json
 from typing import Any
 
 from tools.autoflash import records
-from tools.beken import ef40, layouts
+from tools.beken import ef40
 
 KEY = b"outlet&conf"
 # The times the firmware takes from the app (ms): whole steps, up to the longest.
 # One already in the store it acts on, whatever it is.
 STEP, LONGEST = 500, 86_399_500
 
-# Where a backup's region has the store: all of its partition, as EasyFlash
-# writes in each of its sectors in turn. Matter's store, further on, is
-# EasyFlash's too.
-_START, _SIZE = next((start, size) for name, start, size in layouts.BEKEN_4M.partitions if name == "NVS")
-STORE = slice(_START - records.BEKEN_REGION[0], _START - records.BEKEN_REGION[0] + _SIZE)
+# Where a backup's region has the store. Matter's, further on, is EasyFlash's too.
+STORE = slice(*(at - records.BEKEN_REGION[0] for at in ef40.APP_STORE))
 
 
 def kept(region: bytes) -> bytes | None:

@@ -1,21 +1,17 @@
 """The EasyFlash KV40 store as tools/beken/ef40.py reads and writes it: its
-nodes byte for byte, the last write winning, and a store provisioned."""
+nodes byte for byte, which of a name's copies counts, and a store provisioned."""
 import struct
 import unittest
 import zlib
 
-from tools.beken import ef40
+from tools.beken import ef40, layouts
 
 
-def kv40_store(nodes, size=0x1000):
-    """An erased store holding these (name, value) nodes in order, 4-byte aligned."""
-    store = bytearray(b"\xff" * size)
-    pos = 0
-    for name, value in nodes:
-        node = ef40.encode_node(name, value)
-        store[pos:pos + len(node)] = node
-        pos += (len(node) + 3) & ~3
-    return store
+def kv40_store(nodes, size=ef40.SECTOR):
+    """A store of one sector in use, `size` bytes, holding these (name, value)
+    nodes in order, each marked written."""
+    head = ef40.build({b"any": b""}, 2 * ef40.SECTOR)[:ef40.SECTOR_HEADER]
+    return bytearray((head + b"".join(ef40.written(*node) for node in nodes)).ljust(size, b"\xff"))
 
 
 class Kv40NodeTests(unittest.TestCase):
@@ -26,12 +22,18 @@ class Kv40NodeTests(unittest.TestCase):
         self.assertEqual(ef40.encode_node("k", "v"), expected)
         self.assertEqual(ef40.encode_node(b"k", b"v"), expected)
 
-    def test_a_store_reads_back_with_the_last_write_winning(self):
-        nodes = [("wifi-ssid", b"OldNet\x00"), ("elecCalibCoef", bytes(12)), ("wifi-ssid", b"HomeNet\x00"),
+    def test_a_store_reads_back(self):
+        nodes = [("wifi-ssid", b"HomeNet\x00"), ("elecCalibCoef", bytes(12)),
                  ("k", b"v"), ("n" * 64, b"the longest name"), ("blob", bytes(0x2000))]   # the largest value
         store = kv40_store(nodes, size=0x3000)
-        kv = ef40.parse_store(store, region=(0, len(store)))
-        self.assertEqual(kv, {**dict(nodes[1:]), "wifi-ssid": b"HomeNet\x00"})
+        self.assertEqual(ef40.parse_store(store, region=(0, len(store))), dict(nodes))
+
+    def test_the_app_store_is_its_whole_partition(self):
+        self.assertIn(("NVS", ef40.APP_STORE[0], ef40.APP_STORE[1] - ef40.APP_STORE[0]), layouts.BEKEN_4M.partitions)
+        flash = bytearray(b"\xff" * 0x400000)
+        last = ef40.APP_STORE[1] - ef40.SECTOR
+        flash[last:last + ef40.SECTOR] = kv40_store([("wifi-ssid", b"HomeNet")])
+        self.assertEqual(ef40.parse_store(flash), {"wifi-ssid": b"HomeNet"})
 
     def test_only_the_region_is_read(self):
         store = kv40_store([("wifi-ssid", b"HomeNet")])
@@ -45,83 +47,98 @@ class Kv40NodeTests(unittest.TestCase):
 
     def test_a_corrupt_node_is_skipped(self):
         store = kv40_store([("wifi-ssid", b"HomeNet"), ("wifi-pass", b"secret")])
-        store[8] ^= 0x01                 # a bit of the first node's stored CRC flipped
+        store[store.index(b"KV40") + 8] ^= 0x01      # a bit of the first node's stored CRC flipped
         self.assertEqual(ef40.parse_store(store, region=(0, len(store))), {"wifi-pass": b"secret"})
 
     def test_nonsense_lengths_are_skipped(self):
         for name_len, value_len in ((0, 1), (65, 1), (1, 0x2001)):
-            node = bytearray(ef40.encode_node("k", "v"))
-            node[12] = name_len
-            struct.pack_into("<I", node, 16, value_len)
-            store = bytes(node) + ef40.encode_node("ok", "yes")
+            store = kv40_store([("k", "v"), ("ok", "yes")])
+            at = store.index(b"KV40")
+            store[at + 12] = name_len
+            struct.pack_into("<I", store, at + 16, value_len)
             self.assertEqual(ef40.parse_store(store, region=(0, len(store))), {"ok": b"yes"},
                              (name_len, value_len))
 
     def test_a_node_cut_off_by_the_end_of_the_store_is_skipped(self):
-        node = ef40.encode_node("wifi-ssid", b"HomeNet")
-        for cut in (len(node) - 10, 19, 4):
+        node = ef40.written("wifi-ssid", b"HomeNet")
+        self.assertEqual(ef40.parse_store(node, region=(0, len(node))), {"wifi-ssid": b"HomeNet"})
+        for cut in (len(node) - 1, 8 + 19, 8 + 4):
             self.assertEqual(ef40.parse_store(node[:cut], region=(0, cut)), {}, cut)
 
 
 class ProvisionTests(unittest.TestCase):
-    REGION = (0x100, 0x100 + 0x400)
+    # Three sectors: one in use, two empty.
+    REGION = (0x100, 0x100 + 3 * ef40.SECTOR)
+    CREDS = {"wifi-ssid": "HomeNet", "wifi-pass": "secret"}
+    FOUND = {"wifi-ssid": b"HomeNet", "wifi-pass": b"secret"}
 
     def flash(self, nodes):
-        data = bytearray(b"\xff" * 0x600)
-        store = kv40_store(nodes, size=0x400)
-        data[self.REGION[0]:self.REGION[1]] = store
-        return data
+        return bytearray(b"\xff" * 0x100 + kv40_store(nodes) + ef40.build({}, 2 * ef40.SECTOR) + b"\xff" * 0x100)
 
-    def test_the_credentials_follow_the_last_node_without_a_gap(self):
-        # Node lengths of 56 and 30 bytes: one already 4-byte aligned, one not;
-        # the second has a one-character name. The firmware walks the store
-        # node by node, so the new ones must follow on, aligned, with no gap.
+    def sectors(self, data):
+        """Each sector's nodes, by name and status."""
+        start, end = self.REGION
+        return [[(node.name.decode(), node.status) for node in ef40.nodes(bytes(data[at:at + ef40.SECTOR]))]
+                for at in range(start, end, ef40.SECTOR)]
+
+    def test_the_credentials_follow_the_last_node_as_the_firmware_writes_them(self):
         existing = [("elecCalibCoef", bytes(15)), ("k", b"v")]
         data = self.flash(existing)
         before = bytes(data)
-        ef40.provision(data, {"wifi-ssid": "HomeNet", "wifi-pass": "secret"}, region=self.REGION)
-        kv = ef40.parse_store(data, region=self.REGION)
-        self.assertEqual(kv, {**dict(existing), "wifi-ssid": b"HomeNet", "wifi-pass": b"secret"})
-        end = self.REGION[0] + sum((len(ef40.encode_node(*node)) + 3) & ~3 for node in existing)   # 56 + 32
-        self.assertEqual(data[:end], before[:end])                                 # nothing before touched
-        added = ef40.encode_node("wifi-ssid", "HomeNet")                        # 44 bytes: aligned already
-        added += ef40.encode_node("wifi-pass", "secret")                        # 43 bytes, padded to 44
-        self.assertEqual(data[end:end + len(added)], added)
-        self.assertEqual(data[end + len(added):end + len(added) + 4], b"\xff" * 4)  # erased after them
-        self.assertEqual(data[self.REGION[1]:], before[self.REGION[1]:])          # nothing past the store
+        ef40.provision(data, self.CREDS, region=self.REGION)
+        self.assertEqual(ef40.parse_store(data, region=self.REGION), {**dict(existing), **self.FOUND})
+        end = self.REGION[0] + ef40.SECTOR_HEADER + sum(len(ef40.written(*node)) for node in existing)
+        added = b"".join(ef40.written(*node) for node in self.CREDS.items())
+        self.assertEqual(data, before[:end] + added + before[end + len(added):])   # and nothing else touched
 
-    def test_an_erased_store_starts_at_its_beginning(self):
-        data = self.flash([])
-        ef40.provision(data, {"wifi-ssid": "HomeNet"}, region=self.REGION)
-        self.assertEqual(data[self.REGION[0]:self.REGION[0] + 4], b"KV40")
-        self.assertEqual(ef40.parse_store(data, region=self.REGION), {"wifi-ssid": b"HomeNet"})
+    def test_an_erased_store_is_laid_out(self):
+        data = bytearray(b"\xff" * (self.REGION[1] + 0x100))
+        ef40.provision(data, self.CREDS, region=self.REGION)
+        self.assertEqual(data[slice(*self.REGION)],
+                         ef40.build({name.encode(): value for name, value in self.CREDS.items()}, 3 * ef40.SECTOR))
+        self.assertEqual(ef40.parse_store(data, region=self.REGION), self.FOUND)
+        self.assertEqual(set(data[:self.REGION[0]] + data[self.REGION[1]:]), {0xff})
+
+    def test_a_copy_there_is_marked_deleted(self):
+        data = self.flash([("wifi-pass", "old"), ("k", b"v")])
+        ef40.provision(data, self.CREDS, region=self.REGION)
+        self.assertEqual(ef40.parse_store(data, region=self.REGION), {"k": b"v", **self.FOUND})
+        self.assertEqual(self.sectors(data)[0], [("wifi-pass", ef40.DELETED), ("k", ef40.WRITTEN),
+                                                 ("wifi-ssid", ef40.WRITTEN), ("wifi-pass", ef40.WRITTEN)])
 
     def test_kv40_inside_a_value_does_not_move_the_end(self):
-        # A value holding the magic, followed by what reads as a huge length:
-        # taken as a node, the "end" would land far past the store and the
-        # credentials would be written over whatever is there.
-        for value_len in (0x7FFFFFF0, 0x1000):   # one absurd, one plausible but past the store's end
+        # A value holding the magic, followed by what reads as a length.
+        for value_len in (0x7FFFFFF0, 0x1000):   # one absurd, one plausible but past the sector's end
             decoy = b"KV40" + b"\xff" * 8 + b"\x08\xff\xff\xff" + struct.pack("<I", value_len) + b"x" * 8
             data = self.flash([("note", decoy)])
-            before = bytes(data)
-            ef40.provision(data, {"wifi-ssid": "HomeNet"}, region=self.REGION)
-            self.assertEqual(data[self.REGION[1]:], before[self.REGION[1]:], hex(value_len))
-            self.assertEqual(ef40.parse_store(data, region=self.REGION),
-                             {"note": decoy, "wifi-ssid": b"HomeNet"}, hex(value_len))
+            ef40.provision(data, self.CREDS, region=self.REGION)
+            self.assertEqual(ef40.parse_store(data, region=self.REGION), {"note": decoy, **self.FOUND}, hex(value_len))
+            self.assertEqual([len(nodes) for nodes in self.sectors(data)], [3, 0, 0])
 
-    # A "big" node's length is 31 + its value's; the new wifi-ssid node is 44 bytes.
-    def test_a_full_store_refuses_rather_than_writing_past_it(self):
-        data = self.flash([("big", bytes(0x400 - 31 - 40))])   # 984 bytes: 40 left, 44 needed
+    def room(self, left):
+        """A flash whose sector in use has this many bytes left."""
+        used = ef40.SECTOR_HEADER + len(ef40.written("big", b""))
+        return self.flash([("big", bytes(ef40.SECTOR - used - left))])
+
+    def test_what_exactly_fits_is_written_and_what_does_not_goes_in_an_empty_sector(self):
+        needed = sum(len(ef40.written(*node)) for node in self.CREDS.items())
+        for left, held in ((needed, [3, 0, 0]), (needed - 1, [2, 1, 0]), (0, [1, 2, 0])):
+            with self.subTest(left=left):
+                data = self.room(left)
+                ef40.provision(data, self.CREDS, region=self.REGION)
+                found = ef40.parse_store(data, region=self.REGION)
+                self.assertEqual({name: found[name] for name in self.FOUND}, self.FOUND)
+                self.assertEqual([len(nodes) for nodes in self.sectors(data)], held)
+                self.assertEqual(data[self.REGION[0] + ef40.SECTOR:][:3], ef40.IN_USE if held[1] else ef40.EMPTY)
+
+    def test_a_full_store_refuses_and_is_left_as_it_is(self):
+        data = self.room(len(ef40.written("wifi-ssid", "HomeNet")))   # the name fits, the password does not
+        for at in (1, 2):
+            data[self.REGION[0] + at * ef40.SECTOR:self.REGION[0] + at * ef40.SECTOR + 3] = ef40.FULL
         before = bytes(data)
         with self.assertRaises(ValueError):
-            ef40.provision(data, {"wifi-ssid": "HomeNet"}, region=self.REGION)
+            ef40.provision(data, self.CREDS, region=self.REGION)
         self.assertEqual(data, before)
-
-    def test_what_exactly_fits_is_written(self):
-        data = self.flash([("big", bytes(0x400 - 31 - 44))])   # 980 bytes: 44 left, 44 needed
-        ef40.provision(data, {"wifi-ssid": "HomeNet"}, region=self.REGION)
-        self.assertEqual(ef40.parse_store(data, region=self.REGION)["wifi-ssid"], b"HomeNet")
-        self.assertEqual(data[self.REGION[1] - 44:self.REGION[1]], ef40.encode_node("wifi-ssid", "HomeNet"))
 
 
 class StoreTests(unittest.TestCase):
@@ -149,7 +166,7 @@ class StoreTests(unittest.TestCase):
 
     def test_of_a_name_the_node_written_stands_then_one_being_replaced(self):
         def node(value: bytes, status: int) -> bytes:
-            return b"\0" * status + b"\xff" * (8 - status) + ef40.encode_node("k", value)[:-8]
+            return b"\0" * status + b"\xff" * (8 - status) + ef40.written("k", value)[8:]
         for nodes, stands in (
                 ([(b"old", 3), (b"new", 2)], b"new"), ([(b"new", 2), (b"old", 3)], b"new"),
                 ([(b"old", 3), (b"new", 1)], b"old"), ([(b"one", 2), (b"two", 2)], b"two"),

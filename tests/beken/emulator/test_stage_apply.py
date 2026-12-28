@@ -14,7 +14,8 @@ class StageApplyTests(unittest.TestCase):
 
     def flash(self):
         flash = bytearray(b"\x00" * 0x286000 + b"\xa5" * (0x3e0000 - 0x286000) + b"\xff" * 0x20000)
-        flash[0x3e0000:0x3e1000] = kv40_store([("factory", b"x")])
+        start, end = ef40.APP_STORE
+        flash[start:end] = kv40_store([("factory", b"x")]) + ef40.build({}, end - start - ef40.SECTOR)
         return flash
 
     def test_the_slot_is_erased_and_the_image_laid_at_its_start(self):
@@ -27,7 +28,7 @@ class StageApplyTests(unittest.TestCase):
 
     def test_credentials_join_the_store_and_the_slot_can_be_left(self):
         flash = stage_apply.stage(self.flash(), None, {"wifi-ssid": b"Net", "wifi-pass": b"secret12"})
-        self.assertEqual(ef40.parse_store(flash)["wifi-ssid"], b"Net")
+        self.assertEqual(ef40.parse_store(flash), {"factory": b"x", "wifi-ssid": b"Net", "wifi-pass": b"secret12"})
         self.assertEqual(set(flash[0x286000:0x3e0000]), {0xa5})
 
     def test_only_an_rbl_that_fits_is_staged(self):

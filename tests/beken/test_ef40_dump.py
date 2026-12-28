@@ -12,53 +12,57 @@ from tools.beken import ef40, ef40_dump
 
 
 class Ef40DumpTests(unittest.TestCase):
-    """tools/beken/ef40_dump.py reads a store as ef40 does, and lists it."""
+    """tools/beken/ef40_dump.py lists what ef40 finds, and with --all every copy."""
 
-    def test_the_dump_tool_reads_the_same_store(self):
-        store = kv40_store([("wifi-ssid", b"HomeNet"), ("wifi-pass", b"secret"), ("wifi-ssid", b"NewNet")])
-        store[8] ^= 0x01                 # the first wifi-ssid's CRC fails: stale
-        garbage = bytearray(ef40.encode_node("k", "v"))
-        garbage[12] = 0                  # a node with no name, before them all
-        store = garbage + store
-        nodes = ef40_dump.parse(bytes(store))
-        self.assertEqual({k: v for k, (v, ok, _n) in nodes.items() if ok},
-                         ef40.parse_store(store, region=(0, len(store))))
-        self.assertEqual(nodes["wifi-pass"][1:], (True, 1))
-        self.assertEqual(nodes["wifi-ssid"][0], b"NewNet")
-
-    def test_the_dump_tool_lists_valid_keys_unless_asked_for_all(self):
-        tmp = Path(tempfile.mkdtemp())
-        self.addCleanup(lambda: __import__("shutil").rmtree(tmp, ignore_errors=True))
-        flash = bytearray(b"\xff" * 0x3FD000)
-        flash[0x3E0000:0x3E0000 + 0x1000] = kv40_store([("wifi-ssid", b"HomeNet"), ("elecCalibCoef", bytes(12)),
-                                                        ("blob", bytes(range(40)))])
-        flash[0x3E0000 + 8] ^= 0x01      # wifi-ssid stale
-        flash[0x3F6000:0x3F6000 + 0x100] = kv40_store([("sys-key", b"on")], size=0x100)
-        (tmp / "flash.bin").write_bytes(flash)
-
-        def run(*args):
-            with mock.patch.object(sys, "argv", ["ef40_dump.py", str(tmp / "flash.bin"), *args]), \
+    def listed(self, app, *args, system=b""):
+        """What it prints of a flash with these stores."""
+        flash = bytearray(b"\xff" * 0x400000)
+        for store, (start, _end) in ((app, ef40.APP_STORE), (system, ef40_dump.STORES["sys"])):
+            flash[start:start + len(store)] = store
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "flash.bin"
+            path.write_bytes(flash)
+            with mock.patch.object(sys, "argv", ["ef40_dump.py", str(path), *args]), \
                  contextlib.redirect_stdout(io.StringIO()) as log:
                 ef40_dump.main()
-            return log.getvalue()
+        return log.getvalue()
 
-        log = run()
-        self.assertNotIn("wifi-ssid", log)
-        self.assertIn("elecCalibCoef", log)
+    def test_the_values_the_firmware_finds_are_listed(self):
+        app = kv40_store([("wifi-ssid", b"HomeNet"), ("elecCalibCoef", bytes(12)), ("blob", bytes(range(40)))])
+        log = self.listed(app, system=kv40_store([("sys-key", b"on")]))
+        self.assertIn("str  'HomeNet'", log)
         self.assertIn("hex  " + bytes(12).hex(), log)                    # a short value, whole
         self.assertIn("hex  %s... (40 bytes)" % bytes(range(16)).hex(), log)   # a long one, cut
         self.assertIn("str  'on'", log)
-        self.assertIn("app  (0x3e0000-0x3ebfff) : 3 distinct keys", log)
-        log = run("--all")
-        self.assertIn("wifi-ssid", log)
-        self.assertIn("[CRC MISMATCH/stale]", log)
+        start, end = ef40.APP_STORE
+        self.assertIn("app (0x%x-0x%x) : 3 keys" % (start, end - 1), log)
+        self.assertIn("sys (0x3f6000-0x3fdfff) : 1 keys", log)
 
-    def test_the_dump_tool_flags_a_stale_node(self):
-        store = kv40_store([("wifi-pass", b"secret")])
-        store[8] ^= 0x01
-        value, ok, _n = ef40_dump.parse(bytes(store))["wifi-pass"]
-        self.assertEqual(value, b"secret")
-        self.assertFalse(ok)
+    def test_each_store_is_read_to_its_partitions_end(self):
+        for store, (start, end) in ef40_dump.STORES.items():
+            with self.subTest(store):
+                last = ef40.build({}, end - start - ef40.SECTOR) + kv40_store([("last", b"here")])
+                log = self.listed(**{"app": last} if store == "app" else {"app": b"", "system": last})
+                self.assertIn("0x%x last" % (end - ef40.SECTOR + ef40.SECTOR_HEADER + 8), log)
+
+    def test_a_copy_the_firmware_does_not_find_is_listed_only_when_asked_for_all(self):
+        app = kv40_store([("wrong", b"crc"), ("wifi-pass", b"first"), ("wifi-pass", b"second"), ("wifi-pass", b"third"),
+                          ("k", b"one"), ("k", b"two"), ("gone", b"x"), ("never", b"x")])
+        app[app.index(b"wrongcrc") - 12] ^= 0x01
+        for value, status in ((b"passsecond", ef40.BEING_REPLACED), (b"passthird", ef40.DELETED), (b"gonex", ef40.DELETED)):
+            at = app.rindex(b"KV40", 0, app.index(value)) - 8
+            app[at:at + status] = bytes(status)
+        at = app.rindex(b"KV40", 0, app.index(b"neverx")) - 8
+        app[at:at + 8] = b"\xff" * 8
+        log = self.listed(app)
+        self.assertEqual([line.split()[1] for line in log.splitlines() if line.startswith("  0x")], ["wifi-pass", "k"])
+        self.assertIn("'first'", log)
+        self.assertIn("'two'", log)
+        said = {line.split("'")[1]: line.partition("  [")[2] for line in self.listed(app, "--all").splitlines()
+                if line.startswith("  0x")}
+        self.assertEqual(said, {"crc": "half written, or its CRC wrong]", "first": "", "second": "replaced]",
+                                "third": "deleted]", "one": "written, and another after it]", "two": "",
+                                "x": "never marked]"})
 
 
 if __name__ == "__main__":

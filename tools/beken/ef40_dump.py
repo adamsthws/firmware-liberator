@@ -1,49 +1,20 @@
 #!/usr/bin/env python3
-"""Enumerate EasyFlash V4 (EF40) KV40 nodes from an S61 flash dump.
+"""List what is in the EasyFlash V4 (EF40) stores of a Beken device's flash dump
+(ef40.py: a node's format, and which of a name's copies counts).
 
-Config regions are stored raw (un-striped). A node is:
-  "KV40"(4) | len(4) | crc32(4) | name_len(1)+0xff*3 | value_len(4) | name | value | trailer
-  crc = zlib.crc32(bytes from the name_len field [+12] through end of value)
-Last valid instance of a key wins (EasyFlash overwrites by appending + GC).
+    ef40_dump.py FLASH          the values the firmware finds
+    ef40_dump.py FLASH --all    every copy still there, and what its marks say of it
 """
 import sys
-import struct
-import zlib
+from pathlib import Path
 
-REGIONS = {
-    "app  (0x3e0000-0x3ebfff)": (0x3e0000, 0x3ec000),
-    "sys  (0x3f6000-0x3fcfff)": (0x3f6000, 0x3fd000),
-}
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.beken import ef40  # noqa: E402
 
-
-def parse(region):
-    out = {}  # name -> (value, crc_ok, order)
-    i = 0
-    n = 0
-    while True:
-        j = region.find(b"KV40", i)
-        if j < 0:
-            break
-        i = j + 4
-        if j + 20 > len(region):
-            break
-        crc = struct.unpack_from("<I", region, j + 8)[0]
-        name_len = region[j + 12]
-        value_len = struct.unpack_from("<I", region, j + 16)[0]
-        if name_len == 0 or name_len > 64 or value_len > 0x2000:
-            continue
-        name = region[j + 20:j + 20 + name_len]
-        value = region[j + 20 + name_len:j + 20 + name_len + value_len]
-        if len(value) != value_len:
-            continue
-        calc = zlib.crc32(region[j + 12:j + 20 + name_len + value_len]) & 0xffffffff
-        try:
-            key = name.decode("latin1")
-        except Exception:
-            key = repr(name)
-        out[key] = (value, calc == crc, n)
-        n += 1
-    return out
+STORES = {"app": ef40.APP_STORE, "sys": (0x3f6000, 0x3fe000)}
+# What a copy's marks say of it, where it is not the one the firmware finds.
+NOT_FOUND = {ef40.UNWRITTEN: "never marked", ef40.BEGUN: "half written, or its CRC wrong",
+             ef40.WRITTEN: "written, and another after it", ef40.BEING_REPLACED: "replaced", ef40.DELETED: "deleted"}
 
 
 def preview(v):
@@ -57,17 +28,17 @@ def preview(v):
 
 def main():
     path = sys.argv[1]
-    only_valid = "--all" not in sys.argv
+    every = "--all" in sys.argv
     d = open(path, "rb").read()
-    for label, (a, b) in REGIONS.items():
-        region = d[a:b]
-        nodes = parse(region)
-        print("\n===== %s : %d distinct keys =====" % (label, len(nodes)))
-        for key, (value, ok, _order) in sorted(nodes.items(), key=lambda kv: kv[1][2]):
-            if only_valid and not ok:
-                continue
-            flag = "" if ok else "  [CRC MISMATCH/stale]"
-            print("  %-22s (%4d B) %s%s" % (key, len(value), preview(value), flag))
+    for label, (start, end) in STORES.items():
+        store = d[start:end]
+        live = ef40.live_nodes(store)
+        print("\n===== %s (0x%x-0x%x) : %d keys =====" % (label, start, end - 1, len(live)))
+        for node in ef40.nodes(store):
+            found = live.get(node.name) == node
+            if found or every:
+                print("  0x%x %-22s (%4d B) %s%s" % (start + node.at, node.name.decode("latin1"), len(node.value),
+                                                     preview(node.value), "" if found else f"  [{NOT_FOUND[node.status]}]"))
 
 
 if __name__ == "__main__":
