@@ -29,11 +29,15 @@
     {
       "text": "Built on branch sonoff-powr2 (8e23fa971, 349a8b22c), not landed. The readout and the ways to ESPHome and back pass on 3.7.1 and 3.5.0. The way to Tasmota stops in the emulator as eboot copies full Tasmota over lite: a restart there keeps the interrupt choice in DPORT0, so an NMI comes with no vector for it. With one power cut before that copy all 10 results pass on both versions. It lands once the emulator is fixed and the check runs whole without the cut. A bug found on the way, fixed in the first commit: on a 4 MB flash Tasmota's and ESPHome's SDK found no parameters where they look, and Tasmota put out a network of its own. The suite: 9008 tests, 28 skipped, exit 0.",
       "timestamp": "2026-12-28T12:47:54Z"
+    },
+    {
+      "text": "Landed: 09b1e8889 and 21b9fd664. Readout wanted. On the fixed emulator the check runs whole with no power cut added, on 3.7.1 and on 3.5.0, 10 of 10 each, the emulator stopping in neither. The suite: 9034 tests, 28 skipped, exit 0; website 472. Its flash's calibration, by what Sonoff's 3.7.1 makes of frames given it: up to 3 per cent more than the meter says, which Tasmota and ESPHome do not add. Not shown: a real device, a meter that runs on, 3.7.0. Its inching goes to Tasmota with fw-liberator-9v4's step 2.",
+      "timestamp": "2026-12-28T16:35:54Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "POWR2: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-28T12:47:54Z"
+  "updated_at": "2026-12-28T16:35:54Z"
 }
