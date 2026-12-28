@@ -621,6 +621,15 @@ class CheckHardwareTests(unittest.TestCase):
         self.assertEqual(report.for_device({"Relay": "not checked", "Power meter": "not checked"}, False),
                          {"Relay": "not checked"})
 
+    def test_what_one_unanswered_check_adds_is_not_the_next_devices(self):
+        # Two devices of one sitting, neither answering: the second's lines
+        # began with the first's Release.
+        ctx = SimpleNamespace(state=A_RUN, device=SimpleNamespace(command=mock.Mock(side_effect=OSError("refused")),
+                                                     wait_reachable=lambda timeout: 0.0))
+        self.assertTrue(report.has_meter(ctx))
+        self.run_check(ctx)["Release"] = "the first's"
+        self.assertNotIn("Release", self.run_check(ctx))
+
     def test_a_device_still_starting_as_the_run_ends_is_checked_once_it_answers(self):
         # Seen in the fault suite (update>tasmota:U6:deviceoff-5): switched off and
         # on as the update's last step finished, it refused the check a second on.

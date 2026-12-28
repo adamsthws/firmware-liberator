@@ -613,8 +613,9 @@ def checked_relay(check: Callable[[], RelayCheck], metered: bool) -> dict[str, s
 
 def for_device(result: dict[str, str], metered: bool) -> dict[str, str]:
     """`result` for a device with a meter or without (`metered`): one without
-    has no Power meter line at all, as "not checked" would say it has one."""
-    return result if metered else {label: value for label, value in result.items() if label != "Power meter"}
+    has no Power meter line at all, as "not checked" would say it has one.
+    Always a dict of its own: end_of_run_checks adds to it, UNCHECKED shared."""
+    return {label: value for label, value in result.items() if metered or label != "Power meter"}
 
 
 # What a check the device did not answer found.
