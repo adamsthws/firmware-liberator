@@ -36,11 +36,15 @@
     {
       "text": "Step 4 under way on inching-esp8266-esphome, on top of step 3 (8bb8b956e); the two land together.",
       "timestamp": "2026-12-28T19:32:33Z"
+    },
+    {
+      "text": "Step 4 built and reviewed: d16adb243 on inching-esp8266-esphome, on step 3. Inching and interlock go from Sonoff's firmware to this project's ESPHome, seen on the pins on seven test copies; with the tool killed and the power cut as they were given; and an ESPHome without the settings is said and never stops the run. The suite: 9080 tests, 28 skipped, exit 0. Not landed: the check of every ESP8266 kind, on steps 2 to 4 together, is running first. Step 5, the report's fields, is under way on top.",
+      "timestamp": "2026-12-28T20:43:20Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Inching and interlock on the ESP8266 devices: carried across to Tasmota and ESPHome",
   "type": "feature",
-  "updated_at": "2026-12-28T19:32:33Z"
+  "updated_at": "2026-12-28T20:43:20Z"
 }
