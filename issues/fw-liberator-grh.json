@@ -375,11 +375,15 @@
     {
       "text": "Decided with the user, 28 Dec 2026, replacing two things said above:\n1. The ESP32 @during faults of writes a route never makes, as the device already holds the bytes, are not planned at all, rather than given a made-up start: tasmota\u003eesphome:I1tid, esphome\u003etasmota:S1id, esphome\u003esonoff:R1phy and installer\u003esonoff:R1rest (crash and power cut each) on the S60, and the BASICR4's own such writes. The same writes are cut on the routes where they do happen (I1id and S1id from Sonoff's firmware, R1phy from the installer, R1rest from ESPHome), and the cuts just before and after stay. By a rule in the list's making, not by hand.\n2. sonoff\u003eesphome:I1@esphome-restart:deviceoff-5 and sonoff\u003etasmota:W1@tasmota-restart:deviceoff-5 stay: power lost as the new firmware first starts, just after the commit, is cut nowhere else on those routes. But they are to be judged by the device, not by the tool's step, which ends 0.12 to 0.14 s after the event: the cut counts where the new firmware has not finished starting. Confirm from the logs first that it has not at 0.27 to 0.69 s. This replaces cutting from inside with switch-off, so the shared Beken runner is not touched. To be done before the whole ESP8266 list is run.\nReview 3 of the branch: no bugs, nothing loosened.",
       "timestamp": "2026-12-28T20:04:06Z"
+    },
+    {
+      "text": "espressif-landing, tip 267e1bf7e (11 signed commits on main 5f3584bec; unit suite exit 0, 9,111 tests): the rule for writes never made is in (NEVER_MADE in the ESP32 suite). Full lists: S60 1,365 (was 1,373), POW Elite 1,242 (1,250), BASICR4 1,209 (1,221); nothing else left them. Seen in kept logs on the S60, POW Elite and BASICR4; on the POWCT, DualR3 and MINIR4 some are left out by the same reasoning, with no log of it yet. A short proof of what changed runs now, then it lands.",
+      "timestamp": "2026-12-28T20:37:48Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-28T20:04:06Z"
+  "updated_at": "2026-12-28T20:37:48Z"
 }
