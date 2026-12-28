@@ -13,11 +13,15 @@
     {
       "text": "2026-12-24: again, ComputerTests.test_its_readouts_go_to_the_api_beside_the_device, 'Directory not empty' as its temporary folder was removed, on a busy machine; the suite clean when run again.",
       "timestamp": "2026-12-24T15:31:46Z"
+    },
+    {
+      "text": "Cause found and fixed: bb7a140ff, on main since 2026-12-24. The API's watcher outlives the script and had the fake docker write in the test's folder once more; its last call is now waited for. No occurrence is logged on a commit that has it. The like of it in test_emulator_room is fw-liberator-nte.10.",
+      "timestamp": "2026-12-28T16:35:20Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "The ESP8266 emulator script's computer test leaves something writing to its folder as it ends",
   "type": "bug",
-  "updated_at": "2026-12-28T16:34:54Z"
+  "updated_at": "2026-12-28T16:35:20Z"
 }
