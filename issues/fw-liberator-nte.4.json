@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-28T16:34:50Z",
+  "description": "An emulated Tasmota can miss a 0.3 s press on a machine whose emulator slots are full. Seen: 2026-12-23 TH Elite 20A's contact step, which presses up to three times since; 2026-12-24 Dual R3 motor check, push-buttons, the owner's-rule step: the fourth press missed, whole on the rerun. inputs_problem in tools/repo/emulator_check.py presses once. A press held too long was another fault, fixed: fw-liberator-6w0. Done when: a press missed once is made again there too, and a button that does nothing still fails.",
+  "id": "fw-liberator-nte.4",
+  "labels": [
+    "emulator"
+  ],
+  "parent": "fw-liberator-nte",
+  "priority": 3,
+  "status": "open",
+  "title": "Flake: the emulator check's motor steps press a button once, and a missed press fails them",
+  "type": "bug",
+  "updated_at": "2026-12-28T16:34:50Z"
+}
