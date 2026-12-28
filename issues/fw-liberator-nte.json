@@ -293,11 +293,15 @@
     {
       "text": "2026-12-28: split into a child for each type. From the log above: the machine out of memory on 2026-12-23 is no test's flake and has no child; an ESP8266 relay that did not switch (2026-12-11, twice) is fw-liberator-yi4, the button held too long (POW Elite 20A) fw-liberator-6w0, the helper's C builds and the hash-order test fw-liberator-zwd, the hanging test runner fw-liberator-s0w.",
       "timestamp": "2026-12-28T16:35:20Z"
+    },
+    {
+      "text": "28 Dec: the POW Elite installer\u003esonoff:R1sel@before:deviceoff-1 entry above is explained and fixed on branch end-relay-check: Sonoff's firmware closed its cloud connection during the check, and the check took no reading after putting the relay back.",
+      "timestamp": "2026-12-28T18:48:17Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: a child issue for each type",
   "type": "task",
-  "updated_at": "2026-12-28T16:35:20Z"
+  "updated_at": "2026-12-28T18:48:17Z"
 }
