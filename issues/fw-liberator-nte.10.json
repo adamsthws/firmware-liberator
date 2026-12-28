@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-28T16:34:52Z",
+  "description": "tests/repo/test_emulator_room.py. Seen: 2026-12-09 LocalApiTests.test_its_watcher_is_in_a_process_group_of_its_own..., 2026-12-24 (which test was not noted). Likely the fault fw-liberator-l0g had, fixed there alone (bb7a140ff): the API's watcher outlives the script and has a fake docker write in the folder once more. Done when: the watcher's last call is waited for here too.",
+  "id": "fw-liberator-nte.10",
+  "labels": [
+    "repo"
+  ],
+  "parent": "fw-liberator-nte",
+  "priority": 3,
+  "status": "open",
+  "title": "Flake: test_emulator_room's temporary folder is not removed ('Directory not empty')",
+  "type": "bug",
+  "updated_at": "2026-12-28T16:34:52Z"
+}
