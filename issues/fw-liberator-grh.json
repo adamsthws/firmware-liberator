@@ -379,11 +379,15 @@
     {
       "text": "espressif-landing, tip 267e1bf7e (11 signed commits on main 5f3584bec; unit suite exit 0, 9,111 tests): the rule for writes never made is in (NEVER_MADE in the ESP32 suite). Full lists: S60 1,365 (was 1,373), POW Elite 1,242 (1,250), BASICR4 1,209 (1,221); nothing else left them. Seen in kept logs on the S60, POW Elite and BASICR4; on the POWCT, DualR3 and MINIR4 some are left out by the same reasoning, with no log of it yet. A short proof of what changed runs now, then it lands.",
       "timestamp": "2026-12-28T20:37:48Z"
+    },
+    {
+      "text": "LANDED on main, 267e1bf7e (28 Dec 2026, 11 commits, not pushed): the ESP32 suite's scenarios pass only where the fault took hold in its step, the end relay check's two faults are fixed, and writes a route never makes are not planned. Short proof at that very tip: 15 of 15 scenario runs and a fault-free conversion pass, R2:outage-15 3 of 3 and the POW Elite's R1sel 3 of 3 each meeting the closed or slow connection that used to fail them. Whole proof of the branch before it: above.\nLeft for this issue, in order: 1. fw-liberator-0cj (its emulator proof is running). 2. The two ESP8266 cuts at esphome-restart and tasmota-restart, judged by the device's start (decision above). 3. fw-liberator-f41. 4. The whole ESP8266 list in one run at the final code.",
+      "timestamp": "2026-12-28T21:35:39Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-28T20:37:48Z"
+  "updated_at": "2026-12-28T21:35:39Z"
 }
