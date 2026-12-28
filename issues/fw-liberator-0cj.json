@@ -91,11 +91,15 @@
     {
       "text": "Review 7 (of tip 6a37999a5): the guard holds, on every family nothing went to a device whose different MAC showed at the old address. 2 bugs in what follows it: a run that drops the address no longer recovers a device up on its own setup network at I2 and W2, and F4 could drop a device's own Sonoff identity behind a repeater that shows its own MAC. 3 should-fix: one lost ping with --device-ip skipped the check; steps with no address crash or advise badly; a test that passes though the step crashed. Being fixed.",
       "timestamp": "2026-12-28T18:35:28Z"
+    },
+    {
+      "text": "Review 7's round is built: tip fe4582d0e, 14 signed commits on main 5f3584bec, unit suite exit 0 (9,199 tests); every finding fixed. Also fixed, on main too, as a commit of its own: a device that answers nothing was taken for one back on Sonoff's firmware (K3, O2, E2, N4, and R2 elsewhere), so a conversion could be called complete on silence. A test now walks every step of every route on the three families with the device moved, off, and with another at its address. Found, not fixed yet: report.py hands out its shared UNCHECKED dict, so a later device in the same sitting could be shown an unchecked line that is not its own. Last review next, then the proof.",
+      "timestamp": "2026-12-28T20:20:46Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "An ESP8266 Tasmota upload at L2 and W2 is refused when spoilt on its way",
   "type": "bug",
-  "updated_at": "2026-12-28T18:35:28Z"
+  "updated_at": "2026-12-28T20:20:46Z"
 }
