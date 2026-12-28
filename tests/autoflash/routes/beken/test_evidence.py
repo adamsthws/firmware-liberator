@@ -22,9 +22,10 @@ class EvidenceInstalledTests(unittest.TestCase):
                 with mock.patch.object(detect, "identify", return_value=running):
                     self.assertEqual(evidence.evidence_installed(ctx), expected)
 
-    def judge(self, running, tasmota=False, **inputs):
+    def judge(self, running, tasmota=False, there="127.0.0.1", **inputs):
         with tempfile.TemporaryDirectory() as tmp:
             ctx = a_context(tmp, **inputs)
+            ctx.finder.poll = lambda: there
             with mock.patch.object(detect, "identify", return_value=running), \
                     mock.patch.object(detect, "answers_as_tasmota", return_value=tasmota):
                 return evidence.evidence_installed(ctx)[0]
@@ -58,6 +59,28 @@ class EvidenceInstalledTests(unittest.TestCase):
         self.assertIs(self.judge(None, firmware="sonoff", source="openbeken"), True)
         # What answers Tasmota's commands is OpenBeken still, not Sonoff's.
         self.assertIsNone(self.judge(None, tasmota=True, firmware="sonoff", source="openbeken"))
+
+    def test_silence_is_not_sonoffs_firmware_back(self):
+        for address in ("127.0.0.1", None):
+            with self.subTest(address=address):
+                self.assertIsNone(self.judge(None, there=None, device_ip=address, firmware="sonoff", source="openbeken"))
+
+    def test_silent_while_sonoffs_is_installed_it_is_waited_for(self):
+        for step in ("N4", "O2", "E2"):
+            with self.subTest(step=step), mock.patch.object(evidence.time, "sleep") as slept, \
+                    mock.patch.object(evidence.output, "tell") as told, \
+                    mock.patch.object(evidence, "evidence_installed", side_effect=[(None, "silent"), (True, "back")]):
+                self.assertEqual(evidence.ATTEMPTED_EVIDENCE[step](SimpleNamespace()), (True, "back"))
+                slept.assert_called_once()
+                told.assert_called_once_with("    " + evidence.waiting_for("Sonoff's firmware"))
+
+    def test_a_device_still_starting_is_not_taken_for_sonoffs(self):
+        # OpenBeken answers a ping before its page is up.
+        back, silent, openbeken = (True, evidence.SONOFFS_BACK), (None, "silent"), (False, "still OpenBeken")
+        for looks in ([back, openbeken], [back, back], [back, silent, back]):
+            with self.subTest(looks=looks), mock.patch.object(evidence.time, "sleep"), \
+                    mock.patch.object(evidence, "evidence_installed", side_effect=looks):
+                self.assertEqual(evidence.once_answering(SimpleNamespace(), 60), looks[-1])
 
 
 class StillInstalledTests(unittest.TestCase):

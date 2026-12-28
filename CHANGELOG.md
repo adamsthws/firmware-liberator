@@ -1083,6 +1083,12 @@ check.
   there by a readout, it is to be switched off and on, as the run says.
 - ESPHome for the Sonoff Basic Gen5 rebuilt with
   [2026.10.0](https://github.com/esphome/esphome/releases/tag/2026.10.0).
+- A conversion back to Sonoff's firmware no longer ends as complete where the
+  device was never seen again. Where the tool did not know the device's eWeLink
+  id, it took one that answered nothing for one on Sonoff's firmware, and on a
+  Beken device so did a run carried on after a stop as that firmware was sent.
+  Now it says that the device has not come back, and asks you to switch it off
+  and on, or to stop there where the eWeLink app shows it online.
 
 ## 3.3.0
 

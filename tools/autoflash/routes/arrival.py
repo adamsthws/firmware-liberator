@@ -279,10 +279,16 @@ ON_WIFI_ONLY_LINES = (
 )
 ON_WIFI_ONLY = ("Sonoff's firmware is on your Wi-Fi but not in eWeLink: let the device reach the internet, "
                 "switch it off and on, and check the eWeLink app")
-# It rejoins the network it was on and reports to eWeLink by itself.
-NOT_BACK = ("Sonoff's firmware has not come back on your Wi-Fi or in eWeLink: if the app still shows it "
-            "offline, switch it off and on and try again (if its network changed, add it "
-            "again in the app)")
+# It rejoins the network it was on and reports to eWeLink by itself. Online in
+# the app, it is where this computer cannot see it: on another network, say.
+NOT_BACK_ON_SONOFF_LINES = (
+    "It has not come back on your Wi-Fi or in eWeLink yet. If the eWeLink app",
+    "shows it online, it is back and needs nothing more: stop here. Else switch",
+    "it off for a few seconds at the socket, then on.",
+)
+NOT_BACK = ("Sonoff's firmware has not come back on your Wi-Fi or in eWeLink: if the app shows it online, it is "
+            "back and needs nothing more; if offline, switch it off and on and try again (if its network "
+            "changed, add it again in the app)")
 
 
 # Asked of the person when a send is refused as the device being busy
@@ -385,7 +391,8 @@ def wait_for_sonoff(ctx: Context, leaving: tuple[str, ...] = (), wait: float = S
     """The device on Sonoff's firmware again (R2, K3): on the Wi-Fi it was on,
     and shown online in eWeLink, answering there - so not online still from
     before it left.  Where its eWeLink id is not known here, the Wi-Fi alone
-    says.  Seen on the Wi-Fi but never in eWeLink, the person is told its
+    says - at the last its MAC, swept for, where this computer's pings get no
+    answer.  Seen on the Wi-Fi but never in eWeLink, the person is told its
     network may keep it from the internet.  Still answering as one of
     `leaving`, the firmware it was to leave, Sonoff's was not installed; and
     with `not_taken`, the installer that wrote it started again instead.
@@ -398,7 +405,10 @@ def wait_for_sonoff(ctx: Context, leaving: tuple[str, ...] = (), wait: float = S
     firmware starting - the installer again, its bootloader having refused
     the image - answers so for a moment too, before its pages are up (seen
     in the emulator)."""
-    device_id = str(records.read_device(ctx.state.input("device_mac") or "").get("ewelink_id") or "")
+    mac = ctx.state.input("device_mac")
+    # Asked of the account only where the run is signed in to it already.
+    device_id = account.device_id(ctx) if getattr(ctx.ewelink, "held", None) is not None else \
+        str(records.read_device(mac or "").get("ewelink_id") or "")
 
     def started_again(host: str | None) -> None:
         if host and not_taken is not None and not_taken(host):
@@ -463,7 +473,8 @@ def wait_for_sonoff(ctx: Context, leaving: tuple[str, ...] = (), wait: float = S
             return found
         output.progress_clear()
         host = ctx.state.input("device_ip")
-        if host and detect.among(unlock.identify(ctx, host), leaving):
+        running = unlock.identify(ctx, host) if host else None
+        if detect.among(running, leaving):
             raise Abort("the device still answers as the firmware it was to leave: Sonoff's firmware was not "
                         "installed. Try again, and it is sent again")
         if seen is not None and not reached:
@@ -471,10 +482,9 @@ def wait_for_sonoff(ctx: Context, leaving: tuple[str, ...] = (), wait: float = S
             return {"seconds": round(seen - started, 1), "confirmed_by": "your Wi-Fi"}
         if seen is not None:
             raise NotBack(ON_WIFI_ONLY, ON_WIFI_ONLY_LINES)
-        if not device_id:
-            # Its eWeLink device id is not known here, to look for it there.
-            output.tell("    It has left its old firmware; check the eWeLink app shows it.")
-            return {"seconds": round(own_time() - started, 1), "confirmed_by": "nothing answering"}
-        raise NotBack
+        if host and mac and not device_id and running in (None, "sonoff") and not installer_answers(host) \
+                and hostsys.find_by_mac(mac, host) == host:
+            return {"seconds": round(own_time() - started, 1), "confirmed_by": "your Wi-Fi"}
+        raise NotBack(lines=NOT_BACK_ON_SONOFF_LINES)
 
     return until_back(ctx, look, "Sonoff's firmware", NOT_BACK, sent_by=sent_by)

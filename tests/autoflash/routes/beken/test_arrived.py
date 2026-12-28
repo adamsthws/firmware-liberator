@@ -540,8 +540,9 @@ class ArrivedTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             ctx = self.k3_context(tmp)
             ctx.account_devices = mock.Mock(side_effect=AssertionError("eWeLink not asked"))
-            with mock.patch.object(arrival.output, "tell"):
-                self.assertEqual(self.k3_waiting(ctx, tmp)["confirmed_by"], "nothing answering")
+            with mock.patch.object(arrival.hostsys, "find_by_mac", return_value=None), \
+                    self.assertRaisesRegex(errors.Abort, "has not come back on your Wi-Fi"):   # silence is no firmware's
+                self.k3_waiting(ctx, tmp)
             # Answering at its hardware address, as nothing it ran: back, once
             # it still does a look later.
             ctx.finder = SimpleNamespace(poll=lambda: "192.0.2.50")

@@ -1,5 +1,6 @@
 """arrival: a device looked for until it is back, and back on Sonoff's firmware."""
 
+import contextlib
 import json
 import tempfile
 import time
@@ -300,7 +301,7 @@ class BackOnSonoffTests(unittest.TestCase):
 
     def back(self, ctx, tmp, *, running=None, wait=50, devices=None, answers=True, **kwargs):
         ctx.account_devices = (lambda: devices) if not callable(devices) else devices
-        ctx.ewelink = mock.sentinel.account
+        ctx.ewelink = kwargs.get("account", mock.sentinel.account)
         with mock.patch.object(records, "DEVICES", Path(tmp) / "devices"), \
                 mock.patch.object(detect, "identify", return_value=running), \
                 mock.patch.object(arrival.ewelink_relay, "answers", return_value=answers), \
@@ -365,6 +366,38 @@ class BackOnSonoffTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             ctx = self.espressif(tmp)
             self.assertEqual(self.back(ctx, tmp, running="sonoff", devices=None)["confirmed_by"], "your Wi-Fi")
+
+    def test_with_no_ewelink_id_and_no_ping_its_mac_says(self):
+        # A computer with no ping, say: only a sweep sees it, too seldom for two looks running.
+        for there, running, installer_there, back in (
+                ("192.0.2.50", None, False, True), (None, None, False, False), ("192.0.2.50", None, True, False),
+                ("192.0.2.50", "tasmota", False, False)):
+            with self.subTest(there=there, running=running, installer=installer_there), \
+                    tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.object(arrival.hostsys, "find_by_mac", return_value=there), \
+                    mock.patch.object(arrival.prompts, "UNATTENDED", True), \
+                    contextlib.nullcontext() if back else self.assertRaisesRegex(errors.Abort, "has not come back"):
+                result = self.back(self.espressif(tmp), tmp, running=running, installer=installer_there, ewelink_id=False)
+                self.assertEqual(result["confirmed_by"], "your Wi-Fi")
+
+    def test_signed_in_its_id_is_looked_for_in_the_account(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            devices = [{"deviceid": "1001234abc", "online": True, "params": {"staMac": MAC}}]
+            for held, by in ((("eu", {}), "eWeLink"), (None, "your Wi-Fi")):
+                with self.subTest(held=held), \
+                        mock.patch.object(arrival.hostsys, "find_by_mac", return_value="192.0.2.50"):
+                    result = self.back(self.espressif(tmp), tmp, devices=devices, ewelink_id=False,
+                                       account=SimpleNamespace(held=held))
+                    self.assertEqual(result["confirmed_by"], by)
+
+    def test_never_seen_the_person_hears_what_the_app_showing_it_online_means(self):
+        self.assertRegex(arrival.NOT_BACK, "if the app shows it online, it is back")
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(arrival.prompts, "section") as shown, \
+                mock.patch.object(arrival.prompts, "ask_choice", side_effect=arrival.prompts.QuitRun(130)), \
+                mock.patch.object(arrival.output, "transient_begin"), self.assertRaises(arrival.prompts.QuitRun):
+            self.back(self.espressif(tmp), tmp)
+        self.assertEqual(shown.call_args.args[1], list(arrival.NOT_BACK_ON_SONOFF_LINES))
 
     def test_nothing_known_answering_is_not_sonoffs_while_the_installer_answers_on_any_route(self):
         # R2 passes no StartedAgain: an installer whose pages are not up yet,
