@@ -44,11 +44,15 @@
     {
       "text": "2026-12-28: interlock now goes with inching on each chip: ESP8266 in fw-liberator-9v4, Beken in fw-liberator-o97. On ESP32 none is carried: the Dual R3's 1.6.1 keeps none, the other converted kinds have one relay, and the NSPanel, not converted today, has no result recorded. What is left here is ESP32's step 4, the emulator's standing check of inching.",
       "timestamp": "2026-12-28T11:35:51Z"
+    },
+    {
+      "text": "ESPHome's step 4, the last for ESP32, landed: 771806d49. The emulator check sets inching in Sonoff's firmware through the stub on each device whose inching the tool carries, looks for it on each firmware after, and sees each relay go off by itself on its pin. PASS on the S60, Dual R3, TH Elite, BASICR4, MINIR4 and POWCT; not run on the POW Elite, POW Elite 20A, POWR316, TH Elite 16A and THR316. The suite: 8996 tests, 28 skipped, exit 0. ESP32 is done; ESP8266 goes on in fw-liberator-9v4, Beken in fw-liberator-o97.",
+      "timestamp": "2026-12-28T12:34:28Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Interlock and inching set in the eWeLink app are carried across, first to Tasmota on the Dual R3",
   "type": "feature",
-  "updated_at": "2026-12-28T11:35:51Z"
+  "updated_at": "2026-12-28T12:34:28Z"
 }
