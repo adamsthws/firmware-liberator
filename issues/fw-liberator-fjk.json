@@ -36,11 +36,15 @@
     {
       "text": "The suite's count on 1a408bdc0, put right: 8986 tests, none failing, 28 skipped.",
       "timestamp": "2026-12-25T02:37:14Z"
+    },
+    {
+      "text": "Maintainer's decision 2026-12-28: inching is to be worked out on every device where it is relevant, one chip at a time: ESP32 (step 4, under way), then ESP8266 (fw-liberator-9v4), then Beken (fw-liberator-o97). This issue keeps the ESP32 steps and interlock.",
+      "timestamp": "2026-12-28T11:32:15Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Interlock and inching set in the eWeLink app are carried across, first to Tasmota on the Dual R3",
   "type": "feature",
-  "updated_at": "2026-12-25T02:37:14Z"
+  "updated_at": "2026-12-28T11:32:15Z"
 }
