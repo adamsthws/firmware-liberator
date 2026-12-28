@@ -81,11 +81,15 @@
     {
       "text": "The wide gate, on main at 6baa561e2, ended 2026-12-25: of the 592 scenarios not run before, 578 pass, 13 are the documented brick windows, 1 failed: esphome\u003esonoff:R1:double-outage-30, FAIL-CHECKS, relay did not switch. The device was back on Sonoff's 3.8.2, which then stopped on its soft watchdog (rstReason 3, exccause 4, the same address both times) as it was told to switch its relay, and started again. No other scenario of the 592 shows that. Being repeated, its flash kept, to tell the emulator's part from what was written back.",
       "timestamp": "2026-12-28T11:17:08Z"
+    },
+    {
+      "text": "The wide gate's one failure, repeated 8 times on 2026-12-28: 7 PASS, 1 the same hang. Correction: the address is epc1 0x40100DE8 (1074793960), not 0x401021E8 as said above. What the installer wrote back is sound: the failed run's flash, started cold, switched its relay 28 times of 28. The hang needs something outside the flash that a restart keeps; whether the installer leaves it or the emulator does is not known: fw-liberator-yi4.",
+      "timestamp": "2026-12-28T12:10:23Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "One new ESP8266 installer: flashes laid out for more than 1 MB, and Sonoff's earlier settings",
   "type": "feature",
-  "updated_at": "2026-12-28T11:17:08Z"
+  "updated_at": "2026-12-28T12:10:23Z"
 }
