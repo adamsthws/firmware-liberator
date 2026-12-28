@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-28T16:34:51Z",
+  "description": "Seen once: 2026-12-10, 'Connection timed out during banner exchange' with ConnectTimeout=20; worked on the retry. Done when: seen again and looked into, or not seen for some months.",
+  "id": "fw-liberator-nte.6",
+  "labels": [
+    "repo"
+  ],
+  "parent": "fw-liberator-nte",
+  "priority": 4,
+  "status": "open",
+  "title": "Flake: remote_tree.py send times out connecting to a test machine",
+  "type": "bug",
+  "updated_at": "2026-12-28T16:34:51Z"
+}
