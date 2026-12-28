@@ -20,11 +20,15 @@
     {
       "text": "Step 1 landed: 3d06cbd07, the reader (tools/espressif/esp8266_settings.py) and the research pages. It reads the record Sonoff's firmware itself would start with, on all four shapes: held to the firmware in the emulator with the power cut at each write of a save. The suite: 9022 tests, 28 skipped, exit 0. Corrections to the plan and the note above: the MINI's 3.8.1 brings a relay with inching back on as the power returns and starts its time whole, as Tasmota does, where the other builds tried leave it off; and the four-channel record is found by its marks alone, so there is no case of the index and the sectors disagreeing. Step 2, to Tasmota, is under way; the check of every ESP8266 kind waits for the fixed emulator (fw-liberator-yi4), so that it runs once.",
       "timestamp": "2026-12-28T14:41:13Z"
+    },
+    {
+      "text": "Step 2 built and reviewed, not landed: ff24dc36a on inching-esp8266-tasmota. Inching and interlock go to Tasmota, seen on the pins on the S20, TH16 R2, MINI, 4CH R3, Dual R2 and TX3C test copies; the suite 9042 tests, 28 skipped, exit 0. It lands after the POW R2, whose kind gains its line. No move between Tasmota and ESPHome exists on an ESP8266, so nothing is noted for one: whoever builds that move carries both settings.",
+      "timestamp": "2026-12-28T15:47:42Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Inching and interlock on the ESP8266 devices: carried across to Tasmota and ESPHome",
   "type": "feature",
-  "updated_at": "2026-12-28T14:41:13Z"
+  "updated_at": "2026-12-28T15:47:42Z"
 }
