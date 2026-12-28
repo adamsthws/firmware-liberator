@@ -40,11 +40,15 @@
     {
       "text": "Step 4 built and reviewed: d16adb243 on inching-esp8266-esphome, on step 3. Inching and interlock go from Sonoff's firmware to this project's ESPHome, seen on the pins on seven test copies; with the tool killed and the power cut as they were given; and an ESPHome without the settings is said and never stops the run. The suite: 9080 tests, 28 skipped, exit 0. Not landed: the check of every ESP8266 kind, on steps 2 to 4 together, is running first. Step 5, the report's fields, is under way on top.",
       "timestamp": "2026-12-28T20:43:20Z"
+    },
+    {
+      "text": "Step 5 built and reviewed: dce292be5 on inching-report, on step 4. A run's report has inching and interlock; the nightly email counts the not read and not understood, by device and Sonoff version. 9085 tests, 28 skipped, exit 0; the website's 473. One change asked for: a single relay's setting not understood, on an ESP32, is to be reported so and not as not all carried, or the email misses it. Step 6, the standing check, is under way on top. The check of every kind: the 4CH R3, 4CH and TX 3-gang pass so far.",
+      "timestamp": "2026-12-28T21:02:46Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Inching and interlock on the ESP8266 devices: carried across to Tasmota and ESPHome",
   "type": "feature",
-  "updated_at": "2026-12-28T20:43:20Z"
+  "updated_at": "2026-12-28T21:02:46Z"
 }
