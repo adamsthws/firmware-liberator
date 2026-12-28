@@ -23,11 +23,15 @@
     {
       "text": "For its plan: relay.py's answers() asks for readings and then for sledOnline, neither of which the B1's 2.6.0 answers, so the tool cannot tell that a real one is back on Sonoff's firmware: the readout waited two minutes and then asked for a power cycle, and R2 went on waiting. Asking it to keep state as it reported it worked in the emulator. A kind made from the S20's needs both sonoff_keeps='record' and sonoff_from=().",
       "timestamp": "2026-12-24T22:50:12Z"
+    },
+    {
+      "text": "2026-12-28: the installer reads a B1's Wi-Fi from Sonoff's earlier record since fw-liberator-xq7.50. Left, and not planned: a kind for a light with no button and no relay, a check that can see it switched (tools/ewelink/relay.py's answers() cannot see a B1), and its MY9231, which the emulator does not have.",
+      "timestamp": "2026-12-28T18:05:43Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "B1: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-24T22:50:12Z"
+  "updated_at": "2026-12-28T18:05:43Z"
 }
