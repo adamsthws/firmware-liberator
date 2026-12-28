@@ -16,11 +16,15 @@
     {
       "text": "Planned, attached (inch8266-plan.md); its recommendations are taken, all eight. Found in the emulator: every ESP8266 build tried that has a relay keeps inching, off only, in one of four record shapes by firmware model; only the four-channel build (PSF-B04-GL, seven kinds) has interlock. Correction to the reason given above: turning interlock on clears every relay's inching in Sonoff's record and refuses new ones, so a backup never has both; the two are carried independently, and act together where an owner sets both later. With interlock from a backup, the relays are also set to stay off after a power cut, as Sonoff has them. A difference left, for the pages: Sonoff leaves a relay with inching off as the power returns; after a conversion one that was on comes back on and its time starts whole. Six steps: the reader; Tasmota; ESPHome's settings (21 images); ESPHome given them; the report's fields; the standing check. Step 1 begins now; the POW R2 (fw-liberator-xq7.39) lands before step 2.",
       "timestamp": "2026-12-28T13:40:58Z"
+    },
+    {
+      "text": "Step 1 landed: 3d06cbd07, the reader (tools/espressif/esp8266_settings.py) and the research pages. It reads the record Sonoff's firmware itself would start with, on all four shapes: held to the firmware in the emulator with the power cut at each write of a save. The suite: 9022 tests, 28 skipped, exit 0. Corrections to the plan and the note above: the MINI's 3.8.1 brings a relay with inching back on as the power returns and starts its time whole, as Tasmota does, where the other builds tried leave it off; and the four-channel record is found by its marks alone, so there is no case of the index and the sectors disagreeing. Step 2, to Tasmota, is under way; the check of every ESP8266 kind waits for the fixed emulator (fw-liberator-yi4), so that it runs once.",
+      "timestamp": "2026-12-28T14:41:13Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Inching and interlock on the ESP8266 devices: carried across to Tasmota and ESPHome",
   "type": "feature",
-  "updated_at": "2026-12-28T13:40:58Z"
+  "updated_at": "2026-12-28T14:41:13Z"
 }
