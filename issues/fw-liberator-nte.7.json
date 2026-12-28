@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-28T16:34:51Z",
+  "description": "Seen once: 2026-12-11, FAIL-UNANSWERED after 3624 s (exit 143) on a machine busy with other batches; passed alone in 482 s. Done when: seen again and looked into, or not seen for some months.",
+  "id": "fw-liberator-nte.7",
+  "labels": [
+    "emulator"
+  ],
+  "parent": "fw-liberator-nte",
+  "priority": 4,
+  "status": "open",
+  "title": "Flake: attended scenario s20-to-esphome-joined-early, its Wi-Fi name question never answered",
+  "type": "bug",
+  "updated_at": "2026-12-28T16:34:51Z"
+}
