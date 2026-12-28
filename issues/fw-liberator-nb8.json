@@ -30,11 +30,15 @@
     {
       "text": "Done on main: d617d61cb, website/api/migrations/0007_reports_of_4_0_0.sql in place of 0007 to 0012.",
       "timestamp": "2026-12-24T16:20:00Z"
+    },
+    {
+      "text": "2026-12-28: update_firmware.py inputs, on main 5f3584bec, names three stale builds: ESPHome for the iFan02 and the Basic 1GS, and the BK7238 bridge. The S20's is built again on branch inching-esp8266-esphome (fw-liberator-9v4).",
+      "timestamp": "2026-12-28T18:05:42Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "Main is ready to push as 4.0.0: stale builds rebuilt, fixups folded, the API deployed first",
   "type": "task",
-  "updated_at": "2026-12-24T16:20:00Z"
+  "updated_at": "2026-12-28T18:05:42Z"
 }
