@@ -13,7 +13,7 @@ esphome:
       then:
         - lambda: |-
             std::string ssid, password;
-            if (autoflash::ef40_read("wifi-ssid", ssid)) {
+            if (autoflash::ef40_read("wifi-ssid", ssid) && !ssid.empty()) {
               autoflash::ef40_read("wifi-pass", password);  // none: an open network
               id(start_ssid) = ssid;
               id(start_password) = password;

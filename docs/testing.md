@@ -44,8 +44,12 @@ be and once as a platform short of room would build it (`SMALL_PLATFORM`);
 `beken_tests.c` with the BK7238's layout as the helper is built with it
 (`firmware/helper/libretiny/src/layout_libretiny.c`), a made-up bootloader's
 FAL table striped where the S61's has it; and `http_tests.c`, the core's own
-HTTP server over your computer's loopback, its timeouts shortened. Where there
-is no compiler it is skipped; on GitHub's runners, which have one, a missing
+HTTP server over your computer's loopback, its timeouts shortened.
+`tests/repo/test_stock_store_reader.py` does the same for the reader of Sonoff's
+Beken store (`devices/shared-esphome/ef40.h`), which the helper, OpenBeken's
+driver and ESPHome are built with: on stores made up by `tools/beken/ef40.py`,
+it must find what that finds. Where there
+is no compiler they are skipped; on GitHub's runners, which have one, a missing
 compiler fails. Two runs at once from two checkouts were seen to hang their
 zig builds, zig waiting in a futex for hours; the cause is not proven. What
 holds whatever it is, is the stop: a build still running after

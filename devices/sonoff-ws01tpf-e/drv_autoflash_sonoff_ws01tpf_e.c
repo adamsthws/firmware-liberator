@@ -1,8 +1,8 @@
 // The Sonoff Orb Socket, WS01TPF-E (BK7238), for the conversion tool's
-// OpenBeken driver (tools/beken/openbeken/drv_autoflash.c): where its stock
-// store and download slot sit, its wiring and its meter's calibration. It is
-// the S61's table with its names changed, held to it by
-// tests/repo/test_firmware_pins.py: a fix to one is made to both.
+// OpenBeken driver (tools/beken/openbeken/drv_autoflash.c): where its
+// download slot sits, its wiring and its meter's calibration. It is the S61's
+// table with its names changed, held to it by tests/repo/test_firmware_pins.py:
+// a fix to one is made to both.
 
 #include "../new_common.h"
 #include "../new_cfg.h"
@@ -121,8 +121,6 @@ const autoflash_device_t autoflash_device = {
 	.kind = "sonoff-ws01tpf-e",
 	.stock_model = "SN-BK7238-WS01-01",
 	.name = "WS01",
-	.store_start = 0x3e0000,
-	.store_end = 0x3ec000,
 	.download_slot = 0x286000,
 	.pins = ws01_pins,
 	.pin_count = sizeof(ws01_pins) / sizeof(ws01_pins[0]),

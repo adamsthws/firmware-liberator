@@ -95,7 +95,7 @@ the rt_ota image LibreTiny's build makes. Its corresponding source is the
 [LibreTiny 1.13.0](https://github.com/libretiny-eu/libretiny/tree/v1.13.0)
 (MIT), the Beken SDK LibreTiny builds on, and that config.
 
-`artifacts/esphome-sonoff-basic-1gs-2026.10.0-3.rbl` is built with ESPHome 2026.10.0 and
+`artifacts/esphome-sonoff-basic-1gs-2026.10.0-4.rbl` is built with ESPHome 2026.10.0 and
 LibreTiny 1.13.0 from [`devices/sonoff-basic-1gs/esphome.yaml`](devices/sonoff-basic-1gs/esphome.yaml),
 as the S61's is. Its corresponding source is the
 [ESPHome 2026.10.0 release](https://github.com/esphome/esphome/tree/2026.10.0),

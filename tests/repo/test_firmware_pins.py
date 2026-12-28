@@ -639,7 +639,7 @@ class OpenBekenModuleTests(unittest.TestCase):
     def test_a_device_is_built_with_the_driver_and_its_own_table(self):
         self.assertEqual(uf.openbeken_sources("sonoff-s61"),
                          ["tools/beken/openbeken/drv_autoflash.c", "tools/beken/openbeken/drv_autoflash.h",
-                          "devices/sonoff-s61/drv_autoflash_sonoff_s61.c"])
+                          "devices/shared-esphome/ef40.h", "devices/sonoff-s61/drv_autoflash_sonoff_s61.c"])
         for path in uf.openbeken_sources("sonoff-s61"):
             self.assertTrue((ROOT / path).is_file(), path)
 

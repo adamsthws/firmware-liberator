@@ -20,7 +20,7 @@ esphome:
   name_add_mac_suffix: true
   project:
     name: liberator.sonoff-basic-1gs
-    version: "2026.10.0-3"
+    version: "2026.10.0-4"
   # The 4 MB table its stock firmware says it is on (tools/beken/layouts.py),
   # as the S61's: LibreTiny's generic BK7238 board is the SDK's 2 MB layout. The
   # download slot is where the stock bootloader applies an update from.

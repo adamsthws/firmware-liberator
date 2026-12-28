@@ -1,6 +1,6 @@
 // The Sonoff Basic Gen5, BASIC-1GS (BK7238), for the conversion tool's OpenBeken
-// driver (tools/beken/openbeken/drv_autoflash.c): where its stock store and
-// download slot sit, and its wiring. It has no meter, so no calibration.
+// driver (tools/beken/openbeken/drv_autoflash.c): where its download slot sits,
+// and its wiring. It has no meter, so no calibration.
 
 #include "../new_common.h"
 #include "../new_cfg.h"
@@ -26,8 +26,6 @@ const autoflash_device_t autoflash_device = {
 	.kind = "sonoff-basic-1gs",
 	.stock_model = "SN-BK7238-BASICR5-01",
 	.name = "BASIC-1GS",
-	.store_start = 0x3e0000,
-	.store_end = 0x3ec000,
 	.download_slot = 0x286000,
 	.pins = basic_1gs_pins,
 	.pin_count = sizeof(basic_1gs_pins) / sizeof(basic_1gs_pins[0]),

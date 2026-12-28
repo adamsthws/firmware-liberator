@@ -273,12 +273,23 @@ values kept alone (`ef40.build`), is read by the firmware as its own.
 the firmware writes in each in turn. Each has a sector's header on the public dump,
 and with the sectors turned round so that the one in use was the last, `0x3ec000`,
 the S61's 1.0.2 came online with its settings and wrote the next ones there (28
-December 2026, in the emulator). The tools in `tools/beken/` read all of it (`ef40.APP_STORE`). The readers of the
-Wi-Fi and the calibration in the helper, OpenBeken's driver (`store_end`) and ESPHome
-(`ef40.h`) stop at `0x3ec000`, so they miss a value whose one copy is in the last
-sector. Those three also take the last copy by its place, not by its status (read),
-which would be an old one where the firmware has begun again from the first sector
-and an old copy further on is not yet erased (inferred).
+December 2026, in the emulator). All of it is read, and of a value's copies
+[the one the firmware takes](#inching), by one reader in Python, `ef40.live`, and one
+in C, [`ef40.h`](../devices/shared-esphome/ef40.h), which the helper, OpenBeken's
+driver and ESPHome are built with.
+
+Those three once stopped a sector short, at `0x3ec000`, and took a value's last copy
+by its place, whatever its marks. What that did, seen in the emulator (28 December
+2026) on test copies of the S61, each online on Sonoff's 1.0.2 with its store so before
+the tool converted it:
+
+| The store | What happened |
+|---|---|
+| the Wi-Fi's name and password in the last sector alone | the installer found neither and raised its own network at once; the run asked for it to be joined after five minutes |
+| the password alone there | the installer tried the network with none (`Invalid passphrase length 0`), then the same |
+| gone round to the first sector, an old password, marked deleted, further on | the installer tried the old password, got no further than the key handshake, then the same |
+| `elecCalibCoef` in the last sector alone | converted to OpenBeken, which kept its own meter defaults (`no stock elecCalibCoef`); the run's log called the calibration missing, its result that every check passed |
+
 
 As the region is raw, nodes can be written in place: `ef40.provision`, which the
 emulated device's flash is made with (`stage_apply.stage`), writes `wifi-ssid` and
@@ -1172,8 +1183,9 @@ touch, and there are two ways to give them to OpenBeken.
 with the S61's table for it,
 [`devices/sonoff-s61/drv_autoflash_sonoff_s61.c`](../devices/sonoff-s61/drv_autoflash_sonoff_s61.c);
 [what it does](../tools/beken/openbeken/README.md#what-the-driver-does-on-first-boot))
-reads the stock EF40 store with `beken_hal_flash_read` on first boot, finds the
-newest `wifi-ssid` and `wifi-pass` whose CRC is good, and calls OpenBeken's own
+reads [the stock EF40 store](#the-app-store-at-0x3e2000-settings-and-credentials)
+with `beken_hal_flash_read` on first boot, finds the `wifi-ssid` and `wifi-pass`
+that Sonoff's firmware would, and calls OpenBeken's own
 `CFG_SetWiFiSSID()` and `CFG_SetWiFiPass()`. The setters make it immune to
 changes of `mainConfig_t`'s layout and checksum between OpenBeken releases, and
 as it only reads the stock store, going back stays open.
@@ -1327,7 +1339,7 @@ rests on these:
   4 MB table calls `USR_CONFIG`; LittleFS at the empty `0x3e1000`. Nothing of the
   stock stores is touched.
 - **Wi-Fi and calibration come from the stock store at boot,** read with
-  `lt_flash_read` in a boot lambda (the OpenBeken driver's scan, in C++), so
+  `lt_flash_read` in a boot lambda (the OpenBeken driver's reader, `ef40.h`), so
   nothing is written into the packaged image, which could not be patched. The calibration is applied with
   [the stock formula](../devices/sonoff-s61/research.md#energy-meter-calibration-the-stock-formula-and-the-openbeken-mapping).
   ESPHome's `hlw8012` reckons the pulse rate with the BL0937 datasheet's 1.218 V
@@ -1369,11 +1381,11 @@ build and the emulator showed:
   (esphome/esphome#18646's bug). So the helper, as every ESPHome build for the
   BK7238 (ESPHome's libretiny component), is built with `CFG_SUPPORT_BLE=0`
   (`custom_options.sys_config#h`), and its image is 148 KB smaller for it.
-- **Its rt_ota image is 375,888 bytes** at 5.0.0 (372,672 when first built,
+- **Its rt_ota image is 376,320 bytes** at 5.0.0 (372,672 when first built,
   545,284 raw then, and 520,416 and 752,268 with BLE), with 154 KB of the
   chip's 256 KiB of RAM taken by its static data, the 64 KiB write block among
   it. The download slot holds 1,409,024 bytes before the run's record in its
-  last two sectors, so 1,033,136 are to spare
+  last two sectors, so 1,032,704 are to spare
   (`update_firmware.py bk7238 bridge` says it as it builds); Sonoff's own
   app, as `stock_app.stock_rbl` packs it from the public dump, is 949,104 (its
   own LZMA image 828,864), the largest image a route puts there.

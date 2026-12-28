@@ -9,7 +9,7 @@
 // from the stock store, as every build of the driver does, and its revert
 // command takes Sonoff's firmware back into the stock download slot.
 //
-// Where the stock store and download slot sit is the 4 MB table's, which the
+// Where the stock store (ef40.h) and download slot sit is the 4 MB table's, which the
 // tool checks the device's official update file holds before it sends this.
 
 #include "../new_common.h"
@@ -27,8 +27,6 @@ const autoflash_device_t autoflash_device = {
 	.kind = "readout",
 	.stock_model = "",
 	.name = "readout",
-	.store_start = 0x3e0000,
-	.store_end = 0x3ec000,
 	.download_slot = 0x286000,
 	.pins = 0,
 	.pin_count = 0,

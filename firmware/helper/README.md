@@ -665,8 +665,8 @@ built. Where it differs from ESP-IDF's, and why:
   it there. Not past the image, as on ESP-IDF: ESPHome, written into the
   slot from its start, would write over it in the very step that needs it.
 - **No Wi-Fi sector.** Every firmware that sends the helper (Sonoff's) keeps its
-  Wi-Fi in its own EasyFlash store, which the helper reads as the device's
-  ESPHome does (`devices/shared-esphome/ef40.h`), read-only; no move sends it
+  Wi-Fi in its own EasyFlash store, which the helper reads with the reader the device's
+  ESPHome is built with (`devices/shared-esphome/ef40.h`), read-only; no move sends it
   details trailing it, as on Beken a move is an RBL into the slot, with no
   helper.
 - **No `POST /update` and no `GET /efuse`** (404). An upload would be a second

@@ -1,8 +1,8 @@
 #!/bin/sh
 # Stops what is staged holding a secret or a real identifier: tools/repo/leak_scan.py
-# (docs/technical-details.md#keeping-secrets-out-of-git); runs the helper core's
-# host C tests where the helper's source is staged, and the website's tests
-# where it or what they run is; then lints it:
+# (docs/technical-details.md#keeping-secrets-out-of-git); runs the host C
+# tests of the helper's core and of the stock store's reader where their source
+# is staged, and the website's tests where it or what they run is; then lints it:
 # tools/repo/lint.py (docs/testing.md#linters). Installed by
 # python3 tools/repo/leak_scan.py install; --no-verify skips it, for what is meant to be there.
 root=$(git rev-parse --show-toplevel) || exit 1
@@ -24,13 +24,15 @@ staged_tree() {   # what is staged, in $work/tree
     git checkout-index -a --prefix="$work/tree/" ||
         { echo "pre-commit: cannot check out what is staged into $work/tree" >&2; exit 1; }
 }
-# The helper core's host C tests, where its source or they are staged: CI runs
-# them too, but a C change is caught here first. Its compiler is the system's,
-# else zig's, which setup-dev installs (requirements/dev.txt).
-if git diff --cached --name-only -- firmware/helper tests/repo/helper_core tests/repo/test_helper_core.py |
+# The host C tests of the helper's core and of the stock store's reader, where
+# their source or they are staged: CI runs them too, but a C change is caught
+# here first. Their compiler is the system's, else zig's, which setup-dev
+# installs (requirements/dev.txt).
+if git diff --cached --name-only -- firmware/helper tests/repo/helper_core tests/repo/test_helper_core.py \
+        devices/shared-esphome/ef40.h tools/beken/ef40.py tests/repo/stock_store tests/repo/test_stock_store_reader.py |
         grep -q .; then
     staged_tree
-    (cd "$work/tree" && "$python" -m unittest -q tests.repo.test_helper_core) || exit 1
+    (cd "$work/tree" && "$python" -m unittest -q tests.repo.test_helper_core tests.repo.test_stock_store_reader) || exit 1
 fi
 # The website's tests (npm test, website/README.md), where the website is
 # staged or what they run or read of the rest: the tool's modules they import

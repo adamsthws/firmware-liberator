@@ -188,6 +188,9 @@ OPENBEKEN_PATCHES = {
 }
 # The driver's source and its header, the first the one with its start-up and commands.
 OPENBEKEN_DRIVER = ("drv_autoflash.c", "drv_autoflash.h")
+# The stock store's reader, which the driver, a Beken device's ESPHome and the
+# BK7238's bridge are each built with.
+STOCK_STORE_READER = "devices/shared-esphome/ef40.h"
 OPENBEKEN_BUILDER = "autoflash-openbeken-build"
 OPENBEKEN_BUILD_CACHE = records.CAPTURES / "openbeken-build"
 READOUT_BUILD = "readout"
@@ -909,8 +912,8 @@ HELPER_BUILDS: dict[tuple[str, str], HelperBuild] = {
     BRIDGE_ESP8266: HelperBuild((HELPER_CORE, "firmware/helper/esp8266", "tools/__init__.py",
                                  "tools/espressif/__init__.py", "tools/espressif/esp8266_image.py",
                                  "tools/repo/emulator-room.sh")),
-    # Only ef40.h of devices/shared-esphome/ (the stock store's reader), not the packages beside it.
-    BRIDGE_BK7238: HelperBuild((HELPER_CORE, "firmware/helper/libretiny", "devices/shared-esphome/ef40.h", BUILD_IMAGE,
+    # Only the reader of devices/shared-esphome/, not the packages beside it.
+    BRIDGE_BK7238: HelperBuild((HELPER_CORE, "firmware/helper/libretiny", STOCK_STORE_READER, BUILD_IMAGE,
                                 "tools/beken/rbl.py"), OWN_SHA256, beken_parameters),
 }
 PARAMETER_FOLDER = "(parameters)"   # where, in a fingerprint, a parameter is: no such folder is in the tree
@@ -1273,9 +1276,9 @@ def git(*args: str, cwd: Path) -> str:
 
 def openbeken_sources(device: str) -> list[str]:
     """What a device's OpenBeken is built with beyond upstream and the patches:
-    the driver, then the device's table for it."""
+    the driver, the stock store's reader, then the device's table."""
     return ([(OPENBEKEN_DIR / name).relative_to(ROOT).as_posix() for name in OPENBEKEN_DRIVER]
-            + [BEKEN_BUILDS[device]["openbeken"][0]])
+            + [STOCK_STORE_READER, BEKEN_BUILDS[device]["openbeken"][0]])
 
 
 def module_init(source: str) -> str:

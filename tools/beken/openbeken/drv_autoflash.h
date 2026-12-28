@@ -17,10 +17,7 @@ typedef struct {
 	const char *kind;          // the tool's key for it (tools/autoflash/kinds.py), for AutoflashKind
 	const char *stock_model;   // what its stock firmware calls itself, as kinds.py's stock_model has it
 	const char *name;          // as the log names it
-	// The flash, as the stock firmware and the 4 MB table lay it out.
-	uint32_t store_start;      // the stock EasyFlash V4 (EF40) store: its Wi-Fi and calibration
-	uint32_t store_end;
-	uint32_t download_slot;    // where the stock bootloader looks for an update
+	uint32_t download_slot;    // where the stock bootloader looks for an update, as the 4 MB table lays it out
 	// Its wiring, applied on first boot, as the log describes it; and the
 	// relay's channel, which restores its last state across power loss.
 	const autoflash_pin_t *pins;
@@ -42,8 +39,9 @@ typedef struct {
 // take one from a list of them; the table itself stays as it is.
 extern const autoflash_device_t autoflash_device;
 
-// The newest value of `key` in the stock store, raw (a binary value may hold
-// zeros): its length, or -1 when there is none.
+// The value of `key` as the stock firmware finds it in its store (ef40.h), raw
+// (a binary value may hold zeros), as much as fits: its whole length, or -1
+// when there is none.
 int Autoflash_ReadStockBlob(const char *key, uint8_t *out, int outMax);
 
 #endif

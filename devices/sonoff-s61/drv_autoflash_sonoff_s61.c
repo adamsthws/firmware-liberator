@@ -1,6 +1,6 @@
 // The Sonoff S61 (BK7238) for the conversion tool's OpenBeken driver
-// (tools/beken/openbeken/drv_autoflash.c): where its stock store and
-// download slot sit, its wiring and its meter's calibration.
+// (tools/beken/openbeken/drv_autoflash.c): where its download slot sits,
+// its wiring and its meter's calibration.
 
 #include "../new_common.h"
 #include "../new_cfg.h"
@@ -118,8 +118,6 @@ const autoflash_device_t autoflash_device = {
 	.kind = "sonoff-s61",
 	.stock_model = "SN-BK7238-S61-01",
 	.name = "S61",
-	.store_start = 0x3e0000,
-	.store_end = 0x3ec000,
 	.download_slot = 0x286000,
 	.pins = s61_pins,
 	.pin_count = sizeof(s61_pins) / sizeof(s61_pins[0]),

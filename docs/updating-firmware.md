@@ -426,8 +426,8 @@ with none pinned anywhere, its latest release) and its SDK, applies this
 project's patches
 ([`tools/beken/openbeken/`](../tools/beken/openbeken/): the 4 MB table,
 offered upstream, and the hook before an OTA's restart that the driver uses),
-and adds the driver (`drv_autoflash.c` and `drv_autoflash.h` there) and the
-device's table for it (`devices/sonoff-s61/drv_autoflash_sonoff_s61.c`) to the
+and adds the driver (`drv_autoflash.c` and `drv_autoflash.h` there), the stock
+store's reader (`devices/shared-esphome/ef40.h`) and the device's table for it (`devices/sonoff-s61/drv_autoflash_sonoff_s61.c`) to the
 build and to start-up, as [its notes](../tools/beken/openbeken/README.md) say.
 It builds `OpenBK7238` with `FLASH_SIZE=4M` in this project's build image
 (`tools/beken/openbeken/build.Dockerfile`, Ubuntu 24.04: the SDK's own

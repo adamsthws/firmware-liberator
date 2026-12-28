@@ -171,9 +171,7 @@ see [the ESPHome route](../../docs/beken-research.md#the-esphome-route-libretiny
 
 The S61's table for [the tool's OpenBeken driver](../../tools/beken/openbeken/README.md),
 [`drv_autoflash_sonoff_s61.c`](drv_autoflash_sonoff_s61.c), holds where its
-stock store (`0x3e0000`-`0x3ec000`), download slot (`0x286000`) and
-OpenBeken's settings (`0x3e1000`) sit, the wiring and the meter calibration
-above.
+download slot (`0x286000`) sits, the wiring and the meter calibration above.
 
 These runs were made in the BekenEmulator when the driver was still the S61's
 own import module, `drv_sonoff_s61_import.c`. Its names were the older ones:

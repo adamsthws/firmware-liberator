@@ -61,7 +61,8 @@ Instead of all this, open the main checkout in the dev container
 
 The leak-scan line points Git at the hooks in `.githooks/`. Before each
 commit they scan what is staged for secrets and real identifiers, run the
-helper core's host C tests where its source is staged, run the website's
+host C tests of the helper's core and of the stock store's reader where their
+source is staged, run the website's
 tests where it or the tool's code they run is staged, and lint it; before
 each push they scan every commit it sends; after each commit they start a
 sync of bw's issues where there may be one to do. A linked worktree

@@ -19,9 +19,10 @@ The driver serves any eWeLink device on a Beken chip that keeps its stock
 rt_ota bootloader, and names no device itself. What is specific to one device
 it reads from that device's table, an `autoflash_device_t` named
 `autoflash_device`, whose fields [`drv_autoflash.h`](drv_autoflash.h) lists:
-its kind and stock model, where its stock store and download slot sit, its
-wiring, the relay's channel, and how its meter's calibration
-reads. A build carries one table, for the device it is built for. An image
+its kind and stock model, where its download slot sits, its wiring, the relay's
+channel, and how its meter's calibration reads. The stock store's place is every
+such device's, and is read with the header the device's ESPHome is built with
+too, [`ef40.h`](../../../devices/shared-esphome/ef40.h). A build carries one table, for the device it is built for. An image
 carrying several, which would tell the device by its stock store's model at
 run time, waits for a device that needs it. The tables:
 
@@ -41,8 +42,8 @@ run time, waits for a device that needs it. The tables:
 
 Three edits against `openshwprojects/OpenBK7231T_App`, shown here for the S61:
 
-1. Copy `drv_autoflash.c`, `drv_autoflash.h` and the device's table
-   (`drv_autoflash_sonoff_s61.c`) to `src/driver/`.
+1. Copy `drv_autoflash.c`, `drv_autoflash.h`, the store's reader (`ef40.h`) and
+   the device's table (`drv_autoflash_sonoff_s61.c`) to `src/driver/`.
 2. Add the two `.c` files to the build list in `platforms/obk_main.mk`,
    beside the other drivers:
 

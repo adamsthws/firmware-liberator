@@ -962,6 +962,13 @@ check.
   once it still does a moment later, with the installer answering at
   neither time, on every chip family, as a firmware starting answers so too
   for a moment.
+- On a Beken device (the S61, the Basic Gen5, the Orb Socket), the Wi-Fi and
+  the meter's calibration are found wherever Sonoff's firmware last saved
+  them. Before, the last part of the place it saves them in was not looked at,
+  and an older copy it had not yet erased could be taken for the current one:
+  the installer then did not join your Wi-Fi, and asked you to join its own
+  network, or the meter lost Sonoff's calibration. Seen in the emulator, on
+  copies with their settings moved there, not on a real device.
 - On a Beken device, after the installer has written a firmware and
   restarted into it, one answer from the installer lost - your Wi-Fi
   blinking - is no longer taken for the device refusing the firmware, which
@@ -1059,6 +1066,8 @@ check.
   offered, and a backup read from another device's chip stops the run. With `--device-ip` and nothing answering there, the run
   stops as before, and says where it saw the installer's network. Left
   there by a readout, it is to be switched off and on, as the run says.
+- ESPHome for the Sonoff Basic Gen5 rebuilt with
+  [2026.10.0](https://github.com/esphome/esphome/releases/tag/2026.10.0).
 
 ## 3.3.0
 

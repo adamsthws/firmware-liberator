@@ -5,7 +5,8 @@ Node: "KV40"(4) | len u32 | crc32 u32 | name_len(1)+0xff*3 | value_len u32 |
       name | value | trailer(0x00 0x00 + 0xff*6)
   len = 20 + name_len + value_len + 8
   crc = zlib.crc32(bytes from the name_len field [+12] through end of value)
-The app KV store is APP_STORE; read raw.
+The app KV store is APP_STORE; read raw. The firmware the tool installs reads it
+by the same rule in C (devices/shared-esphome/ef40.h).
 
 The 8 bytes before each node are its status, one more of them made 0 at each
 step of its life: so a value replaced stays, only marked deleted, until its
