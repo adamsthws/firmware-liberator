@@ -386,7 +386,10 @@ client cannot stop the rest.
   504; it connected again some seconds on. The relay check keeps readings
   that came before the 504, and otherwise asks again once the device answers
   again with its relay still as switched (`relay.once_back`,
-  `meter_check.as_switched`).
+  `meter_check.as_switched`). Where the device went as it sent the first
+  reading, the switch back finds none online: it is sent again once the device
+  is back (`relay.switch_back`), and the meter then read
+  (`relay_check.check_switches`).
 - **`POST /v2/user/login`, `GET /v2/device/thing`, `POST /v2/device/ota/query`**
   (the tool) are the account API: a token, the device list and the update
   offer. Each sign-in gives a new token and ends the one before, as at

@@ -136,8 +136,9 @@ check.
   Sonoff's firmware is back ([readouts](docs/readouts.md#what-happens-to-your-device)).
 - Back on Sonoff's firmware, a device that drops its connection to eWeLink
   part way through the relay check is waited for and its meter read again
-  once it is back, and a reading it sent as it dropped is kept, rather than
-  the report saying "off: no reading". On every firmware, a device that
+  once it is back, also where its relay had to be switched back then, and a
+  reading it sent as it dropped is kept, rather than the report saying
+  "off: no reading". On every firmware, a device that
   restarted part way through the check and came back with its relay in the
   other state is not read in that state; the run's log says so.
 - On the TH Elite 20A (THR320D), this project's ESPHome now switches the main

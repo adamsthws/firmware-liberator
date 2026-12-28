@@ -73,8 +73,8 @@ def check_switches(relay: RelayAccess, was_on: bool) -> RelayCheck:
     (as_switched): one that restarted may come back in its power-on state.
     What the switch back raises, or a reading raises that is not a reading
     lost, ends the check, the relay put back first where the firmware can
-    (put_back). A relay put back so is not read: the device has only just
-    come back, and its firmware's way back is not the check's switch."""
+    (put_back). A relay put back so is read too: the device has confirmed that
+    switch as it does the check's own."""
     seen: list[dict[str, Any]] = []
 
     def reading(on: bool) -> dict[str, Any] | None:
@@ -94,12 +94,13 @@ def check_switches(relay: RelayAccess, was_on: bool) -> RelayCheck:
         return settled(as_read, on, seen, lost=relay.lost)
 
     switched = relay.switch(not was_on)
-    confirmed = False   # the switch back, by the check's own switch
+    restored = False
     try:
         first = reading(not was_on) if switched else None
-        confirmed = relay.switch(was_on)
+        restored = relay.switch(was_on)
     finally:
-        restored = confirmed or relay.put_back is not None and relay.put_back(was_on)
-    second = reading(was_on) if confirmed else None
+        if not restored and relay.put_back is not None:
+            restored = relay.put_back(was_on)
+    second = reading(was_on) if restored else None
     on, off = (second, first) if was_on else (first, second)
     return RelayCheck(switched, restored, on, off)

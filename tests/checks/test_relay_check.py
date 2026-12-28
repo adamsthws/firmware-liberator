@@ -57,7 +57,9 @@ class CheckSwitchesTests(unittest.TestCase):
             self.assertEqual(relay_check.check_switches(access, False), relay_check.RelayCheck(True, True))
         slept.assert_not_called()
 
-    def test_a_switch_back_not_confirmed_is_put_back_its_firmwares_way_and_not_read(self):
+    def test_a_switch_back_not_confirmed_is_put_back_its_firmwares_way_and_read(self):
+        # Seen in the emulator: the POW Elite went as it sent its reading, relay
+        # on, and the switch off it took once back was never read.
         device, put = Device(confirms=[True, False]), []
 
         def put_back(on):
@@ -65,8 +67,14 @@ class CheckSwitchesTests(unittest.TestCase):
             device.on = on
             return True
         self.assertEqual(checked(device, put_back=put_back),
-                         relay_check.RelayCheck(True, True, {"Voltage": 230.0, "Power": 0.0}, None))
+                         relay_check.RelayCheck(True, True, {"Voltage": 230.0, "Power": 0.0},
+                                                {"Voltage": 0.0, "Power": 0.0}))
         self.assertEqual((put, device.on), ([False], False))
+
+    def test_a_relay_that_could_not_be_put_back_is_not_read(self):
+        device = Device(confirms=[True, False])
+        self.assertEqual(checked(device, put_back=lambda on: False),
+                         relay_check.RelayCheck(True, False, {"Voltage": 230.0, "Power": 0.0}, None))
 
     def test_whatever_ends_the_check_after_the_first_switch_the_relay_is_put_back(self):
         device, put = Device(), []

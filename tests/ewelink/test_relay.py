@@ -243,7 +243,7 @@ class RelayTests(unittest.TestCase):
         first, again = Dropping(), Device()
         again.on = True
         with mock.patch.object(relay.time, "sleep"), mock.patch.object(relay, "SWITCH_WAIT", 0.2):
-            self.assertEqual(self.check(first, sockets=[first, again])[:2], (True, True))
+            self.assertEqual(self.check(first, sockets=[first, again, again])[:2], (True, True))
         self.assertFalse(again.on)   # as it was
 
     def test_a_socket_that_will_not_open_again_once_the_device_is_back_still_has_it_put_back(self):
@@ -255,7 +255,7 @@ class RelayTests(unittest.TestCase):
                 return 504 if "uiActive" in params else super().set_params(params)
         first, back, last = GoneAsRead(meter=True), Device(meter=True), Device(meter=True)
         back.on = last.on = True
-        connects = iter([first, back, OSError("connection refused"), last])
+        connects = iter([first, back, OSError("connection refused"), last, last])
 
         def connect(*_args):
             found = next(connects)
@@ -632,6 +632,18 @@ class DeviceGoneTests(unittest.TestCase):
         self.assertEqual(checked.off, {"Voltage": 230.22, "Power": 0.0})
         self.assertEqual(clock.slept, [meter_check.READING_SETTLE] * 2)
         self.assertEqual(said, [])
+
+    def test_a_device_gone_as_it_sent_its_first_reading_is_read_after_its_switch_back_too(self):
+        # Seen in the emulator: the POW Elite sent its reading, relay on, closed
+        # its connection, and the switch off found no device: "off: no reading".
+        clock = Clock()
+        cloud = Cloud(clock, goes=1)
+        checked, said = cloud.check()
+        self.assertEqual(checked, relay.RelayCheck(True, True, {"Voltage": 230.22, "Power": 100.0},
+                                                   {"Voltage": 230.22, "Power": 0.0}))
+        self.assertTrue(meter_check.shows_switch(checked.on, checked.off))
+        self.assertIn("    The relay is back as it was.", said)
+        self.assertFalse(cloud.on)
 
     def test_the_apps_socket_closing_with_the_device_is_opened_again(self):
         clock = Clock()
