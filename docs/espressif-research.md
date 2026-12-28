@@ -2492,6 +2492,55 @@ sent (`TIMERS` in
 it: a start needs none of it, and asks eWeLink for its timers. No app reaches
 it, as neither slot does.
 
+### What a restart keeps (ESP8266)
+
+Most of an ESP8266's restarts reset nothing but the processor: they are a jump
+to the start of its mask ROM, `0x40000080`. What the ROM and the SDKs do not
+set themselves is then as the firmware before left it.
+
+| Restart | What it is | Peripherals |
+|---|---|---|
+| `system_restart` (NONOS), `esp_restart` (RTOS), the software watchdog's, a fatal exception's | a jump | kept |
+| The hardware watchdog's | a reset | reset |
+| Power off and on, the reset pin | a reset | reset |
+
+- **Espressif's own table** has the GPIOs unchanged after a fatal exception, a
+  software watchdog reset and a software reset, and changed after the rest, and
+  says the ROM's `rst cause` stays what it was after a software one
+  ([ESP8266 Reset Causes](https://www.espressif.com/sites/default/files/documentation/esp8266_reset_causes_and_common_fatal_exception_causes_en.pdf),
+  tables 1-1 and 1-2).
+- **The SDKs' code**, read from their libraries (28 December 2026): NONOS
+  2.2.1's `system_restart_local` and ESP8266_RTOS_SDK v3.4's `esp_restart`
+  stop the Wi-Fi, wait for the UARTs, turn the interrupts and the flash cache
+  off and call `0x40000080`. Neither writes DPORT0 (`0x3ff00000`, whose low
+  five bits choose what raises the non-maskable interrupt: 15 for FRC1's, 1
+  for the MAC's) nor stops FRC1. Both set and clear bits `0x7500` of
+  `0x3ff00018`; what those reset is not documented.
+- **The mask ROM's code**
+  ([a listing](https://github.com/trebisky/esp8266/blob/master/reverse/bootrom/boot.txt)):
+  at each start it turns every interrupt but the non-maskable one off, sets its
+  own vectors, fills its data RAM from `0x3fffc000` and zeroes the rest of it up
+  to `0x3fffeb30`, then sets UART0 (`uartAttach`, `Uart_Init`), an interrupt
+  already enabled there kept so. It touches neither DPORT0 nor FRC1.
+- **So an interrupt can outlive its firmware, and does no harm in the ROM or a
+  loader:** the ROM's own vector for the non-maskable one, at `0x40000020`, is a
+  single `rfi 3`, which returns at once. The next firmware meets it once it
+  sets its own vectors. NONOS's handler then ignores one from the MAC, with
+  no function set, and leaves DPORT0 at 15: seen in the emulator each time
+  Sonoff's 3.8.2 was restarted into from the installer, and it ran on.
+- **What a firmware kept in the ROM's RAM does not outlive it**, though the RTOS
+  SDK's heap reaches there (`_bss_end` to `0x40000000`,
+  [`esp_heap_init.c`](https://github.com/espressif/ESP8266_RTOS_SDK/blob/v3.4/components/heap/port/esp8266/esp_heap_init.c)).
+
+All of this is read from code and documents and seen in the emulator, whose
+restarts did not do as the ROM does until its
+[patches 0041 and 0042](../tools/bekensim/README.md#the-esp8266s-mask-rom-emulated);
+none of it was measured on a chip. The installer needs nothing cleared before
+it restarts into Sonoff's firmware by it. Not known is a non-maskable
+interrupt in the moment between a NONOS app setting its vectors and zeroing its
+variables: its handler would call what the firmware before left there. None came
+then in the emulator.
+
 ### The chip seal (ESP8266)
 
 Sonoff's ESP8266 firmware keeps a sector at `0xF8000` that binds the flash to

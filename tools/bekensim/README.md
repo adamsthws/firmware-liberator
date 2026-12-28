@@ -93,7 +93,10 @@ has no code.
   HTTP reply.
 - **`0006-esp8266-reset-enters-the-loader`**: a restart, a watchdog's or
   `system_restart`'s, loads the loader at flash `0x0` again, as the ROM does,
-  RAM and RTC memory kept, the chip's clock running on. A flash with a loader
+  RAM and RTC memory kept, but for the ROM's own RAM (0042), the chip's clock
+  running on. The hardware watchdog's resets the peripherals too; any other is
+  a jump, which keeps them, as on the chip
+  ([what each keeps](../../docs/espressif-research.md#what-a-restart-keeps-esp8266)). A flash with a loader
   starts from it alone (`parse_loader`): what follows is the loader's to
   check, as on the chip, so an app half written at `0x1000` is boot.bin's
   to refuse. The flash cache starts off, as the chip's does, at power-on
@@ -120,6 +123,7 @@ has no code.
 - **`0019-esp8266-rom-digit-tables`**: the digits the ROM fills in its data
   RAM at reset (`0x3fffd848`, `0x3fffd85c`), which NONOS libmain's vsnprintf
   formats every number from: without them each came out as noughts.
+
 - **`0041-esp8266-rom-nmi-vector-returns`**: the ROM's vector for the
   non-maskable interrupt (`0x40000020`), an `rfi 3`. A software restart leaves
   DPORT0's choice of what raises it, and FRC1 running, so one can come before
@@ -128,6 +132,19 @@ has no code.
   copied the full Tasmota over Tasmota lite; and the MAC's, as boot.bin ran, in
   trials restarting Sonoff's firmware with the installer's registers put in.
   Nothing is cleared at the restart, as the ROM clears nothing.
+- **`0042-esp8266-rom-start-fills-its-ram`**: the ROM's data RAM
+  (`0x3fffc000`-`0x3fffeb2f`) starts afresh at each restart, not only at
+  power-on, and the ROM's UART structure (`UartDev`, `0x3fffde10`) and UART0
+  are set as its `uartAttach` and `Uart_Init` do. Left as an RTOS SDK app's
+  heap had it, that RAM gave Sonoff's firmware, restarted into, a heap pointer
+  for each UART's parity, and so at times loopback, both UARTs' bytes coming
+  back to them. UART0's were stored where another leftover pointed: 14 of 40
+  restarts from the installer into Sonoff's 3.8.2 stopped on a write to no
+  memory, the device then started again by its supervisor as if switched off
+  and on. UART1's, 24 at each switch of the relay, filled it past the threshold
+  another leftover set, which raised the interrupt the two share. The firmware's
+  handler serves it for UART0 alone, so it came again for ever, until the SDK's
+  watchdog restarted the device.
 
 What is left of the ROM is what no firmware has called yet. Each stops the
 run as an "unsupported ESP8266 ROM service at 0x...", the address naming the
