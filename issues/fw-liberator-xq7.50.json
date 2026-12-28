@@ -77,11 +77,15 @@
     {
       "text": "Step F landed: adeb8f0f6 to 6baa561e2, four commits; suite passing on them. The wide gate starts now, on main, by script. Left: H (the POW R2, being built), I and J (the POW), K (the B1's plan).",
       "timestamp": "2026-12-25T00:42:20Z"
+    },
+    {
+      "text": "The wide gate, on main at 6baa561e2, ended 2026-12-25: of the 592 scenarios not run before, 578 pass, 13 are the documented brick windows, 1 failed: esphome\u003esonoff:R1:double-outage-30, FAIL-CHECKS, relay did not switch. The device was back on Sonoff's 3.8.2, which then stopped on its soft watchdog (rstReason 3, exccause 4, the same address both times) as it was told to switch its relay, and started again. No other scenario of the 592 shows that. Being repeated, its flash kept, to tell the emulator's part from what was written back.",
+      "timestamp": "2026-12-28T11:17:08Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "One new ESP8266 installer: flashes laid out for more than 1 MB, and Sonoff's earlier settings",
   "type": "feature",
-  "updated_at": "2026-12-25T00:42:20Z"
+  "updated_at": "2026-12-28T11:17:08Z"
 }
