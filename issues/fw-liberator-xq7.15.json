@@ -28,11 +28,15 @@
     {
       "text": "Landed 9e6c44f79 (the POW's research, still listed), e00f31e32, 94363dced and 6cb718500: a device on Sonoff's firmware before 3.4.0 is sent nothing and told to update in the eWeLink app, one with nothing newer offered that the tool cannot read it; a backup with no chip seal can go back. The rest of the plan waits for the maintainer.",
       "timestamp": "2026-12-24T05:06:15Z"
+    },
+    {
+      "text": "2026-12-28: the installer's side is done (fw-liberator-xq7.50, steps A to G): the layouts for size maps 2, 3 and 4, and Sonoff's earlier clear record read, scrubbed, kept and written back. Left for the POW: steps I and J of inst-plan.md and pow-plan.md here - a 2 MB chip under a map 2 header and the meter's pulses in the emulator, then its kind (sonoff_keeps='record'), ESPHome, pages and check. From the POW R2: energy written each hour, as each write erases the one sector that holds it and the identity; the POW has room for all four totals. Its 2.6.1's inching has not been looked at.",
+      "timestamp": "2026-12-28T18:05:42Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "POW: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-24T10:12:18Z"
+  "updated_at": "2026-12-28T18:05:42Z"
 }
