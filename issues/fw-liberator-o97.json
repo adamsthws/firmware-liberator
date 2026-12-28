@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-24T17:24:02Z",
@@ -27,8 +27,8 @@
     }
   ],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Beken devices: whether a conversion drops inching and interlock, and carrying them to OpenBeken and ESPHome",
   "type": "research",
-  "updated_at": "2026-12-28T19:25:38Z"
+  "updated_at": "2026-12-28T19:32:33Z"
 }
