@@ -285,11 +285,15 @@
     {
       "text": "FLAKE 2026-12-28 | ESP32 suite, POW Elite, installer\u003esonoff:R1sel@before:deviceoff-1 | test VMs | main 1a408bdc0 failed 1 of 2, espressif-landing af2d20ab6 failed 1 of 2 | FAIL-CHECKS: converted, then 'the meter did not confirm the switch; off: no reading'. The emulated Sonoff firmware's connection to the stand-in eWeLink cloud closed just before the relay was switched off ('no such device online'). Cause not known.",
       "timestamp": "2026-12-28T13:34:04Z"
+    },
+    {
+      "text": "2026-12-28: three entries explained, both causes in the ESP8266 emulator's restart and fixed on main (fw-liberator-yi4, a0c5db4ef; fixed entries need no more looking into, one seen again after that commit is new).\n- 2026-12-11 esp8266 esphome\u003esonoff:R1:double-outage-30, 'Relay: did not switch': FIXED. The same scenario and failure were traced to the ROM's RAM left as the installer had it; 32 of 32 passed after.\n- 2026-12-11 esp8266 tasmota\u003esonoff:R1:outage-180, 'Relay: did not switch': PROBABLY FIXED. The same failure, and in the wide gate this scenario had an emulator's stop of the same cause; that run's own logs were not looked at. Being run again on the fixed emulator, the result to follow here.\n- 2026-12-24 iFan04, a gzipped ESPHome update, 'unsupported ESP8266 ROM service at 0x40000020': FIXED for the stop, whose vector is emulated now (2b180d2b1). Not run again on an iFan04, and its loop at e:3 after the stop is not explained but by the half-made copy.",
+      "timestamp": "2026-12-28T16:23:43Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-28T13:34:04Z"
+  "updated_at": "2026-12-28T16:23:43Z"
 }
