@@ -351,11 +351,15 @@
     {
       "text": "2026-12-28: resumed after a weekly usage limit (stopped 2026-12-25, about 04:10). Nothing moved meanwhile: main 1a408bdc0, espressif-landing af2d20ab6, esp8266-checked-upload 541ce47b9. The Espressif proof had made its saved starts on three machines and run no scenario: it goes on from there. fw-liberator-0cj's narrow review of which device a run takes goes on too. Left before this issue can close: that proof and landing; 0cj's review, fixes if any, proof and landing; fw-liberator-f41; the whole ESP8266 list in one run at the final code.",
       "timestamp": "2026-12-28T11:13:21Z"
+    },
+    {
+      "text": "ESP32 landing proof, interim: one real finding, so the branch does not land yet. installer\u003esonoff:R2:outage-15 on the S60 fails its end-of-run relay check in 5 of 6 runs on the branch and in none of 5 on main. The conversion completes; the emulated Sonoff firmware's connection to the stand-in cloud closes as the check reads the meter (504). The branch lands the outage about a second earlier, which seems to make the scenario reach it; the same words were seen before on main. The cause is being found and fixed, not rerun away. Everything else that failed first passed alone, and no deliberately broken check has given a false pass where the fault was truly late.",
+      "timestamp": "2026-12-28T17:09:08Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-28T11:13:21Z"
+  "updated_at": "2026-12-28T17:09:08Z"
 }
