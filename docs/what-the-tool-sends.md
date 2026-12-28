@@ -79,6 +79,11 @@ stages people choose to stop at, and which devices people want supported next: s
   tool found when it checked whether Sonoff's firmware still did, before
   asking you to switch the device off and on, as a word: `sonoff-answers`
   (it was not installed), `neither-answers`, or `cannot-tell`.
+- **Whether inching and interlock went with the device**, where you had them
+  set ([what they are](what-happens.md#inching)): a few words for each, such as
+  `carried`, `not all carried` or `not read`. Never which relay, nor the time
+  you had set. It tells the project which Sonoff firmware keeps them where the
+  tool cannot read them.
 - **Whether the device's eWeLink identity could be rebuilt from your
   account** ([below](#the-identity-check)): for each of a fixed list of
   fields, yes, no, missing or unknown. Never the identity itself.

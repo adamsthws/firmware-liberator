@@ -1723,6 +1723,30 @@
         null
       ]
     },
+    "inching": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "carried",
+        "not all carried",
+        "not read",
+        "not understood",
+        null
+      ]
+    },
+    "interlock": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "carried",
+        "not carried",
+        null
+      ]
+    },
     "stock_check": {
       "type": [
         "string",

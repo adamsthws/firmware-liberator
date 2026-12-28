@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { alert, alertLines, BOOT_LEFT, isKnownProduct, PRODUCTS_NAMED, PUT_BACK_ENDED, PUT_BACK_FROM, STORE_WARN,
-  SETTINGS_KEPT, TOO_OLD, VIA_LITE } from "../api/alerts.js";
+import { alert, alertLines, BOOT_LEFT, INCHING_UNREAD, isKnownProduct, PRODUCTS_NAMED, PUT_BACK_ENDED, PUT_BACK_FROM,
+  STORE_WARN, SETTINGS_KEPT, TOO_OLD, VIA_LITE } from "../api/alerts.js";
 import { DOWNLOADS_STALE_NIGHTS, TOKEN_FIX } from "../api/downloads.js";
 import { LIST_JUMP, LIST_STALE_DAYS } from "../api/networks.js";
 import { OFFER_FETCH_ALERT_DAYS } from "../api/offered.js";
@@ -514,6 +514,50 @@ test("settings kept in another form than the kind's are told the night after it 
   for (const { settings_kept: { enum: words } } of [schema.properties, schema.readout.properties]) {
     assert.deepEqual(Object.keys(SETTINGS_KEPT), words.filter((word) => word !== null));
   }
+});
+
+test("inching and interlock that could not be told are told the night after, by device and Sonoff version", async () => {
+  const bindings = env();
+  const day = "2026-11-09";
+  const reported = (on, inching, changes = {}) => tooOldReported(bindings, on, null, { sample: REFUSED,
+    device: "sonoff-4chr3", stock_version: "3.7.6", inching, ...changes });
+  const ends = " A version that keeps coming up may keep them another way than the tool reads "
+    + "(tools/autoflash/inching.py, FORMS); one not read may also be a move between Tasmota and ESPHome, where the one "
+    + "it left did not say.";
+  await reported(day, "not read");
+  assert.deepEqual(await alertLines(bindings.DB, TODAY, LIMITS), [
+    "1 run on 2026-11-09 could not tell what inching, or interlock, there was to carry across: 1 on the "
+      + `${schema.deviceNames["sonoff-4chr3"]}, Sonoff's firmware 3.7.6 (not read).${ends}`]);
+  await reported(day, "not understood");
+  await reported(day, "not understood");
+  await reported(day, "not understood", { stock_version: "3.8.2" });
+  await reported(day, "not read", { family: "espressif", device: "sonoff-s60", stock_version: "1.2.0" });   // an ESP32's too
+  await reported(day, "not read", { device: null, stock_version: null });
+  // What was carried, or knowingly not, had none, or came from an earlier tool: not told.
+  await reported(day, "carried", { interlock: "carried" });
+  await reported(day, "not all carried", { interlock: "not carried" });
+  await reported(day, null, { interlock: "not carried" });
+  await reported(day, undefined);
+  await reported("2026-11-08", "not read");   // told the night before
+  await reported(TODAY, "not read");   // to be told the night after
+  await reported(day, "not read", { tag: "dev" });
+  await reported(day, "not read", { held: "words no report would hold" });
+  assert.deepEqual(await alertLines(bindings.DB, TODAY, LIMITS), [
+    "6 runs on 2026-11-09 could not tell what inching, or interlock, there was to carry across: "
+      + `2 on the ${schema.deviceNames["sonoff-4chr3"]}, Sonoff's firmware 3.7.6 (read and not understood); `
+      + "1 on the device of a kind not known, Sonoff's firmware of a version not known (not read); "
+      + `1 on the ${schema.deviceNames["sonoff-4chr3"]}, Sonoff's firmware 3.7.6 (not read); `
+      + `1 on the ${schema.deviceNames["sonoff-4chr3"]}, Sonoff's firmware 3.8.2 (read and not understood); `
+      + `1 on the ${schema.deviceNames["sonoff-s60"]}, Sonoff's firmware 1.2.0 (not read).${ends}`]);
+  // Told each night there is one, though the same was told before.
+  assert.deepEqual(await alertLines(bindings.DB, "2026-11-11", LIMITS), [
+    "1 run on 2026-11-10 could not tell what inching, or interlock, there was to carry across: 1 on the "
+      + `${schema.deviceNames["sonoff-4chr3"]}, Sonoff's firmware 3.7.6 (not read).${ends}`]);
+  assert.deepEqual(await alertLines(bindings.DB, "2026-11-12", LIMITS), []);
+  // Each a word the report may give; the rest of them carried some, or knowingly none.
+  const words = schema.properties.inching.enum.filter((word) => word !== null);
+  assert.deepEqual(words.filter((word) => !(word in INCHING_UNREAD)), ["carried", "not all carried"]);
+  assert.ok(Object.keys(INCHING_UNREAD).every((word) => words.includes(word)));
 });
 
 let sightings = 0;

@@ -132,3 +132,21 @@ ALTER TABLE readout_reports ADD COLUMN flash_size_map INTEGER;
 -- before (alerts.js).
 ALTER TABLE reports ADD COLUMN settings_kept TEXT;
 ALTER TABLE readout_reports ADD COLUMN settings_kept TEXT;
+
+-- How carrying what was set in the eWeLink app - inching, a relay that
+-- switches itself back after a time, and interlock, one relay on at a time -
+-- to the firmware the device went to went (a run's report's "inching" and
+-- "interlock", tools/autoflash/report_data.py carried), as columns of the
+-- report, on any chip, each NULL for a device that had none to carry or a run
+-- that did not get so far, or from a tool that sends no such field:
+-- - `inching` (tools/autoflash/inching.py OUTCOMES): 'carried', 'not all
+--   carried' (a relay or more left without), 'not read' (the device's Sonoff
+--   backup, or the firmware it left, did not say) or 'not understood' (its
+--   record, or one relay's setting in it, is there and is not as the tool
+--   knows it, whatever was carried of the others). The last two speak for
+--   interlock too, which one record holds with it. The nightly job emails the
+--   maintainer the day before's of those two (alerts.js).
+-- - `interlock` (tools/autoflash/interlock.py OUTCOMES): 'carried' or 'not
+--   carried'.
+ALTER TABLE reports ADD COLUMN inching TEXT;
+ALTER TABLE reports ADD COLUMN interlock TEXT;

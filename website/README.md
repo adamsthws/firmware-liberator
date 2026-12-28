@@ -466,6 +466,30 @@ python3 tools/repo/database.py "SELECT device, stock_version, settings_kept, cou
   WHERE settings_kept IS NOT NULL AND tag = 'user' GROUP BY 1, 2, 3 ORDER BY reports DESC"
 ```
 
+### Inching and interlock left behind
+
+What was set in the eWeLink app to have a relay switch itself back (inching),
+or only one be on at a time (interlock), is given to the firmware a run goes
+to, on every chip whose kinds have it (`tools/autoflash/inching.py`,
+`interlock.py`). A run's report says how that went (`inching` and `interlock`,
+in `reports`' columns of those names; `OUTCOMES` in each of the two files says
+the words); nothing for a device with none to carry or a run that stopped
+before, nor from 3.3.1 or before. Where the backup could not be read, or was not
+understood, `inching` speaks for both; one relay's own setting not understood,
+as an ESP32's can be, counts as that too, though the others were carried. The
+nightly email counts the day before's of those two, by device and Sonoff version
+(`api/alerts.js`): a version may keep them another way than the tool reads. It
+leaves out what was left behind knowingly (`not all carried`, and interlock's
+`not carried`), as its causes are mostly ordinary - an owner's own ESPHome build
+without the setting, a relay that comes on by itself - and its owner was told.
+They are here, by the firmware the device went to:
+
+```sh
+python3 tools/repo/database.py "SELECT device, stock_version, source, firmware, inching, interlock, count(*) AS runs
+  FROM reports WHERE (inching IS NOT NULL OR interlock IS NOT NULL) AND tag = 'user'
+  GROUP BY 1, 2, 3, 4, 5, 6 ORDER BY runs DESC"
+```
+
 ### A product model with no page
 
 Every product model seen should have a page: a kind's, or one listed in

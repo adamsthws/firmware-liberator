@@ -38,6 +38,11 @@ NOT_CARRIED = "Interlock not carried across: relays {} can be on together."
 # An ESPHome with interlock and not each relay's power-on state: the owner's own.
 NOT_ALL_OFF = ("Interlock carried across: one of relays {} on at a time. One can come on by itself after a power cut: "
                "the ESPHome on it did not give each a power-on state to set.")
+# How carrying it went, and the run's input that keeps it, as inching's
+# (inching.OUTCOMES), which speaks for both where the backup does not say.
+ALL, NONE = "carried", "not carried"
+OUTCOMES = (ALL, NONE)
+OUTCOME = "interlock_outcome"
 # ESPHome's settings, by the names devices/shared-esphome/interlock.yaml and
 # relay.yaml give them, and what a person sets where they were not given.
 ESPHOME_INTERLOCK, ESPHOME_POWER_ON, STAYS_OFF = "Interlock", "{} power-on state", "Off"
@@ -124,6 +129,7 @@ def in_backup(ctx: Context) -> bool | None:
     if not kind.interlock or inching.came_from(ctx) in inching.MOVES:
         return None
     ctx.state.set_input("interlock_said", None)   # the step may be done again
+    ctx.state.set_input(OUTCOME, None)
     kept, _ = inching.esp8266_kept(ctx, inching.FORMS[kind.inching])
     return kept and kept.interlock
 
@@ -137,9 +143,9 @@ def set_up_tasmota(ctx: Context) -> dict[str, Any]:
     relays = inching.relays(kinds.of_run(ctx.state))
     if inching.came_from(ctx) is None:
         return say_at_the_end(ctx, not_carried(relays) + inching.SET_IT.format(backlog(relays), inching.TASMOTA.where),
-                              "not carried")
+                              NONE)
     give_tasmota(ctx, relays)
-    return say_at_the_end(ctx, CARRIED.format(named(relays), ALL_OFF["tasmota"]), "carried")
+    return say_at_the_end(ctx, CARRIED.format(named(relays), ALL_OFF["tasmota"]), ALL)
 
 
 def set_up_esphome(ctx: Context) -> dict[str, Any]:
@@ -150,10 +156,10 @@ def set_up_esphome(ctx: Context) -> dict[str, Any]:
     has, all_off = give_esphome(ctx.state.input("device_ip"), relays) if inching.came_from(ctx) else (None, False)
     if has:
         return say_at_the_end(ctx, CARRIED.format(named(relays), ALL_OFF["esphome"]) if all_off else
-                              NOT_ALL_OFF.format(named(relays)), "carried")
+                              NOT_ALL_OFF.format(named(relays)), ALL)
     return say_at_the_end(ctx, not_carried(relays) + (
         inching.NO_SETTING if has is False else inching.SET_IT.format(ESPHOME_TO_SET, inching.ESPHOME.where)),
-        "not carried")
+        NONE)
 
 
 def named(relays: list[int]) -> str:
@@ -169,6 +175,7 @@ def say_at_the_end(ctx: Context, line: str, outcome: str) -> dict[str, Any]:
     """`line` logged, and kept for the end of the run to say, as inching's."""
     output.log_only(f"    {line}")
     ctx.state.set_input("interlock_said", line)
+    ctx.state.set_input(OUTCOME, outcome)
     return {"interlock": outcome}
 
 

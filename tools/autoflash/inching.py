@@ -141,6 +141,14 @@ NOT_READ = "{}, not carried across: its Sonoff backup could not be read."
 NOT_UNDERSTOOD = "{}, not carried across: Sonoff's settings in its backup are not understood."
 UNREAD = {NOT_READ: "not read", NOT_UNDERSTOOD: "not understood"}   # each as the run's record has it
 NOT_SAID = "Inching, if you had it set, not carried across: {} did not say."
+# How carrying it went, as the run's record and its report (report_data.carried)
+# have it, and the run's input that keeps it, however the run ends: none for a
+# device that had none to carry. One relay's own setting not understood is
+# "not understood", whatever became of the others'. For a kind with interlock
+# too, one of UNREAD speaks for both.
+ALL, NOT_ALL = "carried", "not all carried"
+OUTCOMES = (ALL, NOT_ALL, *UNREAD.values())
+OUTCOME = "inching_outcome"
 # The firmwares a move leaves, as the person reads them, and the run's input
 # that keeps what the one it left had: each relay's number, as text, to its
 # time (ms) and whether it comes on by itself.
@@ -538,9 +546,10 @@ def set_up(ctx: Context, to: Firmware) -> dict[str, Any]:
     if not kind.inching or before == to.name or motor.drives(ctx):
         return {}
     ctx.state.set_input("inching_said", None)   # the step may be done again
+    ctx.state.set_input(OUTCOME, None)
     if before in MOVES:
         found, unread, where = noted(ctx), NOT_SAID.format(MOVES[before]), f"on {MOVES[before]}"
-        outcome = "not read"
+        outcome = UNREAD[NOT_READ]
     else:
         found, why = in_backup(ctx, FORMS[kind.inching])
         unread, where = why.format(BOTH_IF_SET if kind.interlock else INCHING_IF_SET), "in the eWeLink app"
@@ -573,7 +582,8 @@ def set_up(ctx: Context, to: Firmware) -> dict[str, Any]:
         lines.append(NOT_CARRIED.format(", ".join(said_left(relay, inching) for relay, inching in left.items()))
                      + (SET_IT.format(" and ".join(to_set), to.where) if to_set else "")
                      + (NO_SETTING if set(possible) & given.lacking else ""))
-    return say_at_the_end(ctx, lines, "not all carried" if left else "carried")
+    strange = any(inching.width is None for inching in left.values())
+    return say_at_the_end(ctx, lines, UNREAD[NOT_UNDERSTOOD] if strange else NOT_ALL if left else ALL)
 
 
 def set_up_tasmota(ctx: Context) -> dict[str, Any]:
@@ -588,10 +598,12 @@ def set_up_esphome(ctx: Context) -> dict[str, Any]:
 
 def say_at_the_end(ctx: Context, lines: list[str], outcome: str) -> dict[str, Any]:
     """`lines` logged, and kept for the end of the run to say: a stage's own
-    lines go from the screen as it completes."""
+    lines go from the screen as it completes. `outcome` (OUTCOMES) is kept for
+    its report."""
     for line in lines:
         output.log_only(f"    {line}")
     ctx.state.set_input("inching_said", lines)
+    ctx.state.set_input(OUTCOME, outcome)
     return {"inching": outcome}
 
 

@@ -33,8 +33,8 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from tools.autoflash import (failures, join, kinds, offers, readout, readout_beken, records, report,  # noqa: E402
-                             report_data, report_upload, routes)
+from tools.autoflash import (failures, inching, interlock, join, kinds, offers, readout, readout_beken,  # noqa: E402
+                             records, report, report_data, report_upload, routes)
 from tools.autoflash.routes import arrival  # noqa: E402
 from tools.autoflash.routes.esp8266 import esphome as esp8266_esphome  # noqa: E402
 from tools.autoflash.routes.esp8266 import helper as esp8266_helper, tasmota as esp8266_tasmota  # noqa: E402
@@ -269,10 +269,15 @@ def schema() -> dict[str, Any]:
             "too_old": too_old,
             "flash_size_map": size_map,
             "settings_kept": settings_kept,
+            # How carrying a device's inching and interlock across went
+            # (report_data.carried): sent from 4.0.0, null where it had none.
+            "inching": nullable(words(*inching.OUTCOMES)),
+            "interlock": nullable(words(*interlock.OUTCOMES)),
             "stock_check": stock_check,
             "identity_check": identity,
         }, optional=("offers", "table_refused", "home_wifi", "esp8266_boot", "esp8266_tasmota", "esp8266_esphome",
-                    "too_old", "flash_size_map", "settings_kept", "stock_check", "identity_check")),
+                    "too_old", "flash_size_map", "settings_kept", "inching", "interlock", "stock_check",
+                    "identity_check")),
     }
 
 

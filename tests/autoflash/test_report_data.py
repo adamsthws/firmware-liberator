@@ -8,14 +8,18 @@ import unittest
 from unittest import mock
 
 from tests.autoflash.routes.espressif.test_espressif import RouteTestCase
-from tools.autoflash import join, kinds, report_data
+from tests.autoflash import test_inching, test_interlock
+from tools.autoflash import errors, inching, interlock, join, kinds, output, report_data
+from tools.autoflash.routes.espressif import tasmota
+from tools.autoflash.state import RunState
+from tools.espressif import esp8266_settings
 from tools.repo import report_schema
 
 REPORT_ID = "0123456789abcdef"
 MAC = "12:34:56:ab:cd:ef"
 
 
-class PayloadTests(RouteTestCase):
+class ReportTestCase(RouteTestCase):
     def payload(self, ctx, ending="converted", hardware=None, failure=""):
         ctx.last_failure = failure
         ctx.last_failed_step = "D4" if failure else ""
@@ -26,6 +30,105 @@ class PayloadTests(RouteTestCase):
         self.assertEqual(problems, [], data)
         return data
 
+
+class CarriedTests(ReportTestCase):
+    """How carrying inching and interlock across went, as the steps that do it
+    leave it for the run's report."""
+    FOUR = esp8266_settings.FOUR_CHANNELS
+    INCHES = {**test_inching.S60_NEVER_SET, "pulse0state": True, "pulse0time": 3000}
+
+    def arrive(self, ctx, backup):
+        """What Tasmota's step does with both, `backup` the device's flash, or
+        an ESP32's settings as they are read from it."""
+        with mock.patch.object(inching.motor, "read_backup", side_effect=lambda _ctx, read:
+                               read(backup) if isinstance(backup, bytes) else backup), \
+                mock.patch.object(output, "log_only"):
+            ctx.device = test_inching.FakeTasmota()
+            inching.set_up_tasmota(ctx)
+            ctx.device = test_interlock.FakeTasmota()
+            interlock.set_up_tasmota(ctx)
+
+    def sent(self, ctx, *ending, **kwargs):
+        data = self.payload(ctx, *ending, **kwargs)
+        return data["inching"], data["interlock"]
+
+    def test_each_outcome_of_each_is_sent_whatever_the_chip(self):
+        flash_of, no_app = test_inching.flash_of, b"\xff" * 0x1000
+        cases = (
+            ("sonoff-s60", "sonoff", self.INCHES, ("carried", None)),
+            ("sonoff-s60", "sonoff", {**self.INCHES, "pulse0time": 1234}, ("not understood", None)),
+            ("sonoff-s60", "sonoff", None, ("not read", None)),
+            ("sonoff-s60", "sonoff", test_inching.S60_NEVER_SET, (None, None)),
+            ("sonoff-s60", "tasmota", self.INCHES, (None, None)),   # it stays on Tasmota
+            ("sonoff-s60", "esphome", self.INCHES, ("not read", None)),   # ESPHome did not say what it had
+            ("sonoff-4chr3", "sonoff", flash_of(self.FOUR, {1: 3000}), ("carried", None)),
+            ("sonoff-4chr3", "installer", flash_of(self.FOUR, {1: 3000}), ("not all carried", None)),
+            ("sonoff-4chr3", "sonoff", flash_of(self.FOUR, {}, lock=1), (None, "carried")),
+            ("sonoff-4chr3", "installer", flash_of(self.FOUR, {}, lock=1), (None, "not carried")),
+            ("sonoff-4chr3", "sonoff", flash_of(self.FOUR, {}), (None, None)),
+            # One that does not say: inching's speaks for both.
+            ("sonoff-4chr3", "sonoff", no_app, ("not read", None)),
+            ("sonoff-4chr3", "sonoff", flash_of(self.FOUR, {1: 1234}, lock=1), ("not understood", None)))
+        for number, (kind, source, backup, wanted) in enumerate(cases):
+            with self.subTest(kind=kind, source=source, wanted=wanted):
+                ctx = self.ctx(run=f"case-{number}", firmware="tasmota", device_kind=kind, source=source)
+                self.assertEqual(self.sent(ctx), (None, None), "not there yet")
+                self.arrive(ctx, backup)
+                self.assertEqual(self.sent(ctx), wanted)
+        # None left out: a word the tool can say and no run here gives.
+        self.assertEqual([{case[3][at] for case in cases} for at in (0, 1)],
+                         [{None, *inching.OUTCOMES}, {None, *interlock.OUTCOMES}])
+
+    def test_the_step_done_again_sends_what_it_did_last(self):
+        ctx = self.ctx(firmware="tasmota", device_kind="sonoff-4chr3", source="sonoff")
+        for backup, wanted in ((test_inching.flash_of(self.FOUR, {}, lock=1), (None, "carried")),
+                               (None, ("not read", None)),
+                               (test_inching.flash_of(self.FOUR, {2: 3000}), ("carried", None)),
+                               (test_inching.flash_of(self.FOUR, {2: 3000}), ("carried", None)),
+                               (test_inching.flash_of(self.FOUR, {}), (None, None))):
+            self.arrive(ctx, backup)
+            self.assertEqual(self.sent(ctx), wanted)
+
+    def test_a_run_carried_on_by_a_later_one_still_sends_them(self):
+        for lock, wanted in ((0, ("carried", None)), (1, (None, "carried"))):
+            ctx = self.ctx(run=f"lock-{lock}", firmware="tasmota", device_kind="sonoff-4chr3", source="sonoff")
+            self.arrive(ctx, test_inching.flash_of(self.FOUR, {} if lock else {1: 3000}, lock=lock))
+            for ending in ("failed", "crashed", "cancelled"):
+                self.assertEqual(self.sent(ctx, ending, failure="the device did not answer"), wanted, ending)
+            ctx.state = RunState(ctx.state.path)   # as the next start of the tool reads it
+            self.assertEqual(self.sent(ctx), wanted)
+
+    def test_a_run_stopped_later_in_the_same_stage_sends_what_was_done(self):
+        # The stage failed keeps no result: its report still says.
+        ctx = self.ctx(firmware="tasmota", device_kind="sonoff-s60", source="sonoff")
+        ctx.device = test_inching.FakeTasmota()
+        with mock.patch.object(tasmota, "configure_tasmota", return_value={}), \
+                mock.patch.object(tasmota, "give_kind_settings", return_value={}), \
+                mock.patch.object(tasmota, "calibrate_tasmota_meter", side_effect=errors.Abort("cut off")), \
+                mock.patch.object(inching.motor, "read_backup", return_value=self.INCHES), \
+                mock.patch.object(output, "log_only"), self.assertRaises(errors.Abort):
+            tasmota.step_configure(ctx)
+        self.assertEqual(self.sent(ctx, "failed", failure="cut off"), ("carried", None))
+
+    def test_nothing_but_an_outcomes_word_is_ever_sent(self):
+        ctx = self.ctx(firmware="tasmota", device_kind="sonoff-4chr3", source="sonoff")
+        for spoilt in ("kitchen", MAC, 3000, True, ["carried"], {"1": [3000, False]}, "Carried", "disagrees"):
+            for key in (inching.OUTCOME, interlock.OUTCOME):
+                ctx.state.set_input(key, spoilt)
+            self.assertEqual(self.sent(ctx), (None, None), spoilt)
+        # Each has its own words: the other's are not sent.
+        ctx.state.set_input(inching.OUTCOME, "not carried")
+        ctx.state.set_input(interlock.OUTCOME, "not read")
+        self.assertEqual(self.sent(ctx), (None, None))
+        # What was set stays on this computer: neither which relay nor its time.
+        self.arrive(ctx, test_inching.flash_of(self.FOUR, {3: 61500}))
+        sent = json.dumps(self.payload(ctx))
+        self.assertIn("relay 3 goes off after", inching.left_to_say(ctx)[0])
+        for private in ("relay 3", "61.5", "61500", "PulseTime"):
+            self.assertNotIn(private, sent)
+
+
+class PayloadTests(ReportTestCase):
     def test_a_converted_run_fits_the_schema(self):
         ctx = self.ctx(firmware="tasmota", device_kind="sonoff-s60")
         data = self.payload(ctx, hardware={"Relay": "switches (meter confirms)"})

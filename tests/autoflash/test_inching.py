@@ -283,7 +283,9 @@ class SetUpTests(unittest.TestCase):
                 mock.patch.object(output, "log_only") as self.logged, mock.patch.object(inching, "TAKES", 0.0), \
                 mock.patch.object(inching.time, "sleep") as self.slept, \
                 mock.patch.object(esphome, "_fetch", side_effect=getattr(device, "fetch", None)):
-            return set_up(ctx)
+            result = set_up(ctx)
+        self.assertEqual(inputs.get(inching.OUTCOME), result.get("inching"))   # its report says what the step does
+        return result
 
     def test_each_relays_time_is_given_and_said(self):
         device = FakeTasmota()
@@ -339,7 +341,7 @@ class SetUpTests(unittest.TestCase):
     def test_one_not_understood_is_left_out_said_and_logged_the_other_given(self):
         device = FakeTasmota()
         settings = {**NEVER_SET, "pulse0State": True, "pulse0Time": 700, "pulse1State": True, "pulse1Time": 3000}
-        self.assertEqual(self.give(device, settings), {"inching": "not all carried"})
+        self.assertEqual(self.give(device, settings), {"inching": "not understood"})
         self.assertEqual(device.times, {"PulseTime2": 30})
         said = ["Inching carried across: relay 2 goes off after 3 s.",
                 "Inching not carried across: relay 1's setting is not understood. Set PulseTime1 in Tasmota's console."]
@@ -351,7 +353,7 @@ class SetUpTests(unittest.TestCase):
     def test_ones_not_understood_are_left_out_and_said(self):
         device = FakeTasmota()
         self.assertEqual(self.give(device, {"deviceMode": 1, "pulse0State": True, "pulse0Time": "x", "pulse1State": 1}),
-                         {"inching": "not all carried"})
+                         {"inching": "not understood"})
         self.assertEqual(device.given(), [])
         self.assertEqual(inching.left_to_say(self.ctx),
                          ["Inching not carried across: relay 1's setting is not understood, relay 2's setting is not "
@@ -394,7 +396,7 @@ class SetUpTests(unittest.TestCase):
         for source in ("installer", "committed"):
             with self.subTest(source=source):
                 device = FakeTasmota()
-                self.assertEqual(self.give(device, settings, source), {"inching": "not all carried"})
+                self.assertEqual(self.give(device, settings, source), {"inching": "not understood"})
                 self.assertEqual((device.sent, inching.left_to_say(self.ctx)), (
                     [], ["Inching not carried across: relay 1's 30.5 s, relay 2's setting is not understood. "
                          "Set PulseTime1 130 and PulseTime2 in Tasmota's console."]))
@@ -569,7 +571,7 @@ class SetUpTests(unittest.TestCase):
                                           "Inching not carried across: relay 2's setting is not understood. Set Relay 2 "
                                           "inching on the device's page."])):
             device = FakeEsphome(relays)
-            self.assertEqual(self.give(device, settings), {"inching": "not all carried"})
+            self.assertEqual(self.give(device, settings), {"inching": "not understood"})
             self.assertEqual(inching.left_to_say(self.ctx), outcome)
             self.assertEqual(bool(device.sent), bool(relays))
 
@@ -602,7 +604,8 @@ class SetUpTests(unittest.TestCase):
                              ([], ["Inching not carried across: relay 1's 3 s." + said]))
 
     def test_the_step_done_again_says_nothing_of_what_it_said_before(self):
-        self.assertEqual(self.give(FakeEsphome(), NEVER_SET, inching_said=[NOT_READ]), {})
+        self.assertEqual(self.give(FakeEsphome(), NEVER_SET, inching_said=[NOT_READ],
+                                   **{inching.OUTCOME: "not read"}), {})
         self.assertEqual(inching.left_to_say(self.ctx), [])
 
     def test_a_relay_does_not_come_on_by_itself_on_esphome_either_where_auto_mode_was_on(self):

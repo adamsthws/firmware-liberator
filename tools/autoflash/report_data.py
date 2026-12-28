@@ -17,8 +17,8 @@ import platform
 import re
 from typing import Any, TYPE_CHECKING
 
-from tools.autoflash import __version__, failures, hostsys, interrupt, kinds, openbeken, records, routes, runs
-from tools.autoflash import helper_protocol, prompts, report, wifi_security
+from tools.autoflash import __version__, failures, hostsys, inching, interlock, interrupt, kinds, openbeken, records
+from tools.autoflash import helper_protocol, prompts, report, routes, runs, wifi_security
 from tools.autoflash.routes import arrival
 from tools.espressif import esp8266_record, identity_check, layouts as espressif_layouts
 from tools.ewelink.firmware_name import A_NAME
@@ -349,6 +349,14 @@ def settings_kept(found: Any) -> str | None:
     return found if found in SETTINGS_FORMS else None
 
 
+def carried(found: Any, outcomes: tuple[str, ...]) -> str | None:
+    """How carrying inching or interlock across went, one of its `outcomes`
+    (inching.OUTCOMES, interlock.OUTCOMES), whatever the chip: None for a device
+    that had none to carry, or a run that did not get so far. Never a time, nor
+    which relay. Where the backup does not say, inching's speaks for both."""
+    return found if found in outcomes else None
+
+
 def stock_check(found: Any) -> str | None:
     """What the check before a switch off and on was asked for found
     (arrival.still_on_sonoff), as a report says it: a word of
@@ -468,6 +476,8 @@ def payload(ctx: Context, report_id: str, seconds: float, resumed: bool, ending:
         "too_old": too_old(state.input(kinds.TOO_OLD)),
         "flash_size_map": flash_size_map(state.input(kinds.FLASH_SIZE_MAP)),
         "settings_kept": settings_kept(state.input(kinds.SETTINGS_KEPT)),
+        "inching": carried(state.input(inching.OUTCOME), inching.OUTCOMES),
+        "interlock": carried(state.input(interlock.OUTCOME), interlock.OUTCOMES),
         "stock_check": stock_check(state.input(arrival.STOCK_CHECK)),
         # Whether the identity in the backup C3 took could be rebuilt from the
         # account record, as outcomes alone (identity.check_backup).

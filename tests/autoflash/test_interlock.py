@@ -96,9 +96,11 @@ class InterlockTests(unittest.TestCase):
                 mock.patch.object(interlock.time, "sleep") as slept, \
                 mock.patch.object(esphome, "_fetch", side_effect=getattr(self.device, "fetch", None)):
             try:
-                return step(self.ctx)
+                result = step(self.ctx)
             finally:
                 self.waited = [call.args[0] for call in slept.call_args_list if call.args[0]]
+        self.assertEqual(inputs.get(interlock.OUTCOME), result.get("interlock"))   # its report says what the step does
+        return result
 
     def arrive(self, device, kind=kinds.SONOFF_4CHR3, flash=ON, **inputs):
         """The same on ESPHome."""
@@ -125,7 +127,7 @@ class InterlockTests(unittest.TestCase):
         self.give(ON)
         self.assertEqual(self.give(ON, device=self.device), {"interlock": "carried"})
         self.assertEqual((len(self.device.given()), interlock.left_to_say(self.ctx)), (1, [CARRIED]))
-        self.give(OFF, interlock_said=CARRIED)
+        self.give(OFF, interlock_said=CARRIED, **{interlock.OUTCOME: "carried"})
         self.assertEqual(interlock.left_to_say(self.ctx), [])
 
     def test_each_part_not_taken_stops_the_step_safe_to_do_again(self):

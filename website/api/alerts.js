@@ -35,7 +35,9 @@
 // an ESP8266's flash was turned down for, not being its kind's, first reported
 // yesterday. And each form an ESP8266's Sonoff firmware was found to keep its
 // settings in and turned down for, not being its kind's, first reported
-// yesterday. And each product
+// yesterday. And yesterday's runs that could not read, or did not understand,
+// the inching and interlock to carry across, by device and Sonoff version. And
+// each product
 // model the project has no page for (report-schema.json's knownProducts),
 // first counted as seen yesterday in readouts, reports, addresses' devices or
 // devices asked of: it wants listing.
@@ -153,6 +155,7 @@ export async function alertLines(db, today, limits) {
   lines.push(...await tooOldLines(db, yesterday));
   lines.push(...await flashSizeMapLines(db, yesterday));
   lines.push(...await settingsKeptLines(db, yesterday));
+  lines.push(...await inchingUnreadLines(db, yesterday));
   lines.push(...await unlistedProductLines(db, yesterday));
   return lines;
 }
@@ -310,6 +313,40 @@ async function settingsKeptLines(db, yesterday) {
     + `its Sonoff firmware, ${row.version ?? "of a version not known"}, keeps its settings in ${SETTINGS_KEPT[row.kept]} `
     + `(tools/autoflash/kinds.py, sonoff_keeps), first reported on ${yesterday}: ${row.n} `
     + `${row.n === 1 ? "report" : "reports"}.`);
+}
+
+// Why a run could not tell what inching, and interlock, there was to carry
+// (tools/autoflash/inching.py UNREAD), as the nightly email words it; a test
+// holds it to the report's schema. Not the outcomes that leave some of it
+// behind ("not all carried", interlock's "not carried"): most have ordinary
+// causes the tool means and tells the owner of - an ESPHome build of their own
+// without the setting, a relay that comes on by itself (website/README.md has
+// the query that counts them).
+export const INCHING_UNREAD = {
+  "not read": "not read",
+  "not understood": "read and not understood",
+};
+
+// Yesterday's runs that could not tell what there was to carry (a report's
+// inching, reports.js), by people's runs alone, as one line counting them by
+// device, Sonoff version and why: told each night there were any, as each
+// device lost a setting its owner may have had.
+async function inchingUnreadLines(db, yesterday) {
+  const reasons = Object.keys(INCHING_UNREAD);
+  const { results } = await db.prepare(`SELECT device, stock_version AS version, inching, count(*) AS n
+    FROM reports
+    WHERE day = ? AND inching IN (${reasons.map(() => "?").join(", ")}) AND tag = 'user' AND quarantined = 0
+    GROUP BY device, stock_version, inching ORDER BY n DESC, device, stock_version, inching`)
+    .bind(yesterday, ...reasons).all();
+  if (!results.length) {
+    return [];
+  }
+  const runs = results.reduce((sum, row) => sum + row.n, 0);
+  return [`${runs} ${runs === 1 ? "run" : "runs"} on ${yesterday} could not tell what inching, or interlock, there was `
+    + `to carry across: ${results.map((row) => `${row.n} on the ${schema.deviceNames[row.device] ?? "device of a kind not known"}, `
+      + `Sonoff's firmware ${row.version ?? "of a version not known"} (${INCHING_UNREAD[row.inching]})`).join("; ")}. `
+    + "A version that keeps coming up may keep them another way than the tool reads (tools/autoflash/inching.py, FORMS); "
+    + "one not read may also be a move between Tasmota and ESPHome, where the one it left did not say."];
 }
 
 // Each reason an ESP8266 run took official Tasmota through lite
