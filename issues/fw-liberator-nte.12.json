@@ -2,6 +2,7 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-28T16:34:53Z",
   "created": "2026-12-28T16:34:53Z",
   "description": "Two tests of the attended engine ran a real 'docker stop' of emulators 3 and 81. Seen: 2026-12-23 tasmota\u003eesphome:L2:deviceoff-600, tasmota\u003eesphome:I1:deviceoff-180 and sonoff\u003etasmota:S1nvs@before:deviceoff-1, all on instance 81; perhaps 2026-12-11 sonoff\u003etasmota:C2:token-login, whose instance was not noted. Fixed: 64a209bf4.",
   "id": "fw-liberator-nte.12",
@@ -10,7 +11,7 @@
   ],
   "parent": "fw-liberator-nte",
   "priority": 3,
-  "status": "open",
+  "status": "closed",
   "title": "Flake: Espressif scenarios end EMULATOR-RESTARTED, a unit suite stopping their emulator",
   "type": "bug",
   "updated_at": "2026-12-28T16:34:53Z"
