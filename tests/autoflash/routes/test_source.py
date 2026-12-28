@@ -922,6 +922,12 @@ class InstallerFoundTests(FirmwareSearchCase):
                         mock.patch.object(RunState, "is_done", side_effect=lambda step: step == "H1"):
                     self.assertIsNone(source.last_run(here, "aa:bb:cc:dd:ee:ff"))   # finished
                 self.assertIsNone(source.last_run(here, "99:99:99:99:99:99"))
+                make("5", "aa:bb:cc:dd:ee:ff", source="sonoff", firmware="another")   # a release's that knows more
+                make("6", "aa:bb:cc:dd:ee:02", source="sonoff", firmware="another")
+                macs.update(runs_made)
+                with mock.patch.object(runs, "run_directories", return_value=[path for path, _ in runs_made]):
+                    self.assertEqual(source.last_run(here, "aa:bb:cc:dd:ee:ff"), "conversion")   # the one before it
+                    self.assertIsNone(source.last_run(here, "aa:bb:cc:dd:ee:02"))
 
 
 

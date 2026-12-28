@@ -148,7 +148,10 @@ PLAIN_DESCRIPTION = {
 def steps_for(firmware: str | None, source: str = "sonoff", family: ModuleType = espressif) -> Steps:
     """The steps from `source` firmware to `firmware` on a device of `family`:
     from Sonoff's firmware, the shared start, then the family's once the
-    firmware is chosen (None: not yet)."""
+    firmware is chosen (None: not yet). ValueError for a firmware the family
+    has not, as a record of another release's may name."""
+    if firmware and firmware != source and firmware not in family.FIRMWARES:
+        raise ValueError(f"no route to {firmware} on this device")
     if source == "sonoff":
         return STOCK_START + (family.steps_for(firmware, source) if firmware else [])
     if firmware == source:

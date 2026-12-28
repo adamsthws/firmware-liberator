@@ -200,11 +200,12 @@ def left_on_esphome(ctx: Context) -> bool:
             continue
         try:
             state = RunState.open(directory)
+            steps = routes.steps_of(state)
         except (OSError, ValueError):
             continue
         if runs.wrote_nothing(state, routes.family_of(state).DESTRUCTIVE_STEPS):
             continue
-        return runs.run_firmware(state) == "esphome" and bool(routes.steps_of(state)) and routes.finished(state)
+        return runs.run_firmware(state) == "esphome" and bool(steps) and routes.finished(state)
     return False
 
 
@@ -596,19 +597,20 @@ def last_run(ctx: Context, mac: str) -> str | None:
     """What this computer's latest run on the device `mac`, before this one, was:
     "readout", or "conversion" while unfinished; None for a finished one, or
     none. A run that got nowhere - stopped before it knew where it went - is
-    passed over."""
+    passed over, as is one this release cannot read, or has no route for."""
     from tools.autoflash import readout, routes
     for directory in reversed(runs.run_directories()):
         if directory.resolve() == ctx.dir.resolve() or records.mac_of_run(directory) != mac:
             continue
         try:
             state = RunState.open(directory)
+            steps = routes.steps_of(state)
         except (OSError, ValueError):
             continue
         if state.input(readout.STATE_KEY):
             return "readout"
         if state.input("source") or state.input("firmware"):
-            return None if routes.steps_of(state) and routes.finished(state) else "conversion"
+            return None if steps and routes.finished(state) else "conversion"
     return None
 
 

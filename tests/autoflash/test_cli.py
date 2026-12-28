@@ -1,7 +1,9 @@
 """The command line's own handling, before a run starts."""
 import contextlib
 import io
+import itertools
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -58,6 +60,19 @@ class BeforeTheRunTests(unittest.TestCase):
             (run, self.taken_over.call_count)) or (_ for _ in ()).throw(KeyboardInterrupt),
             more=["--run", "plugs/12-34-56-ab-cd-ef/runs/20261013-031500"])
         self.assertEqual(seen, [("devices/12-34-56-ab-cd-ef/runs/20261013-031500", 1)])
+
+    def test_runs_this_release_cannot_read_are_listed_as_that(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(records, "CAPTURES", Path(tmp)), \
+                mock.patch.object(records, "DEVICES", Path(tmp) / "devices"):
+            RunState.open(Path(tmp) / "run-known").set_input("source", "sonoff")
+            RunState.open(Path(tmp) / "run-newer").set_input("firmware", "another")
+            (Path(tmp) / "run-odd").mkdir()
+            (Path(tmp) / "run-odd" / "autoflash-state.json").write_text('{"schema": 1}', encoding="utf-8")
+            code, screen = self.main(choosing=AssertionError("asked"), command="list")
+        self.assertEqual(code, 0)
+        self.assertRegex(screen, r"run-known +0/3 steps  in progress")
+        for run in ("run-newer", "run-odd"):
+            self.assertRegex(screen, rf"{run} +not a run this release can read")
 
     def test_records_that_cannot_be_renamed_stop_it_before_anything_else(self):
         self.taken_over.side_effect = records.EarlierNames("captures/plugs and captures/devices both exist.")
@@ -806,6 +821,31 @@ class RunChoiceTests(unittest.TestCase):
         menu.assert_not_called()
         self.assertNotEqual(name, "done")
         self.assertEqual(self.remembered, [name])   # the new run is the current one
+
+    # Not whole, not a run's, or without what every run's has.
+    NOT_READ = ("{", "[]", '{"schema": 1}', '{"schema": 1, "steps": {}}', '{"schema": 1, "inputs": {}}', '{"schema": 99}')
+
+    def test_no_saved_record_stops_the_tool_from_starting(self):
+        # Each stopped it with an error, a run attended or not: of a release that knows more, say, or cut short.
+        kinds_ = [kinds.SONOFF_S60.key, kinds.SONOFF_S61.key, kinds.SONOFF_S20.key, "another", None]
+        ways = [None, "another", "sonoff", "outdated", "midway", "interim", *routes.FIRMWARES]
+        for number, (kind, source, firmware) in enumerate(itertools.product(kinds_, ways, ways)):
+            self.device_run(f"run-{number}", "12:34:56:ab:cd:ef", ["A0", "C2", "B2"], device_kind=kind, source=source,
+                            firmware=firmware)
+        for directory in runs.run_directories():
+            with self.subTest(RunState.open(directory).data["inputs"]):
+                if not cli.run_is_complete(directory):
+                    cli.describe_run(directory)   # as it is offered back: no error
+        self.assertFalse(cli.run_is_complete(self.root / "run-0"))   # one known is offered still
+        for directory in runs.run_directories():
+            shutil.rmtree(directory)
+        for number, text in enumerate(self.NOT_READ):
+            (self.root / f"run-{number}").mkdir()
+            (self.root / f"run-{number}" / "autoflash-state.json").write_text(text, encoding="utf-8")
+        for given in ({"ask": True}, {}, {"device_ip": "10.0.0.54"}, {"device_mac": "12:34:56:ab:cd:ef"}):
+            with self.subTest(given), mock.patch.object(prompts, "ask_choice", side_effect=AssertionError("asked")):
+                name = cli.resolve_run_name(None, False, **{"device_ip": None, **given})
+                self.assertFalse((self.root / name).exists())   # a new run
 
     def test_the_current_run_is_offered_first_else_the_latest(self):
         from unittest import mock

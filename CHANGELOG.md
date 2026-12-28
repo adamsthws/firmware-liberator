@@ -1053,6 +1053,9 @@ check.
 - A conversion of an S60 or an S61 that an earlier release began on a device
   left part way, and finished, is no longer offered back as unfinished, nor
   carried on by an unattended run, which stopped there.
+- A saved run the tool cannot read, or of firmware it does not know - of a
+  newer release, say - no longer stops it from starting: it is passed over,
+  and `list` says so.
 - A run begun anew that finds no device on your network now looks for this
   tool's installer on its own network, where a conversion this computer left
   part way stopped it unable to join your Wi-Fi: a scan, of up to a minute,

@@ -64,7 +64,8 @@ class RunState:
 
     def load(self) -> None:
         loaded = json.loads(self.path.read_text(encoding="utf-8"))
-        if loaded.get("schema") != SCHEMA:
+        if (not isinstance(loaded, dict) or loaded.get("schema") != SCHEMA
+                or not all(isinstance(loaded.get(part), dict) for part in ("inputs", "steps"))):
             raise ValueError(f"unsupported run-state schema in {self.path}")
         self.data = loaded
         inputs = self.data["inputs"]

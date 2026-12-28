@@ -79,13 +79,14 @@ def adopt_older_runs() -> None:
 
 
 def run_is_complete(directory: Path) -> bool:
+    """Whether a run has nothing to carry on: finished, or a readout, which
+    converts nothing; or this release cannot carry it on, its record not to
+    be read or its route none of this release's."""
     try:
         state = RunState.open(directory)
+        return bool(state.input(readout.STATE_KEY)) or routes.finished(state)
     except (OSError, ValueError):
-        return False
-    if state.input(readout.STATE_KEY):
-        return True  # a readout converts nothing, so has nothing to carry on
-    return routes.finished(state)
+        return True
 
 
 def describe_run(directory: Path) -> str:
@@ -683,8 +684,12 @@ def _main() -> int:
             output.say("No conversions recorded yet.")
             return 0
         for directory in directories:
-            state = RunState.open(directory)
-            steps = routes.steps_of(state)
+            try:
+                state = RunState.open(directory)
+                steps = routes.steps_of(state)
+            except (OSError, ValueError):
+                output.say(f"  {runs.run_name(directory):<55} not a run this release can read")
+                continue
             done = sum(1 for step, _, _ in steps if state.is_done(step))
             mark = "verified" if run_is_complete(directory) else "in progress"
             output.say(f"  {runs.run_name(directory):<55} {done}/{len(steps)} steps  {mark}"
