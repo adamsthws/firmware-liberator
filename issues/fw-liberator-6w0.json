@@ -9,6 +9,7 @@
   "labels": [
     "emulator"
   ],
+  "parent": "fw-liberator-nte",
   "comments": [
     {
       "text": "Landed: 0b278cab4. A press is one docker exec, held by the container's clock, and the double press the same. The TH Elite's, the POW Elite 20A's and the S20's checks pass with it.",
@@ -19,5 +20,5 @@
   "status": "closed",
   "title": "Emulator check: a button press is made and let go in one docker exec",
   "type": "bug",
-  "updated_at": "2026-12-25T02:22:07Z"
+  "updated_at": "2026-12-28T16:34:55Z"
 }
