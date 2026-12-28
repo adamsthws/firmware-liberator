@@ -36,11 +36,15 @@
     {
       "text": "Step 1 built and reviewed: adefd64fe on beken-inching, rebased on main 267e1bf7e; it lands once the suite passes there. The reader and the firmware agree at all 13 writes of a save, on the S61 1.0.2. Found: the app store is 11 sectors, to 0x3ed000, and the helper, OpenBeken's driver and ESPHome's ef40.h stop at 0x3ec000 and take the last copy by place, not by its mark. So a device whose Wi-Fi details or calibration are in the last sector is converted without them, and an old Wi-Fi password could be taken. Read in the code, not tried in a conversion. The Basic Gen5's two relay pins (P26 for 60 ms, then P24 held) are read in its firmware's code too, constants of its own app.",
       "timestamp": "2026-12-28T21:54:57Z"
+    },
+    {
+      "text": "Step 1 landed: adefd64fe (9123 tests, 28 skipped, exit 0). The two faults in the readers of Sonoff's Beken store (they stop at 0x3ec000, and take the last copy by place) are being fixed on their own branch, before steps 2 and 3, which rebuild the same ESPHome images.",
+      "timestamp": "2026-12-28T22:11:51Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Beken devices: whether a conversion drops inching and interlock, and carrying them to OpenBeken and ESPHome",
   "type": "research",
-  "updated_at": "2026-12-28T21:54:57Z"
+  "updated_at": "2026-12-28T22:11:51Z"
 }
