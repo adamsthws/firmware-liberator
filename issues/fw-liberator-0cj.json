@@ -63,11 +63,15 @@
     {
       "text": "Review 3's round is built: branch esp8266-checked-upload, tip 0cab7d9c7, 11 signed commits on main 771806d49; unit suite exit 0 at the tip (9,102 tests). Every finding fixed. The device chosen on screen is now kept in the run's own record, a wider change than the one line the review suggested, so a fourth, narrow review comes before the proof. Known and not changed, also on main: a device chosen while a readout had left it on the installer is not remembered once restarted into Sonoff's firmware.",
       "timestamp": "2026-12-28T12:46:09Z"
+    },
+    {
+      "text": "Review 4 (of tip 0cab7d9c7): 1 bug, 4 should-fix, 3 nits; no crash, loop or double question. The bug, on main too: where nothing on the network answers, a device left part way is passed over unless it was the last run's, and another from the eWeLink account is taken unasked. Cause: two paths decide which device is silent, by different rules. Being fixed by one rule for both, tested with and without another device answering. Decided: the last run's device counts even when off the network, any other only while on it. A narrow review of the fix, then the proof.",
+      "timestamp": "2026-12-28T13:02:10Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "An ESP8266 Tasmota upload at L2 and W2 is refused when spoilt on its way",
   "type": "bug",
-  "updated_at": "2026-12-28T12:46:09Z"
+  "updated_at": "2026-12-28T13:02:10Z"
 }
