@@ -48,11 +48,15 @@
     {
       "text": "Maintainer's instruction 2026-12-24: at most two agents at work at any time from here on. Those running finish their round; no new one starts until fewer than two are left. Queue, in order: land L1 and iFan04 once fixed; land the POWR2's listing; the POW Elite 20A's relay (12t); the new ESP8266 installer (xq7.50) by its plan; then what the maintainer decides on monitoring and on interlock and inching.",
       "timestamp": "2026-12-24T10:07:34Z"
+    },
+    {
+      "text": "2026-12-28: the POW R2 is Readout wanted (21b9fd664), and the new ESP8266 installer is finished (fw-liberator-xq7.50). Left: the POWR3 (.43), the first POW (.15) and the B1 (.41), and the research issues .25, .27 (a real gateway: ask the maintainer first), .29 and .48. The maintainer's order puts inching and interlock first: ESP8266 (fw-liberator-9v4, steps 4 to 6), then Beken (fw-liberator-o97).",
+      "timestamp": "2026-12-28T18:38:04Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "Every reachable listed device is Readout wanted, one device at a time",
   "type": "epic",
-  "updated_at": "2026-12-24T10:07:34Z"
+  "updated_at": "2026-12-28T18:38:04Z"
 }
