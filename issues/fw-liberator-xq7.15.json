@@ -35,8 +35,8 @@
     }
   ],
   "priority": 3,
-  "status": "in_progress",
+  "status": "open",
   "title": "POW: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-28T18:05:42Z"
+  "updated_at": "2026-12-28T18:38:04Z"
 }
