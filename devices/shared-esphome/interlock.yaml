@@ -1,0 +1,88 @@
+# Interlock, as Sonoff's own firmware has it on the devices with several relays
+# that offer it (Kind.interlock in tools/autoflash/kinds.py): only one of them on
+# at a time, as for a motor with a relay for each direction. A device's config
+# includes this once, beside inching-store.yaml, naming in vars:
+#
+#   group  every relay switch, in C++: "id(relay), id(relay_2)"
+#
+# and gives each relay switch, a gpio one, `interlock:` with every relay, which
+# builds in what this turns on and off, and `interlock_wait_time: 50ms`.
+#
+# One setting, kept over a restart (inching-store.yaml). Turning a relay on turns
+# the one that is on off first. A contact takes some milliseconds to open, so all
+# are off for the wait before the next comes on, however the one before went off:
+# ESPHome alone waits only where it turned that one off itself, and not for a
+# relay told on while another waits. The last told on is the one that comes on.
+
+switch:
+  - platform: template
+    id: interlock
+    name: "Interlock"
+    icon: mdi:lock-outline
+    entity_category: config
+    # It goes by the store: restoring a state of its own would switch it off at
+    # each start.
+    restore_mode: DISABLED
+    lambda: return id(inching_store) >> 63;
+    turn_on_action:
+      # More than one on: all off, as Sonoff's firmware and Tasmota have them.
+      - lambda: |-
+          int on = 0;
+          for (auto *each : {${group}}) on += each->state;
+          if (on > 1) {
+            for (auto *each : {${group}}) each->turn_off();
+          }
+          id(inching_store) |= 1ULL << 63;
+      - script.execute: interlock_apply
+      - script.execute: inching_store_save
+    turn_off_action:
+      - lambda: id(inching_store) &= ~(1ULL << 63);
+      - script.execute: interlock_apply
+      - script.execute: inching_store_save
+  # On while no relay may come on yet, and one more for each to keep off: a relay
+  # told on then turns this off, as it would another relay, and waits. It stays on;
+  # any other relay that waits is called off, and the wait starts over.
+  - platform: template
+    id: interlock_rest
+    internal: true
+    restore_mode: DISABLED
+    turn_off_action:
+      - lambda: |-
+          for (auto *each : {${group}}) each->turn_off();
+      - script.execute: interlock_rest_run
+
+script:
+  # Each relay given the others to keep off, or none.
+  - id: interlock_apply
+    then:
+      - lambda: |-
+          for (auto *each : {${group}}) {
+            if (id(inching_store) >> 63) {
+              each->set_interlock({${group}, id(interlock_rest)});
+            } else {
+              each->set_interlock({});
+            }
+          }
+  # Over just before the wait of the relay told on last (interlock_wait_time).
+  - id: interlock_rest_run
+    mode: restart
+    then:
+      - lambda: id(interlock_rest).publish_state(true);
+      - delay: 49ms
+      - lambda: id(interlock_rest).publish_state(false);
+
+esphome:
+  on_boot:
+    # After the store is read (setup_priority::HARDWARE) and before relay.yaml puts
+    # the relays as their power-on states say, each off until then: of more than one
+    # that is to come on, the last does, and none for a moment.
+    - priority: 750
+      then:
+        - lambda: |-
+            for (auto *each : {${group}}) {
+              each->add_on_state_callback([](bool on) {
+                if (!on) id(interlock_rest_run).execute();
+              });
+            }
+        - script.execute: interlock_apply
+        - script.execute: interlock_rest_run

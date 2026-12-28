@@ -181,12 +181,12 @@ button, relay and LED, with two things of its own.
 **No yearly total.** What an ESP8266's ESPHome saves shares 512 bytes with the
 device's Sonoff identity
 ([how](../../docs/espressif-research.md#keeping-the-identity-on-an-esp8266)). With all
-four totals it would take 20 words beside its Wi-Fi's, and leave 224 bytes, where
+four totals it would take 22 words beside its Wi-Fi's, and leave 216 bytes, where
 the identity of the public flash's factory record takes 228. Without the yearly
-one it takes 17 and leaves 236. On the test copy, converted by the tool, the
-identity began at byte 284 of the 512, 8 past the last ESPHome takes, and ended
-with them. A factory record more than 8 bytes longer would be refused before
-anything of ESPHome's was written.
+one it takes 19 and leaves just those 228. On the test copy, converted by the tool,
+the identity began at byte 284 of the 512, where ESPHome's own end, and ended with
+them. A factory record any longer would be refused before anything of ESPHome's was
+written.
 
 **Its totals written once an hour**, not each minute, as every write erases that
 one sector. So what must not wait an hour is written as it is set. Tried in the

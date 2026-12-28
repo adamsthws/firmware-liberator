@@ -18,7 +18,8 @@ template and ESPHome. No real one has been converted or read out.
 **Do not convert it while a motor is connected.** Interlock, which Sonoff's
 guide has you set for a motor, and inching, which switches a relay off by
 itself after a time, are set in the eWeLink app. They go with it to Tasmota, but
-not from the run's start, and stop on ESPHome, where two relays can be on together
+not from the run's start, and not to ESPHome, where two relays can be on together
+until you turn `Interlock` on
 ([more](#interlock-and-inching)).
 
 **Its pins are Blakadder's template for the `4CHPROR3`.** That template is
@@ -145,13 +146,15 @@ draws a motor on two of the 4CHPROR3's relays, one for each direction, and says
 "Interlock mode should be activated". With it on, Sonoff's firmware lets only
 one of the four relays be on. Interlock and inching, which switches a relay off by
 itself after a time, are carried across **to Tasmota**, and the end of the run
-says so. **This project's ESPHome has neither**: there **two relays can be on
-together, and a relay stays on until it is switched off**. Both directions on at
+says so. **To this project's ESPHome they are not**: there **two relays can be on
+together, and a relay stays on until it is switched off**, unless you turn on
+[`Interlock`](../../docs/what-happens.md#interlock-on-esphome) and set
+[`Relay inching`](../../docs/what-happens.md#inching-on-esphome). Both directions on at
 once can burn a motor out.
 
 **Take off a motor, and anything else that is unsafe without them, before you
-convert the device, to Tasmota too.** Nothing keeps the relays apart until the
-tool has set Tasmota up. Then try them with nothing connected first.
+convert the device, to either.** Nothing keeps the relays apart until the
+tool has set Tasmota up, or you ESPHome. Then try them with nothing connected first.
 
 How to change either on Tasmota, for relays 1 and 2 alone, say, and what differs
 after a power cut, is in [What happens to your device](../../docs/what-happens.md#interlock).

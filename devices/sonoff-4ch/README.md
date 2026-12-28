@@ -15,9 +15,9 @@ to Sonoff's firmware, are the
 template and ESPHome. No real one has been converted, and of real ones only a
 first stage has been sent in.
 
-**Interlock and inching set in the eWeLink app go with it to Tasmota, and stop on
+**Interlock and inching set in the eWeLink app go with it to Tasmota, not to
 ESPHome**: there two relays can be on together, and a relay stays on until it is
-switched off. Read [what to connect](#what-to-connect) and
+switched off, unless you set both again. Read [what to connect](#what-to-connect) and
 [what to do about those two](#interlock-and-inching) first.
 
 **It is taken to be the 4CH R2**, on what its firmware calls itself
@@ -132,13 +132,15 @@ seen is of a 4CH with nothing wired to its buttons.
 
 Sonoff's firmware for it can let only one of the four relays be on at a time
 (interlock), or switch a relay off by itself after a time (inching). They are carried across **to Tasmota**, and
-the end of the run says so. **This project's ESPHome for it has neither**: there
-**two relays can be on together, and a relay stays on until it is switched off**.
+the end of the run says so. **To this project's ESPHome they are not**: there
+**two relays can be on together, and a relay stays on until it is switched off**,
+unless you turn on [`Interlock`](../../docs/what-happens.md#interlock-on-esphome) and set
+[`Relay inching`](../../docs/what-happens.md#inching-on-esphome).
 
 **If something is unsafe without them, take it off before you convert the
-device, to Tasmota too**: a motor for a blind or a gate on two relays, say, whose
+device, to either**: a motor for a blind or a gate on two relays, say, whose
 two directions must never be on at once. Nothing keeps the relays apart until the
-tool has set Tasmota up. Then try them with nothing connected first.
+tool has set Tasmota up, or you ESPHome. Then try them with nothing connected first.
 
 How to change either on Tasmota, for relays 1 and 2 alone, say, and what differs
 after a power cut, is in [What happens to your device](../../docs/what-happens.md#interlock).

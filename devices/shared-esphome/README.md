@@ -13,6 +13,9 @@ a device added later gets all of it by including the same files.
 | [`wifi-bk72xx.yaml`](wifi-bk72xx.yaml) | The network to start on, from the stock firmware's store, read with [`ef40.h`](ef40.h) | by every Beken device |
 | [`relay.yaml`](relay.yaml) | A relay's power-on state (`Off`, `On`, `Last state`), its state written to flash as it switches, and its countdown | once for each relay |
 | [`inching.yaml`](inching.yaml) | A relay's inching: the time after which it switches itself back, and which way (`Turn off` or `Turn on`) | once for each relay of an ESP32 device whose Sonoff firmware is known to keep it (`inching` in `tools/autoflash/kinds.py`) |
+| [`inching-store.yaml`](inching-store.yaml) | One saved value for every relay's inching and the interlock, as an ESP8266 has room for no more beside the device's Sonoff identity | once by each ESP8266 device whose Sonoff firmware is known to keep inching |
+| [`inching-packed.yaml`](inching-packed.yaml) | A relay's inching kept there: the time after which it switches itself off | once for each relay of such a device |
+| [`interlock.yaml`](interlock.yaml) | `Interlock`, only one relay on at a time, kept there too | once by each device whose Sonoff firmware has it (`interlock` in `tools/autoflash/kinds.py`) |
 | [`latching-relay.yaml`](latching-relay.yaml) | A latching relay's two coils, each pulsed in one call that an update cannot come between, never both on | once by each device converted with such a relay |
 | [`dry-contact.yaml`](dry-contact.yaml) | A dry contact that follows the relay, as Sonoff's firmware has it, and the setting that separates them | once by each device whose contact Sonoff's firmware switches with its relay (`contact_follows` in `tools/autoflash/kinds.py`) |
 | [`fan.yaml`](fan.yaml) | A fan's power-on state, as a relay's (`On` at the speed it last ran at, full speed if it never ran), what it was written to flash as it changes, and its countdown | once for each fan |
@@ -118,9 +121,25 @@ is where inching leaves it, and each run ends the one before. `held` is how a
 relay its overload has just switched off is not brought back on: the overload
 switches it off while its `overload_held` sensor is on, in the call that runs the
 script, so the script sees it. The devices without it have no comment saying so,
-as a comment changes a config's fingerprint and asks for a new build. On an
-ESP8266 its two settings would take four of a relay's words below, too many beside
-the device's Sonoff identity where there are three relays or more.
+as a comment changes a config's fingerprint and asks for a new build.
+
+On an ESP8266 its two settings would take four words for each relay, too many beside
+the device's Sonoff identity where there are three relays or more. So there
+`inching-store.yaml` keeps every relay's time, 15 bits each, and interlock's one bit
+in a single value, three words of eight bytes or, for a device with one relay, two of
+four. The value is written to flash as a setting is changed and at no other time.
+There is no direction: Sonoff's firmware for those devices has none, and there is no
+room for one. A relay's `slot` in `inching-packed.yaml` is which 15 bits are its, so it
+must not change once released, nor how the bits are used.
+
+`interlock.yaml` turns the gpio switches' own `interlock:` on and off: each relay's
+switch names every relay in it, and `interlock_wait_time`, in the device's config.
+Its `group` is the relays in C++, as a list cannot come from a package's variable.
+ESPHome's own interlock waits only after it has turned a relay off itself, so one
+turned on just after another was turned off, or while a third waits, came on at once,
+within a twentieth of a millisecond in the emulator. `interlock_rest`, a switch
+nobody sees, is one more for each relay to keep off: on from when any goes off until
+the wait is over, so that the next always waits.
 
 A device with two channels, as the Dual R3, includes a meter's files once for
 each, with `id_end: "_1"` and `name_end: " 1"`, then `"_2"` and `" 2"`. A device a

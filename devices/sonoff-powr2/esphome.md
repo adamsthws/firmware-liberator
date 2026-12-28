@@ -34,6 +34,9 @@ The relay is off after a first start, and otherwise as it was before a power
 cut, unless you set its power-on state to `On` or `Off`. Its `Countdown`
 switches it over after the seconds you set.
 
+`Relay inching` has the relay switch itself off that many seconds after it comes
+on, `0` for never ([more](../../docs/what-happens.md#inching-on-esphome)).
+
 ## Adopted into Home Assistant
 
 Home Assistant's ESPHome builder can adopt a converted device from this config:
@@ -47,8 +50,8 @@ Edit `esphome.yaml`, then build and publish it with
 and the two `AUTOFLASH-IMPRINT-` placeholders: the tool uses each
 ([how](../sonoff-s60/esphome.md#changing-it)). Anything more it saves
 (`restore_value: true`) takes room the identity needs: `esphome_saved_words` in
-[`kinds.py`](../../tools/autoflash/kinds.py) says what it takes now, and leaves 8
-bytes.
+[`kinds.py`](../../tools/autoflash/kinds.py) says what it takes now, and leaves
+none.
 
 ## Where it is in the flash
 

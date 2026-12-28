@@ -14,6 +14,9 @@ The relay is off after a first start, and otherwise as it was before a power
 cut, unless you set its power-on state to `On` or `Off`. Its `Countdown`
 switches it over after the seconds you set.
 
+`Relay inching` has the relay switch itself off that many seconds after it comes
+on, `0` for never ([more](../../docs/what-happens.md#inching-on-esphome)).
+
 A remote taught to the device presses its button's line, so it switches the
 relay as the button does, once for each press
 ([how](README.md#your-remote)). ESPHome does not see which of the two it was, nor

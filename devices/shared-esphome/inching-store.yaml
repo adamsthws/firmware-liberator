@@ -1,0 +1,26 @@
+# Where an ESP8266 device keeps each relay's inching (inching-packed.yaml) and its
+# interlock (interlock.yaml): one saved value, as the device's Sonoff identity
+# leaves no room for one each (esphome_saved_words in tools/autoflash/kinds.py). A
+# device's config includes this once, naming in vars:
+#
+#   type  uint32_t for a device with one relay, uint64_t for one with more
+#
+# Each relay has 15 bits, the first relay's the lowest: tenths of a second up to
+# 12 s, then half seconds, so that every time Sonoff's firmware takes and every
+# tenth Tasmota has goes in exactly. The top bit is interlock.
+
+globals:
+  - id: inching_store
+    type: ${type}
+    restore_value: true
+    initial_value: "0"
+
+script:
+  # Saved and written to flash now, where it has changed: unplugged before the
+  # global's next look or the next flash_write_interval, the device would come
+  # back as it was.
+  - id: inching_store_save
+    then:
+      - lambda: |-
+          inching_store->update();
+          global_preferences->sync();

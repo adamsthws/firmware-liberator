@@ -413,6 +413,39 @@ Elite and the MINIR4:
   turned off on ESPHome since. So the tool gives each relay none where it had none,
   and puts a `PowerOnState 5` left from then back to 3.
 
+#### Inching and interlock on ESPHome on an ESP8266
+
+ESPHome's preferences on an ESP8266 are 512 bytes, which the device's Sonoff identity
+shares ([where](#keeping-the-identity-on-an-esp8266)), so
+[three shared files](../devices/shared-esphome/README.md) keep every relay's time and
+interlock in one value. Watched on 28 December 2026 with ESPHome 2026.10.0 on the test
+copies of the S20, the Dual R2, the TX 3-gang and the 4CH R3, by an emulator built to write down each change of
+a pin as the firmware makes it, in the device's own microseconds (a patch to
+`EspMachine::mmio_write`, not kept here):
+
+- **The times**: 0.3 to 5.5 s ended within 0.5 ms of what was set, over the network,
+  by a button and with every relay's running at once. 0.3, 3,599.5 and 16,335.5 s were
+  taken and read back; 12.3 s was kept as 12.
+- **What is written**: a setting is in flash with the power cut 0.1 s after it was
+  made, interlock too. Set again to what it was, it wrote nothing, nor did 70 s of
+  nothing changing, nor a power cut with each relay's power-on state `On`.
+- **No two relays were ever on together with interlock on**: each relay in turn over
+  the network and by its button, every pair of buttons pressed in the same moment with
+  none, the one and the other on before, all four at once, 120 requests with presses
+  among them, interlock turned on with every relay on, each power-on state after a
+  power cut, and an update sent with a relay on.
+- **All are off for 49 ms or more before the next comes on.** ESPHome's own
+  `interlock_wait_time` alone did not do that: it waits only where turning a relay on
+  has just turned another off, so one turned on while a third waited came on 0.04 ms
+  after the first went off, 18 times in 42, and one turned on right after another was
+  turned off does not wait at all, by its source (`GPIOSwitch::write_state`). A
+  relay's contact takes some milliseconds to open. `interlock.yaml` closes this.
+- **The last told on ends on**: told on and then the first one back, or told off again
+  before its wait was over, the relay between never came on.
+- **As the device starts** the relays are off until the one that is to come on does,
+  once. Of more than one, that is the last.
+- **The identity's record** was whole after each part.
+
 ### Moving a device from ESPHome or Tasmota
 
 From release 4.0.0 a device the tool converted - or any device on ESPHome on
@@ -1170,11 +1203,12 @@ official firmware - and in what is counted on when going back is chosen
   defaults. ESPHome reads all 128 words as it starts and writes all of
   them back at each save (`preferences.cpp` lines 161 and 217), each
   preference taking the next words in the order it is made; this
-  project's ESPHome for the S20 takes 224 bytes, 56 words (two Wi-Fi records
-  of 26, and a value word and a checksum word each for its relay's state and
-  its power-on choice), as seen in the emulator; one with two relays, as the
-  Dual R2's, four words more for the second, worked out the same way rather
-  than seen. A value takes its bytes rounded up to words and one word more
+  project's ESPHome for the S20 takes 232 bytes, 58 words (two Wi-Fi records
+  of 26, and a value word and a checksum word each for its relay's state, its
+  power-on choice and its [inching](#inching-and-interlock-on-esphome-on-an-esp8266)),
+  as seen in the emulator; one with more relays, four words more for each after
+  the first, and one more for their inching and interlock, kept in eight bytes, as
+  seen of the Dual R2's, the TX 3-gang's and the 4CH R3's. A value takes its bytes rounded up to words and one word more
   for its checksum (`preference_words`), so an energy total, a double, takes
   three. Seen on 24 December 2026 in the emulator, on a build of the shared
   files a device with one relay and a meter includes, its totals set by a
@@ -1923,7 +1957,7 @@ them is [below](#inching-and-interlock-on-the-esp8266-builds), and what a readou
 them in
 [the 4CH R3's research](../devices/sonoff-4chr3/research.md#interlock-and-inching).
 A conversion to Tasmota sets both up there; this
-project's ESPHome for these devices has neither.
+project's ESPHome for these devices has a setting for each.
 
 ### The MINI's build
 
@@ -2235,7 +2269,7 @@ Tasmota 16.0.0, read about seven times a second:
 
 | Test copy | Set | On Tasmota |
 |---|---|---|
-| S20, TH16 R2, MINI | 3 s | `PulseTime1 30`: off about 3 s after it came on, over the network and by its button; the MINI's by its wall switch too |
+| S20, TH16 R2, MINI, POW R2 | 3 s | `PulseTime1 30`: off about 3 s after it came on, over the network and by its button; the MINI's by its wall switch too |
 | 4CH R3 | 2, 3, 4 and 3,600 s on relays 1 to 4 | each its own; relay 4 still on when it was looked at |
 | Dual R2, on its own public flash with 3.8.2 | 3 s on channel 2, 4 s on 3 | relay 2 goes off, relay 1 stays on; channel 3 has no relay there and is left |
 | 4CH R3 on 3.8.2 and 3.4.1, TX 3-gang | interlock | one of its relays on at a time, over the network and by its buttons; every one off after a power cut, interlock kept |

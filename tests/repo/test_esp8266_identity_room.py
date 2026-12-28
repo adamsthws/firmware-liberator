@@ -31,7 +31,7 @@ VARS, VAR = re.compile(r"vars:\s*\{([^}]*)\}"), re.compile(r'(\w+):\s*("[^"]*"|[
 ENTITY_BYTES = {"switch": 1, "number": 4, "select": 4, "light": 44, "fan": 11}
 # And of a restored global, its type's (globals_component.h): one not here is
 # to be added, never guessed.
-TYPE_BYTES = {"bool": 1, "int": 4, "uint32_t": 4, "float": 4, "double": 8}
+TYPE_BYTES = {"bool": 1, "int": 4, "uint32_t": 4, "float": 4, "double": 8, "uint64_t": 8}
 # A switch given a RESTORE_ mode in a lambda, as relay.yaml's, saves its state.
 SET_TO_RESTORE = re.compile(r"set_restore_mode\([^)]*RESTORE_")
 # Each section a config's top-level key starts, each item in one, and an
@@ -87,6 +87,12 @@ def text_with_includes(path: Path, given: dict[str, str] | None = None) -> str:
     return text
 
 
+# The longest record any device's public flash has: a model's name of ten
+# characters, as every one's, and a `uiid` of two, as the S26R2's, the BASICR2's,
+# the TH's and the POW R2's.
+LONGEST = sonoff_identity.to_record(sonoff_identity.from_factory({**FACTORY, "device_model": "PSC-B67-GL", "uiid": "-1"}))
+
+
 class RoomTests(unittest.TestCase):
     def test_each_esp8266_kinds_esphome_saves_the_words_its_kind_leaves_room_for(self):
         # Exactly: no fewer, so the record never reaches into ESPHome's own;
@@ -101,7 +107,7 @@ class RoomTests(unittest.TestCase):
     def test_a_factory_record_fits_the_room_each_kind_leaves(self):
         for kind in ESP8266_KINDS:
             with self.subTest(kind.key):
-                self.assertLessEqual(len(sonoff_identity.to_record(IDENTITY)),
+                self.assertLessEqual(max(len(sonoff_identity.to_record(IDENTITY)), len(LONGEST)),
                                      esp8266_identity.esphome_room(kind.esphome_saved_words))
 
     def test_a_value_takes_its_words_and_one_for_its_checksum(self):
@@ -139,15 +145,13 @@ class RoomTests(unittest.TestCase):
 
 
 class MeterTests(unittest.TestCase):
-    """A device with one relay and a meter, as a POW R2, its factory record
-    with a `uiid` of two characters, as that device's public flash has."""
+    """A device with one relay and a meter, as a POW R2, its factory record the LONGEST."""
 
-    RECORD = sonoff_identity.to_record(sonoff_identity.from_factory(
-        {**FACTORY, "device_model": "PSC-B67-GL", "uiid": "-1"}))
     PACKAGES = ("packages:\n"
                 f"  relay: !include {{file: {SHARED}/relay.yaml, vars: {{relay: relay, name: \"Relay\"}}}}\n"
                 f"  energy: !include {{file: {SHARED}/energy-totals.yaml, vars: {{energy: energy, id_end: \"\"}}}}\n"
-                f"  overload: !include {{file: {SHARED}/overload.yaml, vars: {{relay: relay, id_end: \"\"}}}}\n")
+                f"  overload: !include {{file: {SHARED}/overload.yaml, vars: {{relay: relay, id_end: \"\"}}}}\n"
+                f"  inching: !include {{file: {SHARED}/inching-store.yaml, vars: {{type: uint32_t}}}}\n")
 
     def words(self, text: str) -> int:
         with tempfile.TemporaryDirectory() as folder:
@@ -157,15 +161,15 @@ class MeterTests(unittest.TestCase):
 
     def test_with_every_total_saved_the_identity_does_not_fit(self):
         words = self.words(self.PACKAGES)
-        self.assertEqual((words, esp8266_identity.esphome_room(words)), (20, 224))
-        self.assertGreater(len(self.RECORD), 224)
+        self.assertEqual((words, esp8266_identity.esphome_room(words)), (22, 216))
+        self.assertGreater(len(LONGEST), 216)
 
     def test_with_the_yearly_total_left_out_as_the_shared_files_page_says_it_does(self):
         page = (SHARED / "README.md").read_text(encoding="utf-8")
         left_out = next(block for block in re.findall(r"```yaml\n(.*?)```", page, re.S) if "!remove" in block)
         words = self.words(self.PACKAGES + left_out)
-        self.assertEqual((words, esp8266_identity.esphome_room(words)), (17, 236))
-        self.assertEqual(len(self.RECORD), 228)
+        self.assertEqual((words, esp8266_identity.esphome_room(words)), (19, 228))
+        self.assertEqual(len(LONGEST), 228)
 
 
 if __name__ == "__main__":

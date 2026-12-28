@@ -64,8 +64,8 @@ class KeptTests(unittest.TestCase):
         kept = sonoff_identity.to_record(IDENTITY)
         end = esp8266_identity.ESPHOME_BYTES
         own = esp8266_identity.esphome_own(S20_SAVED_WORDS)
-        # 128 words; ESPHome's own the S20's 56, as seen, and those of what a kind saves more.
-        self.assertEqual((end, own), (512, 224))
+        # 128 words; ESPHome's own the S20's 58, as seen, and those of what a kind saves more.
+        self.assertEqual((end, own), (512, 232))
         self.assertEqual([esp8266_identity.esphome_room(n) for n in (4, 8, 16)], [288, 272, 240])
         self.assertEqual(len(sector), esp8266_stores.SECTOR)
         self.assertEqual(sector[end - len(kept):end], kept)
@@ -101,7 +101,7 @@ class KeptTests(unittest.TestCase):
         self.assertEqual((len(record), len(esp8266_identity.tasmota_text(IDENTITY)),
                           esp8266_identity.esphome_own(S20_SAVED_WORDS),
                           esp8266_identity.esphome_room(S20_SAVED_WORDS) - len(record)),
-                         (227, 312, 224, 61))
+                         (227, 312, 232, 53))
 
     def test_rule3_has_room_to_spare_and_one_too_long_for_it_is_refused(self):
         self.assertLess(len(esp8266_identity.tasmota_text(IDENTITY)), esp8266_identity.TASMOTA_RULE_SIZE * 2 // 3)

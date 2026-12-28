@@ -340,10 +340,11 @@
         "esphome": "2026.10.0",
         "arduino": "3.1.2-esphome.3",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "built": "2026-11-28 09:23:03 +0000",
+        "inputs_sha256": "9f2ecac2f000e90e574a206b50817f57ccf318a661b55ad243174e4a3a928926",
+        "built": "2026-12-28 16:18:40 +0000",
         "earlier_builds": [],
-        "size": 453312,
-        "sha256": "68aae5b03708e8f245b099fb4412164531e0e824d5f044310ca9ede13fdb5fcf"
+        "size": 456992,
+        "sha256": "ef69c9a40b38a08a9b5feba8b702d32a13ff0d185497c71a2cb6ef6377902413"
       }
     },
     "sonoff-minir4": {
@@ -399,11 +400,11 @@
         "esphome": "2026.10.0",
         "arduino": "3.1.2-esphome.3",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "inputs_sha256": "79a06d4981172cbd6fc7f38250b37f04b04c37fd3d16e06e6df8bf0f0b095651",
-        "built": "2026-12-08 21:44:15 +0000",
+        "inputs_sha256": "f123aee19fd00bac854cfcb1971c576faa7f146f0a08a1956663ef686c93d8ef",
+        "built": "2026-12-28 16:20:45 +0000",
         "earlier_builds": [],
-        "size": 453312,
-        "sha256": "bb7cae7afa335ce9b8528149a0228390104d07c49d90d07746c745128a3ef114"
+        "size": 456992,
+        "sha256": "5c9294e369818b7160adab1bf6f824dd40069c5488ee0b32e41c96a07104f567"
       }
     },
     "sonoff-sv": {
@@ -414,11 +415,11 @@
         "esphome": "2026.10.0",
         "arduino": "3.1.2-esphome.3",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "inputs_sha256": "20199643f632d6bffe5c73d57d3a42f4f0bf3addeccb5a3edc605e0273cbeb0e",
-        "built": "2026-12-08 21:55:13 +0000",
+        "inputs_sha256": "760eb2413c2001e80b58656e88569e21ef2314d0d70ea7929f09904d7059e4dc",
+        "built": "2026-12-28 16:21:21 +0000",
         "earlier_builds": [],
-        "size": 453312,
-        "sha256": "e1ebf9bab27d0baf330409d8bb09a998a03ccf2b5913f5c6056707f91790a572"
+        "size": 456976,
+        "sha256": "3af5b49cce7ba9c59013bf92e1bacf6210906aa597419a6aa3fda60f6566720f"
       }
     },
     "sonoff-powr316": {
@@ -444,11 +445,11 @@
         "esphome": "2026.10.0",
         "arduino": "3.1.2-esphome.3",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "inputs_sha256": "1a2608ccd4557261f799cad4c6940b1ef7763c424f1dd32ebf8d0794ea5e5933",
-        "built": "2026-12-09 00:35:33 +0000",
+        "inputs_sha256": "3b04cc9598f245a79bddb5aec51fa3229e4ce87401ac621bcd4d9541d54925c3",
+        "built": "2026-12-28 16:22:04 +0000",
         "earlier_builds": [],
-        "size": 453312,
-        "sha256": "459b8a0bb7a46d39366a498be5c4b6c547e63fb8eb8798c390c07c4c26bea560"
+        "size": 456992,
+        "sha256": "306447c2394059185fba410226e759768aad4a1f8002c95f49bd9fee7d4ade92"
       }
     },
     "sonoff-dualr2": {
@@ -459,11 +460,11 @@
         "esphome": "2026.10.0",
         "arduino": "3.1.2-esphome.3",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "inputs_sha256": "288bf19e525c71bf0f0127bcd87617488a3cd61f03e4341debee619e7bbc26f5",
-        "built": "2026-12-09 01:37:30 +0000",
+        "inputs_sha256": "8258ca12fbb9d73737b12ad7c6075b87832590f85edb22c78d49edce6f11dae5",
+        "built": "2026-12-28 16:31:13 +0000",
         "earlier_builds": [],
-        "size": 455808,
-        "sha256": "2fe342f40c64c8cb7854102b1a0a1b021af8324d9185e168605c37eefa0d1bbc"
+        "size": 462960,
+        "sha256": "b1ed69c4df81d5fdb826903bf60bbfc254f2010b52638b515e91f08a0fe15c88"
       }
     },
     "sonoff-basicr2": {
@@ -474,11 +475,11 @@
         "esphome": "2026.10.0",
         "arduino": "3.1.2-esphome.3",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "inputs_sha256": "e5c7a00489d4afb7a94d9dc74873e5107865777f439486692bc822ab821792b8",
-        "built": "2026-12-09 10:42:10 +0000",
+        "inputs_sha256": "37439801a6f1f238987b61dda17e778c78a44c1d4684dfdae39cd7993fa1085c",
+        "built": "2026-12-28 16:23:04 +0000",
         "earlier_builds": [],
-        "size": 453344,
-        "sha256": "ff397f938aa23cc98ab8cc67b95e84e557a2f9d170f49c766d3a2a4e3e6abe79"
+        "size": 457008,
+        "sha256": "df95214782d1a2e828df3a1dd58590eadf5013c8d355b6a31f42f6d70252215c"
       }
     },
     "sonoff-tx1c": {
@@ -489,11 +490,11 @@
         "esphome": "2026.10.0",
         "arduino": "3.1.2-esphome.3",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "inputs_sha256": "f4d037fce7786183d9b638550da31c8e88adc2bc65eefd737c62d5b832f7650b",
-        "built": "2026-12-09 11:58:26 +0000",
+        "inputs_sha256": "d3ea905496748b57ec3211e9915d6b68e1609021e9f0989e5d50fc1665ca5a18",
+        "built": "2026-12-28 16:24:19 +0000",
         "earlier_builds": [],
-        "size": 453312,
-        "sha256": "df98f13bbb9257f8de2984589a3f5f7cf728f06de45efe44ce930e9be9261855"
+        "size": 456992,
+        "sha256": "25e3f7985978dab656aafa703f9e04e26d6ee3ca00e68c9fea0251d6de8ea13b"
       }
     },
     "sonoff-basic2": {
@@ -504,11 +505,11 @@
         "esphome": "2026.10.0",
         "arduino": "3.1.2-esphome.3",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "inputs_sha256": "420ffed7a6b7b919888903e16784a8c9b3dee8e86ed81891816c38a107b1a110",
-        "built": "2026-12-09 13:28:48 +0000",
+        "inputs_sha256": "ccd328dc816cf0585c051eb6ed387be0c9bd2ff044db5ac964a723576f13694f",
+        "built": "2026-12-28 16:25:36 +0000",
         "earlier_builds": [],
-        "size": 453328,
-        "sha256": "545898520508127fe0d61e4750c73556ca69b7fc0b6c35b84ce845a51716a49f"
+        "size": 456992,
+        "sha256": "d6313c909b1dcc3ff7d9b9a3a82d0bf779818d8846638d2475ad436406e32c8a"
       }
     },
     "sonoff-ps-16": {
@@ -519,11 +520,11 @@
         "esphome": "2026.10.0",
         "arduino": "3.1.2-esphome.3",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "inputs_sha256": "3d4f4cc4d02f42bc65831f60776f8681400b8de6178cec94f853acbfdadbaa23",
-        "built": "2026-12-09 14:20:01 +0000",
+        "inputs_sha256": "9d0f389daf081b7d1bc996e25aedfdf6cea274303dae7442af177e44f5cbc3bd",
+        "built": "2026-12-28 16:26:17 +0000",
         "earlier_builds": [],
-        "size": 453312,
-        "sha256": "327655b21ac09e9d71596fea615dc011722ed9a3031a3816d830fa0ad016d6cc"
+        "size": 456992,
+        "sha256": "5a19b9137f03284305203a2b1e7ad2196a96544e0dac198b98b266a7bb64d140"
       }
     },
     "sonoff-s55r1": {
@@ -534,11 +535,11 @@
         "esphome": "2026.10.0",
         "arduino": "3.1.2-esphome.3",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "inputs_sha256": "fcf0e64c8b555e7f4e738cc8263a71afddf04563a71722ad9a0cafc04c033208",
-        "built": "2026-12-09 15:32:04 +0000",
+        "inputs_sha256": "2d167a0c7c4f8d19b980280a11fdb0759ac9489cfc0f67e04ca9506e85afcc88",
+        "built": "2026-12-28 16:26:51 +0000",
         "earlier_builds": [],
-        "size": 453312,
-        "sha256": "b8061e1ba122c88bda365c7a3f89eeecb7a5f7b3f7da88d210c1b50b4a6647a3"
+        "size": 456992,
+        "sha256": "c8b9f1ab4db6e2b9e8b586cd732dfb30965827744f91d244c1d49134a654c624"
       }
     },
     "sonoff-tx2c": {
@@ -549,11 +550,11 @@
         "esphome": "2026.10.0",
         "arduino": "3.1.2-esphome.3",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "inputs_sha256": "71f71839b7dbf9c648a962cfcad9690acf8efe458202a429b0b3e9a452648247",
-        "built": "2026-12-09 16:35:38 +0000",
+        "inputs_sha256": "2ee4d3760887fefaf463448181a6aa32d2a539a71b049856135cf6be63cd0e5c",
+        "built": "2026-12-28 16:32:13 +0000",
         "earlier_builds": [],
-        "size": 455616,
-        "sha256": "a19e9e2aeab49bb9afb653adff24d30e93a557fb87a5609a5c0fb23fb07fdbb5"
+        "size": 462688,
+        "sha256": "2c1f955313a87cd04115ab4bf391b8beace485d9e78cf86749a1265224d0012a"
       }
     },
     "sonoff-4chpror3": {
@@ -564,11 +565,11 @@
         "esphome": "2026.10.0",
         "arduino": "3.1.2-esphome.3",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "inputs_sha256": "b69358f0ab4dd2e084a742579dda832798b504feea7d27970ee68641bbdd6a10",
-        "built": "2026-12-09 17:48:18 +0000",
+        "inputs_sha256": "e06615935edbcd67c0168d162ba3512a78d64a4c9334c7a9d6f5ba709517c5f2",
+        "built": "2026-12-28 16:36:08 +0000",
         "earlier_builds": [],
-        "size": 459072,
-        "sha256": "57d149c412018ee97e657a919e2d7b4d372f8b4ac24dba7e5469f1cba788ed4e"
+        "size": 468864,
+        "sha256": "7d9d29310c629f3895a29f4d5ca4fd33dc9115637901ecf570dba1d856352022"
       }
     },
     "sonoff-ifan02": {
@@ -594,11 +595,11 @@
         "esphome": "2026.10.0",
         "arduino": "3.1.2-esphome.3",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "inputs_sha256": "209b981474d1f24f59b46937117139a54111d103e94b0c76c0d4a39f08502ece",
-        "built": "2026-12-23 19:26:42 +0000",
+        "inputs_sha256": "98470e63b8693b6fd943933412946d8638f2d686a2d6ce0e7cc9f9b87a867fdc",
+        "built": "2026-12-28 16:35:20 +0000",
         "earlier_builds": [],
-        "size": 459072,
-        "sha256": "a7a814f9b08043d98631382e36170f0660f3c3cea48df35ae3f8091374ed68f2"
+        "size": 468864,
+        "sha256": "2da139f943fe755c1592bdecd873befaa334852907c8cb85786a5242f64674b6"
       }
     },
     "sonoff-mini": {
@@ -609,11 +610,11 @@
         "esphome": "2026.10.0",
         "arduino": "3.1.2-esphome.3",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "inputs_sha256": "bf46679a99292e754845553a37e10804b2e38f4a1f9e1b995729cac5839958f8",
-        "built": "2026-12-23 19:56:10 +0000",
+        "inputs_sha256": "1c367a003ea729645f835ffa501772fb6e8bb60b080d54e17036f2a6ec4a92d6",
+        "built": "2026-12-28 16:27:33 +0000",
         "earlier_builds": [],
-        "size": 453968,
-        "sha256": "5c27937e19f9af5f5d1a50a174d224c1d7b923f9471f7f26b889af9c8becad3d"
+        "size": 457488,
+        "sha256": "b5eaf400fe128ced029a3b155f047ef5255532ce433d9bd051e2bd68267183ec"
       }
     },
     "sonoff-th16r2": {
@@ -624,11 +625,11 @@
         "esphome": "2026.10.0",
         "arduino": "3.1.2-esphome.3",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "inputs_sha256": "8e1d7c51df8c1e274b73107256d4c654cd9d881fc2eb13dfc57bf20ca672a09e",
-        "built": "2026-12-23 20:26:41 +0000",
+        "inputs_sha256": "85a75b2fb0b8caee9067d453e05c86e12e78daff3ca38f91a4295ae91a86d2c1",
+        "built": "2026-12-28 16:28:23 +0000",
         "earlier_builds": [],
-        "size": 455600,
-        "sha256": "1576fc1dbf92d3cfced16a4f861191c272e827aba383b566b0b3517b2495e361"
+        "size": 459200,
+        "sha256": "0f7b204b2382fbc834756ecd97cd4d315d976f8d8ced2139d7d3e7dd9c50ea2f"
       }
     },
     "sonoff-rfbridge433": {
@@ -654,11 +655,11 @@
         "esphome": "2026.10.0",
         "arduino": "3.1.2-esphome.3",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "inputs_sha256": "39a9a7d45ed492f5e27e172f71da1e534ff62d9aae6c361a798d87a780f5c320",
-        "built": "2026-12-24 00:15:00 +0000",
+        "inputs_sha256": "50d61955415f6a9815eb796ebe5afb36901e70c404b3c2aaeb9c6e37c775e42a",
+        "built": "2026-12-28 16:29:03 +0000",
         "earlier_builds": [],
-        "size": 455600,
-        "sha256": "4107f561f9a6244bda5a23e63f10a260198ce24464525915a29442ae33f70081"
+        "size": 459200,
+        "sha256": "5673217385359e4f516b423e4094023fee8cb30a3e0e595652c5b1592ce290b8"
       }
     },
     "sonoff-basic": {
@@ -669,11 +670,11 @@
         "esphome": "2026.10.0",
         "arduino": "3.1.2-esphome.3",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "inputs_sha256": "c9c4405cf92a6de1b70a0b1fc1c36cbae1dc3dcfa67ac5ac4667597c1d4e1114",
-        "built": "2026-12-24 03:37:30 +0000",
+        "inputs_sha256": "f80d330a42f6ff79e37bc0d2d8f8acca0193b7e72e8ffd9893c8e7e64485efd3",
+        "built": "2026-12-28 16:29:48 +0000",
         "earlier_builds": [],
-        "size": 453312,
-        "sha256": "07252352ba8ae6f6e59ca4c0d8698d3b1003f2f0ee89adaf0f7b6be130744d3f"
+        "size": 456992,
+        "sha256": "9504d7831f6eeeb2a475fc25ba9fbff635f4694e74562412b4514f4b18f7ffe6"
       }
     },
     "sonoff-tx3c": {
@@ -684,11 +685,11 @@
         "esphome": "2026.10.0",
         "arduino": "3.1.2-esphome.3",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "inputs_sha256": "3577a1605a84c7bed8104ad1c0c47aed3a27a37cdfa9d0dc346be8bb35707a97",
-        "built": "2026-12-24 05:07:40 +0000",
+        "inputs_sha256": "65321d77bc2dfbad5542398120c143439ab7e61f113bef010050aee3773a243a",
+        "built": "2026-12-28 16:33:03 +0000",
         "earlier_builds": [],
-        "size": 457392,
-        "sha256": "84a7eda6ed73d343c3b500560d9f63a5f9cba9917fa61eb19c91fa94c436fbd7"
+        "size": 465824,
+        "sha256": "9ff9086c15e7bf467560a22819deab55b8a1457a65a4fe5d972045d881e7fe0c"
       }
     },
     "sonoff-rf": {
@@ -699,11 +700,11 @@
         "esphome": "2026.10.0",
         "arduino": "3.1.2-esphome.3",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "inputs_sha256": "d22ea0d53860073dd56c567d0eda540594e3cd582152a43eaf2e405bbc1aa98c",
-        "built": "2026-12-24 05:18:40 +0000",
+        "inputs_sha256": "4e1c8cf88457b21caafc1b98c109e4a3bb5c226e006412fab5424560c0a7bdca",
+        "built": "2026-12-28 16:30:25 +0000",
         "earlier_builds": [],
-        "size": 453312,
-        "sha256": "26efa91678d0fc8d921d3b2e5542d7052828b5629d3f95466ad9b3bc466d73e5"
+        "size": 456976,
+        "sha256": "145fd61cd219781f9c5b32efe1b9e09475fe3a27417afd9f97a83ebbd1bdbbe2"
       }
     },
     "sonoff-thr316": {
@@ -729,11 +730,11 @@
         "esphome": "2026.10.0",
         "arduino": "3.1.2-esphome.3",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "inputs_sha256": "32f1d41591db9af91296bc0bf405f44d6f5cb086ea12a7240e8451b8d75897b6",
-        "built": "2026-12-24 06:49:18 +0000",
+        "inputs_sha256": "7a0a0a643179d4c693ecd4bbb2b7204429cbe6ba897e3f169c4d6039b466f903",
+        "built": "2026-12-28 16:34:38 +0000",
         "earlier_builds": [],
-        "size": 459056,
-        "sha256": "ee1be8299625c03d7ec137a257ca7847a9871116f5ca2e84eff530166cd0d904"
+        "size": 468848,
+        "sha256": "356dc92e5025d656e3504e5f4a2f3d6cb1c7ea60ea146edaf403812868cbaefe"
       }
     },
     "sonoff-4ch": {
@@ -744,11 +745,11 @@
         "esphome": "2026.10.0",
         "arduino": "3.1.2-esphome.3",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "inputs_sha256": "b618575ad26bfcdb7557ec456dd4484b2d8b71af481269b4fbca0f5ab8190501",
-        "built": "2026-12-24 06:50:32 +0000",
+        "inputs_sha256": "af973f7c95980d4d269b76fe14f803fa1b5962310a4167ab59259e63d62ae9cf",
+        "built": "2026-12-28 16:33:43 +0000",
         "earlier_builds": [],
-        "size": 459056,
-        "sha256": "f4e7d396da2db6b0ebf9a2e5a348815c8d9824df2ac1edd045726b3a269badc5"
+        "size": 468848,
+        "sha256": "a45d017cde25ba3bd762750734e94d2317b119bfc62544e8d1951b27c0e3e53f"
       }
     },
     "sonoff-l1": {
@@ -789,11 +790,11 @@
         "esphome": "2026.10.0",
         "arduino": "3.1.2-esphome.3",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "inputs_sha256": "68659f78fcda0a5a5f87b5da4e52a33a7ac8a9acce2efc4d69187593979726c5",
-        "built": "2026-12-25 00:41:53 +0000",
+        "inputs_sha256": "c70bd3b06821d7d75ba5ff104219478cc5dbd9b5959e7c2837a663d4d9c607b8",
+        "built": "2026-12-28 16:39:57 +0000",
         "earlier_builds": [],
-        "size": 474176,
-        "sha256": "3c372f306578449ede2eb246b3e6e216f3c670099a4a006dd6589f01d8ee6909"
+        "size": 477552,
+        "sha256": "ccf2f416649af293d37ec4da95240c440b12e8eabf8b39bc7ce36e07094c9cc9"
       }
     }
   },

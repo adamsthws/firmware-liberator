@@ -43,6 +43,9 @@ SHARED_ONLY = {
     "latching-relay.yaml": (r"_on_coil",),
     "dry-contact.yaml": (r'name: "Dry contact', r"id: dry_contact"),
     "inching.yaml": (r' inching"', r"_inching_"),
+    "inching-store.yaml": (r"id: inching_store$",),
+    "inching-packed.yaml": (r' inching"', r"_inching_run"),
+    "interlock.yaml": (r'name: "Interlock"', r"set_interlock\("),
     "energy-totals.yaml": (r'name: "(Daily|Monthly|Yearly|Total) energy', r"energy_\w+_wh\) \+=", r'name: "Energy'),
     "power-reading.yaml": (r"id: power_reading",),
     "overload.yaml": (r'name: "Overload', r"overload_threshold"),
@@ -299,6 +302,118 @@ class InchingTests(unittest.TestCase):
             self.assertIn(f"  - platform: {platform}\n    on_begin:\n      - if:\n          condition:\n"
                           "            script.is_running: ${relay}_inching_run\n          then:\n"
                           "            - switch.toggle: ${relay}\n", updates)
+
+
+def shared(name: str) -> str:
+    return (SHARED / name).read_text(encoding="utf-8")
+
+
+class PackedInchingTests(unittest.TestCase):
+    """An ESP8266 device's inching: each relay's time in one saved value."""
+    STORE = re.compile(r"^  inching_store: !include \{file: \.\./shared-esphome/inching-store\.yaml, "
+                       r"vars: \{type: (\w+)\}\}$", re.M)
+    INCLUDE = re.compile(r'^  inching\w*: !include \{file: \.\./shared-esphome/inching-packed\.yaml, vars: \{relay: (\w+), '
+                         r'name: "([^"]+)", slot: "(\d)"\}\}$', re.M)
+
+    def test_each_relay_of_an_esp8266_kind_whose_sonoff_firmware_keeps_inching_has_a_slot_and_no_other_does(self):
+        for device, config in configs().items():
+            kind = kinds.find(device)
+            keeps = kind.family == "esp8266" and bool(kind.inching)
+            with self.subTest(device):
+                found = self.INCLUDE.findall(config)
+                self.assertEqual({relay: name for relay, name, _ in found}, relays(config) if keeps else {})
+                self.assertEqual([int(slot) for *_, slot in found],
+                                 [relay - 1 for relay in inching.relays(kind)] if keeps else [])
+                kept = ["uint64_t" if len(found) > 1 else "uint32_t"] if keeps else []
+                self.assertEqual(self.STORE.findall(config), kept)
+                self.assertEqual(config.count("inching-"), len(found) + len(kept))
+
+    def test_the_slots_leave_interlock_its_bit(self):
+        bits = int(re.search(r"0x7FFF\b", shared("inching-packed.yaml")).group(), 16).bit_length()
+        self.assertEqual(set(re.findall(r"\((\d+) \* \$\{slot\}\)", shared("inching-packed.yaml"))), {str(bits)})
+        most = max(len(self.INCLUDE.findall(config)) for config in configs().values())
+        self.assertLessEqual(most * bits, int(re.search(r"inching_store\) >> (\d+);", shared("interlock.yaml")).group(1)))
+
+    def test_every_time_sonoffs_firmware_takes_and_every_tenth_tasmota_has_goes_in_exactly(self):
+        # The two lambdas' sums, held to their text: tenths up to 12 s, then half seconds.
+        text = shared("inching-packed.yaml")
+        self.assertIn("kept = ms <= 12000 ? ms / 100 : 120 + (ms - 12000) / 500;", text)
+        self.assertIn("return kept <= 120 ? kept / 10.0f : 12 + (kept - 120) / 2.0f;", text)
+
+        def there_and_back(ms):
+            kept = ms // 100 if ms <= 12000 else 120 + (ms - 12000) // 500
+            self.assertLessEqual(kept, 0x7FFF)
+            return kept * 100 if kept <= 120 else 12000 + (kept - 120) * 500
+        longest = max(form.longest for form in inching.FORMS.values() if form.shape)
+        for ms in (*range(0, longest + 1, inching.STEP), *range(0, inching.TENTHS * 100 + 1, 100)):
+            self.assertEqual(there_and_back(ms), ms)
+        most = float(re.search(r"(?m)^    max_value: (\S+)$", text).group(1)) * 1000
+        self.assertEqual(there_and_back(int(most)), most)
+        self.assertEqual(int(most), 12000 + (0x7FFF - 120) * 500)
+
+    def test_its_name_is_the_esp32s(self):
+        self.assertIn('    name: "${name} inching"\n', section(shared("inching-packed.yaml"), "number"))
+
+    def test_the_time_is_known_before_the_relay_is_put_as_its_power_on_state_says(self):
+        # Later, the relay's coming on would start no time.
+        self.assertGreater(priorities("inching-packed.yaml")[0], priorities("relay.yaml")[0])
+
+    def test_a_setting_is_written_as_it_is_made(self):
+        number = section(shared("inching-packed.yaml"), "number")
+        steps = re.findall(r"(?m)^      - (?!lambda)(.*)$", number)
+        self.assertEqual(steps, ["component.update: ${relay}_inching", "script.execute: inching_store_save",
+                                 "script.execute: ${relay}_inching_run"])
+        self.assertIn("          inching_store->update();\n          global_preferences->sync();\n",
+                      section(shared("inching-store.yaml"), "script"))
+
+    def test_a_time_starts_as_the_relay_comes_on_and_ends_as_an_update_begins(self):
+        text = shared("inching-packed.yaml")
+        self.assertEqual(actions(section(text, "switch"), "on_state"), "      - script.execute: ${relay}_inching_run\n")
+        self.assertIn("  - id: ${relay}_inching_run\n    mode: restart\n", section(text, "script"))
+        for platform in ("esphome", "web_server"):
+            self.assertIn(f"  - platform: {platform}\n    on_begin:\n      - if:\n          condition:\n"
+                          "            script.is_running: ${relay}_inching_run\n          then:\n"
+                          "            - switch.turn_off: ${relay}\n", section(text, "ota"))
+
+
+def priorities(name: str) -> list[int]:
+    return [int(found) for found in re.findall(r"- priority: (\d+)", shared(name))]
+
+
+class InterlockTests(unittest.TestCase):
+    INCLUDE = re.compile(r'^  interlock: !include \{file: \.\./shared-esphome/interlock\.yaml, vars: \{group: "([^"]+)"\}\}$', re.M)
+
+    def test_each_kind_whose_sonoff_firmware_has_it_names_every_relay_and_no_other_has_it(self):
+        for device, config in configs().items():
+            has = kinds.find(device).interlock
+            with self.subTest(device):
+                every = relays(config)
+                self.assertEqual(self.INCLUDE.findall(config),
+                                 [", ".join(f"id({relay})" for relay in every)] if has else [])
+                self.assertEqual(config.count("interlock"), 2 + 2 * len(every) if has else 0)
+                if has:
+                    self.assertTrue(all(f"    interlock: [{', '.join(every)}]\n    interlock_wait_time: 50ms\n" in switch
+                                        for switch in switches(config)))
+
+    def test_it_is_in_force_before_a_relay_goes_by_its_power_on_state(self):
+        self.assertGreater(priorities("interlock.yaml")[0], priorities("relay.yaml")[0])
+
+    def test_all_are_off_until_just_before_the_wait_of_the_one_told_on_last_ends(self):
+        # Longer, that one would find another to wait for; shorter, one told on
+        # between would come on beside it and then give way.
+        text = shared("interlock.yaml")
+        self.assertIn("      - delay: 49ms\n", section(text, "script"))
+        self.assertIn("set_interlock({${group}, id(interlock_rest)});", text)
+        # From whenever any goes off, and again as one is told on meanwhile.
+        self.assertIn("if (!on) id(interlock_rest_run).execute();", section(text, "esphome"))
+        self.assertIn("each->turn_off();\n      - script.execute: interlock_rest_run\n", section(text, "switch"))
+
+    def test_the_relays_go_off_before_it_is_said_to_be_on(self):
+        turn_on = actions(section(shared("interlock.yaml"), "switch"), "turn_on_action")
+        self.assertLess(turn_on.index("each->turn_off()"), turn_on.index("id(inching_store) |="))
+        self.assertLess(turn_on.index("id(inching_store) |="), turn_on.index("script.execute: interlock_apply"))
+        # One restored as a switch would switch interlock off at each start.
+        self.assertEqual(shared("interlock.yaml").count("    restore_mode: DISABLED\n"), 2)
 
 
 class SettingsTests(unittest.TestCase):

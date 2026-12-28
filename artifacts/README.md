@@ -36,32 +36,32 @@ is rebuilt and named. Earlier files are in `git log --all -- artifacts/`.
 | `esphome-sonoff-basicr4-imprintable-2026.10.0-2.bin` | ESPHome for the BASICR4, the same way | `3f664757d0816ee54cbd59ed1e79c4cfbf3673c548076c63c5f2cf83cde9f91e` |
 | `esphome-sonoff-minir4-imprintable-2026.10.0-1.bin` | ESPHome for the MINIR4, the same way | `ba99a796db6e7d72fd665e32bc3d71865edabfd3912f8ec1465a411df3872744` |
 | `esphome-sonoff-dualr3-motor-imprintable-2026.10.0-5.bin` | ESPHome for a Dual R3 that drives a motor, from its `esphome-motor.yaml` | `927a1d7804bcddee87eba491fea149aca5d52ed1959e1b84303f3c1e0a843ff1` |
-| `esphome-sonoff-s20-imprintable-2026.10.0-1.bin` | ESPHome for the S20, on an ESP8266: eboot then the app, as one image the installer writes raw, from its high link or user2 | `68aae5b03708e8f245b099fb4412164531e0e824d5f044310ca9ede13fdb5fcf` |
-| `esphome-sonoff-s26-imprintable-2026.10.0-1.bin` | ESPHome for the S26, the same way | `bb7cae7afa335ce9b8528149a0228390104d07c49d90d07746c745128a3ef114` |
-| `esphome-sonoff-sv-imprintable-2026.10.0-1.bin` | ESPHome for the SV, the same way | `e1ebf9bab27d0baf330409d8bb09a998a03ccf2b5913f5c6056707f91790a572` |
-| `esphome-sonoff-s26r2-imprintable-2026.10.0-1.bin` | ESPHome for the S26R2, the same way | `459b8a0bb7a46d39366a498be5c4b6c547e63fb8eb8798c390c07c4c26bea560` |
-| `esphome-sonoff-dualr2-imprintable-2026.10.0-1.bin` | ESPHome for the Dual R2, the same way | `2fe342f40c64c8cb7854102b1a0a1b021af8324d9185e168605c37eefa0d1bbc` |
-| `esphome-sonoff-basicr2-imprintable-2026.10.0-1.bin` | ESPHome for the BASICR2, the same way | `ff397f938aa23cc98ab8cc67b95e84e557a2f9d170f49c766d3a2a4e3e6abe79` |
-| `esphome-sonoff-tx1c-imprintable-2026.10.0-1.bin` | ESPHome for the TX 1-gang, the same way | `df98f13bbb9257f8de2984589a3f5f7cf728f06de45efe44ce930e9be9261855` |
-| `esphome-sonoff-basic2-imprintable-2026.10.0-1.bin` | ESPHome for the BASIC2, the same way | `545898520508127fe0d61e4750c73556ca69b7fc0b6c35b84ce845a51716a49f` |
-| `esphome-sonoff-ps-16-imprintable-2026.10.0-1.bin` | ESPHome for the PS-16, the same way | `327655b21ac09e9d71596fea615dc011722ed9a3031a3816d830fa0ad016d6cc` |
-| `esphome-sonoff-s55r1-imprintable-2026.10.0-1.bin` | ESPHome for the S55, the same way | `b8061e1ba122c88bda365c7a3f89eeecb7a5f7b3f7da88d210c1b50b4a6647a3` |
-| `esphome-sonoff-tx2c-imprintable-2026.10.0-1.bin` | ESPHome for the TX 2-gang, the same way | `a19e9e2aeab49bb9afb653adff24d30e93a557fb87a5609a5c0fb23fb07fdbb5` |
-| `esphome-sonoff-4chpror3-imprintable-2026.10.0-1.bin` | ESPHome for the 4CH Pro R3, the same way | `57d149c412018ee97e657a919e2d7b4d372f8b4ac24dba7e5469f1cba788ed4e` |
+| `esphome-sonoff-s20-imprintable-2026.10.0-1.bin` | ESPHome for the S20, on an ESP8266: eboot then the app, as one image the installer writes raw, from its high link or user2 | `ef69c9a40b38a08a9b5feba8b702d32a13ff0d185497c71a2cb6ef6377902413` |
+| `esphome-sonoff-s26-imprintable-2026.10.0-1.bin` | ESPHome for the S26, the same way | `5c9294e369818b7160adab1bf6f824dd40069c5488ee0b32e41c96a07104f567` |
+| `esphome-sonoff-sv-imprintable-2026.10.0-1.bin` | ESPHome for the SV, the same way | `3af5b49cce7ba9c59013bf92e1bacf6210906aa597419a6aa3fda60f6566720f` |
+| `esphome-sonoff-s26r2-imprintable-2026.10.0-1.bin` | ESPHome for the S26R2, the same way | `306447c2394059185fba410226e759768aad4a1f8002c95f49bd9fee7d4ade92` |
+| `esphome-sonoff-dualr2-imprintable-2026.10.0-1.bin` | ESPHome for the Dual R2, the same way | `b1ed69c4df81d5fdb826903bf60bbfc254f2010b52638b515e91f08a0fe15c88` |
+| `esphome-sonoff-basicr2-imprintable-2026.10.0-1.bin` | ESPHome for the BASICR2, the same way | `df95214782d1a2e828df3a1dd58590eadf5013c8d355b6a31f42f6d70252215c` |
+| `esphome-sonoff-tx1c-imprintable-2026.10.0-1.bin` | ESPHome for the TX 1-gang, the same way | `25e3f7985978dab656aafa703f9e04e26d6ee3ca00e68c9fea0251d6de8ea13b` |
+| `esphome-sonoff-basic2-imprintable-2026.10.0-1.bin` | ESPHome for the BASIC2, the same way | `d6313c909b1dcc3ff7d9b9a3a82d0bf779818d8846638d2475ad436406e32c8a` |
+| `esphome-sonoff-ps-16-imprintable-2026.10.0-1.bin` | ESPHome for the PS-16, the same way | `5a19b9137f03284305203a2b1e7ad2196a96544e0dac198b98b266a7bb64d140` |
+| `esphome-sonoff-s55r1-imprintable-2026.10.0-1.bin` | ESPHome for the S55, the same way | `c8b9f1ab4db6e2b9e8b586cd732dfb30965827744f91d244c1d49134a654c624` |
+| `esphome-sonoff-tx2c-imprintable-2026.10.0-1.bin` | ESPHome for the TX 2-gang, the same way | `2c1f955313a87cd04115ab4bf391b8beace485d9e78cf86749a1265224d0012a` |
+| `esphome-sonoff-4chpror3-imprintable-2026.10.0-1.bin` | ESPHome for the 4CH Pro R3, the same way | `7d9d29310c629f3895a29f4d5ca4fd33dc9115637901ecf570dba1d856352022` |
 | `esphome-sonoff-ifan02-imprintable-2026.10.0-1.bin` | ESPHome for the iFan02, the same way | `6612625b86e92a104e4a02e71c6c98d970785889b1356ff83c7caa305204be89` |
-| `esphome-sonoff-4chpror2-imprintable-2026.10.0-1.bin` | ESPHome for the 4CH Pro R2, the same way | `a7a814f9b08043d98631382e36170f0660f3c3cea48df35ae3f8091374ed68f2` |
-| `esphome-sonoff-mini-imprintable-2026.10.0-1.bin` | ESPHome for the MINI, the same way | `5c27937e19f9af5f5d1a50a174d224c1d7b923f9471f7f26b889af9c8becad3d` |
-| `esphome-sonoff-th16r2-imprintable-2026.10.0-1.bin` | ESPHome for the TH16 R2, the same way | `1576fc1dbf92d3cfced16a4f861191c272e827aba383b566b0b3517b2495e361` |
+| `esphome-sonoff-4chpror2-imprintable-2026.10.0-1.bin` | ESPHome for the 4CH Pro R2, the same way | `2da139f943fe755c1592bdecd873befaa334852907c8cb85786a5242f64674b6` |
+| `esphome-sonoff-mini-imprintable-2026.10.0-1.bin` | ESPHome for the MINI, the same way | `b5eaf400fe128ced029a3b155f047ef5255532ce433d9bd051e2bd68267183ec` |
+| `esphome-sonoff-th16r2-imprintable-2026.10.0-1.bin` | ESPHome for the TH16 R2, the same way | `0f7b204b2382fbc834756ecd97cd4d315d976f8d8ced2139d7d3e7dd9c50ea2f` |
 | `esphome-sonoff-rfbridge433-imprintable-2026.10.0-1.bin` | ESPHome for the RF Bridge 433, the same way | `3c53cf82021b42d0c0a6ce17b5f893fb86ee04c22028d0c164c6cb22c2146edf` |
-| `esphome-sonoff-th10r2-imprintable-2026.10.0-1.bin` | ESPHome for the TH10 R2, the same way | `4107f561f9a6244bda5a23e63f10a260198ce24464525915a29442ae33f70081` |
-| `esphome-sonoff-basic-imprintable-2026.10.0-1.bin` | ESPHome for the Sonoff Basic, the same way | `07252352ba8ae6f6e59ca4c0d8698d3b1003f2f0ee89adaf0f7b6be130744d3f` |
-| `esphome-sonoff-tx3c-imprintable-2026.10.0-1.bin` | ESPHome for the TX 3-gang, the same way | `84a7eda6ed73d343c3b500560d9f63a5f9cba9917fa61eb19c91fa94c436fbd7` |
-| `esphome-sonoff-rf-imprintable-2026.10.0-1.bin` | ESPHome for the Sonoff RF, the same way | `26efa91678d0fc8d921d3b2e5542d7052828b5629d3f95466ad9b3bc466d73e5` |
-| `esphome-sonoff-4chr3-imprintable-2026.10.0-1.bin` | ESPHome for the 4CH R3, the same way | `ee1be8299625c03d7ec137a257ca7847a9871116f5ca2e84eff530166cd0d904` |
-| `esphome-sonoff-4ch-imprintable-2026.10.0-1.bin` | ESPHome for the 4CH, the same way | `f4e7d396da2db6b0ebf9a2e5a348815c8d9824df2ac1edd045726b3a269badc5` |
+| `esphome-sonoff-th10r2-imprintable-2026.10.0-1.bin` | ESPHome for the TH10 R2, the same way | `5673217385359e4f516b423e4094023fee8cb30a3e0e595652c5b1592ce290b8` |
+| `esphome-sonoff-basic-imprintable-2026.10.0-1.bin` | ESPHome for the Sonoff Basic, the same way | `9504d7831f6eeeb2a475fc25ba9fbff635f4694e74562412b4514f4b18f7ffe6` |
+| `esphome-sonoff-tx3c-imprintable-2026.10.0-1.bin` | ESPHome for the TX 3-gang, the same way | `9ff9086c15e7bf467560a22819deab55b8a1457a65a4fe5d972045d881e7fe0c` |
+| `esphome-sonoff-rf-imprintable-2026.10.0-1.bin` | ESPHome for the Sonoff RF, the same way | `145fd61cd219781f9c5b32efe1b9e09475fe3a27417afd9f97a83ebbd1bdbbe2` |
+| `esphome-sonoff-4chr3-imprintable-2026.10.0-1.bin` | ESPHome for the 4CH R3, the same way | `356dc92e5025d656e3504e5f4a2f3d6cb1c7ea60ea146edaf403812868cbaefe` |
+| `esphome-sonoff-4ch-imprintable-2026.10.0-1.bin` | ESPHome for the 4CH, the same way | `a45d017cde25ba3bd762750734e94d2317b119bfc62544e8d1951b27c0e3e53f` |
 | `esphome-sonoff-l1-imprintable-2026.10.0-1.bin` | ESPHome for the L1, the same way | `6219c0e5d80c4fded95d2966b4e4489212adc40a544b7e3ea651c4843de71edb` |
 | `esphome-sonoff-ifan04-imprintable-2026.10.0-1.bin` | ESPHome for the iFan04, the same way | `bcfb9b1f30d675abd289c06c4a1ec62cdd49f1798ec6889591984cf854753bca` |
-| `esphome-sonoff-powr2-imprintable-2026.10.0-1.bin` | ESPHome for the POW R2, the same way | `3c372f306578449ede2eb246b3e6e216f3c670099a4a006dd6589f01d8ee6909` |
+| `esphome-sonoff-powr2-imprintable-2026.10.0-1.bin` | ESPHome for the POW R2, the same way | `ccf2f416649af293d37ec4da95240c440b12e8eabf8b39bc7ce36e07094c9cc9` |
 | `sonoff-s60-partition-table.bin` | [Sonoff's partition table](#sonoffs-partition-tables) of the S60, and of every device on its layout | `f63f66bbf23b9e291c7eb5dcf24be820190dacf4bf52af515d9664526a4f4daf` |
 | `sonoff-nspanel-partition-table.bin` | Sonoff's partition table of the NSPanel: the S60's without its unused `reserve` entry | `3c6436bcbd529015fcb3fd98565b7753199910b3dba30c9d6ccce77d08e09d70` |
 | `sonoff-th-elite-partition-table.bin` | Sonoff's partition table of the TH Elite, with a larger NVS and smaller app slots | `36d7dc76c5d2459ea174e48aaa19ff93dcb8130c43b124bba409d78b9c01c1b6` |

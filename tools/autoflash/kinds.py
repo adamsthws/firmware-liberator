@@ -945,6 +945,8 @@ SONOFF_S20 = Kind(
     # fan's, "" (docs/espressif-research.md, "Inching and interlock on the
     # ESP8266 builds").
     inching="esp8266 switch",
+    # Its relay's state and power-on choice, and its inching (inching-store.yaml).
+    esphome_saved_words=6,
 )
 
 # The original S26 and the S26R1, one page (devices/sonoff-s26/): the S20's
@@ -1061,7 +1063,7 @@ SONOFF_S55R1 = replace(SONOFF_S20, key="sonoff-s55r1", name="Sonoff S55", short=
 SONOFF_DUALR2 = replace(SONOFF_S20, key="sonoff-dualr2", name="Sonoff Dual R2", short="DUALR2",
                         product=re.compile(r"DUALR2"), stock_model="PSF-B04-GL", example_product_model="DUALR2",
                         tasmota_gpio=(160, 1, 0, 1, 0, 225, 161, 32, 224, 320, 0, 0, 0, 0),
-                        push_button_switches=True, esphome_saved_words=8,
+                        push_button_switches=True, esphome_saved_words=11,
                         inching="esp8266 four channels", interlock=True)
 # The TX series two-gang touch wall switch, eWeLink's product model TX2C
 # (devices/sonoff-tx2c/): reporting PSF-B04-GL 3.8.0, the name the Dual R2's
@@ -1075,7 +1077,7 @@ SONOFF_DUALR2 = replace(SONOFF_S20, key="sonoff-dualr2", name="Sonoff Dual R2", 
 SONOFF_TX2C = replace(SONOFF_S20, key="sonoff-tx2c", name="Sonoff TX 2-gang", short="TX2C",
                       product=re.compile(r"TX2C"), stock_model="PSF-B04-GL", example_product_model="TX2C",
                       tasmota_gpio=(32, 1, 1, 1, 0, 225, 33, 0, 224, 320, 0, 0, 0, 0),
-                      esphome_saved_words=8,
+                      esphome_saved_words=11,
                       inching="esp8266 four channels", interlock=True)
 # The TX series three-gang touch wall switch, eWeLink's product model TX3C
 # (devices/sonoff-tx3c/): reporting PSF-B04-GL, the name the Dual R2's
@@ -1093,7 +1095,7 @@ SONOFF_TX2C = replace(SONOFF_S20, key="sonoff-tx2c", name="Sonoff TX 2-gang", sh
 SONOFF_TX3C = replace(SONOFF_S20, key="sonoff-tx3c", name="Sonoff TX 3-gang", short="TX3C",
                       product=re.compile(r"TX3C"), stock_model="PSF-B04-GL", example_product_model="TX3C",
                       tasmota_gpio=(32, 1, 0, 1, 226, 225, 33, 34, 224, 576, 0, 0, 0, 0),
-                      esphome_saved_words=12,
+                      esphome_saved_words=15,
                       inching="esp8266 four channels", interlock=True)
 # The 4CH Pro R3, four relays on an ESP8285 (devices/sonoff-4chpror3/):
 # eWeLink's product model 4CHPROR3, its firmware calling itself PSF-B04-GL,
@@ -1113,7 +1115,7 @@ SONOFF_4CHPROR3 = replace(SONOFF_S20, key="sonoff-4chpror3", name="Sonoff 4CH Pr
                           product=re.compile(r"4CHPROR3"), stock_model="PSF-B04-GL",
                           example_product_model="4CHPROR3",
                           tasmota_gpio=(32, 1, 1, 1, 226, 225, 33, 34, 224, 320, 35, 227, 0, 0),
-                          tasmota_base=TASMOTA_4CHPRO, esphome_saved_words=16,
+                          tasmota_base=TASMOTA_4CHPRO, esphome_saved_words=19,
                           inching="esp8266 four channels", interlock=True)
 # The 4CH Pro R2 (devices/sonoff-4chpror2/): eWeLink's product model
 # 4CHPROR2, on the R3's firmware, told apart by its product model alone, with
@@ -1139,7 +1141,7 @@ SONOFF_4CHPROR2 = replace(SONOFF_4CHPROR3, key="sonoff-4chpror2", name="Sonoff 4
 SONOFF_4CHR3 = replace(SONOFF_S20, key="sonoff-4chr3", name="Sonoff 4CH R3", short="4CHR3",
                        product=re.compile(r"4CHR3"), stock_model="PSF-B04-GL", example_product_model="4CHR3",
                        tasmota_gpio=(32, 1, 1, 1, 226, 225, 33, 34, 224, 320, 35, 227, 0, 0),
-                       esphome_saved_words=16,
+                       esphome_saved_words=19,
                        inching="esp8266 four channels", interlock=True)
 # The 4CH (devices/sonoff-4ch/): eWeLink's product model 4CH, on the 4CH R3's
 # firmware, told apart by its product model alone, matched whole, as other
@@ -1286,7 +1288,7 @@ SONOFF_IFAN04 = replace(SONOFF_S20, key="sonoff-ifan04", name="Sonoff iFan04", s
 SONOFF_POWR2 = replace(SONOFF_S20, key="sonoff-powr2", name="Sonoff POW R2", short="POWR2",
                        product=re.compile(r"POWR2"), stock_model="PSC-B67-GL", example_product_model="POWR2",
                        tasmota_gpio=(32, 3072, 0, 3104, 0, 0, 0, 0, 224, 320, 0, 0, 0, 0),
-                       layout="esp8266-4m", has_meter=True, esphome_saved_words=17,
+                       layout="esp8266-4m", has_meter=True, esphome_saved_words=19,
                        inching="esp8266 meter")
 
 

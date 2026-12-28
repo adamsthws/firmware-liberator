@@ -97,10 +97,10 @@ Inching set in the eWeLink app - the relay switches itself off a set time after 
 comes on - is carried across **from Sonoff's firmware to Tasmota**, and the end of
 the run says so. After a power cut the relay's whole time starts again, as on
 Sonoff's firmware.
-**This project's ESPHome for it has no such setting**: there the relay stays on
-until it is switched off. [What happens to your
-device](../../docs/what-happens.md#inching) says how to change it on Tasmota, and
-what the run says of a time it cannot carry.
+**It is not carried to this project's ESPHome**: there the relay stays on until it is
+switched off, unless you set `Relay inching`. [What happens to your
+device](../../docs/what-happens.md#inching) says how to change it on each, and what
+the run says of a time it cannot carry.
 
 ## Files
 

@@ -83,8 +83,8 @@ def preference_words(size: int) -> int:
 # What this project's ESP8266 ESPHome takes of them, from the first: its
 # Wi-Fi's two records (wifi_component.h's SavedWifiSettings, a name of 33 bytes
 # and a password of 65), then what its entities and globals save. The S20's
-# (devices/sonoff-s20/esphome.yaml) saves its relay's state and its power-on
-# choice, two words each: 56 words, 224 bytes, as seen in the emulator
+# (devices/sonoff-s20/esphome.yaml) saves its relay's state, its power-on choice
+# and its inching, two words each: 58 words, 232 bytes, as seen in the emulator
 # (docs/espressif-research.md). The words each kind's saves are its Kind's
 # esphome_saved_words, which tests/repo/test_esp8266_identity_room.py counts
 # in its config, so the record never reaches into that kind's.

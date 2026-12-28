@@ -57,16 +57,24 @@ packages:
   wifi: !include ../shared-esphome/wifi-esp32.yaml
   relay: !include {file: ../shared-esphome/relay.yaml, vars: {relay: relay, name: "Relay", default: "false", countdown: "Countdown"}}
   relay_2: !include {file: ../shared-esphome/relay.yaml, vars: {relay: relay_2, name: "Relay 2", default: "false", countdown: "Countdown 2"}}
+  inching_store: !include {file: ../shared-esphome/inching-store.yaml, vars: {type: uint64_t}}
+  inching: !include {file: ../shared-esphome/inching-packed.yaml, vars: {relay: relay, name: "Relay", slot: "0"}}
+  inching_2: !include {file: ../shared-esphome/inching-packed.yaml, vars: {relay: relay_2, name: "Relay 2", slot: "1"}}
+  interlock: !include {file: ../shared-esphome/interlock.yaml, vars: {group: "id(relay), id(relay_2)"}}
 
 switch:
   - id: relay
     platform: gpio
     name: "Relay"
     pin: GPIO12
+    interlock: [relay, relay_2]
+    interlock_wait_time: 50ms
   - id: relay_2
     platform: gpio
     name: "Relay 2"
     pin: GPIO5
+    interlock: [relay, relay_2]
+    interlock_wait_time: 50ms
 
 binary_sensor:
   - platform: gpio

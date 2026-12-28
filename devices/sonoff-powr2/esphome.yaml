@@ -68,6 +68,8 @@ packages:
   base: !include ../shared-esphome/base.yaml
   wifi: !include ../shared-esphome/wifi-esp32.yaml
   relay: !include {file: ../shared-esphome/relay.yaml, vars: {relay: relay, name: "Relay", default: "false", countdown: "Countdown"}}
+  inching_store: !include {file: ../shared-esphome/inching-store.yaml, vars: {type: uint32_t}}
+  inching: !include {file: ../shared-esphome/inching-packed.yaml, vars: {relay: relay, name: "Relay", slot: "0"}}
   meter_report: !include ../shared-esphome/meter-report.yaml
   energy: !include {file: ../shared-esphome/energy-totals.yaml, vars: {energy: energy, id_end: "", name_end: ""}}
   power_reading: !include {file: ../shared-esphome/power-reading.yaml, vars: {id_end: ""}}

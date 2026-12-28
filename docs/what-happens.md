@@ -487,8 +487,8 @@ change either again if you run it once more on the device.
   ESP8266 device leaves it off instead, whatever its power-on state; the MINI's
   alone does as Tasmota does, if you had it come on. To have every relay
   stay off, type `PowerOnState 0`.
-- **On an ESP8266 device ESPHome has no setting for it**: the end of the run says
-  so, and a relay stays on until it is switched off.
+- **To ESPHome on an ESP8266 device it is not carried**: the relay stays on until it
+  is switched off, unless you set [`Relay inching`](#inching-on-esphome) there.
 - **If the end of the run says it was not carried across**, the relay stays as it
   is switched. Set it as the run tells you.
 - **On a move between ESPHome and Tasmota** the tool asks the firmware the device
@@ -516,24 +516,29 @@ change either again if you run it once more on the device.
 
 #### Inching on ESPHome
 
-On ESPHome, the ESP32 devices the tool converts have two settings for each relay,
-in Home Assistant and on the device's own page:
+On ESPHome, the ESP32 and ESP8266 devices the tool converts whose Sonoff firmware
+has inching have settings for each relay, in Home Assistant and on the device's own
+page:
 
 - **`Relay inching`**: the seconds after which the relay switches itself back, up
-  to 86,399.5, just under a day; `0` turns it off.
-- **`Relay inching direction`**: `Turn off`, the relay goes off that long after it
-  comes on, or `Turn on`, it comes on that long after it goes off.
+  to 86,399.5, just under a day; `0` turns it off. An ESP8266 device takes up to
+  16,335.5 seconds, four and a half hours, and above 12 seconds only whole and half
+  ones: a time between is kept as the one before.
+- **`Relay inching direction`**, on an ESP32 device: `Turn off`, the relay goes off
+  that long after it comes on, or `Turn on`, it comes on that long after it goes
+  off. On an ESP8266 device a relay only goes off, as on Sonoff's firmware for it.
 
-A Dual R3's second relay has its own, `Relay 2 inching` and `Relay 2 inching
-direction`; one that drives a motor has none. For a relay that is to come on by
+A second relay has its own, `Relay 2 inching`, and so has each after it; a Dual R3
+that drives a motor has none. For a relay that is to come on by
 itself, set the direction first, or a relay that is on goes off once. Then:
 
 - **The time starts as the relay is switched**, however it was, and as you change
   either setting with the relay the other way. Told to come on while it is on
   already, a relay does not start its time again; on Tasmota it does.
 - **After a power cut the time starts again, whole**, once the relay is as its
-  power-on state says. One that comes on by itself does so that long after the
-  start, or at once where its power-on state is `On`.
+  power-on state says, where Sonoff's firmware for most ESP8266 devices leaves it
+  off: for that, set `Relay power-on state` to `Off`. One that comes on by itself does
+  so that long after the start, or at once where its power-on state is `On`.
 - **An update ends a time that is running**: the relay switches back as the update
   begins, as the device can time nothing while it takes one in.
 - **A relay its overload has turned off stays off** until it is switched, even if
@@ -565,11 +570,27 @@ time, all off after a power cut (PowerOnState 0).`
 - **Inching beside it**: Sonoff's firmware clears inching as you turn interlock on,
   so nothing of it is left to carry. On Tasmota you can have both: set
   [the time](#inching) as well.
-- **ESPHome on these devices has no setting for it**: two relays can be on
-  together, and the end of the run says so.
+- **To ESPHome it is not carried**: two relays can be on together, unless you turn on
+  [`Interlock`](#interlock-on-esphome) there.
 - **If the end of the run says the backup could not be read, or its settings are not
   understood**, set `Backlog Interlock 1,2,3,4; Interlock 1; PowerOnState 0`
   yourself, with as many relays as your device has.
+
+#### Interlock on ESPHome
+
+A device whose Sonoff firmware has interlock has the switch **`Interlock`** on
+ESPHome, in Home Assistant and on the device's own page. With it on:
+
+- **Turning a relay on turns the one that is on off first**, over the network and by
+  the buttons, and the new one comes on a twentieth of a second later. Told to turn
+  on two, it ends with the last.
+- **Turning it on with more than one relay on turns every relay off.** With one on, it
+  stays.
+- **After a power cut** each relay comes back as its power-on state says, but never two:
+  of those that would come on, the one with the highest number does. For a motor, set each relay's power-on state to `Off`, as Sonoff's firmware has them with
+  interlock on, or one that was running starts again by itself.
+- **[Inching](#inching-on-esphome) works beside it**, each relay's own.
+- **It is kept** through a power cut and an update.
 
 ## Changing firmware later
 

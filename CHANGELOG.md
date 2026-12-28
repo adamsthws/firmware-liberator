@@ -612,8 +612,8 @@ check.
   that have it: the Dual R2, the TX 2-gang and 3-gang, and the 4CHs. A relay you had
   switch itself off after a time still does, and with interlock every relay is off
   after a power cut, as on Sonoff's firmware (`PowerOnState 0`). This project's
-  ESPHome for them has neither setting, and the end of the run says so. ESP8266
-  devices are converted in the emulator alone so far
+  ESPHome for them has both as settings, `Relay inching` and `Interlock`, which you
+  set there yourself. ESP8266 devices are converted in the emulator alone so far
   ([inching](docs/what-happens.md#inching),
   [interlock](docs/what-happens.md#interlock)).
 - A run's report on an ESP8266 device converted to Tasmota (so far only the

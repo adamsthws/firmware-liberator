@@ -1,0 +1,85 @@
+# Inching on an ESP8266 device, as Sonoff's own firmware for it has it: a relay
+# that switches itself off a set time after it comes on, however it did. A
+# device's config includes this once for each relay, beside inching-store.yaml,
+# naming in vars:
+#
+#   relay  the relay switch's id, one relay.yaml is included for
+#   name   its name, which its setting's name begins with
+#   slot   which of inching_store's times is its, 0 the first relay's
+#
+# One setting, kept over a restart, named as inching.yaml's, whose file for the
+# ESP32 devices also has a relay come on by itself: Sonoff's firmware for no
+# ESP8266 device does, and a way for each relay has no room beside the times. A
+# power cut loses the time running: it starts whole as the relay is put as its
+# power-on state says (relay.yaml).
+
+number:
+  # As long as 15 bits hold (inching-store.yaml): Sonoff's firmware takes 3600 s.
+  - platform: template
+    id: ${relay}_inching
+    name: "${name} inching"
+    icon: mdi:timer-refresh-outline
+    entity_category: config
+    unit_of_measurement: "s"
+    min_value: 0
+    max_value: 16335.5
+    step: 0.1
+    mode: box
+    update_interval: never
+    lambda: |-
+      const uint32_t kept = id(inching_store) >> (15 * ${slot}) & 0x7FFF;
+      return kept <= 120 ? kept / 10.0f : 12 + (kept - 120) / 2.0f;
+    set_action:
+      # One between two half seconds is kept, and shown, as the one before.
+      - lambda: |-
+          const uint32_t ms = lroundf(x * 1000);
+          const uint64_t kept = ms <= 12000 ? ms / 100 : 120 + (ms - 12000) / 500;
+          id(inching_store) = (id(inching_store) & ~(0x7FFFULL << (15 * ${slot}))) | kept << (15 * ${slot});
+      - component.update: ${relay}_inching
+      - script.execute: inching_store_save
+      - script.execute: ${relay}_inching_run
+
+esphome:
+  on_boot:
+    # After the store is read (setup_priority::HARDWARE) and before relay.yaml puts
+    # the relay as its power-on state says, which starts the time.
+    - priority: 750
+      then:
+        - component.update: ${relay}_inching
+
+switch:
+  - id: !extend ${relay}
+    on_state:
+      - script.execute: ${relay}_inching_run
+
+script:
+  # Waits, then switches the relay off. Run again, it starts over, so an earlier
+  # time never ends.
+  - id: ${relay}_inching_run
+    mode: restart
+    then:
+      - if:
+          condition:
+            lambda: return id(${relay}_inching).state > 0 && id(${relay}).state;
+          then:
+            - delay: !lambda "return id(${relay}_inching).state * 1000;"
+            - logger.log: "${name} inching: switching it off"
+            - switch.turn_off: ${relay}
+
+# As inching.yaml's: an update holds up this time too, and restarts the device at
+# its end, so a relay whose time runs goes off as one begins.
+ota:
+  - platform: esphome
+    on_begin:
+      - if:
+          condition:
+            script.is_running: ${relay}_inching_run
+          then:
+            - switch.turn_off: ${relay}
+  - platform: web_server
+    on_begin:
+      - if:
+          condition:
+            script.is_running: ${relay}_inching_run
+          then:
+            - switch.turn_off: ${relay}
