@@ -32,11 +32,15 @@
     {
       "text": "Step 3 built and reviewed, on branch inching-esp8266-esphome (8bb8b956e, one commit on main 5f3584bec), NOT landed: it lands together with step 4, as until then a run ending on that ESPHome says it has no setting for inching or interlock, which is no longer true. ESPHome on the 22 kinds has 'Relay inching' for each relay and, on the seven with interlock, 'Interlock', all in one saved value; 22 images built again at build 1. In the emulator, each pin change written down as the firmware made it (4CH R3, Dual R2, TX 3-gang, S20, POW R2): no two relays on together with interlock on, over the network, by buttons at once, as it is turned on, after a power cut with each power-on state and across an update; every relay off for 49 ms or more before the next comes on, which ESPHome's own interlock_wait_time alone does not give; nothing written to flash but as a setting is changed. The suite: 9065 tests, 28 skipped, exit 0. emulator_check.py passes on the S20, Dual R2 and 4CH R3.\nLeft: step 4 (both given to ESPHome from the Sonoff backup; with interlock each relay's power-on state to Off first, as at a start the highest-numbered relay that would come on does, where Tasmota has all off); the check of every ESP8266 kind, once, on both steps; step 5 (the report's fields inching and interlock: carried, not all carried / not carried, not read, not understood; no 'disagrees'); step 6 (the standing check). What the report gives of an unread record is inching's alone, for both.",
       "timestamp": "2026-12-28T18:05:41Z"
+    },
+    {
+      "text": "Step 4 under way on inching-esp8266-esphome, on top of step 3 (8bb8b956e); the two land together.",
+      "timestamp": "2026-12-28T19:32:33Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Inching and interlock on the ESP8266 devices: carried across to Tasmota and ESPHome",
   "type": "feature",
-  "updated_at": "2026-12-28T18:05:41Z"
+  "updated_at": "2026-12-28T19:32:33Z"
 }
