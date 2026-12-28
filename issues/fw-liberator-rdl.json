@@ -10,6 +10,12 @@
   "labels": [
     "beken"
   ],
+  "comments": [
+    {
+      "text": "Being fixed on branch beken-store; found with step 1 of fw-liberator-o97 (adefd64fe).",
+      "timestamp": "2026-12-28T23:27:08Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Sonoff's Beken settings store is read whole, and its current copies taken",
