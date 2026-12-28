@@ -363,11 +363,15 @@
     {
       "text": "The failed end-of-run relay check has its cause and a fix (branch end-relay-check, two commits, not landed; 17 of 17 emulator runs pass, the S60 outage one 6 of 6). Two faults: the stand-in cloud did not record a switch the device had confirmed, so a good meter reading was thrown away; and the shared relay check took no reading after a relay it had to put back. Behind the S60 case is a third, in the ESP32 emulator's Wi-Fi: Sonoff's firmware that rejoins late by itself gets its frames about nine late, so answers take up to 4.5 s; that needs a new emulator image and is not fixed. On the POW Elite, Sonoff's own firmware closes its cloud connection now and then and is back within 15 s; why is not known.",
       "timestamp": "2026-12-28T18:48:17Z"
+    },
+    {
+      "text": "ESP32 landing proof of af2d20ab6, complete (28 Dec 2026), against main 1a408bdc0. Rows at first verdict:\n- S60, 641: 623 PASS, 6 expected brick, 8 MISTIMED, 2 FAIL-CHECKS, 1 NOT-FIRED, 1 OLD-RUN-FAILED\n- POW Elite, 123: 121 PASS, 1 expected brick, 1 NOT-REACHED\n- BASICR4, 16: 16 PASS. Beken gate, 61: 61 PASS\n- ESP8266 gate, 87: 78 PASS, 7 expected brick, 2 MISTIMED (sonoff\u003eesphome:I1@esphome-restart and sonoff\u003etasmota:W1@tasmota-restart, both deviceoff-5; seen on 24-25 Dec too, so not this branch's)\n- main for comparison: S60 115, 113 PASS; POW Elite 110, 108 PASS. No gate difference left unexplained but the two findings.\n- Checks broken on purpose, 40 rows: no PASS where the fault was truly late or missing.\nTwo findings hold the landing: the end relay check (fixed on end-relay-check) and the @during faults of four short helper writes, R1rest, I1tid, S1id and R1phy (being fixed on short-write-faults). Also seen: a late fault can be judged FAIL-CHECKS or FAIL-NOT-ASKED rather than MISTIMED, never PASS. Next: both fixes reviewed and folded into espressif-landing, the affected scenarios and a small gate run again, then it lands.",
+      "timestamp": "2026-12-28T19:04:03Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-28T18:48:17Z"
+  "updated_at": "2026-12-28T19:04:03Z"
 }
