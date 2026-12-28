@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-28T16:34:51Z",
+  "description": "Seen once: 2026-12-24, hold to run, the owner's-rule step; passed on the rerun. Suspected, not shown: keep_as in tools/repo/emulator_check.py copies the flash as QEMU is killed, not waiting for its end. Done when: the flash is copied only once QEMU has ended, or the suspicion is shown wrong and the cause found.",
+  "id": "fw-liberator-nte.5",
+  "labels": [
+    "emulator"
+  ],
+  "parent": "fw-liberator-nte",
+  "priority": 3,
+  "status": "open",
+  "title": "Flake: Dual R3 motor check, Tasmota starts from the kept flash with its settings gone",
+  "type": "bug",
+  "updated_at": "2026-12-28T16:34:51Z"
+}
