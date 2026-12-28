@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-28T16:34:52Z",
+  "description": "'unsupported ESP8266 ROM service at 0x40000020'. Seen: 2026-12-24 an iFan04's gzipped ESPHome update, the device then looping at e:3 on the half-made copy; and each of six conversions of a POW R2 to Tasmota. Cause: the ROM's vector for a non-maskable interrupt was not emulated. Fixed: 2b180d2b1.",
+  "id": "fw-liberator-nte.11",
+  "labels": [
+    "emulator"
+  ],
+  "parent": "fw-liberator-nte",
+  "priority": 3,
+  "status": "open",
+  "title": "Flake: the ESP8266 emulator stops at 0x40000020 as eboot copies an update",
+  "type": "bug",
+  "updated_at": "2026-12-28T16:34:52Z"
+}
