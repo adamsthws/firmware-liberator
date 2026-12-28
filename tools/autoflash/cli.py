@@ -85,10 +85,7 @@ def run_is_complete(directory: Path) -> bool:
         return False
     if state.input(readout.STATE_KEY):
         return True  # a readout converts nothing, so has nothing to carry on
-    steps = routes.steps_of(state)
-    if not steps:
-        return state.input("firmware") is not None  # it already ran what was asked
-    return state.is_done(steps[-1][0])
+    return routes.finished(state)
 
 
 def describe_run(directory: Path) -> str:

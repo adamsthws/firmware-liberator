@@ -204,8 +204,7 @@ def left_on_esphome(ctx: Context) -> bool:
             continue
         if runs.wrote_nothing(state, routes.family_of(state).DESTRUCTIVE_STEPS):
             continue
-        steps = routes.steps_of(state)
-        return runs.run_firmware(state) == "esphome" and bool(steps) and state.is_done(steps[-1][0])
+        return runs.run_firmware(state) == "esphome" and bool(routes.steps_of(state)) and routes.finished(state)
     return False
 
 
@@ -609,8 +608,7 @@ def last_run(ctx: Context, mac: str) -> str | None:
         if state.input(readout.STATE_KEY):
             return "readout"
         if state.input("source") or state.input("firmware"):
-            steps = routes.steps_of(state)
-            return None if steps and state.is_done(steps[-1][0]) else "conversion"
+            return None if routes.steps_of(state) and routes.finished(state) else "conversion"
     return None
 
 

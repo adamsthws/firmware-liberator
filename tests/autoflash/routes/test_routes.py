@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from tests.autoflash.routes.espressif.test_espressif import RouteTestCase
-from tools.autoflash import cli, errors, kinds, prompts, routes
+from tools.autoflash import cli, errors, kinds, prompts, records, routes, runs
 from tools.autoflash.device import DeviceError
 from tools.autoflash.errors import Abort
 from tools.autoflash.routes import beken, espressif, update
@@ -650,6 +650,26 @@ class FirmwareChoiceTests(RouteTestCase):
             with self.assertRaisesRegex(errors.Abort, "--firmware esphome"):
                 routes.step_choose(ctx)
         self.assertIsNone(ctx.state.input("firmware"))
+
+
+class EarlierReleasesRunsTests(RouteTestCase):
+    def test_one_begun_part_way_is_finished_by_its_firmwares_own_last_step(self):
+        # Offered back as unfinished: this release's route for it ends in A6, which no such run has.
+        for source, kind, last_steps in (
+                ("midway", "sonoff-s60", {"tasmota": "H1", "esphome": "I2", "sonoff": "R2"}),
+                ("interim", "sonoff-s61", {"openbeken": "K1", "esphome": "K2", "sonoff": "K3"})):
+            for firmware, last in last_steps.items():
+                with self.subTest(source=source, firmware=firmware):
+                    run = f"{source}-{firmware}"
+                    ctx = self.ctx(run=run, source=source, firmware=firmware, device_kind=kind)
+                    directory = Path(self.tmp.name) / run
+                    ctx.dir = Path(self.tmp.name) / "now"
+                    with mock.patch.object(runs, "run_directories", return_value=[directory]), \
+                            mock.patch.object(records, "mac_of_run", return_value="12:34:56:ab:cd:ef"):
+                        for step, complete, was in (("A5", False, "conversion"), (last, True, None)):
+                            ctx.state.mark(step, DONE)
+                            self.assertEqual(cli.run_is_complete(directory), complete)
+                            self.assertEqual(routes.source.last_run(ctx, "12:34:56:ab:cd:ef"), was)
 
 
 class AlreadyThereTests(RouteTestCase):

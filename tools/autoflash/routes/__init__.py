@@ -226,6 +226,19 @@ def steps_of(state: RunState) -> Steps:
     return steps_for(recorded_firmware(state), route_source(state), family_of(state))
 
 
+def finished(state: RunState) -> bool:
+    """Whether a run is done to its route's last step, or had none to take:
+    its device already ran what was asked. A run an earlier release finished
+    from where this one has no route (EARLIER_SOURCES) is, by its firmware's
+    own last step: its route here ends in a step no such run has."""
+    family, steps, firmware = family_of(state), steps_of(state), recorded_firmware(state)
+    if not steps:
+        return state.input("firmware") is not None
+    if firmware and route_source(state) in getattr(family, "EARLIER_SOURCES", ()):
+        steps = family.steps_for(firmware, "installer")
+    return state.is_done(steps[-1][0])
+
+
 def route_source(state: RunState) -> str:
     """The source whose steps a run takes: what it left from - for an update
     that brings a newer bootloader (update.BOOTLOADER), the update through
