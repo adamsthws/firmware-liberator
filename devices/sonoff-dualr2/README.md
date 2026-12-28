@@ -13,15 +13,12 @@ ESPHome, and back to Sonoff's firmware, are the
 template and ESPHome. No real one has been converted, nor read out.
 
 **If you set interlock or inching in the eWeLink app, it goes with the device to
-Tasmota** ([how](../../docs/what-happens.md#interlock)), **not to ESPHome.** Sonoff's firmware for it has both: interlock lets only one relay
-be on, inching switches a relay off by itself after a time
+Tasmota or ESPHome** ([how](../../docs/what-happens.md#interlock)). Sonoff's firmware
+for it has both: interlock lets only one relay be on, inching switches a relay off by itself after a time
 ([what was seen](../../docs/espressif-research.md#its-interlock-and-inching)).
-Whether the app offers them for a Dual R2 is not known. On ESPHome both relays can
-be on together, and a relay stays on until it is switched off, unless you set both
-again ([how](../../docs/what-happens.md#interlock-on-esphome)). With a motor on the
-two relays, one for each direction, take it off before you convert the device, to
-either: nothing keeps the relays apart until the tool has set Tasmota up, or you
-ESPHome.
+Whether the app offers them for a Dual R2 is not known. With a motor on the two
+relays, one for each direction, take it off before you convert the device: nothing
+keeps the relays apart until the tool has set Tasmota or ESPHome up.
 
 **A readout is safe, and wanted** ([`docs/readouts.md`](../../docs/readouts.md)):
 the tool's installer goes into the device's spare app slot through Sonoff's

@@ -5,15 +5,17 @@ whose Sonoff firmware is known to keep it (kinds.Kind.inching). A run from an
 ESP8266's Sonoff firmware finds interlock in the same record (interlock.py).
 
 Most often the relay goes off a time after it comes on. The firmware of the
-kinds with one relay can have it the other way too: on a time after it goes
-off, as for a router switched off to start it again. Each firmware keeps it for
-each relay, in one of FORMS, which the device's Sonoff backup holds
+kinds with one relay can have it the other way too: on a time after it goes off,
+as for a router switched off to start it again. Each firmware keeps it for each
+relay, in one of FORMS, which the device's Sonoff backup holds
 (docs/espressif-research.md#inching). ESPHome has both as settings of each relay
-(devices/shared-esphome/inching.yaml), which hold every time any form has.
-Tasmota has the first as PulseTime<n>, n from 1, and the second as that with
-PowerOnState 5. All start the time as the relay is switched, however it was, and
-as the power comes back, but Sonoff's on most ESP8266s, which has the relay off
-then instead (docs/what-happens.md says so).
+(devices/shared-esphome/inching.yaml), which hold every time any form has; on an
+ESP8266, whose Sonoff firmware only switches off, the time alone
+(inching-packed.yaml), told by the kind (has_way). Tasmota has the first as
+PulseTime<n>, n from 1, and the second as that with PowerOnState 5. All start
+the time as the relay is switched, however it was, and as the power comes back,
+but Sonoff's on most ESP8266s, which has the relay off then instead
+(docs/what-happens.md says so).
 
 PowerOnState is one setting for every relay, and 5 leaves each off as the power
 comes back: so a relay that comes on by itself is carried to Tasmota only on a
@@ -27,21 +29,22 @@ the other of the two is given what it had there, asked as the run begins
 (note_running), its owner's latest: none where it had none, whatever the Sonoff
 backup says. Each relay is given what it had, none too: a firmware the device was
 on before may have kept its settings from then. A time Tasmota has no value for is
-given as the longest it has that is not longer, and the run's end says both.
+given as the longest it has that is not longer, as is one an ESP8266's ESPHome has
+none for, and the run's end says both.
 
 A relay is left without, and the run's end says so and what to set, where its
 setting is not one Sonoff's firmware keeps, which is never guessed, where it is
 not to come on by itself, where the run does not know what the device ran before
 (came_from) or that did not say what it had, or where the ESPHome on it has no
-such settings, as an earlier build or the owner's own may not: that never stops a
-run.
+such settings, as an earlier build or the owner's own may not, or does not answer
+for them: neither stops a run.
 """
 
 from __future__ import annotations
 
 import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Callable, NamedTuple
 
 from tools.autoflash import esphome, kinds, motor, output, run_record, runs
@@ -116,9 +119,13 @@ LAST_STATE = 3
 TAKES, LOOK = 30.0, 1.0
 # A relay's two settings on ESPHome, by the names devices/shared-esphome/inching.yaml
 # gives them ("Relay inching", "Relay 2 inching direction"), and the way's
-# options: whether the relay comes on by itself.
+# options: whether the relay comes on by itself. inching-packed.yaml has the
+# first alone.
 ESPHOME_TIME, ESPHOME_WAY = "{} inching", "{} inching direction"
 ESPHOME_WAYS = {False: "Turn off", True: "Turn on"}
+# The times inching-packed.yaml keeps (ms): tenths of a second up to PACKED_TENTHS,
+# then half seconds, up to PACKED_LONGEST.
+PACKED_TENTHS, PACKED_LONGEST = 12_000, 16_335_500
 # How often each relay's are asked for and given, and how long between (s): a
 # device just started may miss a request.
 TRIES, PAUSE = 4, 2.0
@@ -293,9 +300,17 @@ def in_force(device: Any, wanted: dict[str, int]) -> bool:
         return False
 
 
-def give_tasmota(ctx: Context, given: dict[int, Inching | None]) -> set[int]:
+class Given(NamedTuple):
+    """What came of giving a firmware each relay's inching: the relays seen to
+    have it, and those it has no such settings for, an earlier ESPHome build
+    and one of the owner's own having none. One in neither did not answer."""
+    taken: set[int]
+    lacking: set[int]
+
+
+def give_tasmota(ctx: Context, given: dict[int, Inching | None]) -> Given:
     """Tasmota given each relay's inching, none where None, and seen to have it:
-    which relays it has a setting for, all. PowerOnState goes first, as
+    it has a setting for each. PowerOnState goes first, as
     PulseTime starts the time at once; one left at COMES_ON with no relay to
     come on goes back to LAST_STATE, or each would do so."""
     wanted: dict[str, int] = {}
@@ -313,23 +328,50 @@ def give_tasmota(ctx: Context, given: dict[int, Inching | None]) -> set[int]:
                 raise Abort("Tasmota did not take the time after which a relay switches itself back (PulseTime); it "
                             "is safe to do this step again")
             time.sleep(LOOK)
-    return set(given)
+    return Given(set(given), set())
+
+
+def packed(width: int) -> int:
+    """The longest time an ESP8266's ESPHome keeps that is not longer than
+    `width` (ms), which is what it makes of it."""
+    width = min(width, PACKED_LONGEST)
+    return width - width % (100 if width <= PACKED_TENTHS else 500)
+
+
+def has_way(kind: kinds.Kind) -> bool:
+    """Whether this project's ESPHome for the kind has a relay's way beside its
+    time: not an ESP8266's (inching-packed.yaml)."""
+    return kind.family != "esp8266"
+
+
+def esphome_relay(relay: int) -> str:
+    """A relay's name on ESPHome, which each of its settings' begins with."""
+    return "Relay" if relay == 1 else f"Relay {relay}"
 
 
 def esphome_names(relay: int) -> tuple[str, str]:
     """A relay's two settings on ESPHome, its time and its way."""
-    name = "Relay" if relay == 1 else f"Relay {relay}"
+    name = esphome_relay(relay)
     return ESPHOME_TIME.format(name), ESPHOME_WAY.format(name)
 
 
-def esphome_inching(host: str, relay: int) -> Inching | None:
+def esphome_inching(host: str, relay: int, way: bool = True) -> Inching | None:
     """What a relay's settings on ESPHome say, a `width` of 0 for none set;
-    None for one without them, or that does not answer."""
+    None for one without them, or that does not answer. One with no `way`
+    (has_way) only switches off."""
     time_name, way_name = esphome_names(relay)
-    after, way = esphome.number(host, time_name), esphome.entity(host, "select", way_name)
-    if after is None or way not in ESPHOME_WAYS.values():
+    after = esphome.number(host, time_name)
+    goes = esphome.entity(host, "select", way_name) if way else ESPHOME_WAYS[False]
+    if after is None or goes not in ESPHOME_WAYS.values():
         return None
-    return Inching(round(after * 1000), way == ESPHOME_WAYS[True])
+    return Inching(round(after * 1000), goes == ESPHOME_WAYS[True])
+
+
+def esphome_lacks(host: str, relay: int, way: bool = True) -> bool:
+    """Whether an ESPHome answers that it has not a relay's settings: False for
+    one that does not answer."""
+    time_name, way_name = esphome_names(relay)
+    return esphome.lacks(host, "number", time_name) or way and esphome.lacks(host, "select", way_name)
 
 
 def as_given(found: Inching | None, inching: Inching | None) -> bool:
@@ -340,21 +382,21 @@ def as_given(found: Inching | None, inching: Inching | None) -> bool:
     return found == Inching(inching.width, inching.on)
 
 
-def give_esphome(ctx: Context, given: dict[int, Inching | None]) -> set[int]:
+def give_esphome(ctx: Context, given: dict[int, Inching | None], way: bool = True) -> Given:
     """ESPHome given each relay's inching, none where None, read back, as its
-    page answers alike whether it takes a value or not: which relays it has the
-    settings for, an earlier build and one of the owner's own having none. Any
-    change of either setting starts the time, so a way is changed only with no
-    time set, and the time goes last: a relay that is on, to come on by itself,
-    would else go off once."""
-    host, has = ctx.state.input("device_ip"), set()
+    page answers alike whether it takes a value or not. Any change of either
+    setting starts the time, so a way, where it has one (has_way), is changed
+    only with no time set, and the time goes last: a relay that is on, to come
+    on by itself, would else go off once."""
+    host, has, lacking = ctx.state.input("device_ip"), set(), set()
     for relay, inching in given.items():
         time_name, way_name = esphome_names(relay)
         for attempt in range(TRIES):
             time.sleep(PAUSE if attempt else 0)
-            found = esphome_inching(host, relay)
+            found = esphome_inching(host, relay, way)
             if found is None:
-                if esphome.lacks(host, "number", time_name):
+                if esphome_lacks(host, relay, way):
+                    lacking.add(relay)
                     break
                 continue
             has.add(relay)
@@ -366,10 +408,18 @@ def give_esphome(ctx: Context, given: dict[int, Inching | None]) -> set[int]:
                 esphome.set_select(host, way_name, ESPHOME_WAYS[inching.on])
             esphome.set_number(host, time_name, inching.width / 1000 if inching else 0)
         else:
-            if relay in has and not as_given(esphome_inching(host, relay), inching):
+            if relay not in has:
+                output.log_only(f"    The ESPHome on the device did not answer for its {time_name}.")
+            elif not as_given(esphome_inching(host, relay, way), inching):
                 raise Abort(f"ESPHome did not take the time after which a relay switches itself back ({time_name}); it "
                             "is safe to do this step again")
-    return has
+    return Given(has, lacking)
+
+
+def give_esphome_packed(ctx: Context, given: dict[int, Inching | None]) -> Given:
+    """give_esphome on an ESP8266, each time as it keeps it, which it then says."""
+    return give_esphome(ctx, {relay: inching and inching._replace(width=packed(inching.width))
+                              for relay, inching in given.items()}, way=False)
 
 
 def tasmota_running(ctx: Context, relay: int) -> Inching | None:
@@ -386,9 +436,9 @@ def tasmota_running(ctx: Context, relay: int) -> Inching | None:
 def esphome_running(ctx: Context, relay: int) -> Inching | None:
     """The same of an ESPHome: none set on one without the settings, an earlier
     build, on which none is in force."""
-    host = ctx.state.input("device_ip")
-    found = esphome_inching(host, relay)
-    if found is None and esphome.lacks(host, "number", esphome_names(relay)[0]):
+    host, way = ctx.state.input("device_ip"), has_way(kinds.recorded(ctx.state))
+    found = esphome_inching(host, relay, way)
+    if found is None and esphome_lacks(host, relay, way):
         output.log_only(f"    The ESPHome on the device has no {esphome_names(relay)[0]}: none is carried from it.")
         return Inching(0)
     return found
@@ -438,7 +488,7 @@ class Firmware:
     adds (`after_a_cut`)."""
     name: str
     can: Callable[[kinds.Kind, Inching], bool]
-    give: Callable[["Context", dict[int, Inching | None]], set[int]]
+    give: Callable[["Context", dict[int, Inching | None]], Given]
     given: Callable[[int], float]
     to_set: Callable[[int, Inching], list[str]]
     where: str
@@ -461,6 +511,10 @@ ESPHOME = Firmware(
                              f"{esphome_names(relay)[0]} to {inching.width / 1000:g}"]
                             if inching.width else [esphome_names(relay)[0]]),
     "on the device's page")
+# Its relays only go off (has_way), and a time under a tenth of a second would
+# be none there.
+ESPHOME_PACKED = replace(ESPHOME, can=lambda kind, inching: bool(packed(inching.width)) and not inching.on,
+                         give=give_esphome_packed, given=packed)
 
 
 def said(relay: int, inching: Inching, to: Firmware, where: str) -> str:
@@ -501,10 +555,10 @@ def set_up(ctx: Context, to: Firmware) -> dict[str, Any]:
     possible = {relay: inching for relay, inching in found.items() if inching.width and to.can(kind, inching)}
     # Every relay's, none too: the firmware may still have what it had when the
     # device was on it before, its settings kept.
-    has = to.give(ctx, {relay: possible.get(relay) for relay in relays(kind)}) if before else set(possible)
+    given = to.give(ctx, {relay: possible.get(relay) for relay in relays(kind)}) if before else Given(set(), set())
     if not found:
         return {}
-    carried = {relay: inching for relay, inching in possible.items() if before and relay in has}
+    carried = {relay: inching for relay, inching in possible.items() if relay in given.taken}
     left = {relay: inching for relay, inching in found.items() if relay not in carried}
     lines = []
     if carried:
@@ -513,11 +567,12 @@ def set_up(ctx: Context, to: Firmware) -> dict[str, Any]:
         # What to set: the values where they are known, the setting alone where
         # it is not understood, nothing for one not to come on by itself, or
         # that this firmware has no setting for.
-        to_set = [part for relay, inching in left.items() if inching.width is None or relay in possible and relay in has
+        to_set = [part for relay, inching in left.items()
+                  if inching.width is None or relay in possible and relay not in given.lacking
                   for part in to.to_set(relay, inching)]
         lines.append(NOT_CARRIED.format(", ".join(said_left(relay, inching) for relay, inching in left.items()))
                      + (SET_IT.format(" and ".join(to_set), to.where) if to_set else "")
-                     + (NO_SETTING if set(possible) - has else ""))
+                     + (NO_SETTING if set(possible) & given.lacking else ""))
     return say_at_the_end(ctx, lines, "not all carried" if left else "carried")
 
 
@@ -528,7 +583,7 @@ def set_up_tasmota(ctx: Context) -> dict[str, Any]:
 
 def set_up_esphome(ctx: Context) -> dict[str, Any]:
     """set_up, as a device arrives on ESPHome (I2)."""
-    return set_up(ctx, ESPHOME)
+    return set_up(ctx, ESPHOME if has_way(kinds.of_run(ctx.state)) else ESPHOME_PACKED)
 
 
 def say_at_the_end(ctx: Context, lines: list[str], outcome: str) -> dict[str, Any]:

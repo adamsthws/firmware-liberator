@@ -94,13 +94,10 @@ it go, until you do: on Tasmota, give `SwitchMode1 3`; on ESPHome, see
 ## Inching
 
 Inching set in the eWeLink app - the relay switches itself off a set time after it
-comes on - is carried across **from Sonoff's firmware to Tasmota**, and the end of
-the run says so. After a power cut the relay's whole time starts again, as on
-Sonoff's firmware.
-**It is not carried to this project's ESPHome**: there the relay stays on until it is
-switched off, unless you set `Relay inching`. [What happens to your
-device](../../docs/what-happens.md#inching) says how to change it on each, and what
-the run says of a time it cannot carry.
+comes on - is carried across **from Sonoff's firmware to Tasmota or ESPHome**, and the
+end of the run says so. After a power cut the relay's whole time starts again, as
+on Sonoff's firmware. [What happens to your device](../../docs/what-happens.md#inching)
+says how to change it on each, and what the run says of a time it cannot carry.
 
 ## Files
 

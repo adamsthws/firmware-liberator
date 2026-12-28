@@ -1956,8 +1956,8 @@ Both held after a power cut, which left each relay with either off. Where it kee
 them is [below](#inching-and-interlock-on-the-esp8266-builds), and what a readout does to
 them in
 [the 4CH R3's research](../devices/sonoff-4chr3/research.md#interlock-and-inching).
-A conversion to Tasmota sets both up there; this
-project's ESPHome for these devices has a setting for each.
+A conversion sets both up on Tasmota or this
+project's ESPHome.
 
 ### The MINI's build
 
@@ -2177,7 +2177,7 @@ its flash, in clear, and the four-channel one interlock too. Each was set throug
 its pins and in its flash; and how each finds its record was read from its code
 ([how](#tools-and-methods)) (28 December 2026).
 [`esp8266_settings.py`](../tools/espressif/esp8266_settings.py) reads it the same
-way, from a backup. A conversion to Tasmota carries both
+way, from a backup. A conversion carries both, to Tasmota or ESPHome
 ([`inching.py`](../tools/autoflash/inching.py), [`interlock.py`](../tools/autoflash/interlock.py)).
 
 | Model | Set in the emulator | Read in code or on a public flash | Its record (`Shape` there) |
@@ -2277,6 +2277,23 @@ Tasmota 16.0.0, read about seven times a second:
 
 After a power cut a relay that was on with `PulseTime` came back on, and went off once
 the whole time had passed again.
+
+**Carried to ESPHome** (28 December 2026). The same way, on this project's ESPHome
+2026.10.0, each setting read back from its page:
+
+| Test copy | Set | On ESPHome |
+|---|---|---|
+| S20, TH16 R2, MINI, POW R2 | 3 s | `Relay inching` 3: off about 3 s after it came on, over the network and by its button; the MINI's by its wall switch too |
+| 4CH R3 | 2, 3, 4 and 3,600 s on relays 1 to 4 | each its own; relay 4 still on when it was looked at |
+| Dual R2 | 3 s on channel 2, 4 s on 3 | relay 2 goes off, relay 1 stays on; channel 3 has no relay there and is left |
+| 4CH R3, TX 3-gang | interlock | each power-on state `Off`, then `Interlock` on: one relay on at a time, over the network and by its buttons; every one off after a power cut, interlock kept |
+| S20 with 3 s, 4CH R3 with interlock, each given an ESPHome from before it had the settings (`--esphome`) | as said | the run ends as converted and says it gives no setting for it; the power-on states are left as they were |
+
+A relay with inching that was on as the power went came back on, and went off once the
+whole time had passed again, as on Tasmota. With the tool stopped as it gave the 4CH R3
+either setting, some of it was given and `Interlock` still off, and the tool run again
+gave the rest; with the device's power cut as it was given interlock, the same run went
+on and gave the rest once the device was back.
 
 ### The ZBBridge's file and updater
 

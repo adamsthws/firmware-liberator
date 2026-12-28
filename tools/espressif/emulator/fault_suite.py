@@ -5403,8 +5403,8 @@ OFF_THE_PATH = {
                        "(dry_contact.set_up_tasmota), which emulator_check.ContactDevice sees followed",
     "inching": "a time F4 gives after the template, and I2 ESPHome, seen taken and given again where not "
                "(inching.set_up), and only where the backup has one set: no test copy's has",
-    "interlock": "settings F4 gives after the template, seen taken and given again where not "
-                 "(interlock.set_up_tasmota): an ESP8266 kind's alone, which this suite does not run",
+    "interlock": "settings F4 gives after the template, and I2 ESPHome, seen taken and given again where not "
+                 "(interlock.set_up_tasmota, set_up_esphome): an ESP8266 kind's alone, which this suite does not run",
     "fan_speeds": "the emulator's check alone (emulator_check.Device.fan_problem)",
     "serial_radio": "the emulator's check alone (emulator_check.Device.radio_problem)",
     "serial_light": "the emulator's check alone (emulator_check.light_problem)",

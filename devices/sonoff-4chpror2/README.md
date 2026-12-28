@@ -34,13 +34,11 @@ reported to switch by themselves: read
 [what to keep off them](#relays-that-switch-by-themselves) first.
 
 **Interlock or inching set in the eWeLink app, not by the board's switches,
-goes with it to Tasmota** ([how](../../docs/what-happens.md#interlock)), **not to
-ESPHome**: there two relays can be on together, and a relay stays on until it is
-switched off, unless you set both again
-([how](../../docs/what-happens.md#interlock-on-esphome)). If you set either in the app, take off a motor, or anything else that
-is unsafe without it, before you convert the device, to either: nothing keeps
-the relays apart until the tool has set Tasmota up, or you ESPHome. How the two get on with the
-board's second chip is not shown.
+goes with it to Tasmota or ESPHome**
+([how](../../docs/what-happens.md#interlock)). If you set either in the app, take off a
+motor, or anything else that is unsafe without it, before you convert the device:
+nothing keeps the relays apart until the tool has set Tasmota or ESPHome up. How the
+two get on with the board's second chip is not shown.
 
 **A readout is safe, and wanted** ([`docs/readouts.md`](../../docs/readouts.md)):
 the tool's installer goes into the device's spare app slot through Sonoff's

@@ -177,9 +177,9 @@ of that build have no 3.4.0
 
 **Interlock and inching.** Sonoff's table of 2019 gives the R2 neither, but the
 three `4CH`s in the logs report the settings for them (`pulses` and `lock`). So
-eWeLink may offer them on a 4CH. A conversion to Tasmota carries both, one to
-ESPHome neither. What each does, where the firmware keeps them and what a readout does
-to them is in
+eWeLink may offer them on a 4CH. A conversion carries both, to
+Tasmota or ESPHome. What each does, where the firmware keeps them and what a readout
+does to them is in
 [the 4CH R3's research](../sonoff-4chr3/research.md#interlock-and-inching), on the
 same 3.8.2.
 

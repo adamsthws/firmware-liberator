@@ -15,10 +15,10 @@ to Sonoff's firmware, are the
 template and ESPHome. No real one has been converted, and of real ones only a
 first stage has been sent in.
 
-**Interlock and inching set in the eWeLink app go with it to Tasmota, not to
-ESPHome**: there two relays can be on together, and a relay stays on until it is
-switched off, unless you set both again. Read [what to connect](#what-to-connect) and
-[what to do about those two](#interlock-and-inching) first.
+**Interlock and inching set in the eWeLink app go with it to Tasmota or ESPHome**,
+but not from the run's start: until near its end, two relays can be on together. Read
+[what to connect](#what-to-connect) and [what to do about those
+two](#interlock-and-inching) first.
 
 **Its pins are Blakadder's for the 4CHR3**, the name Sonoff prints on the
 device as its model too, and an owner's ESPHome for one has the same
@@ -105,19 +105,16 @@ heater.
 
 ### Interlock and inching
 
-In eWeLink you can have only one of the four relays on at a time (interlock), or
-a relay switch off by itself after a time (inching). They are carried across **to Tasmota**, and
-the end of the run says so. **To this project's ESPHome they are not**: there
-**two relays can be on together, and a relay stays on until it is switched off**,
-unless you turn on [`Interlock`](../../docs/what-happens.md#interlock-on-esphome) and set
-[`Relay inching`](../../docs/what-happens.md#inching-on-esphome).
+In eWeLink you can have only one of the four relays on at a time (interlock), or a
+relay switch off by itself after a time (inching). They are carried across **to
+Tasmota or ESPHome**, and the end of the run says so.
 
 **If something is unsafe without them, take it off before you convert the
-device, to either**: a motor for a blind or a gate on two relays, say, whose
+device**: a motor for a blind or a gate on two relays, say, whose
 two directions must never be on at once. Nothing keeps the relays apart until the
-tool has set Tasmota up, or you ESPHome. Then try them with nothing connected first.
+tool has set Tasmota or ESPHome up. Then try them with nothing connected first.
 
-How to change either on Tasmota, for relays 1 and 2 alone, say, and what differs
+How to change either, on Tasmota for relays 1 and 2 alone, say, and what differs
 after a power cut, is in [What happens to your device](../../docs/what-happens.md#interlock).
 Both were seen on the pins in the emulator ([how](research.md#interlock-and-inching)).
 

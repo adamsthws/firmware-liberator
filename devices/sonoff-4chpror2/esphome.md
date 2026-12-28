@@ -22,7 +22,8 @@ power cut, unless you set its power-on state to `On` or `Off`. Its
 `Countdown` (`Countdown 2` to `Countdown 4` for relays 2 to 4) switches it
 over after the seconds you set.
 
-Two more settings, off until you set them:
+Two more settings, off unless you had them on in the eWeLink app as you converted the
+device, or set them here:
 
 - `Relay inching`, and `Relay 2 inching` to `Relay 4 inching`, each have their
   relay switch itself off that many seconds after it comes on, `0` for never

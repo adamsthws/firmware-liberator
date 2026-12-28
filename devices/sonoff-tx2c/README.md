@@ -126,16 +126,13 @@ it while both are off
 
 If you set interlock (only one gang on at a time) or inching (a gang that
 switches off by itself after a time) in the eWeLink app, it goes with the switch
-**to Tasmota**, and the end of the run says so
-([how](../../docs/what-happens.md#interlock)). **It is not carried to this project's
-ESPHome**, unless you set it there again
-([how](../../docs/what-happens.md#interlock-on-esphome)):
-both gangs can be on together, and a gang stays on until it is switched off.
+**to Tasmota or ESPHome**, and the end of the run says so
+([how](../../docs/what-happens.md#interlock)).
 Sonoff's firmware for the TX 2-gang has both settings
 ([what was seen](../../docs/espressif-research.md#its-interlock-and-inching));
 whether the app offers them for it is not known. Take off anything that is unsafe
-without them before you convert the switch, to either: nothing keeps the gangs
-apart until the tool has set Tasmota up, or you ESPHome.
+without them before you convert the switch: nothing keeps the gangs
+apart until the tool has set Tasmota or ESPHome up.
 
 ### Touches nobody made
 

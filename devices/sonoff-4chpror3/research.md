@@ -304,7 +304,7 @@ mode, it is impossible to set two channel with interlock while the other two
 channel with self-locking mode". Both are set in the eWeLink app. The 3.8.2 does
 as it says in the emulator
 ([what was seen](../../docs/espressif-research.md#its-interlock-and-inching)). A
-conversion to Tasmota carries both, one to ESPHome neither.
+conversion carries both, to Tasmota or ESPHome.
 
 **On Tasmota**, on 24 December 2026, on this kind's test copy as the tool
 converted it, its template on Tasmota's Sonoff 4CH Pro module, the outputs read

@@ -1,7 +1,7 @@
 """The device on its new firmware, once the helper has written it: ESPHome
-started, on the Wi-Fi, given its factory calibration and the inching it had, and,
-where it drives a motor, seen to run the motor's build (I2); or Sonoff's firmware
-back (R2).
+started, on the Wi-Fi, given its factory calibration and the inching and
+interlock it had, and, where it drives a motor, seen to run the motor's build
+(I2); or Sonoff's firmware back (R2).
 As routes/beken/arrived.py is a Beken device's on its new firmware.
 """
 
@@ -28,8 +28,8 @@ ESPHOME_CONFIRMS_AFTER = 70.0
 def step_esphome_check(ctx: Context, wait: float = 180.0) -> dict[str, Any]:
     """I2 - ESPHome started from what was written, and joined the home Wi-Fi;
     then given the device's factory calibration, where its backup has it, a
-    motor's settings (esphome_motor), and the inching set in Sonoff's firmware
-    (inching); interlock set there is said not to be (interlock)."""
+    motor's settings (esphome_motor), and the inching and interlock set in
+    Sonoff's firmware (inching, interlock)."""
     result = wait_for_esphome(ctx, wait)
     result["meter"] = calibrate_esphome_meter(ctx)
     result.update(esphome_motor(ctx))

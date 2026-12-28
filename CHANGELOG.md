@@ -607,13 +607,15 @@ check.
   if the power was cut within a minute, and came back as it was before: a relay
   you had set to switch off at 200 W could be left at 3,500. Look at yours if that
   may have happened, and take the update the tool offers.
-- **Inching goes with an ESP8266 device too, from Sonoff's firmware to Tasmota**, and
-  so does **interlock**, which lets only one relay be on at a time, on the devices
-  that have it: the Dual R2, the TX 2-gang and 3-gang, and the 4CHs. A relay you had
-  switch itself off after a time still does, and with interlock every relay is off
-  after a power cut, as on Sonoff's firmware (`PowerOnState 0`). This project's
-  ESPHome for them has both as settings, `Relay inching` and `Interlock`, which you
-  set there yourself. ESP8266 devices are converted in the emulator alone so far
+- **Inching goes with an ESP8266 device too, from Sonoff's firmware to Tasmota or
+  ESPHome**, and so does **interlock**, which lets only one relay be on at a time, on
+  the devices that have it: the Dual R2, the TX 2-gang and 3-gang, and the 4CHs. A
+  relay you had switch itself off after a time still does, and with interlock every
+  relay is off after a power cut, as on Sonoff's firmware. This project's ESPHome for
+  them has both as settings, `Relay inching` and `Interlock`. A relay with inching
+  that was on as the power went comes back on for its whole time, where most of
+  Sonoff's firmwares for them leave it off. ESP8266 devices are converted in the
+  emulator alone so far
   ([inching](docs/what-happens.md#inching),
   [interlock](docs/what-happens.md#interlock)).
 - A run's report on an ESP8266 device converted to Tasmota (so far only the

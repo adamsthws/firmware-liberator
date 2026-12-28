@@ -130,7 +130,9 @@ in a single value, three words of eight bytes or, for a device with one relay, t
 four. The value is written to flash as a setting is changed and at no other time.
 There is no direction: Sonoff's firmware for those devices has none, and there is no
 room for one. A relay's `slot` in `inching-packed.yaml` is which 15 bits are its, so it
-must not change once released, nor how the bits are used.
+must not change once released, nor how the bits are used. The tool gives each relay the
+time it had on Sonoff's firmware, and holds the same steps
+([`inching.py`](../../tools/autoflash/inching.py), `packed`), so change them together.
 
 `interlock.yaml` turns the gpio switches' own `interlock:` on and off: each relay's
 switch names every relay in it, and `interlock_wait_time`, in the device's config.
