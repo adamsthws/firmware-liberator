@@ -359,11 +359,15 @@
     {
       "text": "ESP32 landing proof, second finding: faults placed inside the installer's own short writes (I1tid, R1rest, S1id and R1phy at during) land after the write, 13 of 76, and again when run alone. The branch says so honestly (MISTIMED); main counted them as passes without recording when they landed, so those were never proven. Being fixed so that they land inside every time. All other parts so far: main and the branch agree but for scenarios that failed once and passed alone, and none of the deliberately broken checks gave a false pass where the fault was truly late.",
       "timestamp": "2026-12-28T18:36:00Z"
+    },
+    {
+      "text": "The failed end-of-run relay check has its cause and a fix (branch end-relay-check, two commits, not landed; 17 of 17 emulator runs pass, the S60 outage one 6 of 6). Two faults: the stand-in cloud did not record a switch the device had confirmed, so a good meter reading was thrown away; and the shared relay check took no reading after a relay it had to put back. Behind the S60 case is a third, in the ESP32 emulator's Wi-Fi: Sonoff's firmware that rejoins late by itself gets its frames about nine late, so answers take up to 4.5 s; that needs a new emulator image and is not fixed. On the POW Elite, Sonoff's own firmware closes its cloud connection now and then and is back within 15 s; why is not known.",
+      "timestamp": "2026-12-28T18:48:17Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-28T18:36:00Z"
+  "updated_at": "2026-12-28T18:48:17Z"
 }
