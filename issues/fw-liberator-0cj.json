@@ -87,11 +87,15 @@
     {
       "text": "Review 6's round is built: tip 6a37999a5, 13 signed commits on main 5f3584bec; unit suite exit 0 (9,184 tests). One check, routes.hold_to_its_device, runs once for every run carried on, before anything is sent: where the recorded address shows another MAC, the run looks for its own device by MAC, goes on there, or stops. It replaces last round's code. Tested through run_steps for 22 steps on the three families, each with the device moved and off. Decided: --device-ip naming another device's address stops a run whose firmware is chosen. Review next, then the proof.",
       "timestamp": "2026-12-28T18:16:43Z"
+    },
+    {
+      "text": "Review 7 (of tip 6a37999a5): the guard holds, on every family nothing went to a device whose different MAC showed at the old address. 2 bugs in what follows it: a run that drops the address no longer recovers a device up on its own setup network at I2 and W2, and F4 could drop a device's own Sonoff identity behind a repeater that shows its own MAC. 3 should-fix: one lost ping with --device-ip skipped the check; steps with no address crash or advise badly; a test that passes though the step crashed. Being fixed.",
+      "timestamp": "2026-12-28T18:35:28Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "An ESP8266 Tasmota upload at L2 and W2 is refused when spoilt on its way",
   "type": "bug",
-  "updated_at": "2026-12-28T18:16:43Z"
+  "updated_at": "2026-12-28T18:35:28Z"
 }
