@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-28T16:34:50Z",
+  "description": "The test wants the answer held at most 1500 ms. Seen: 2026-12-24 'held 4092 ms' in the pre-commit hook; 2026-12-24 'held 6160 ms'. Both on a computer short of memory; passed before and after. Done when: the test tells a hold that is too long from a slow computer.",
+  "id": "fw-liberator-nte.2",
+  "labels": [
+    "website"
+  ],
+  "parent": "fw-liberator-nte",
+  "priority": 3,
+  "status": "open",
+  "title": "Flake: website test 'held by AUTOFLASH_LOCAL_WANTED_AFTER_OFFER' is over its 1500 ms",
+  "type": "bug",
+  "updated_at": "2026-12-28T16:34:50Z"
+}
