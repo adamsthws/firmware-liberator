@@ -97,7 +97,7 @@ def a_context(tmp, **inputs):
     run = state.RunState.open(Path(tmp) / "run")
     for key, value in {"device_kind": "sonoff-s61", "device_ip": "127.0.0.1", "device_mac": MAC, **inputs}.items():
         run.set_input(key, value)
-    return SimpleNamespace(state=run, dry_run=False, finder=SimpleNamespace(poll=lambda: None),
+    return SimpleNamespace(state=run, dir=run.path.parent, dry_run=False, finder=SimpleNamespace(poll=lambda: None),
                            esphome_password=None, esphome_key=None, esphome_firmware=None,
                            web_password=None, esphome_login=None,
                            args=SimpleNamespace(no_backup=False), consented=True, running_step=None,

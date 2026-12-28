@@ -48,12 +48,13 @@ def from_flash(flash: bytes) -> Identity | None:
 
 
 def chips(ctx: Context, chip: int | None = None) -> frozenset[int]:
-    """This device's chip ids: the one its MAC makes, and `chip`, the one
-    the installer says, where given. Two where they differ, so that a
-    record made on either is one it may keep; flash_of then refuses the
-    chip that is not the MAC's."""
-    mac = ctx.state.input("device_mac")
-    return frozenset({*([esp8266_seal.chip_id(str(mac))] if mac else []), *([chip] if chip is not None else [])})
+    """This device's chip ids: the one its MAC makes, the one of the MAC its
+    run is filed under (its chip's, where a repeater shows its own), and
+    `chip`, the one the installer says, where given. Several where they
+    differ, so that a record made on any is one it may keep; flash_of then
+    refuses the chip that is not the MAC's."""
+    macs = {ctx.state.input("device_mac"), records.mac_of_run(ctx.dir)} - {None}
+    return frozenset({*(esp8266_seal.chip_id(str(mac)) for mac in macs), *([chip] if chip is not None else [])})
 
 
 def its_own(ctx: Context, found: Identity | None, chip: int | None = None) -> Identity | None:

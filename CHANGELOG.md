@@ -1101,6 +1101,8 @@ check.
 - A run that found its device converted, stopped before you chose a firmware
   and is carried on while that device is off or at a new address no longer takes
   another in its place, nor goes on as if the device were on Sonoff's firmware.
+- An ESP8266 taken from Sonoff's firmware to Tasmota no longer keeps the Sonoff
+  identity of another device, where its Tasmota held one.
 
 ## 3.3.0
 

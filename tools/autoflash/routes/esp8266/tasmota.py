@@ -464,14 +464,15 @@ def step_configure(ctx: Context) -> dict[str, Any]:
 
 def kept_before_reset(ctx: Context) -> Identity | None:
     """The identity F4 puts back after its Reset 4 (step_configure): what
-    Tasmota's Rule3 holds, else what is kept elsewhere (kept_elsewhere) -
+    Tasmota's Rule3 holds, where it is this device's (identity.its_own),
+    else what is kept elsewhere (kept_elsewhere) -
     either kept in the run's state first (KEPT_IDENTITY), so this run holds
     it however often it stops after. Only a read that answered goes on
     with none of them: Abort, safe to do again, where the read failed -
     Tasmota not answering, or two records in Rule3 that differ - and nothing
     else holds the identity, as the reset would erase the only copy."""
     try:
-        kept = identity.kept_in_settings(ctx)
+        kept = identity.its_own(ctx, identity.kept_in_settings(ctx))
     except (tasmota_device.DeviceError, OSError, IdentityError, StoppedPartWay) as exc:   # the last: no address
         kept = kept_elsewhere(ctx)
         if kept is None:

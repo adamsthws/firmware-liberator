@@ -482,6 +482,16 @@ class ConfigureTests(unittest.TestCase):
                 self.assertEqual(self.configured()["identity_kept"], False)
                 self.assertEqual(self.sent, ["Rule3", "F4", "SetOption65 0"])
 
+    def test_another_devices_identity_in_rule3_is_not_kept_for_this_one(self):
+        other = "12:34:56:0a:0b:0c"
+        others = sonoff_identity.from_factory({**FACTORY, "sta_mac": other, "sap_mac": other})
+        with mock.patch.object(tasmota.identity, "kept_in_settings", return_value=others):
+            for backup in (IDENTITY, None):
+                with self.subTest(backup=bool(backup)):
+                    self.ctx.state = Inputs(device_mac=FACTORY["sta_mac"])
+                    tasmota.identity.from_backup.return_value = backup
+                    self.assertEqual(tasmota.kept_before_reset(self.ctx), backup)
+
     def test_rule3_not_read_goes_on_where_the_state_or_the_backup_keeps_it(self):
         for (state, backup), failed in itertools.product(
                 ((sonoff_identity.to_text(IDENTITY).decode(), None), (None, IDENTITY)),

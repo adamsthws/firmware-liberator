@@ -10,6 +10,7 @@ from tests.autoflash.routes.esp8266.test_tasmota import Inputs
 from tests.espressif.test_esp8266_identity import FACTORY, IDENTITY
 from tests.espressif.test_esp8266_record import FIELDS as EARLIER, flash_of as earlier_flash
 from tests.espressif.test_esp8266_stores import KEY, app
+from tools.autoflash import records
 from tools.autoflash.routes.esp8266 import identity
 from tools.espressif import esp8266_boot, esp8266_record, esp8266_seal, esp8266_stores, sonoff_identity
 
@@ -52,8 +53,8 @@ class ItsOwnTests(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
-    def its_own(self, found, mac=MAC, chip=None):
-        ctx = SimpleNamespace(state=Inputs(device_mac=mac))
+    def its_own(self, found, mac=MAC, chip=None, filed=None):
+        ctx = SimpleNamespace(state=Inputs(device_mac=mac), dir=records.runs_dir(filed) / "run")
         return identity.its_own(ctx, found, chip)
 
     def test_one_made_on_this_devices_chip_is_taken(self):
@@ -73,6 +74,11 @@ class ItsOwnTests(unittest.TestCase):
         chip = esp8266_seal.chip_id(MAC)
         self.assertEqual(self.its_own(IDENTITY, mac=None, chip=chip), IDENTITY)
         self.assertIsNone(self.its_own(made_on(OTHER_MAC), mac=None, chip=chip))
+
+    def test_behind_a_repeater_showing_its_own_mac_the_one_the_run_is_filed_under_says(self):
+        repeater = "12:34:56:01:02:03"
+        self.assertEqual(self.its_own(IDENTITY, mac=repeater, filed=MAC), IDENTITY)
+        self.assertIsNone(self.its_own(made_on(OTHER_MAC), mac=repeater, filed=MAC))
 
 
 if __name__ == "__main__":
