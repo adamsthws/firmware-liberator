@@ -289,6 +289,10 @@
     {
       "text": "2026-12-28: three entries explained, both causes in the ESP8266 emulator's restart and fixed on main (fw-liberator-yi4, a0c5db4ef; fixed entries need no more looking into, one seen again after that commit is new).\n- 2026-12-11 esp8266 esphome\u003esonoff:R1:double-outage-30, 'Relay: did not switch': FIXED. The same scenario and failure were traced to the ROM's RAM left as the installer had it; 32 of 32 passed after.\n- 2026-12-11 esp8266 tasmota\u003esonoff:R1:outage-180, 'Relay: did not switch': PROBABLY FIXED. The same failure, and in the wide gate this scenario had an emulator's stop of the same cause; that run's own logs were not looked at. Being run again on the fixed emulator, the result to follow here.\n- 2026-12-24 iFan04, a gzipped ESPHome update, 'unsupported ESP8266 ROM service at 0x40000020': FIXED for the stop, whose vector is emulated now (2b180d2b1). Not run again on an iFan04, and its loop at e:3 after the stop is not explained but by the half-made copy.",
       "timestamp": "2026-12-28T16:23:43Z"
+    },
+    {
+      "text": "2026-12-28: split into a child for each type. From the log above: the machine out of memory on 2026-12-23 is no test's flake and has no child; an ESP8266 relay that did not switch (2026-12-11, twice) is fw-liberator-yi4, the button held too long (POW Elite 20A) fw-liberator-6w0, the helper's C builds and the hash-order test fw-liberator-zwd, the hanging test runner fw-liberator-s0w.",
+      "timestamp": "2026-12-28T16:35:20Z"
     }
   ],
   "priority": 3,
