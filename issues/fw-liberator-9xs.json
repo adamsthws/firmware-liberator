@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-28T18:05:41Z",
+  "description": "devices/shared-esphome/relay.yaml, so every device with a relay. Seen on the 4CH R3's test copy (2026-12-28): with the relay's power-on state Off, its relay on at the cut, it comes back off, rightly. Set to 'Last state' after that and cut again without switching the relay, it comes on. The first 'off' at a start is published before the restore mode is set, so it is never saved, and the saved state stays 'on'. A motor or a heater could so start by itself, though only after its owner has changed the setting and not switched the relay since. Fixing it changes every ESPHome image with a relay, on all three chip families, so do it with another change that rebuilds them. Done when: the state saved is the one the relay came back in, seen in the emulator on one device of each family, and nothing more is written to flash at an ordinary start.",
+  "id": "fw-liberator-9xs",
+  "labels": [
+    "esphome"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "ESPHome: a relay with power-on state Off that was on at a power cut keeps 'on' as its saved state",
+  "type": "bug",
+  "updated_at": "2026-12-28T18:05:41Z"
+}
