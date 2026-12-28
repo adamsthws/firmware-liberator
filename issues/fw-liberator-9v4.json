@@ -8,9 +8,15 @@
   "labels": [
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "Maintainer's decision 2026-12-28: interlock is done together with inching here, on the kinds with several relays, where the description left it to fw-liberator-fjk. Why: the 4CHR3's 3.8.2 keeps both in one 44-byte record (devices/sonoff-4chr3/research.md), and with interlock on it does no inching, so inching carried alone would have a relay switch itself off where it did not before. Tasmota: Interlock, tried by hand in the emulator on the 4CH and 4CHR3. ESPHome: a setting that can be turned on and off, which its builds do not have. Done when, besides: interlock is read from the Sonoff backup and carried to both and between them, seen on the pins, together with inching set too.",
+      "timestamp": "2026-12-28T11:35:50Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Inching on the ESP8266 devices: carried across to Tasmota and ESPHome",
   "type": "feature",
-  "updated_at": "2026-12-28T11:32:14Z"
+  "updated_at": "2026-12-28T11:35:50Z"
 }
