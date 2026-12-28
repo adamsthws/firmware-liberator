@@ -9,6 +9,7 @@
   "labels": [
     "repo"
   ],
+  "parent": "fw-liberator-nte",
   "comments": [
     {
       "text": "2026-12-24: being fixed on branch unit-suite-lost-worker, with the number of workers held to the memory free.",
@@ -31,5 +32,5 @@
   "status": "closed",
   "title": "tests/run.py hangs at its end with a worker dead, on the test VMs",
   "type": "bug",
-  "updated_at": "2026-12-24T18:13:04Z"
+  "updated_at": "2026-12-28T16:34:56Z"
 }
