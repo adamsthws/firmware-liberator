@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-28T16:34:49Z",
+  "description": "tests/repo/test_emulator_stats.py: a connection reset where an answer (once a 503) is wanted; each passed alone or on the rerun. Seen: 2026-12-24 test_runs_the_admin_view_did_not_take_are_kept_for_the_next_batch (10 of 10 alone after); 2026-12-24 test_runs_by_hand_that_could_not_be_sent_are_kept; 2026-12-24 test_a_batch_says_what_it_set_out_to_run. The likely place, not looked into: the tests' own server closing before it has read the request. Done when: the cause is found and fixed, and the module passes a few hundred times in a loop on a loaded machine.",
+  "id": "fw-liberator-nte.1",
+  "labels": [
+    "repo"
+  ],
+  "parent": "fw-liberator-nte",
+  "priority": 3,
+  "status": "open",
+  "title": "Flake: test_emulator_stats sees 'connection reset by peer'",
+  "type": "bug",
+  "updated_at": "2026-12-28T16:34:49Z"
+}
