@@ -124,7 +124,7 @@ raw physical bytes through the flash controller.
 | app        | `0x010000` | `0x250000`| the running firmware |
 | download   | `0x286000` | `0x15A000`| staged OTA slot (erased in this dump: no update staged) |
 | factory TLV| `0x3e0000` | (0x1e0 used)| manufacturing store: MAC and radio calibration |
-| EF40 app   | `0x3e2000` | `0x9000`  | EasyFlash V4 KV store: device config and credentials (active write sector `0x3e3000`) |
+| EF40 app   | `0x3e2000` | `0xb000`  | EasyFlash V4 KV store: device config and credentials (active write sector `0x3e3000`) |
 | EF40 sys   | `0x3f6000` | `0x8000`  | EasyFlash V4 CHIP/ENV store |
 
 The bootloader and the app are given as the bootloader's FAL table gives them,
@@ -228,7 +228,7 @@ per-device secrets are left out):
 |-----|------|-----------|----------------------|
 | `elecCalibCoef` | 80 B | the factory energy-meter calibration (binary) | yes: accurate volts, amps and watts from the first start |
 | `elecCalibFlag` | 1 B | the meter is calibrated (`01`) | yes |
-| `outlet&conf` | JSON | power-on state, pulse, offBrightness | yes (the relay at start-up) |
+| `outlet&conf` | JSON | `configure`: the power-on state (`startup`: `off`, `on` or `stay`); `pulses`: [inching](#inching); `offBrightness` | yes (the relay at start-up) |
 | `sled&conf` | JSON | the status LED's behaviour (`sledOnline`, relayLight) | yes |
 | `elec&app` / `elec&appex` | JSON | over-power, over-voltage and over-current protection | yes (the limits) |
 | `elec_region`, `elec_dst_hour` | 1/20 B | the meter's region and daylight saving | maybe |
@@ -268,6 +268,18 @@ the trailer above shows is the next node's. A sector's first 20 bytes are its
 own status (`00 ff ff` empty, `00 00 ff` in use, `00 00 00` full, then whether it
 has nodes deleted), `EF40`, and 8 spare ones. A store laid out anew so, with the
 values kept alone (`ef40.build`), is read by the firmware as its own.
+
+**The store is the whole of the NVS partition**, 11 sectors to `0x3ed000`, and
+the firmware writes in each in turn. Each has a sector's header on the public dump,
+and with the sectors turned round so that the one in use was the last, `0x3ec000`,
+the S61's 1.0.2 came online with its settings and wrote the next ones there (28
+December 2026, in the emulator). `outlet_settings.py` and `scrub.py` read all of it.
+`ef40.APP_STORE`, which `ef40.py`'s other readers go by, and the readers of the
+Wi-Fi and the calibration in the helper, OpenBeken's driver (`store_end`) and ESPHome
+(`ef40.h`) stop at `0x3ec000`, so they miss a value whose one copy is in the last
+sector. Those three also take the last copy by its place, not by its status (read),
+which would be an old one where the firmware has begun again from the first sector
+and an old copy further on is not yet erased (inferred).
 
 As the region is raw, nodes can be written in place: valid `wifi-ssid` and
 `wifi-pass` nodes appended to the write sector (`0x3e3000`) parse with the
@@ -328,6 +340,160 @@ The one derived value is the apikey, the device's identity, unrelated to the
 Wi-Fi. A UUID-format apikey appears in RAM at boot with no copy in flash: the
 writer at `0x427b8` formats it character by character from a buffer of the
 device's MAC and serial (cleared by the memset at `0x45ec`).
+
+### Inching
+
+What each firmware keeps of eWeLink's inching - a relay that switches itself back
+after a set time - and does with it. Each line says whether it was **seen** in the
+emulator (28 December 2026), **read** in code, a flash or a published source, or is
+**inferred**. [`outlet_settings.py`](../tools/beken/outlet_settings.py) reads it from a
+backup. The ESP chips' is in
+[the Espressif research](espressif-research.md#inching).
+
+| Device | Version run | How | Inching |
+|---|---|---|---|
+| S61 | 1.0.2 | the public dump itself | seen, either way |
+| S61 | 1.1.0 | rebuilt from its update file | seen, either way |
+| Basic Gen5 | 1.0.4 | rebuilt from its update file | seen, either way |
+| Orb Socket Type F | 1.0.4 | rebuilt from its update file | seen, either way |
+| Orb Socket Type E | none: its firmware has not been seen | - | inferred from the Type F's, whose firmware it is taken to run |
+
+A rebuilt copy runs on the S61's bootloader and settings, so it shows what the
+firmware does, not what a real device's store holds. The four did the same in
+everything below but where a line names one.
+
+**What they take** (seen). The app sends
+`{"pulses": [{"outlet": 0, "pulse": "on", "switch": "off", "width": 3000}]}`: `pulse`
+is whether it is on, `switch` what the relay goes to by itself, `width` after how many
+ms. Of 29 sets of params:
+
+- **A time** is 500 to 86,399,500 ms, a whole number of 500. Any other whole number
+  (0, 250, 700, 1234, -500, 86,400,000) is refused with error 400, and what was there
+  stays. 1500.5 is taken as 1500 and `"3000"`, as text, as 3000. The ESP32's ais SDK
+  has the same limits but takes 700 as 500.
+- **`switch` is needed** (error 400 without it). `on` is kept; any word but it is kept
+  as `off`.
+- **Turned off** (`pulse` `off`, or any word but `on`), it is kept as `off` with
+  `switch` `off` and the time sent. An empty list is kept as `off`, `off` and 0.
+- **Not taken**: outlet 1 (error 400), and the names other firmwares have, `pulse` with
+  `pulseWidth`, `pulseConfig`, `lock`: no answer in 6 s, and nothing changed.
+
+**What they do** (seen, the relay's pin polled about 25 times a second):
+
+- **`off`**: the relay goes off that long after it comes on, switched over the network
+  or by its button; one switched off stays off. **`on`**: it comes on that long after
+  it goes off, either way; one switched on stays on.
+- **Told to come on while on**, its time starts again, as on the ESP32's ais SDK.
+- **Set while the relay is the other way**, it switches back that time later. Cleared
+  while a time runs, the relay stays as it is.
+- **After a power cut** the relay is put as its power-on state says, about 1.5 s after
+  the chip starts, and inching then acts on where that leaves it, its time whole. With
+  20 s set:
+
+| Power-on state | Relay at the cut | No inching | To go off | To come on |
+|---|---|---|---|---|
+| off | on | off | off | off, on at 21.7 s |
+| on | off | on | on, off at 21.7 s | on |
+| as it was (`stay`) | on | on | on, off at 21.8 s | on |
+| as it was | off | off | off | off, on at 21.8 s |
+
+**Where it is kept** (read on the public dump, seen on all four): in the app store,
+key `outlet&conf`, JSON in clear, 158 bytes with none ever set:
+
+```
+{"configure":[{"outlet":0,"startup":"off","enableDelay":0,"width":35000}],"pulses":[{"outlet":0,"pulse":"off","switch":"off","width":500}],"offBrightness":50}
+```
+
+- **None ever set** is `off`, `off` and 500. The firmware writes that itself where it
+  finds no such value, so a device that has run it always has one.
+- **Each change is saved at once**, and changes no other key. The relay's last state is
+  `outlet&info`.
+
+**Which copy counts.** EasyFlash changes no value in place: it writes the new one
+after the last and marks the old one. A save of `outlet&conf` was 13 programs of a
+32-byte page (seen, in the emulator's journal of the flash; the order is that of
+`set_env`, `create_env_blob` and `del_env` in EasyFlash's published `ef_env.c`): the
+old copy marked as being replaced, the new one marked begun, nine for its header,
+name and value, the new one marked written, the old one deleted. The firmware takes
+the copy marked written, and with none, the one being replaced
+(`check_and_recovery_env_cb`, read), as `ef40.live` does.
+
+**The power cut half way through each of those 13 writes** (seen on the S61's 1.0.2):
+the flash each cut left was read with `outlet_settings.py`, and the firmware then
+started from it. The two said the same at all 13: the old setting after writes 1
+to 11, the new one after 12, the mark that it is written, and 13. No cut left half
+a value that either took. On the other three firmwares, read with `ef40.live`
+alone, the two agreed at all 13 too. The Basic Gen5's still had the old setting
+after write 12: a cut write puts in the first half of its page, and where the mark is
+in the other half, the copy is not yet marked. A reader that takes the last copy
+whatever its mark finds no setting at writes 6 to 11, where a new copy has its
+lengths and not yet all of its value.
+
+**A value no app sends** (seen on the S61's 1.0.2 and the Basic Gen5's 1.0.4, alike:
+each written into a copy of the store with `ef40.build`, and the firmware started on
+it):
+
+| In the store | The firmware reported | Switched on, the relay |
+|---|---|---|
+| no `outlet&conf`; no JSON; JSON cut short; no `pulses` | `off`, `off`, 500, and wrote that | stays on |
+| an empty list; outlet 1 alone | `off`, `off`, 0 | stays on |
+| `pulse` `"maybe"` | `off`, `off`, 3000 | stays on |
+| `width` 1234; `"3000"` as text | `on`, `off`, that time | goes off after it |
+| `width` 0; no `width` | `on`, `off`, 0 | goes off at once |
+| `width` 86,400,000 | `on`, `off`, that time | on for as long as it was watched |
+| `switch` `"sideways"` | `on`, `off`, 3000 | goes off after 3 s |
+| no `switch` | `on`, `on`, 3000 | was on already: it had come on by itself |
+
+So it checks a value as the app sends it, not as it reads it back.
+`outlet_settings.pulse` gives the three fields as they are and None for a value with
+no entry of that form, and judges none of them.
+
+**The firmware's own code for it was not read through.** Five functions of the S61's
+1.0.2 name `pulses` (their literal pools are at `0x3a530`, `0x3a870`, `0x3acfc`,
+`0x3b0b8` and `0x3b994`).
+
+**OpenBeken has no inching, but its own commands can do it** (seen on OpenBeken
+1.18.320 as the tool installs it, with commands given by hand; read in its source at
+the `app_commit` that `artifacts/firmware.json` pins). A change handler on the relay's
+channel starts a timer, and both are given in the startup command, which
+OpenBeken keeps and runs at each start. For 3 s to go off, on channel 1:
+
+```
+backlog alias autoflash_inching addRepeatingEventUID 3 1 9461 setChannel 1 0; addChangeHandler Channel1 == 1 autoflash_inching; addChangeHandler Channel1 == 0 cancelRepeatingEvent 9461; if $CH1==1 then autoflash_inching
+```
+
+- **On the S61**, the relay went off 3.0 s after it came on, over the network and by
+  its button, and an earlier time never ended a later one. 0.5 s did too, and
+  86,399.5 s was listed as given. With 0 and 1 the other way round it came on 3.0 s
+  after it went off. The Basic Gen5's and the Orb Socket's OpenBeken did the first
+  alike.
+- **Told to come on while on**, its time does not start again, unlike Sonoff's.
+- **After a power cut** the time starts whole, as the relay is put by its start value:
+  20 s to go off ran 20.3 s from then, and 10 s to come on ended 10.8 s after the
+  start.
+- **It is kept** in the startup command alone (`initCommandLine`, 1,568 bytes; read):
+  handlers, timers and aliases are in memory. `StartupCommand "TEXT"` sets it, and
+  `/api/info` gives it back as `startcmd` (seen). Cut 0.3 s after it was set, it was
+  lost; 1.5 s after, kept. It is empty on a device the tool has just converted.
+- **A changed text acts after a restart**, 17 s in the emulator: an alias in use cannot
+  be given again (`CMD_CreateAliasHelper`), and handlers can only all be cleared at
+  once (`clearAllHandlers`), an owner's own among them (read).
+- **A time of many hours may run a few percent long** (inferred: the time left is a
+  `float`, which from 65,536 s up cannot hold a step of 25 ms exactly).
+
+**What stays through a move** (seen). Neither open firmware writes the other's
+settings: ESPHome's are at `0x3ee000`, OpenBeken's at `0x3e1000`. OpenBeken's startup
+command was still there after a stay on ESPHome, and after one on Sonoff's firmware
+and a second conversion. Sonoff's firmware, back on the device, had the inching it had
+before it was converted.
+
+**How it was watched.** Params went through [the cloud stub](cloud-stub.md) as the app
+sends them, the relay's pin was read on bekensim's control port (`outputs`), and its
+button held low there (`gpio`). The pin is P26, but on the Basic Gen5's own firmware
+P24 ([why](../devices/sonoff-basic-1gs/research.md#its-relays-pins-on-sonoffs-firmware)).
+For the cuts, bekensim's journal of the flash (`--flash-journal`) gave where a save
+writes, and the control port's `cut-at program:ADDRESS:N` cut the power half way
+through one write of the next.
 
 ## The cloud
 
@@ -2044,5 +2210,9 @@ with `00 00 10 00 80 80 02 29`, then zeros.
   `uid=` (its comment that nothing needs the real value is wrong for the S61), but
   nothing reads a real device's flash id, so the gate is forced at `0x29c3c`.
 - **The encoding of the `ssid` and `pass` keys** in the app store.
+- **What the versions no file was found of do with [inching](#inching):** the S61's
+  1.0.3 and 1.0.8, the Basic Gen5's 1.0.0 and 1.0.2, and any the Type E runs.
+- **What the Basic Gen5's P24 and P26 are wired to**
+  ([what its firmware does](../devices/sonoff-basic-1gs/research.md#its-relays-pins-on-sonoffs-firmware)).
 - **Whether a paired device's dispatch is plain HTTP,** as the factory
   placeholder's is.

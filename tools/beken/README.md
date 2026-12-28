@@ -338,6 +338,11 @@ the `0x1e1000` config offset) are in
   `build()` lays a store out anew; `provision()` writes synthetic `wifi-ssid`/`wifi-pass` nodes,
   for building a provisioned test dump, since the public dump holds no Wi-Fi
   to join.
+- **`outlet_settings.py`** reads what Sonoff's firmware keeps of its relay's
+  inching from a backup of the device's own data: `kept()` the value the firmware
+  would find, `pulse()` its three fields as they are
+  ([what they mean](../../docs/beken-research.md#inching)). Nothing uses it in a
+  conversion.
 - **`obk_config.py`** builds an OpenBeken `mainConfig_t` blob carrying given
   Wi-Fi credentials, with the right ident, version and offsets, a `sizeof` of
   3584, and the **signed-char** `Tiny_CRC8` the shipped binary uses.

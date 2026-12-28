@@ -32,3 +32,47 @@ settles it. On a real unit, run BK7231GUIFlashTool in BK7238 mode, "Firmware
 backup (read) only", over TX1 and RX1: its `Flash MID loaded:` line says `162085`
 for 4 MB, and `152085` or `154285` for 2 MB. Stock's serial boot log also prints
 `[Flash]id:`.
+
+## Its relay's pins on Sonoff's firmware
+
+**Sonoff's firmware (1.0.4) drives two pins for the relay, P26 and P24, and it is
+P24 that stays high while the relay is on.** The published template, and so
+[the pins](README.md#the-device) OpenBeken and ESPHome are given here, has the relay
+on P26 alone. **What the two are wired to is not known**: the emulator has no relay,
+and nobody has looked at a real one's board here. So this does not say which pin is
+right, or whether P26 alone works the relay.
+
+**Seen** in the Beken emulator on 28 December 2026, on a flash newly made from the
+public S61 dump and 1.0.4, every output read about every 4 ms of the device's time.
+The same each time:
+
+| Done | P26 | P24 |
+|---|---|---|
+| switched on, 4 times over the network, 3 by its button | high for 60 ms | high about 30 ms after P26, and stays high |
+| told to come on while on | stays low | stays high |
+| switched off, 3 times over the network, 3 by its button | low already | goes low |
+| the power back, the relay to come on (power-on state on, and as it was) | high for about 70 ms, 1.4 s after the chip starts | high about 35 ms after P26, and stays high |
+
+**Read** in that firmware's code, which does just that (its app taken out and placed as
+[on the Orb Socket](../sonoff-ws01tpf-e/research.md#how-they-were-read); addresses are
+1.0.4's):
+
+- **The pins are constants in the code.** The outlet driver's 27-byte config is
+  built on the stack at `0x2b058`, each byte set by an instruction: one relay
+  (byte 0), two pins for each (byte 1), the first pin 26 (byte 3, `0x2b072`), the
+  second 24 (byte 4, `0x2b078`), both high when on. It is given to the driver's
+  init (`0x36160`), which that code alone calls. No setting is read for it.
+- **The driver works a relay with two pins in steps**, one at each call of its timer
+  (`0x35834`): the first pin on (`0x358ce`), then the second on (`0x3592c`), then the
+  first off (`0x359a6`). Switching off puts both off (`0x358f0`).
+- **The S61's 1.0.2 has no second pin**: its config (`0x2b012`) sets byte 0 and pin 26
+  alone, and P26 stays high there while the relay is on.
+
+So the S61's bootloader and settings, which the rebuilt flash runs on, are not what
+makes it do this: the pins come from the Basic Gen5's own app.
+
+**What it may be** (inferred, and no more than one reading): a relay's coil driven hard
+through P26 to pull in, then held through P24.
+
+**What would settle it**: on a real one, off the mains, its relay's driver traced to
+the chip's pins.

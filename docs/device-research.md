@@ -32,7 +32,8 @@ What was found out about one device is kept with its files, in its
   refuses the bridge's file, and its room temperature.
 - [Sonoff S61](../devices/sonoff-s61/research.md): its energy meter's
   calibration, its wiring, and what OpenBeken did on it in the emulator.
-- [Sonoff Basic Gen5](../devices/sonoff-basic-1gs/research.md): its flash size.
+- [Sonoff Basic Gen5](../devices/sonoff-basic-1gs/research.md): its flash size,
+  and the pins Sonoff's firmware drives for its relay.
 - [Sonoff Orb Socket](../devices/sonoff-ws01tpf-e/research.md): its chip, and
   its pins, read from Sonoff's firmware and confirmed in the emulator.
 - [Sonoff Orb Socket Type E](../devices/sonoff-ws01tpe-e/research.md): why its

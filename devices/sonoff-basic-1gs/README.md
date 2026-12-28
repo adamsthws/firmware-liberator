@@ -44,7 +44,7 @@ BASIC-1GSP, which runs another firmware and is not converted.
 | Firmware name | `FWSW-01-BASICR5-BK7238` |
 | Flash | 4 MB by the table in its firmware; some published specs say 2 MB, and nobody has read one here ([research](research.md#its-flash-size)) |
 | Stock model | `SN-BK7238-BASICR5-01`, 1.0.4 in the public file |
-| Relay | P26 |
+| Relay | P26 by the template; Sonoff's own firmware drives P24 as well ([what was seen](research.md#its-relays-pins-on-sonoffs-firmware)) |
 | Inputs | P6 (`Btn`: reads low when pressed), P1 (`Btn_n`: reads high when pressed), each toggling the relay |
 | Wi-Fi LED | P8, lit high |
 
@@ -113,4 +113,4 @@ Beken one has no fallback by switching it off and on.
   ([`tools/autoflash/routes/beken/`](../../tools/autoflash/routes/beken/)), with its
   own firmware name and table.
 - **Research**: [`research.md`](research.md), what is known of its flash size and
-  the read that settles it.
+  the read that settles it, and the pins Sonoff's firmware drives for its relay.

@@ -275,6 +275,11 @@ writes from `board.spec` for the device's kind.
   `AUTOFLASH_BEKEN_EMU_FLASH_DEVICE`): the Basic 1GS's has its button on P6,
   P1 held low (an input that reads high when pressed: left to its pull-up,
   OpenBeken saw it held from the start), and no meter.
+- **The Basic 1GS's relay shows on two pins.** `WIRING` has it on P26, as its
+  published template does, and that is the pin OpenBeken and ESPHome drive.
+  Sonoff's own firmware holds P26 high for 60 ms as the relay comes on and P24
+  for as long as it is on, so there a test that follows the relay reads P24
+  ([what was seen](../../../devices/sonoff-basic-1gs/research.md#its-relays-pins-on-sonoffs-firmware)).
 - **Every firmware follows the button**: each press toggles the relay.
   OpenBeken reads its buttons from its 25 ms quick tick (`QuickTick`, a
   FreeRTOS software timer), which ran only once the emulator answered the
