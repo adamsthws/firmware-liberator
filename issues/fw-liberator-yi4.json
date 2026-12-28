@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-28T12:10:23Z",
+  "description": "ESP8266 emulator, scenario esphome\u003esonoff:R1:double-outage-30 on 6baa561e2: failed in the wide gate, then in 1 of 8 repeats on 2026-12-28 (FAIL-CHECKS, 'Relay: did not switch'). Each time Sonoff's firmware is told to switch the relay it hangs and its soft watchdog restarts it (rstReason 3, exccause 4, epc1 0x40100DE8: just after interrupts are let in again, in its routine that frees memory); at the next switch it hangs again. Not the flash: the failed run's flash, started cold, switched 14 of 14 on each of two emulators, as a passing run's flash and a device never converted did (14 of 14 each), and its app is byte for byte a passing run's. So it is something outside the flash that a restart keeps: RTC memory, or a peripheral's state, left by the installer or kept by the emulator where the chip would clear it. No other of the wide gate's 592 scenarios showed it. To find out: which, by running the scenario until it hangs and reading the CPU, RTC memory and interrupt state there, against a run that does not. Done when: the cause is known and is fixed in the emulator or the installer; if the chip could do it too, the installer clears it before it restarts into Sonoff's firmware.",
+  "id": "fw-liberator-yi4",
+  "labels": [
+    "emulator"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "Sonoff's 3.8.2 sometimes hangs at each relay switch after going back to it, until a cold start",
+  "type": "bug",
+  "updated_at": "2026-12-28T12:10:23Z"
+}
