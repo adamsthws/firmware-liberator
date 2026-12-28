@@ -16,11 +16,15 @@
     {
       "text": "Maintainer's decision 2026-12-28: interlock is looked into together with inching, on the kinds with several relays, and carried if Sonoff's firmware for them keeps it.",
       "timestamp": "2026-12-28T11:35:51Z"
+    },
+    {
+      "text": "2026-12-28, for whoever takes this: where ESP32 and ESP8266 leave it. tools/autoflash/inching.py has the forms, the gift to Tasmota and ESPHome, the moves and the messages; interlock.py the same for interlock. A Beken needs: its form read from the backup (one more of inching.FORMS), a way to give it to OpenBeken (its own commands: neither file knows OpenBeken), and ESPHome's settings: inching.yaml (ESP32: two settings a relay) if a Beken's preferences have the room, else the packed inching-store.yaml. First: which kinds, whether Sonoff's firmware there has interlock at all, and what a relay with inching does as the power returns, which differed between ESP8266 builds.",
+      "timestamp": "2026-12-28T18:05:42Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "Beken devices: whether a conversion drops inching and interlock, and carrying them to OpenBeken and ESPHome",
   "type": "research",
-  "updated_at": "2026-12-28T11:35:52Z"
+  "updated_at": "2026-12-28T18:05:42Z"
 }
