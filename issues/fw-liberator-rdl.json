@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-28T23:27:07Z",
+  "description": "The readers of Sonoff's EasyFlash store in the helper and ESPHome (devices/shared-esphome/ef40.h), in OpenBeken's driver (tools/beken/openbeken/drv_autoflash.c) and by ef40.APP_STORE stop at 0x3ec000, where the store goes on to 0x3ed000; and those in C take the last valid copy by its place, not the one marked as written (docs/beken-research.md). So a device whose Wi-Fi name, password or meter calibration has its one copy in the last sector is converted without it, a password not found being taken for an open network; and an old password can be taken for the current one. Read in the code; being reproduced in the emulator. Maintainer's decision 2026-12-28: fixed before the rest of fw-liberator-o97, which rebuilds the same ESPHome images. Done when: every reader takes the copy EasyFlash itself would, from the whole store, held to each other by tests; the images are rebuilt; and a device with such a store is converted to OpenBeken and to ESPHome in the emulator with its own Wi-Fi and calibration.",
+  "id": "fw-liberator-rdl",
+  "labels": [
+    "beken"
+  ],
+  "priority": 1,
+  "status": "open",
+  "title": "Sonoff's Beken settings store is read whole, and its current copies taken",
+  "type": "bug",
+  "updated_at": "2026-12-28T23:27:07Z"
+}
