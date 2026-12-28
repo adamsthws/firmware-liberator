@@ -24,11 +24,15 @@
     {
       "text": "2026-12-28: more is known than said above. Each of the four Beken kinds has one relay, so interlock does not apply. The public S61s flash keeps inching in outlet\u0026conf as JSON in clear, off as shipped: \"pulses\":[{\"outlet\":0,\"pulse\":\"off\",\"switch\":\"off\",\"width\":500}], the names the S60 is sent, switch (which way) included. eWeLink's Home Assistant add-on gives both Orb Sockets inching (devices/sonoff-ws01tpe-e/research.md). Not known: whether the Basic Gen5 has it, what the firmware does with it, and how many owners use it.",
       "timestamp": "2026-12-28T19:25:38Z"
+    },
+    {
+      "text": "Research and a plan under way, beside the last ESP8266 steps; nothing is built for Beken until those land.",
+      "timestamp": "2026-12-28T19:32:34Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Beken devices: whether a conversion drops inching and interlock, and carrying them to OpenBeken and ESPHome",
   "type": "research",
-  "updated_at": "2026-12-28T19:32:33Z"
+  "updated_at": "2026-12-28T19:32:34Z"
 }
