@@ -95,11 +95,15 @@
     {
       "text": "Review 7's round is built: tip fe4582d0e, 14 signed commits on main 5f3584bec, unit suite exit 0 (9,199 tests); every finding fixed. Also fixed, on main too, as a commit of its own: a device that answers nothing was taken for one back on Sonoff's firmware (K3, O2, E2, N4, and R2 elsewhere), so a conversion could be called complete on silence. A test now walks every step of every route on the three families with the device moved, off, and with another at its address. Found, not fixed yet: report.py hands out its shared UNCHECKED dict, so a later device in the same sitting could be shown an unchecked line that is not its own. Last review next, then the proof.",
       "timestamp": "2026-12-28T20:20:46Z"
+    },
+    {
+      "text": "Review 8 (of tip fe4582d0e): ready for the emulator proof; no path sends anything to the device at the old address. 2 should-fix, both unlikely (a device back on Sonoff's firmware that answers no ping, with no eWeLink id known, is called failed; the report's shared UNCHECKED dict) and 6 nits. The proof has begun on that tip, but for the few runs the fixes can touch, which wait for the next tip. Not to be proven: the firewall prompt at L2 on Windows, as the Windows test set-up drives only the ESP32 emulator.",
+      "timestamp": "2026-12-28T20:56:36Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "An ESP8266 Tasmota upload at L2 and W2 is refused when spoilt on its way",
   "type": "bug",
-  "updated_at": "2026-12-28T20:20:46Z"
+  "updated_at": "2026-12-28T20:56:36Z"
 }
