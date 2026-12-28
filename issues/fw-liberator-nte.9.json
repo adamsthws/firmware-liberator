@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-28T16:34:52Z",
+  "description": "Tests that did nothing wrong but were stopped at their limit, at a load of about 16 to 25 beside emulators. Seen: 2026-12-23 test_claude_bash_guard, test_cloudflare_settings and test_private_backup, in one full run each (which test was not noted); 2026-12-24 a test_emulator_stats test, 60 s. The two kinds with a cause of their own are fixed under fw-liberator-zwd: the helper's C builds (57b63f055) and test_fault_gate's hash-order test (683b7be1a). A run no longer starts more workers than the free memory holds (21c6fa7a1), which may have helped. Done when: each test seen here has its time looked at, or none is seen for some months.",
+  "id": "fw-liberator-nte.9",
+  "labels": [
+    "repo"
+  ],
+  "parent": "fw-liberator-nte",
+  "priority": 3,
+  "status": "open",
+  "title": "Flake: unit tests over their time on a loaded test machine",
+  "type": "bug",
+  "updated_at": "2026-12-28T16:34:52Z"
+}
