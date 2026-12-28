@@ -835,8 +835,8 @@ Both suites run a batch the same way:
 
 ### The Espressif fault suite
 
-`tools/espressif/emulator/fault_suite.py` has 1,373 scenarios on an S60,
-1,355 on the copy whose helper starts in `ota_1` and so never moves
+`tools/espressif/emulator/fault_suite.py` has 1,365 scenarios on an S60,
+1,349 on the copy whose helper starts in `ota_1` and so never moves
 (`helper_moves`).
 
 #### What it covers (Espressif)
@@ -1004,6 +1004,15 @@ write the helper says it is (`HELPER_POINTS`): a power cut before it begins
 during it. The device must start the helper again, or ESPHome once
 selected, or Safeboot once Tasmota's table is written, and the next run
 carry on.
+
+The tool asks the device what it has before each write, and sends nothing that
+is there already, so there is a moment during a write only where there is
+something to write. Where a route comes to a write and never makes it, no fault
+during it is planned, only before and after it: `NEVER_MADE` in the suite names
+each, with why, and `rest_untouched` the devices it is so of where that turns on
+Sonoff's firmware. The same writes are cut on the routes that make them. A
+`@during` that is MISTIMED each time it is run is first to be looked at for this:
+its phase, in the run's events, with no `writing` line of the helper's for it.
 
 **On the moves** from Tasmota (`tasmota>esphome`, `tasmota>sonoff`: the
 helper in Tasmota's `app0`, `plans.onto_sonoff_layout`), I1's and R1's writes
@@ -2119,6 +2128,20 @@ meant inside the table landed after it was written, and one meant before
 the bootloader landed after it. The points found faults that timing had
 missed: the helper's move into its other slot cut by two short outages
 (below, "The helper may take an upload whose answer is lost").
+
+**Faults meant during a write that is never made came in the next one**: on an
+S60's first copy the eight during the identity's on `tasmota>esphome` (`I1tid`)
+and `esphome>tasmota` (`S1id`), the PHY data's on `esphome>sonoff` (`R1phy`) and
+the second half of Sonoff's app on `installer>sonoff` (`R1rest`). The watch took
+the next `writing` line, 0.1 to 0.5 s into the phase, for theirs, so each was
+MISTIMED every time, 16 of 16, however busy the computer; the other 74 scenarios
+of a fault during a write all landed in it. Until faults were held to their step
+these eight passed, and showed the fault in the next write. None is planned now
+(`NEVER_MADE`). The helper's lines kept from other runs show none of the four
+written on a POW Elite's copy on 1.0.0, nor on a BASICR4's `R1phy`, `R1rest`, its
+`fctry` on any way back (131 runs) and its table on `esphome>sonoff` (9). On the
+S60's copy in `ota_0` the second half of the app is written each time (40 of 40):
+Tasmota's safeboot reaches into it there.
 
 **A kill during a one-sector write came once it was done**, and passed, until
 it was held to the helper's own lines too: by the helper's own clock a write of

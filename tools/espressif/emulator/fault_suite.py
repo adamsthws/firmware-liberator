@@ -611,6 +611,42 @@ def record_first(events):
     return False
 
 
+# The helper's writes a route comes to and never makes, by (route, step), each
+# with why: the device holds those bytes, and the tool, which asks before it
+# sends, sends none. There is no moment during one, so none is planned (seen:
+# every fault meant for one came in the next write); its points before and after
+# it are the step's own events, and stay. Not so of a device an earlier release
+# converted (LEGACY_STARTS), whose identity is written on both moves.
+NEVER_MADE = {
+    ("tasmota>esphome", "I1tid"): "the conversion before put the Sonoff identity there, and Tasmota left it",
+    ("esphome>tasmota", "S1id"): "the conversion before put the Sonoff identity there, and ESPHome left it",
+    ("esphome>sonoff", "R1phy"): "ESPHome's conversion left Sonoff's PHY data, and ESPHome wrote none of its own there",
+    ("esphome>sonoff", "R1fc"): "a BASICR4's fctry is still as its backup has it, as its test copy shows",
+    ("esphome>sonoff", "R1tb"): "ESPHome's conversion copied a BASICR4's table from 0xC000, and left it there",
+    ("installer>sonoff", "R1fc"): "as esphome>sonoff's: Tasmota was never started",
+    ("tasmota>sonoff", "R1tfc"): "as esphome>sonoff's, Tasmota having run",
+    ("installer>sonoff", "R1rest"): "a conversion killed at BACK_FROM has not reached the second half of Sonoff's "
+                                    "app, on a device whose app is long enough (rest_untouched)",
+}
+
+
+def rest_untouched():
+    """Whether what S1 wrote by BACK_FROM ends short of the second half of
+    Sonoff's app on the device under test: by the slot the app is in and its
+    length, so by its test copy. Seen so on these. The S60's copy in ota_0 is
+    written there (seen), the POW Elite's on 1.2.0 has a shorter app, and any
+    other device's is taken to be written, its scenarios listed."""
+    if DEVICE is kinds.SONOFF_S60:
+        return helper_moves()
+    return DEVICE is kinds.SONOFF_BASICR4 or (DEVICE is kinds.SONOFF_POW_ELITE and not device_copy(MAC))
+
+
+def never_made(route, step):
+    """Whether the helper's write `step` is one `route` never makes on the device
+    under test (NEVER_MADE)."""
+    return (route, step) in NEVER_MADE and (step != "R1rest" or rest_untouched())
+
+
 def helper_write_applies(step):
     """Whether the helper's write `step` happens on the device under test: a
     move only where the helper moves (helper_moves); a BASICR4's fctry and
@@ -1207,7 +1243,8 @@ def composite_scenarios():
         before, during (inside, for the bootloader and the table) and after
         each of the helper's flash writes from Sonoff's firmware and on the
         moves - from Tasmota onto Sonoff's layout (I1t*, R1t*:
-        ONTO_SONOFF_POINTS), from ESPHome beside it - and a crash during it.
+        ONTO_SONOFF_POINTS), from ESPHome beside it - and a crash during it;
+        none during one the route never makes (NEVER_MADE).
     C3 outage at 25 and 75% (BACKUP_CUTS): the backup cut off part way, which
         must go on from where it stopped.
 
@@ -1235,7 +1272,8 @@ def composite_scenarios():
             if not helper_write_applies(step):
                 continue   # its helper starts in ota_1 already, nothing to move; no fctry or 0xC000 table
             for at, fault, arg in helper_write_faults(step):
-                yield one(route, step, fault, arg, at)
+                if not (at == "during" and never_made(route, step)):
+                    yield one(route, step, fault, arg, at)
     for route in C2_ROUTES:
         for at, fault, arg in BACKUP_CUTS:
             yield one(route, "C3", fault, arg, at)

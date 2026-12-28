@@ -2383,7 +2383,7 @@ class ScenarioTests(unittest.TestCase):
         # BASICR4's table and fctry. Each write cut before, during and after,
         # R1rest's after being after the app's last block; a BASICR4's fctry
         # and table only where a layout has them, the move only where the
-        # helper moves (as S1self).
+        # helper moves (as S1self), and none during one never made (NEVER_MADE).
         for kind, moves, extra in ((kinds.SONOFF_S60, True, set()), (kinds.SONOFF_S60, False, set()),
                                    (kinds.SONOFF_BASICR4, False, {"R1fc", "R1tb"})):
             with self.subTest(kind=kind.key, moves=moves), mock.patch.object(fs, "DEVICE", kind), \
@@ -2394,12 +2394,38 @@ class ScenarioTests(unittest.TestCase):
                          *({"R1self"} if moves else set())}
                 for step in fs.HELPER_WRITES["installer>sonoff"]:
                     wanted = {fs.sid("installer>sonoff", step, fault, arg, at) for at, fault, arg in fs.HELPER_WRITE_FAULTS
-                              if not (at == "during" and fs.erases(step))}
+                              if not (at == "during" and (fs.erases(step) or fs.never_made("installer>sonoff", step)))}
                     self.assertEqual(wanted <= ids, step in steps, step)
                 # A clearing the helper says nothing of is cut before and after it only.
                 self.assertNotIn("installer>sonoff:R1hc@during:deviceoff-1", ids)
                 self.assertEqual("installer>sonoff:R1sel@during:deviceoff-1" in ids, moves)
                 self.assertIn("installer>sonoff:R1rest@after:deviceoff-1", ids)
+
+    def test_no_fault_is_planned_during_a_write_its_route_never_makes(self):
+        # Seen: each such one MISTIMED every time, the device holding those bytes and the tool sending none.
+        moves = {("tasmota>esphome", "I1tid"), ("esphome>tasmota", "S1id"), ("esphome>sonoff", "R1phy")}
+        rest = {("installer>sonoff", "R1rest")}
+        fctry = {("esphome>sonoff", "R1phy"), ("esphome>sonoff", "R1fc"), ("esphome>sonoff", "R1tb"),
+                 ("installer>sonoff", "R1fc"), ("tasmota>sonoff", "R1tfc")}
+        # The S60 whose helper moves; its copy in ota_0 and the POW Elite's on 1.2.0, which write R1rest;
+        # and one no log shows R1rest of.
+        for kind, copy, slot, wanted in ((kinds.SONOFF_S60, "", 1, moves | rest), (kinds.SONOFF_S60, "ota0", 0, moves),
+                                         (kinds.SONOFF_POW_ELITE, "", 0, moves | rest),
+                                         (kinds.SONOFF_POW_ELITE, "1.2.0", 0, moves),
+                                         (kinds.SONOFF_BASICR4, "", 0, fctry | rest),
+                                         (kinds.SONOFF_POWCT, "", 0, moves)):
+            with self.subTest(kind=kind.key, copy=copy), mock.patch.object(fs, "DEVICE", kind), \
+                    mock.patch.object(fs, "ROUTES", fs.routes_for(kind)), \
+                    mock.patch.object(fs, "device_copy", return_value=copy), \
+                    mock.patch.object(fs, "sonoff_slot", return_value=slot):
+                listed = [sc["id"] for sc in fs.scenarios()]
+                with mock.patch.object(fs, "NEVER_MADE", {}):
+                    every = [sc["id"] for sc in fs.scenarios()]
+                left_out = {fs.sid(route, step, fault, 1, "during") for route, step in wanted
+                            for fault in ("deviceoff", "crash")}
+                self.assertLessEqual(left_out, set(every))
+                self.assertEqual(listed, [each for each in every if each not in left_out])
+        self.assertTrue(all(fs.NEVER_MADE.values()))   # each says why
 
     def test_d5s_record_failing_is_tried_on_both_routes_and_held_to_writing_nothing_first(self):
         ids = {sc["id"] for sc in fs.scenarios()}
@@ -6137,8 +6163,10 @@ class SpreadTests(unittest.TestCase):
         # Seen: the classic ESP32s each listed the same 1,244, all run on each.
         pow_elite, powct, th_elite = kinds.SONOFF_POW_ELITE, kinds.SONOFF_POWCT, kinds.SONOFF_TH_ELITE
         files, said = self.spread(pow_elite, powct, th_elite)
-        every = self.listed(pow_elite)
-        self.assertEqual(every, self.listed(powct))
+        every = self.listed(powct)
+        # But during a write the POW Elite never makes, its app the longer (rest_untouched).
+        self.assertEqual({i for i in every if not i.startswith("installer>sonoff:R1rest@during")},
+                         set(self.listed(pow_elite)))
         self.assertEqual(sorted({i for ids in files.values() for i in ids}), sorted(every))
         self.assertLess(sum(map(len, files.values())), 3 * len(every))
         def runs(i, *among):

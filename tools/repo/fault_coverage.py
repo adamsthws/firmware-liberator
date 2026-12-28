@@ -2,7 +2,10 @@
 situation is a kind of fault, or a way a readout ends, tried in a cell - a
 conversion and a readout on each chip family's suite, as the attended
 scenarios are. Their tables say which cells a situation cannot be tried in
-(NOT_EVERYWHERE, NOT_IN) and which it is not yet (NOT_YET), with why.
+(NOT_EVERYWHERE, NOT_IN) and which it is not yet (NOT_YET), with why. A cell
+says nothing of the moments in a step a fault is tried at: those never there on a
+route, as during a write it never makes, a suite leaves out itself, with why
+(tools/espressif/emulator/fault_suite.py NEVER_MADE).
 """
 
 from __future__ import annotations
