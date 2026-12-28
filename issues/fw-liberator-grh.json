@@ -367,11 +367,15 @@
     {
       "text": "ESP32 landing proof of af2d20ab6, complete (28 Dec 2026), against main 1a408bdc0. Rows at first verdict:\n- S60, 641: 623 PASS, 6 expected brick, 8 MISTIMED, 2 FAIL-CHECKS, 1 NOT-FIRED, 1 OLD-RUN-FAILED\n- POW Elite, 123: 121 PASS, 1 expected brick, 1 NOT-REACHED\n- BASICR4, 16: 16 PASS. Beken gate, 61: 61 PASS\n- ESP8266 gate, 87: 78 PASS, 7 expected brick, 2 MISTIMED (sonoff\u003eesphome:I1@esphome-restart and sonoff\u003etasmota:W1@tasmota-restart, both deviceoff-5; seen on 24-25 Dec too, so not this branch's)\n- main for comparison: S60 115, 113 PASS; POW Elite 110, 108 PASS. No gate difference left unexplained but the two findings.\n- Checks broken on purpose, 40 rows: no PASS where the fault was truly late or missing.\nTwo findings hold the landing: the end relay check (fixed on end-relay-check) and the @during faults of four short helper writes, R1rest, I1tid, S1id and R1phy (being fixed on short-write-faults). Also seen: a late fault can be judged FAIL-CHECKS or FAIL-NOT-ASKED rather than MISTIMED, never PASS. Next: both fixes reviewed and folded into espressif-landing, the affected scenarios and a small gate run again, then it lands.",
       "timestamp": "2026-12-28T19:04:03Z"
+    },
+    {
+      "text": "The @during faults that came too late are explained and fixed. They were not late: in eight scenarios (tasmota\u003eesphome:I1tid, esphome\u003etasmota:S1id, esphome\u003esonoff:R1phy, installer\u003esonoff:R1rest, each crash and power cut) the device already holds the bytes, so the tool rightly writes nothing and the fault came in the next write. They now start from a flash that lacks that write's last sector: 24 of 24 pass, each inside its write. A kill during a write is also held to the helper's own lines now, which closes a gap of about 0.1 s where a late one passed. Decided: that changed start is accepted, as a device that lost that sector.\nespressif-landing now holds this and the relay check's fix: tip e569cc094, 12 signed commits on main 5f3584bec. Review next, then a short proof of what changed.\nStill to do before the whole ESP8266 list can pass: sonoff\u003eesphome:I1@esphome-restart:deviceoff-5 and sonoff\u003etasmota:W1@tasmota-restart:deviceoff-5 really are late: the step ends 0.12 to 0.14 s after the event, and the power cut, sent from outside the emulator, takes hold 0.27 to 0.69 s after it. Proposed: cut from inside with the switch-off action there is already, in the runner the Beken suite shares, so both gates are run again.",
+      "timestamp": "2026-12-28T19:47:51Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-28T19:04:03Z"
+  "updated_at": "2026-12-28T19:47:51Z"
 }
