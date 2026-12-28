@@ -281,11 +281,15 @@
     {
       "text": "FLAKE 2026-12-28 | repo.test_emulator_cap.AdmitTests.test_threads_at_once_never_take_more_than_the_limit | test VM, unit suite -j 4, once in 7 runs | 7db00afa4 (branch, before its rebase) | 'espressif emulator instance 81 already has a slot'",
       "timestamp": "2026-12-28T12:46:10Z"
+    },
+    {
+      "text": "FLAKE 2026-12-28 | ESP32 suite, POW Elite, installer\u003esonoff:R1sel@before:deviceoff-1 | test VMs | main 1a408bdc0 failed 1 of 2, espressif-landing af2d20ab6 failed 1 of 2 | FAIL-CHECKS: converted, then 'the meter did not confirm the switch; off: no reading'. The emulated Sonoff firmware's connection to the stand-in eWeLink cloud closed just before the relay was switched off ('no such device online'). Cause not known.",
+      "timestamp": "2026-12-28T13:34:04Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-28T12:46:10Z"
+  "updated_at": "2026-12-28T13:34:04Z"
 }
