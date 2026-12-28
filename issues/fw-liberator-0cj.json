@@ -75,11 +75,15 @@
     {
       "text": "Review 5 (of tip 6ae8ee24c): the one rule is sound and review 4's findings are fixed; 3 should-fix, 2 nits. The one that matters: a run carried on that knows its device's MAC looked for it by its old address, so another device given that address since could be taken (main does so too). A small fix round runs now, then the proof.",
       "timestamp": "2026-12-28T14:17:32Z"
+    },
+    {
+      "text": "Review 5's round is built: tip 7c20fe494, 11 signed commits on main 3d06cbd07, unit suite exit 0 (9,141 tests). A run carried on that found its device but chose no firmware is now for that device alone, looked for by MAC. Open question, also on main: whether a run whose firmware IS chosen could write to another device that has since been given the old address. Being traced now, with a last review of these 14 lines; the proof waits for the test machines, which the ESP32 landing proof fills.",
+      "timestamp": "2026-12-28T15:17:03Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "An ESP8266 Tasmota upload at L2 and W2 is refused when spoilt on its way",
   "type": "bug",
-  "updated_at": "2026-12-28T14:17:32Z"
+  "updated_at": "2026-12-28T15:17:03Z"
 }
