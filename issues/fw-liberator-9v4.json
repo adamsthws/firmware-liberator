@@ -12,11 +12,15 @@
     {
       "text": "Maintainer's decision 2026-12-28: interlock is done together with inching here, on the kinds with several relays, where the description left it to fw-liberator-fjk. Why: the 4CHR3's 3.8.2 keeps both in one 44-byte record (devices/sonoff-4chr3/research.md), and with interlock on it does no inching, so inching carried alone would have a relay switch itself off where it did not before. Tasmota: Interlock, tried by hand in the emulator on the 4CH and 4CHR3. ESPHome: a setting that can be turned on and off, which its builds do not have. Done when, besides: interlock is read from the Sonoff backup and carried to both and between them, seen on the pins, together with inching set too.",
       "timestamp": "2026-12-28T11:35:50Z"
+    },
+    {
+      "text": "Planned, attached (inch8266-plan.md); its recommendations are taken, all eight. Found in the emulator: every ESP8266 build tried that has a relay keeps inching, off only, in one of four record shapes by firmware model; only the four-channel build (PSF-B04-GL, seven kinds) has interlock. Correction to the reason given above: turning interlock on clears every relay's inching in Sonoff's record and refuses new ones, so a backup never has both; the two are carried independently, and act together where an owner sets both later. With interlock from a backup, the relays are also set to stay off after a power cut, as Sonoff has them. A difference left, for the pages: Sonoff leaves a relay with inching off as the power returns; after a conversion one that was on comes back on and its time starts whole. Six steps: the reader; Tasmota; ESPHome's settings (21 images); ESPHome given them; the report's fields; the standing check. Step 1 begins now; the POW R2 (fw-liberator-xq7.39) lands before step 2.",
+      "timestamp": "2026-12-28T13:40:58Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Inching and interlock on the ESP8266 devices: carried across to Tasmota and ESPHome",
   "type": "feature",
-  "updated_at": "2026-12-28T12:34:28Z"
+  "updated_at": "2026-12-28T13:40:58Z"
 }
