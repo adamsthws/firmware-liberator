@@ -40,11 +40,15 @@
     {
       "text": "Maintainer's decision 2026-12-28: inching is to be worked out on every device where it is relevant, one chip at a time: ESP32 (step 4, under way), then ESP8266 (fw-liberator-9v4), then Beken (fw-liberator-o97). This issue keeps the ESP32 steps and interlock.",
       "timestamp": "2026-12-28T11:32:15Z"
+    },
+    {
+      "text": "2026-12-28: interlock now goes with inching on each chip: ESP8266 in fw-liberator-9v4, Beken in fw-liberator-o97. On ESP32 none is carried: the Dual R3's 1.6.1 keeps none, the other converted kinds have one relay, and the NSPanel, not converted today, has no result recorded. What is left here is ESP32's step 4, the emulator's standing check of inching.",
+      "timestamp": "2026-12-28T11:35:51Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Interlock and inching set in the eWeLink app are carried across, first to Tasmota on the Dual R3",
   "type": "feature",
-  "updated_at": "2026-12-28T11:32:15Z"
+  "updated_at": "2026-12-28T11:35:51Z"
 }
