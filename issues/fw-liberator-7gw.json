@@ -8,9 +8,15 @@
   "labels": [
     "emulator"
   ],
+  "comments": [
+    {
+      "text": "2026-12-28: the two scenarios named here pass 3 of 3 each on the fixed emulator (a0c5db4ef), with no '[!]' line. The fault in the suite is still there: until it is fixed, look through serial.log for '[!]' by hand.",
+      "timestamp": "2026-12-28T18:38:04Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "An ESP8266 fault scenario passes though the emulator stopped by itself on the way",
   "type": "bug",
-  "updated_at": "2026-12-28T15:38:19Z"
+  "updated_at": "2026-12-28T18:38:04Z"
 }
