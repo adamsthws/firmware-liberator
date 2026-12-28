@@ -12,11 +12,15 @@
     {
       "text": "Maintainer's decision 2026-12-28: to be done, after ESP8266 (fw-liberator-9v4).",
       "timestamp": "2026-12-28T11:32:15Z"
+    },
+    {
+      "text": "Maintainer's decision 2026-12-28: interlock is looked into together with inching, on the kinds with several relays, and carried if Sonoff's firmware for them keeps it.",
+      "timestamp": "2026-12-28T11:35:51Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "Beken devices: whether a conversion drops inching, and carrying it to OpenBeken and ESPHome",
   "type": "research",
-  "updated_at": "2026-12-28T11:32:15Z"
+  "updated_at": "2026-12-28T11:35:51Z"
 }
