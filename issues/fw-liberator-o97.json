@@ -8,9 +8,15 @@
   "labels": [
     "beken"
   ],
+  "comments": [
+    {
+      "text": "Maintainer's decision 2026-12-28: to be done, after ESP8266 (fw-liberator-9v4).",
+      "timestamp": "2026-12-28T11:32:15Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Beken devices: whether a conversion drops inching, and carrying it to OpenBeken and ESPHome",
   "type": "research",
-  "updated_at": "2026-12-24T17:24:02Z"
+  "updated_at": "2026-12-28T11:32:15Z"
 }
