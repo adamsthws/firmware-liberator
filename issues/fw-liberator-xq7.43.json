@@ -11,9 +11,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "2026-12-28: what the POW R2 (landed, 21b9fd664) leaves for it: the esp8266-4m layout, the SDK's parameters written at 0xFD000 too where the flash is laid out larger (09b1e8889), an ESPHome with the CSE7766 on GPIO3 that writes its energy each hour and saves no yearly total, and inching='esp8266 meter' if its record is of that shape, to be checked. To find out first: which size map its flash names; its relay, as Tasmota's template has GPIO12 as 256 (inverted) where the POW R2's is 224; and its app 1.2.1 (PSF-P76-R3) added to flash.py's RELEASES. No whole flash of one is public.",
+      "timestamp": "2026-12-28T18:05:42Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "POWR3: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-23T19:34:19Z"
+  "updated_at": "2026-12-28T18:05:42Z"
 }
