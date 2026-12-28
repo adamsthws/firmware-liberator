@@ -83,11 +83,15 @@
     {
       "text": "Review 6 (of tip 7c20fe494). The open question is answered: yes. A run carried on part way uses its device's old address in many steps without checking the MAC there, so if the router has since given that address to another device, that one can be sent firmware or have settings changed (12 steps reproduced with stand-ins, on all three families; main too). Needs a stopped run and a reused address, so unlikely, but the harm is high. Last round's own check, for runs with no firmware chosen, also had a fault: a device that is off was recorded as on Sonoff's firmware. Both are being replaced by one check, made once for every run carried on, as a commit of its own; then review and proof.",
       "timestamp": "2026-12-28T16:00:10Z"
+    },
+    {
+      "text": "Review 6's round is built: tip 6a37999a5, 13 signed commits on main 5f3584bec; unit suite exit 0 (9,184 tests). One check, routes.hold_to_its_device, runs once for every run carried on, before anything is sent: where the recorded address shows another MAC, the run looks for its own device by MAC, goes on there, or stops. It replaces last round's code. Tested through run_steps for 22 steps on the three families, each with the device moved and off. Decided: --device-ip naming another device's address stops a run whose firmware is chosen. Review next, then the proof.",
+      "timestamp": "2026-12-28T18:16:43Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "An ESP8266 Tasmota upload at L2 and W2 is refused when spoilt on its way",
   "type": "bug",
-  "updated_at": "2026-12-28T16:00:10Z"
+  "updated_at": "2026-12-28T18:16:43Z"
 }
