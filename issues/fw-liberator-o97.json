@@ -28,11 +28,15 @@
     {
       "text": "Research and a plan under way, beside the last ESP8266 steps; nothing is built for Beken until those land.",
       "timestamp": "2026-12-28T19:32:34Z"
+    },
+    {
+      "text": "Planned, attached (beken-inching-plan.md). Every Beken firmware tried (S61 1.0.2 and 1.1.0, Basic Gen5 1.0.4, Orb Socket Type F 1.0.4) keeps inching, either way, 0.5 s to 86,399.5 s, in outlet\u0026conf; as the power returns the time starts whole, as on the ESP32. OpenBeken takes it as its startup command, with no new image; ESPHome by the ESP32's inching.yaml, three images rebuilt. Taken, of the plan's recommendations: 1, 2, 3, 5, 6 and 8, and 4 as far as the backup staying the source. With the maintainer: whether the Basic Gen5's relay pins, and a second conversion reading the first backup, get issues of their own, and the Basic Gen5's status. Step 1, the reader and the research pages, is under way; steps 2 and 3 wait for the ESP8266 work to land.",
+      "timestamp": "2026-12-28T21:13:08Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Beken devices: whether a conversion drops inching and interlock, and carrying them to OpenBeken and ESPHome",
   "type": "research",
-  "updated_at": "2026-12-28T19:32:34Z"
+  "updated_at": "2026-12-28T21:13:08Z"
 }
