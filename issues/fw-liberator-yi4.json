@@ -8,9 +8,15 @@
   "labels": [
     "emulator"
   ],
+  "comments": [
+    {
+      "text": "A lead: the POW R2's work found that a restart in the emulator keeps DPORT0's interrupt choice from the firmware before, which stopped a Tasmota conversion at the NMI vector (0x40000020) 6 times of 6. Being worked on as one: what a real chip clears at a restart, then the fix, then this scenario repeated.",
+      "timestamp": "2026-12-28T12:47:54Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Sonoff's 3.8.2 sometimes hangs at each relay switch after going back to it, until a cold start",
   "type": "bug",
-  "updated_at": "2026-12-28T12:10:23Z"
+  "updated_at": "2026-12-28T12:47:54Z"
 }
