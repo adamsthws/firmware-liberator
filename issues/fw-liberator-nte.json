@@ -293,7 +293,7 @@
   ],
   "priority": 3,
   "status": "open",
-  "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
+  "title": "Flaky tests and scenarios: a child issue for each type",
   "type": "task",
-  "updated_at": "2026-12-28T16:35:19Z"
+  "updated_at": "2026-12-28T16:35:20Z"
 }
