@@ -16,7 +16,7 @@
   ],
   "priority": 2,
   "status": "open",
-  "title": "Inching on the ESP8266 devices: carried across to Tasmota and ESPHome",
+  "title": "Inching and interlock on the ESP8266 devices: carried across to Tasmota and ESPHome",
   "type": "feature",
-  "updated_at": "2026-12-28T11:35:50Z"
+  "updated_at": "2026-12-28T11:35:51Z"
 }
