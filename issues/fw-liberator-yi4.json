@@ -18,11 +18,15 @@
     {
       "text": "Fixed, landed: 2b180d2b1 and a0c5db4ef (bekensim patches 0041 and 0042). The emulator's, not the installer's: the chip's ROM fills its own RAM and its UART structure at each start, and the emulated restart left the installer's heap there. Sonoff's firmware made its UARTs' settings of it, loopback at times, and an interrupt then came for ever. Provoked on the old image at the 4th switch; on the new one 24 of 24 switches answered over 6 restarts, and the scenario passed 32 of 32. A chip's ROM clears that RAM at every restart, by its code; not measured on one. The POW R2's stop at 0x40000020 was another fault: the ROM's vector for a non-maskable interrupt was not emulated. The suite: 9022 tests, 28 skipped, exit 0.",
       "timestamp": "2026-12-28T15:47:41Z"
+    },
+    {
+      "text": "2026-12-28: the 2026-12-11 flake tasmota\u003esonoff:R1:outage-180, 'Relay: did not switch', probably of this cause: 3 of 3 pass on the fixed emulator, no emulator's stop in their logs.",
+      "timestamp": "2026-12-28T18:38:03Z"
     }
   ],
   "priority": 2,
   "status": "closed",
   "title": "Sonoff's 3.8.2 sometimes hangs at each relay switch after going back to it, until a cold start",
   "type": "bug",
-  "updated_at": "2026-12-28T16:34:54Z"
+  "updated_at": "2026-12-28T18:38:03Z"
 }
