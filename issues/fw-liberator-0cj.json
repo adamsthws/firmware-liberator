@@ -107,11 +107,15 @@
     {
       "text": "Review 10 (the last 30 lines): ready to land, no bugs, four nits left as they are. One worth knowing: on macOS or Windows, if the system still lists a silent device's MAC after 4 minutes, a run back to Sonoff's firmware with no eWeLink id known could still be called complete on silence; on Linux the entry is gone by 30 s (tried). Very unlikely, and not checked on either.\nRebased on main 267e1bf7e: tip 8a80339ef, 15 signed commits, one conflict (the verdict table in docs/testing.md); the ESP8266 list has 774 scenarios. Unit suite and lint run on it now. The emulator proof goes on: 29 ESP8266 scenarios done, 22 pass and 7 expected bricks.",
       "timestamp": "2026-12-28T21:51:43Z"
+    },
+    {
+      "text": "At the rebased tip 8a80339ef: full unit suite and lint of the changed files both exit 0. Only the emulator proof is left before it lands.",
+      "timestamp": "2026-12-28T22:06:19Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "An ESP8266 Tasmota upload at L2 and W2 is refused when spoilt on its way",
   "type": "bug",
-  "updated_at": "2026-12-28T21:51:43Z"
+  "updated_at": "2026-12-28T22:06:19Z"
 }
