@@ -71,11 +71,15 @@
     {
       "text": "Review 4's round is built: tip 6ae8ee24c, 11 signed commits, unit suite exit 0 (9,107 tests). One rule (source.silent_part_way) now decides which device is silent, whether others answer or none does; the tools' part grew by one line net. Ten situations are tested with and without another device answering, attended and unattended. A narrow review of it runs now, then the proof.",
       "timestamp": "2026-12-28T13:34:04Z"
+    },
+    {
+      "text": "Review 5 (of tip 6ae8ee24c): the one rule is sound and review 4's findings are fixed; 3 should-fix, 2 nits. The one that matters: a run carried on that knows its device's MAC looked for it by its old address, so another device given that address since could be taken (main does so too). A small fix round runs now, then the proof.",
+      "timestamp": "2026-12-28T14:17:32Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "An ESP8266 Tasmota upload at L2 and W2 is refused when spoilt on its way",
   "type": "bug",
-  "updated_at": "2026-12-28T13:34:04Z"
+  "updated_at": "2026-12-28T14:17:32Z"
 }
