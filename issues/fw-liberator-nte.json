@@ -297,11 +297,15 @@
     {
       "text": "28 Dec: the POW Elite installer\u003esonoff:R1sel@before:deviceoff-1 entry above is explained and fixed on branch end-relay-check: Sonoff's firmware closed its cloud connection during the check, and the check took no reading after putting the relay back.",
       "timestamp": "2026-12-28T18:48:17Z"
+    },
+    {
+      "text": "FLAKES 2026-12-28 | ESP32 suite | test VMs, loaded | each passed alone:\n- tasmota\u003eesphome:I1tap@before:deviceoff-1, POW Elite, af2d20ab6: NOT-REACHED, 'Tasmota did not switch to its safeboot'\n- tasmota\u003eesphome:start:legacy-v1.2.0, S60, main 1a408bdc0 and af2d20ab6, once each: OLD-RUN-FAILED, 'stage 13 something unexpected'\n- esphome\u003etasmota:D5@start:cancel-switch, S60, af2d20ab6: NOT-FIRED, 'Ctrl-C was not confirmed'\n- tasmota\u003esonoff:R2:outage-15, S60, af2d20ab6: FAIL-CHECKS; explained, see the relay check note above",
+      "timestamp": "2026-12-28T19:04:04Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: a child issue for each type",
   "type": "task",
-  "updated_at": "2026-12-28T18:48:17Z"
+  "updated_at": "2026-12-28T19:04:04Z"
 }
