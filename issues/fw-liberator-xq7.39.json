@@ -25,11 +25,15 @@
     {
       "text": "From step G, for this device's ESPHome: 17 saved words without the yearly total (the lines are in devices/shared-esphome/README.md), 8 bytes spare. ESPHome on an ESP8266 erases the one sector its saved values and the Sonoff identity share at each save that changes one, so the energy totals at flash_write_interval 1 min mean up to 1,440 erases a day, about ten weeks at 100,000 (worked out from the source). So its config needs a longer interval, an hour say, and the relay's state still saved as it switches, or a power cut brings back one up to an hour old: see how relay.yaml saves it, and prove it with a power cut. The same goes for the POW (fw-liberator-xq7.15), which has room for all four totals at 20 words.",
       "timestamp": "2026-12-24T15:31:45Z"
+    },
+    {
+      "text": "Built on branch sonoff-powr2 (8e23fa971, 349a8b22c), not landed. The readout and the ways to ESPHome and back pass on 3.7.1 and 3.5.0. The way to Tasmota stops in the emulator as eboot copies full Tasmota over lite: a restart there keeps the interrupt choice in DPORT0, so an NMI comes with no vector for it. With one power cut before that copy all 10 results pass on both versions. It lands once the emulator is fixed and the check runs whole without the cut. A bug found on the way, fixed in the first commit: on a 4 MB flash Tasmota's and ESPHome's SDK found no parameters where they look, and Tasmota put out a network of its own. The suite: 9008 tests, 28 skipped, exit 0.",
+      "timestamp": "2026-12-28T12:47:54Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "POWR2: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-24T15:31:45Z"
+  "updated_at": "2026-12-28T12:47:54Z"
 }
