@@ -1,0 +1,120 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 14:08:55 +0000
+Subject: [PATCH] esp8266: the ROM's NMI vector returns to what was interrupted
+
+A software restart (system_restart, esp_restart, the soft watchdog's, an
+exception's) is a jump to the ROM's reset vector. Neither the SDKs on the
+way there nor the ROM clear DPORT0, whose low five bits choose the
+non-maskable interrupt's source, or stop FRC1. So an NMI the firmware
+before had armed comes as the next loader runs, on VECBASE 0x40000000,
+the ROM's vectors. The ROM's for it, at 0x40000020, is one instruction,
+RFI 3: it returns, and the loader never knows.
+
+It was not emulated, so such an NMI stopped the run at "unsupported
+ESP8266 ROM service at 0x40000020": Tasmota lite's FRC1, 1.3 s into
+Arduino's eboot copying the full build over it, and the MAC's, as
+boot.bin ran, in trials restarting Sonoff's firmware with an RTOS SDK
+app's registers put in.
+
+DPORT0 and FRC1 are left as they were: clearing them at the restart, as
+no chip is known to, would hide what a firmware's own vector is given.
+---
+ src/esp8266/esp8266_rom.cpp        |  8 ++++++
+ src/esp8266/esp8266_rom.h          |  7 ++++++
+ tests/esp8266/test_esp8266_rom.cpp | 39 +++++++++++++++++++++++++++++-
+ 3 files changed, 53 insertions(+), 1 deletion(-)
+
+diff --git a/src/esp8266/esp8266_rom.cpp b/src/esp8266/esp8266_rom.cpp
+index feba063..e59f350 100644
+--- a/src/esp8266/esp8266_rom.cpp
++++ b/src/esp8266/esp8266_rom.cpp
+@@ -367,6 +367,14 @@ bool EspMachine::esp8266_rom_service(u32 address, XtensaResult &result)
+         result = XTENSA_OK;
+         return true;
+     }
++    if (address == NMI_VECTOR) {
++        const unsigned nmi = 3, EPS_BASE = 192;    /* the LX106's NMI level; EPS2 is special register 194 */
++        cpu.set_pc(cpu.special(XT_SR_EPC1 + nmi - 1));
++        cpu.set_special(XT_SR_PS, cpu.special(EPS_BASE + nmi));
++        ++rom_calls_;
++        result = XTENSA_OK;
++        return true;
++    }
+     if (address == XTOS_L1INT_HANDLER || address == XTOS_L1_RETURN) {
+         if (address == XTOS_L1INT_HANDLER) xtos_save_frame(cpu, CAUSE_LEVEL1_INTERRUPT);
+         else if (rom8266_.frames.empty()) { diagnostic_ = "xtos: an interrupt handler returned with none dispatched"; result = XTENSA_EXCEPTION; return true; }
+diff --git a/src/esp8266/esp8266_rom.h b/src/esp8266/esp8266_rom.h
+index 27fcdd0..03238d8 100644
+--- a/src/esp8266/esp8266_rom.h
++++ b/src/esp8266/esp8266_rom.h
+@@ -83,6 +83,13 @@ const u32 ETS_OK = 0, ETS_FULL = 1;
+  * second-stage loader at flash 0x0 and enters it; the SDK's stack top. */
+ const u32 RESET_VECTOR = 0x40000080u, BOOT_STACK = 0x3ffffff0u;
+ 
++/* The ROM's vector for the non-maskable interrupt, VECBASE's until firmware
++ * sets its own: a single RFI 3, back to what was interrupted (EPC3, EPS3).
++ * A software restart is a jump to the reset vector, and neither the SDKs nor
++ * the ROM clear DPORT0's choice of the NMI's source or stop FRC1 on the way,
++ * so what the firmware before armed still comes as a loader runs. */
++const u32 NMI_VECTOR = 0x40000020u;
++
+ /* xtos, the ROM's exception and interrupt runtime. The SDK's user
+  * exception vector makes a frame 256 bytes below the interrupted stack,
+  * saves a2-a4 in it and jumps through the ROM's table of handlers by
+diff --git a/tests/esp8266/test_esp8266_rom.cpp b/tests/esp8266/test_esp8266_rom.cpp
+index c54d535..f6dbde5 100644
+--- a/tests/esp8266/test_esp8266_rom.cpp
++++ b/tests/esp8266/test_esp8266_rom.cpp
+@@ -464,6 +464,43 @@ bool reset_enters_the_loader()
+     return true;
+ }
+ 
++/* A restart is a jump: DPORT0's choice of the NMI's source and a running
++ * FRC1 stay as the firmware before left them. The ROM's vector for an NMI
++ * that comes as the loader runs is a RFI 3, so the loader never knows. */
++bool nmi_after_a_restart_returns()
++{
++    using namespace esp8266_hle;
++    const u32 entry=0x40108000u;
++    Bytes flash(0x100000,'\xff');const Bytes loader=loader_image(entry);flash.replace(0,loader.size(),loader);
++    EspMachine m(esp::CHIP_ESP8266);CHECK(m.load(flash,image(),false));
++    XtensaCpu &cpu=m.cpu();
++    /* As a NONOS firmware's NMI timer does (NmiTimSetFunc, hw_timer.c):
++     * the edge let through, FRC1 the NMI's, reloading each 1000 ticks. */
++    CHECK(m.write(0x3ff00004u,4,2) && m.write(0x3ff00000u,4,15));
++    CHECK(m.write(0x60000600u,4,1000) && m.write(0x60000608u,4,0xc0));
++    cpu.set_special(XT_SR_VECBASE,0x40100000u);
++    cpu.set_pc(RESET_VECTOR);
++    CHECK(m.step()==XTENSA_OK && cpu.pc()==entry);
++    u32 v=0;
++    CHECK(m.read(0x3ff00000u,4,v,false) && (v&31)==15);       /* neither the ROM nor the SDK clears it */
++    CHECK(cpu.special(XT_SR_VECBASE)==0x40000000u);           /* the ROM's vectors again */
++    /* The loader, a loop on itself here: the NMI comes in it over and over
++     * (each leaves where it came from in EPC3) and it runs on, its level
++     * and registers its own. */
++    CHECK(m.write(0x40107000u,4,0x00ffff06u));                /* j . */
++    cpu.set_pc(0x40107000u);cpu.set_special(XT_SR_PS,0x21u);
++    for (unsigned r=0;r<16;++r) cpu.set_reg(r,0x5000u+r);
++    unsigned taken=0;
++    for (unsigned i=0;i<20000;++i) {
++        cpu.set_special(XT_SR_EPC1+2,0);
++        CHECK(m.step()==XTENSA_OK && cpu.pc()==0x40107000u && cpu.special(XT_SR_PS)==0x21u);
++        if (cpu.special(XT_SR_EPC1+2)==0x40107000u) ++taken;
++    }
++    CHECK(taken>=19 && taken<=20);
++    for (unsigned r=0;r<16;++r) CHECK(cpu.reg(r)==0x5000u+r);
++    return true;
++}
++
+ /* The core as the SDK's user exception vector leaves it: a frame 256 bytes
+  * below the stack, a2-a4 saved in it, the original a0 back, then a jump
+  * through the ROM's table by EXCCAUSE. */
+@@ -607,6 +644,6 @@ bool uart_buff_switch()
+ int esp8266_rom_tests()
+ {
+     checks=0;
+-    if(!phy_table_and_analog_i2c() || !gpio_helpers() || !wpa_crypto() || !rom_aes() || !ets_scheduler() || !reset_enters_the_loader() || !loader_checks_what_follows() || !cache_off_until_enabled() || !cache_size_takes_iram() || !rtc_wake_already_past() || !xtos_dispatch() || !roundup2() || !otp_partial_reads() || !otp_mac_given() || !uart_buff_switch()) return -1;
++    if(!phy_table_and_analog_i2c() || !gpio_helpers() || !wpa_crypto() || !rom_aes() || !ets_scheduler() || !reset_enters_the_loader() || !nmi_after_a_restart_returns() || !loader_checks_what_follows() || !cache_off_until_enabled() || !cache_size_takes_iram() || !rtc_wake_already_past() || !xtos_dispatch() || !roundup2() || !otp_partial_reads() || !otp_mac_given() || !uart_buff_switch()) return -1;
+     return checks;
+ }

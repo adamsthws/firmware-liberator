@@ -120,6 +120,14 @@ has no code.
 - **`0019-esp8266-rom-digit-tables`**: the digits the ROM fills in its data
   RAM at reset (`0x3fffd848`, `0x3fffd85c`), which NONOS libmain's vsnprintf
   formats every number from: without them each came out as noughts.
+- **`0041-esp8266-rom-nmi-vector-returns`**: the ROM's vector for the
+  non-maskable interrupt (`0x40000020`), an `rfi 3`. A software restart leaves
+  DPORT0's choice of what raises it, and FRC1 running, so one can come before
+  the next app sets its own vectors. With none there it stopped the run at
+  `unsupported ESP8266 ROM service at 0x40000020`: FRC1's, as Arduino's eboot
+  copied the full Tasmota over Tasmota lite; and the MAC's, as boot.bin ran, in
+  trials restarting Sonoff's firmware with the installer's registers put in.
+  Nothing is cleared at the restart, as the ROM clears nothing.
 
 What is left of the ROM is what no firmware has called yet. Each stops the
 run as an "unsupported ESP8266 ROM service at 0x...", the address naming the
