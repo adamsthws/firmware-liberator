@@ -355,11 +355,15 @@
     {
       "text": "ESP32 landing proof, interim: one real finding, so the branch does not land yet. installer\u003esonoff:R2:outage-15 on the S60 fails its end-of-run relay check in 5 of 6 runs on the branch and in none of 5 on main. The conversion completes; the emulated Sonoff firmware's connection to the stand-in cloud closes as the check reads the meter (504). The branch lands the outage about a second earlier, which seems to make the scenario reach it; the same words were seen before on main. The cause is being found and fixed, not rerun away. Everything else that failed first passed alone, and no deliberately broken check has given a false pass where the fault was truly late.",
       "timestamp": "2026-12-28T17:09:08Z"
+    },
+    {
+      "text": "ESP32 landing proof, second finding: faults placed inside the installer's own short writes (I1tid, R1rest, S1id and R1phy at during) land after the write, 13 of 76, and again when run alone. The branch says so honestly (MISTIMED); main counted them as passes without recording when they landed, so those were never proven. Being fixed so that they land inside every time. All other parts so far: main and the branch agree but for scenarios that failed once and passed alone, and none of the deliberately broken checks gave a false pass where the fault was truly late.",
+      "timestamp": "2026-12-28T18:36:00Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-28T17:09:08Z"
+  "updated_at": "2026-12-28T18:36:00Z"
 }
