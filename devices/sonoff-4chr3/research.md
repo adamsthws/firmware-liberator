@@ -180,17 +180,20 @@ interlock lets only one of all four relays be on, which is also what
 [Sonoff's guide](https://web.archive.org/web/20200806200222/https://sonoff.tech/product/wifi-diy-smart-switches/4chr3-4chpror3)
 says of the 4CHPROR3's.
 
-**Where they are kept.** In clear, in the two sectors at 0x7C000 and 0x7D000: a
-record of 44 bytes for each change, a relay switched included, written 400 bytes
-past the one before it in the same sector, the two sectors in turn. The sector at
-0x7E000 has a byte for each, 200 bytes apart, saying which sector the newest is in
-(0 for 0x7C000, 1 for 0x7D000). A record holds:
+**Where they are kept.** In clear, in a record of 44 bytes for each change, a relay
+switched included, written in slots in turn in the two sectors at 0x7C000 and
+0x7D000, with 0x7E000 saying which is the newest. How the firmware finds it, and
+what a power cut during a save leaves, is in
+[the ESP8266 builds' inching](../../docs/espressif-research.md#inching-and-interlock-on-the-esp8266-builds).
+A record holds:
 
 | Bytes | What |
 |---|---|
 | 0 to 3 | each channel's power-on state: 0 off, 1 on, 2 as it was |
 | 4 to 7 | each relay's state, 1 on |
-| 8 to 15 | 0, then 1000, four bytes each, in every record seen; what they are was not found |
+| 8 | an earlier version's one inching for all four channels, 1 on; 0 in every record seen |
+| 9 to 11 | not used |
+| 12 to 15 | its time in milliseconds; 1000 in every record seen |
 | 16 to 19 | each channel's inching, 1 on |
 | 20 to 35 | each channel's inching time in milliseconds, four bytes each, the lowest first |
 | 36 | interlock, 1 on |
@@ -198,6 +201,14 @@ past the one before it in the same sector, the two sectors in turn. The sector a
 
 Each was read by setting it and looking for what changed. The first record in
 each sector is the S26R2's own, of another shape.
+
+**As the power returns** (28 December 2026), a relay with inching is off, whatever
+its power-on state, and with interlock every relay is:
+
+| Set | On as the power went | On after |
+|---|---|---|
+| channel 1 power-on state on, inching 5 s; channel 2 on; channel 3 as it was, inching 60 s | relay 3 | relay 2 alone |
+| interlock | relay 3 | none |
 
 **In a readout.** On four test copies, the pins read about five times a second
 from the readout's start until 40 seconds after it ended:

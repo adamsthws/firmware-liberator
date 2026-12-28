@@ -196,8 +196,13 @@ its code). The remote does nothing then.
 ## Interlock and inching
 
 Neither is in Sonoff's app for it: it holds no `pulse` setting, as the Dual R2's
-does, and tells eWeLink of its outputs' states and power-on choices alone. So
-nothing of that kind stops with it. Its timers do.
+does, and tells eWeLink of its outputs' states and power-on choices alone. Its
+[record in clear](../../docs/espressif-research.md#the-ifan04s-build) at 0x7C000 to
+0x7EFFF holds those and a count of its starts, nothing else. Sent `pulse` and
+`pulseWidth`, `pulses` and `lock` through the stub, the 3.6.1 answered each with
+error 0 but wrote nothing to that record and reported none of them, where switching
+its light wrote it anew (28 December 2026). So nothing of that kind stops with it.
+Its timers do.
 
 ## SetOption1 is not given
 

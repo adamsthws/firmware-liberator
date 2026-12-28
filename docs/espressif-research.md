@@ -342,6 +342,9 @@ in the emulator on 24 December 2026. [`inching.py`](../tools/autoflash/inching.p
   `pulse%daction`. Its test copy never starts its Wi-Fi, so it could not be tried,
   and nothing is read of it.
 
+The ESP8266's firmware keeps it otherwise
+([below](#inching-and-interlock-on-the-esp8266-builds)).
+
 The firmware is the same for the POW Elite 20A and the POWR316 as for the POW Elite
 16A's 1.2.0, and for the TH Elite 16A and the TH Origin 16A as for the TH Elite
 20A's.
@@ -1902,11 +1905,13 @@ eWeLink as `lock` and `pulses`. Set through the cloud stub as the app sets them
 - **`pulses`**: each channel's inching, on or off, and its `width` in
   milliseconds. With 3000 on channel 4, GPIO15 went off about 3 seconds after its
   button switched it on.
-- **Not both**: setting `lock` cleared the inching, and `pulses` sent with `lock`
-  on was refused (error 400).
+- **Not both**: setting `lock` cleared the inching, and the times and power-on
+  states with it, and `pulses` sent with `lock` on was refused (error 400)
+  ([the rest](#inching-and-interlock-on-the-esp8266-builds)).
 
-Both held after a power cut. Where it keeps them, and what a readout does to
-them, is in
+Both held after a power cut, which left each relay with either off. Where it keeps
+them is [below](#inching-and-interlock-on-the-esp8266-builds), and what a readout does to
+them in
 [the 4CH R3's research](../devices/sonoff-4chr3/research.md#interlock-and-inching).
 The firmware does this, so on any other firmware
 neither happens unless it is set up there.
@@ -2112,6 +2117,99 @@ Seen of it in the emulator (24 December 2026), on a test flash:
   a minute, then restarts, on a flash as built and on a readout's copy alike.
 - Once it has run, the SDK's parameters name its own network `ITEAD-` and the
   device id, where the SDK had put a name made from the MAC.
+
+### Inching and interlock on the ESP8266 builds
+
+Every Sonoff ESP8266 build seen that drives a relay keeps [inching](#inching) in
+its flash, in clear, and the four-channel one interlock too. Each was set through
+[the cloud stub](cloud-stub.md) as the app sets it, and watched in the emulator on
+its pins and in its flash; and how each finds its record was read from its code
+([how](#tools-and-methods)) (28 December 2026).
+[`esp8266_settings.py`](../tools/espressif/esp8266_settings.py) reads it the same
+way, from a backup. Nothing is carried to another firmware by it yet.
+
+| Model | Set in the emulator | Read in code or on a public flash | Its record (`Shape` there) |
+|---|---|---|---|
+| `PSA-B01-GL`, `ITA-GZ1-GL` | 3.8.2, 3.8.1 | | `SWITCH` |
+| `PSF-B01-GL` | 3.8.2, 3.5.1 | 3.7.6, 3.5.1 | `SWITCH` |
+| `PSF-BD1-GL` | 3.8.1 | 3.6.0 | `SWITCH`, in a longer record |
+| `PSA-BHA-GL` | 3.6.3 | 3.5.0 | `THERMOSTAT` |
+| `PSC-B67-GL` | 3.7.1, on its 4 MB flash | 3.5.0 | `METER` |
+| `PSF-B04-GL` | 3.8.2, 3.4.1 | 3.5.1, 3.4.1 | `FOUR_CHANNELS` |
+
+That the versions between are alike is inferred. A size map of 5 or more, whose
+user2 is further up, was seen on no device, and where such a one keeps its record
+is not known. The iFan04's build keeps neither
+([its research](../devices/sonoff-ifan04/research.md#interlock-and-inching)).
+
+- **What it takes**: 500 to 3,600,000 ms, in steps of 500; 250, 1234, 0,
+  3,600,500 and 86,399,500 are refused (error 400). It only switches off: a relay
+  went off 2.9 to 3.0 s after it came on, 3000 set. A build with one relay takes
+  `pulse` and `pulseWidth`; the four-channel one `pulses` and `lock`.
+- **One relay has no interlock.** `lock` sent to each such build tried was
+  answered with error 0, and nothing in its record changed.
+- **Turning interlock on clears inching.** `lock` 1 takes every channel's
+  inching off, sets each time to 1000 and each power-on state to off, and
+  switches every relay off. While it is on, `pulses` and `configure` (the
+  power-on states) are refused (error 400), and `lock` 0 brings nothing back. So
+  a record has one or the other, never both.
+- **A relay with inching is off as the power returns**, on every build but the
+  MINI's: whatever its power-on state, on, or as it was with the relay on as the
+  power went, it stays off; and with interlock on every relay is. Seen on the
+  3.8.2 of `PSA-B01-GL`, `PSF-B01-GL` and `PSF-B04-GL`, the TH16's 3.6.3 and the
+  POW R2's 3.7.1. The same relay with no inching came on.
+- **The MINI's comes on and its time starts whole**, as [the ESP32
+  kinds'](#inching) does, with either power-on state: its 3.8.1's code starts the
+  time there, and 10 s set, the relay went off about 12 s after it came on.
+
+**Where the record is.** At 0x7C000 or 0x7D000, on the 4 MB flash too, and the
+first byte of 0x7E000 says which: 0 the first, anything else the second, blank too.
+The places in each record are in `esp8266_settings.py`. Its length differs by
+version, the places do not. The MINI's has room for two texts after them, 32 and
+64 bytes at 22 and 54, the sizes of a network's name and password: so the reader
+gives a record only as far as its settings go.
+
+- **A build with one relay** erases the sector that is not the newest, writes the
+  record there, erases 0x7E000 and writes its byte. A change of `pulse` and
+  `pulseWidth` together is two such saves on some builds, the time in the second.
+- **The four-channel build** goes round 10 slots of 400 bytes in each of the two
+  sectors, and 20 of 200 in 0x7E000, one for each save, with no erase but as a
+  sector's slots start again. A save writes the record, in the sector that does
+  not hold the newest; a mark for its slot, four zero bytes near the sector's end;
+  the byte that says the sector; and a mark for that. As it starts it goes by the
+  marks alone: the last in 0x7E000 names a byte, the byte a sector, and that
+  sector's own last mark the record. With no mark it takes the first slot, so it
+  starts from what a one-relay build left, and it skips a slot that is not blank.
+- **A mark half written is no mark**, as the code compares all four bytes.
+- **A setting never set is all ones**, and is off. The firmware takes a value it
+  does not write for a default: any inching but 1 for off, and a time it would
+  refuse for 500 ms on a build with one relay, and for no inching and 1000 on the
+  four-channel one. The reader does not follow it there: it refuses the record.
+- **The four-channel record has an earlier version's inching too**, one for all
+  four channels, at bytes 8 and 12: where byte 8 is 1 as the firmware starts, it
+  gives each channel inching with that time and clears it. Read from the code of
+  3.4.1, 3.5.1 and 3.8.2, and seen on 3.8.2, given a record so. None of the
+  three sets it, by their code: it was not found which did.
+- **The `SWITCH` builds from 3.7.6 hold the four-channel code too**, and save
+  through it at one place, a flag in byte 20 cleared (read of the S20's), but
+  never read what it saves: given a newer record so marked, each one-relay build
+  tried went by its first slot (seen).
+
+**The power cut at each write of a save**, by the emulator's
+[`cut-at`](../tools/espressif/emulator/esp8266/README.md#handling-it-while-it-runs),
+an erase once done and a program half way. The flash as each cut left it was read
+by `esp8266_settings.py`, then the firmware started from it, and the two said the
+same each time:
+
+| Build | Cuts | What the firmware had after |
+|---|---|---|
+| `PSA-B01-GL` 3.8.2, `PSF-BD1-GL` 3.8.1, `PSC-B67-GL` 3.7.1 | 8 each: 4 writes, twice | the settings before until 0x7E000 was erased, then those of the sector it names |
+| `PSA-BHA-GL` 3.6.3 | 4 | the same |
+| `PSF-B04-GL` 3.8.2 and 3.4.1 | 4 each | the settings before, the last mark half written too |
+| `PSF-B04-GL` 3.8.2, as a record's sector starts again, and as 0x7E000 does | 5 each | the settings before; but as 0x7E000 does, those just saved once its byte was written |
+
+With 0x7E000 erased the second sector is read, whichever is the newer: so a cut
+there can lose the change, or keep it. Each record is whole either way.
 
 ### The ZBBridge's file and updater
 

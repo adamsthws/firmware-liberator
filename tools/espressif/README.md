@@ -42,6 +42,8 @@ neither keeps a copy:
   firmware keeps, read and written as it does, under the key its app carries.
 - **`esp8266_record.py`** - the clear record it kept up to 3.0.1 instead, read
   and written; and which of the two a flash holds.
+- **`esp8266_settings.py`** - inching and interlock as that firmware keeps them,
+  outside its stores, found in a flash as it finds them.
 - **`esp8266_sdk.py`** - what Espressif's SDK keeps in the flash's last four
   sectors, each byte by its place, and that taken out for a readout's copy.
 - **`esp8266_scrub.py`** - a readout's copy with what is the owner's taken out:
