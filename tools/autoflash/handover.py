@@ -101,7 +101,7 @@ def send_as_esphome_update(ctx: Context, image: bytes, what: str) -> float:
     How long the sending took. Refused, UpdateRefused; none of it sent,
     UpdateNotSent; its answer lost, UpdateCut: each an Abort, for a step
     that does not send again."""
-    host = ctx.state.input("device_ip")
+    host = ctx.state.require_address()
     port = unlock.esphome_port(ctx)
 
     moved = output.MovedShare(what)

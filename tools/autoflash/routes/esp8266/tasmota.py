@@ -44,7 +44,7 @@ from typing import Any, Callable, TYPE_CHECKING
 
 from tools.autoflash import (device as tasmota_device, errors, helper_protocol, join, names, output, plans, prompts,
                              setup_network, tasmota_settings)
-from tools.autoflash.errors import Abort
+from tools.autoflash.errors import Abort, StoppedPartWay
 from tools.autoflash.helper_protocol import Helper
 from tools.autoflash.routes import helper_steps, resend
 from tools.autoflash.routes.esp8266 import helper, identity, images
@@ -251,7 +251,9 @@ STARTS_WITHIN = 300.0
 LITE, FULL = "lite", "tasmota"
 def build_of(ctx: Context) -> str | None:
     """Which official build the device runs (LITE, FULL), by its version;
-    None where it answers none of them, or not at all."""
+    None where it answers none of them, or not at all, its address not known included."""
+    if not ctx.state.input("device_ip"):
+        return None
     try:
         version = ctx.device.firmware_version()
     except (tasmota_device.DeviceError, OSError):
@@ -470,7 +472,7 @@ def kept_before_reset(ctx: Context) -> Identity | None:
     else holds the identity, as the reset would erase the only copy."""
     try:
         kept = identity.kept_in_settings(ctx)
-    except (tasmota_device.DeviceError, OSError, IdentityError) as exc:
+    except (tasmota_device.DeviceError, OSError, IdentityError, StoppedPartWay) as exc:   # the last: no address
         kept = kept_elsewhere(ctx)
         if kept is None:
             raise Abort(f"Tasmota did not say the device's Sonoff identity its {esp8266_identity.TASMOTA_RULE_NAME} "

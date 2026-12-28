@@ -89,10 +89,6 @@ def wait_for_esphome(ctx: Context, wait: float) -> dict[str, Any]:
     """ESPHome started from what was written, and joined the home Wi-Fi
     (step_esphome_check). Written by the helper (I1), it is selected as
     written, and confirms itself as it starts: nothing to wait out."""
-    host = ctx.state.input("device_ip")
-    if not host:
-        raise Abort("the device's address is not known")
-
     def look(_restarted: bool) -> dict[str, Any]:
         output.say("Waiting for the device to start ESPHome and join your Wi-Fi...")
         started = time.monotonic()
@@ -102,7 +98,7 @@ def wait_for_esphome(ctx: Context, wait: float) -> dict[str, Any]:
             # Not a lock to ask for (errors.Locked), a page wanting a web
             # login: this project's ESPHome has none, so one that does is
             # not it - what the device ran before, still there.
-            if esphome.is_esphome(host):
+            if host and esphome.is_esphome(host):
                 seen = time.monotonic() - started
                 output.say(f"    ESPHome answered at {host} after {seen:.0f}s.")
                 return {"seconds": round(seen, 1)}

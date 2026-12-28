@@ -652,7 +652,7 @@ class LocateTests(SetupNetworkTestCase):
         with contextlib.redirect_stdout(io.StringIO()), \
                 mock.patch.object(time, "sleep"), \
                 mock.patch.object(time, "monotonic", side_effect=iter(range(0, 10_000, 100))), \
-                mock.patch.object(prompts, "wait_for_host", return_value=False), \
+                mock.patch.object(prompts, "wait_for_host", return_value=None), \
                 mock.patch.object(prompts, "ask_choice", side_effect=choose), \
                 mock.patch.object(join, "configure_device_wifi", return_value="192.0.2.77") as setup:
             self.assertEqual(join.locate_device(ctx, setup=True), "192.0.2.77")
@@ -675,12 +675,25 @@ class LocateTests(SetupNetworkTestCase):
     def test_without_it_only_waiting_or_an_address_is_offered(self):
         offered = []
         with contextlib.redirect_stdout(io.StringIO()), \
-                mock.patch.object(prompts, "wait_for_host", return_value=False), \
+                mock.patch.object(prompts, "wait_for_host", return_value=None), \
                 mock.patch.object(prompts, "ask_choice",
                                   side_effect=lambda q, options, help_lines=(): offered.extend(options) or 1), \
                 mock.patch.object(prompts, "ask_ipv4", return_value="192.0.2.9"):
-            self.assertEqual(prompts.wait_or_ask("192.0.2.50"), "192.0.2.9")
+            self.assertEqual(prompts.wait_or_ask("192.0.2.50", lambda: None), "192.0.2.9")
         self.assertEqual(len(offered), 2)
+
+    def test_kept_waited_for_it_is_taken_where_it_is_found_never_what_has_its_address(self):
+        ctx = SimpleNamespace(state=SimpleNamespace(input={"device_ip": "192.0.2.50"}.get), set_device_ip=mock.Mock())
+        now = [0.0]
+        ctx.finder = SimpleNamespace(poll=lambda: "192.0.2.77" if now[0] > 400 else None)
+        with mock.patch.object(time, "sleep", side_effect=lambda seconds: now.__setitem__(0, now[0] + seconds)), \
+                mock.patch.object(time, "monotonic", side_effect=lambda: now[0]), \
+                mock.patch.object(output, "progress"), mock.patch.object(output, "show"), \
+                mock.patch.object(prompts, "ping_ok", return_value=True), \
+                mock.patch.object(prompts, "ask_choice", return_value=0) as asked:
+            self.assertEqual(join.locate_device(ctx), "192.0.2.77")
+        self.assertTrue(asked.called)
+        ctx.set_device_ip.assert_called_once_with("192.0.2.77")
 
 
 

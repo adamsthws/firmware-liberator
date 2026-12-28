@@ -423,7 +423,8 @@ class UnstickTests(unittest.TestCase):
     def test_each_fetch_by_openbeken_restarts_it_by_its_boot(self):
         for name, step in (("O1", lambda ctx: onward._fetch_esphome(ctx, "O1")),
                            ("O2", onward.step_openbeken_to_sonoff), ("U3", onward.step_openbeken_update)):
-            ctx = SimpleNamespace(state=mock.Mock(input=mock.Mock(return_value="192.0.2.50")))
+            ctx = SimpleNamespace(state=mock.Mock(input=mock.Mock(return_value="192.0.2.50"),
+                                                  require_address=lambda: "192.0.2.50"))
 
             def serve(ctx, image, what, fetch, unstick=None):
                 self.assertIs(unstick(), True)

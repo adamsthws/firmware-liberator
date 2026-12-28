@@ -4,6 +4,7 @@ started, through lite to the full build where it goes that way (W2).
 Against the ESP8266 helper's stand-in of test_helper.py; made-up images and
 a made-up settings template throughout: no firmware is here."""
 import contextlib
+import itertools
 import struct
 import re
 import tempfile
@@ -17,7 +18,7 @@ from tests.autoflash.routes.esp8266.test_images import LINKS
 from tests.espressif.test_esp8266_identity import FACTORY, IDENTITY
 from tests.espressif.test_esp8266_image import eboot_image
 from tests.espressif.test_esp8266_stores import SETTINGS
-from tools.autoflash import device as tasmota_device, errors, join, names, plans, run_record, tasmota_settings
+from tools.autoflash import device as tasmota_device, errors, join, names, plans, records, run_record, tasmota_settings
 from tools.autoflash import failures, helper_protocol
 from tools.autoflash.routes import resend
 from tools.autoflash.routes.esp8266 import helper, tasmota
@@ -317,7 +318,7 @@ class ConfigureTests(unittest.TestCase):
         self.answer = {"SetOption65": "OFF"}
         self.rule3 = ""
         device = SimpleNamespace(command=lambda text, timeout=None: self.sent.append(text) or self.answering(text))
-        self.ctx = SimpleNamespace(device=device, state=Inputs())
+        self.ctx = SimpleNamespace(device=device, dir=records.runs_dir(None), state=Inputs())
         patch = mock.patch.object(tasmota.identity, "from_backup", return_value=None)
         patch.start()
         self.addCleanup(patch.stop)
@@ -482,13 +483,11 @@ class ConfigureTests(unittest.TestCase):
                 self.assertEqual(self.sent, ["Rule3", "F4", "SetOption65 0"])
 
     def test_rule3_not_read_goes_on_where_the_state_or_the_backup_keeps_it(self):
-        def silent(text, timeout=None):
-            if text == "Rule3":
-                raise OSError("made-up timeout")
-            return self.answering(text)
-        self.ctx.device.command = silent
-        for state, backup in ((sonoff_identity.to_text(IDENTITY).decode(), None), (None, IDENTITY)):
-            with self.subTest(state=bool(state)):
+        for (state, backup), failed in itertools.product(
+                ((sonoff_identity.to_text(IDENTITY).decode(), None), (None, IDENTITY)),
+                (OSError("made-up timeout"), errors.StoppedPartWay("made-up: no address"))):
+            self.ctx.device.command = mock.Mock(side_effect=failed)
+            with self.subTest(state=bool(state), failed=failed):
                 self.ctx.state = Inputs({tasmota.KEPT_IDENTITY: state})
                 tasmota.identity.from_backup.return_value = backup
                 self.assertEqual(tasmota.kept_before_reset(self.ctx), IDENTITY)

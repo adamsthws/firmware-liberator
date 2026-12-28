@@ -618,7 +618,7 @@ class FollowedTests(unittest.TestCase):
         from types import SimpleNamespace
         from tools.autoflash.context import Context
         ctx = mock.Mock(spec=Context)
-        ctx.state = SimpleNamespace(input=lambda key: {"device_ip": "192.0.2.50"}.get(key))
+        ctx.state = SimpleNamespace(input={}.get, require_address=lambda: "192.0.2.50")
         ctx.web_password = None
         device = Context.device.fget(ctx)
         self.assertIs(device.follow, ctx.finder.poll)
@@ -1102,7 +1102,8 @@ class NeverAskingTests(unittest.TestCase):
     def test_the_runs_device(self):
         from tools.autoflash import context
         ctx = mock.Mock()   # what Context.device reads of it
-        ctx.state.input.side_effect = {"device_ip": self.host, "web_user": None}.get
+        ctx.state.input.return_value = None
+        ctx.state.require_address.return_value = self.host
         ctx.web_password = "made-up-pw-3"
         ctx.finder.poll.return_value = None
         client = context.Context.device.fget(ctx)

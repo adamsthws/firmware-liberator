@@ -91,7 +91,7 @@ PATTERNS = [(name, re.compile(pattern, re.IGNORECASE)) for name, pattern in (
     ("bad-option", r"--replace-own-build|needs to be told which firmware|cannot go to |cannot switch to"
                    r"|begun with an ESPHome build of its own"
                    r"|not sent from a test run|^not from a test run|eWeLink account given"
-                   r"|than the one given with --device-mac"),
+                   r"|than the one given with --device-mac|given with --device-ip, is another device"),
     ("ewelink-account", r"eWeLink account|eWeLink query failed"),
     ("computer-network", r"this computer reaches|this computer's address|are all in use on this computer"
                          r"|--listen-ip|readout could not be sent|did not fetch the \S+ instructions"
@@ -130,7 +130,8 @@ PATTERNS = [(name, re.compile(pattern, re.IGNORECASE)) for name, pattern in (
                     r"|past the installer's high link|cannot be installed on this device"
                     r"|the ESPHome image ends past|has no known place on|ESPHome cannot be written"),
     ("device-not-found", r"nothing answers at|could not tell which device"),
-    ("device-no-answer", r"did not answer within|did not restart within|did not answer\b"),
+    ("device-no-answer", r"did not answer within|did not restart within|did not answer\b"
+                         r"|does not answer on your network"),
 )]
 
 

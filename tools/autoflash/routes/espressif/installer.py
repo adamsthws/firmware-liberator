@@ -178,7 +178,7 @@ def bridge_failure_advice(ctx: Context, reported: list[str], started: bool) -> l
 
 def step_bridge(ctx: Context) -> dict[str, Any]:
     """C - stock to recovery bridge.  First write; no rollback below this line."""
-    device_ip, version = ctx.state.require("device_ip", "stock_version")
+    device_ip, version = ctx.state.require_address(), ctx.state.require("stock_version")[0]
     listen_ip = ctx.listen_ip()
     email = ctx.email()
     device_id = account.known_device_id(ctx)

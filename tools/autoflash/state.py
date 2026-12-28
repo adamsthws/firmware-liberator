@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from tools.autoflash import hostsys, output
+from tools.autoflash.errors import StoppedPartWay
 
 SCHEMA = 1
 
@@ -29,7 +30,7 @@ SKIPPED = "skipped"
 # (routes/esp8266/tasmota.KEPT_IDENTITY), the device's id and key - its LAN
 # key - which is on this computer only, as its backup is. No report or
 # readout sends the run's inputs: each takes only what it names.
-PRIVATE_INPUTS = {"email": "email", "device_mac": "mac", "device_name": "device-name",
+PRIVATE_INPUTS = {"email": "email", "device_mac": "mac", "chosen_mac": "mac", "device_name": "device-name",
                   "web_user": "web-user", "sonoff_identity_record": "sonoff-identity"}
 # What a run begun by a release before 3.0.0 calls its inputs, and how each
 # step's capture of the device's busy time ends: read under today's names, and
@@ -122,6 +123,17 @@ class RunState:
         if missing:
             raise ValueError(f"missing required inputs: {', '.join(missing)}")
         return [self.data["inputs"][key] for key in keys]
+
+    def require_address(self) -> str:
+        """The device's address, for what cannot go on without: none is kept
+        where another device has the one it was at, and it was not found
+        (routes.hold_to_its_device). A step cut off before then is still for
+        the device to say whether it finished (StoppedPartWay)."""
+        address = self.input("device_ip")
+        if not address:
+            raise StoppedPartWay("this run's device does not answer on your network: check it is switched on and on "
+                                 "your Wi-Fi, then run this again", failure="device-no-answer")
+        return address
 
     # -- steps --------------------------------------------------------------
 

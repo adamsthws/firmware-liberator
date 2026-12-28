@@ -2572,7 +2572,8 @@ class OfferedAtA1Tests(unittest.TestCase):
                 mock.patch.object(prompts, "ask_choice", return_value=3) as asked, \
                 mock.patch.object(readout, "from_run", side_effect=errors.Finished("read")) as read:
             with self.assertRaises(errors.Finished):
-                account.find_account_device(SimpleNamespace(email=lambda: "me@example.com"), [DEVICE])
+                account.find_account_device(SimpleNamespace(email=lambda: "me@example.com",
+                                                            state=SimpleNamespace(input=lambda key: None)), [DEVICE])
         self.assertIn("Read out my device, to help add support for it", asked.call_args.args[1])
         self.assertEqual(read.call_args.args[1], [DEVICE])
         self.assertIn("'Hall light' (NEWTHING)", " ".join(shown.call_args.args[1]))
@@ -2582,7 +2583,8 @@ class OfferedAtA1Tests(unittest.TestCase):
                 mock.patch.object(prompts, "section"), \
                 mock.patch.object(prompts, "ask_choice", side_effect=prompts.QuitRun) as asked:
             with self.assertRaises(prompts.QuitRun):
-                account.find_account_device(SimpleNamespace(email=lambda: "me@example.com"), [])
+                account.find_account_device(SimpleNamespace(email=lambda: "me@example.com",
+                                                            state=SimpleNamespace(input=lambda key: None)), [])
         self.assertEqual(len(asked.call_args.args[1]), 3)
 
 

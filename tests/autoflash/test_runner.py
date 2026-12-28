@@ -114,7 +114,8 @@ class RunStepsTests(unittest.TestCase):
         ran = []
         stand_ins = {
             "restore_left_locks": mock.Mock(), "hold_device": mock.Mock(), "unlock_tasmota": mock.Mock(),
-            "settle_route": mock.Mock(return_value=("tasmota", "sonoff")), "apply_target": mock.Mock(),
+            "hold_to_its_device": mock.Mock(), "settle_route": mock.Mock(return_value=("tasmota", "sonoff")),
+            "apply_target": mock.Mock(),
             "bundle_of_this_version": mock.Mock(), "wait_while_device_busy": mock.Mock(),
             "begin_stage": mock.Mock(), "confirm_skip": mock.Mock(return_value=skip),
             "execute_with_retries": mock.Mock(side_effect=lambda ctx, step: ran.append(step) or codes.get(step, 0)),
@@ -127,7 +128,7 @@ class RunStepsTests(unittest.TestCase):
             "output": mock.Mock(waited=mock.Mock(return_value=0.0)),
         } | overrides
         owners = {"restore_left_locks": safety_locks, "hold_device": runs, "unlock_tasmota": unlock,
-                  "settle_route": routes, "apply_target": routes, "begin_stage": routes,
+                  "hold_to_its_device": routes, "settle_route": routes, "apply_target": routes, "begin_stage": routes,
                   "bundle_of_this_version": bundle, "wait_while_device_busy": join,
                   "close_firewall_rules": firewall, "invite_report": report, "device_page_url": report,
                   "ask_choice": prompts, "section": prompts, "say": output, "tell": output,

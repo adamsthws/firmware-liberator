@@ -28,7 +28,7 @@ from __future__ import annotations
 from types import ModuleType
 from typing import Any, Callable, NamedTuple, TYPE_CHECKING
 
-from tools.autoflash import account, detect, inching, kinds, motor, output, records, prompts, runs
+from tools.autoflash import account, detect, hostsys, inching, kinds, motor, output, records, prompts, runs
 from tools.autoflash.errors import Abort, Finished
 from tools.autoflash.routes import beken, esp8266, espressif, update
 from tools.autoflash.routes import source
@@ -352,6 +352,50 @@ def identify_carried_on(ctx: Context, running: str) -> None:
     host = ctx.state.input("device_ip") or "its address"
     found = detect.Found(host, running, ctx.state.input("device_mac"))
     ctx.state.set_input("device_kind", source.kind_from_account(ctx, found))
+
+
+# Where another device has the address a run's own was at (hold_to_its_device).
+ANOTHER_THERE = "another device has {address} now, and this run's, MAC {mac}, does not answer on your network"
+ANOTHER_GIVEN = ("the device at {address}, given with --device-ip, is another device than this run's, MAC {mac}: leave "
+                 "out --device-ip to carry this run on, or add --new to convert the one at that address")
+
+
+def hold_to_its_device(ctx: Context) -> None:
+    """A run carried on, held to the device it is for before any is asked or
+    sent anything, a password too: where another has its address now
+    (DeviceFinder.another_there), its own is looked for by its MAC. Not found,
+    Abort - unless it may be up on a network of its own, left part way: the
+    run then goes on with no address, so nothing goes to the other, and its
+    steps look for it. One whose route settle_route has still to find out
+    looks for that device alone (source.CHOSEN), but takes the one given
+    with --device-ip."""
+    state, finder = ctx.state, ctx.finder
+    address, mac = state.input("device_ip"), state.input("device_mac")
+    unsettled = not (state.input("firmware") or state.input("source") == "sonoff"
+                     or any(map(state.is_done, LEGACY_STOCK_STEPS)))
+    if ctx.args.device_ip:
+        if unsettled:
+            state.set_input(source.CHOSEN, None)
+            return
+        hostsys.ping_ok(address)   # its MAC is seen, whether or not the answer is lost
+        if finder.another_there():
+            raise Abort(ANOTHER_GIVEN.format(address=address, mac=mac))
+        return
+    if not mac:
+        return
+    with output.working("Looking for this run's device on your network..."):
+        found = finder.poll()
+    if found or (address and not finder.another_there()):
+        return
+    if unsettled:
+        state.set_input(source.CHOSEN, mac)
+    elif address and not source.left_part_way_by(state):
+        raise Abort(f"{ANOTHER_THERE.format(address=address, mac=mac)}. Nothing has been sent to either: check yours is "
+                    "switched on and on your Wi-Fi, then run this again")
+    if address:
+        said = ANOTHER_THERE.format(address=address, mac=mac)
+        output.tell(f"    {said[0].upper()}{said[1:]}: nothing is sent to that one, and yours is looked for.")
+        state.set_input("device_ip", None)
 
 
 def settle_route(ctx: Context, defer: bool = False) -> tuple[str | None, str]:

@@ -1089,6 +1089,18 @@ check.
   Beken device so did a run carried on after a stop as that firmware was sent.
   Now it says that the device has not come back, and asks you to switch it off
   and on, or to stop there where the eWeLink app shows it online.
+- A run you carry on no longer touches another device that has its device's
+  address by now, as after your router gives addresses out again. The run went
+  by the address alone in many places: it could change that device's settings,
+  or send it a firmware if it took one, on every kind of chip. Now it looks for
+  its own device by the MAC address before it asks any device anything, a web
+  password too. Where that one is not on your network, the run stops and says
+  so, or, with a device left part way, looks for it on the network such a device
+  raises, and stops at a step that needs it on yours. Two devices behind one
+  repeater that shows its own MAC address for both still look alike.
+- A run that found its device converted, stopped before you chose a firmware
+  and is carried on while that device is off or at a new address no longer takes
+  another in its place, nor goes on as if the device were on Sonoff's firmware.
 
 ## 3.3.0
 

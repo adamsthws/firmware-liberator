@@ -988,51 +988,57 @@ def ask_ipv4(
 
 
 def wait_for_host(
-    address: str,
+    address: str | None,
+    look: Callable[[], str | None],
     *,
     what: str = "the device",
     timeout: float = 240.0,
     poll: float = 5.0,
-) -> bool:
-    """Watch for a device coming back, instead of asking whether it has.
+) -> str | None:
+    """Watch for a device coming back, instead of asking whether it has: where
+    `look()` finds it, at `address` as far as is known (None: not known).
 
-    Prints a live count so it never looks hung, and returns False on timeout so
+    Prints a live count so it never looks hung, and returns None on timeout so
     the caller can offer something more useful than failing.
     """
-    output.detail(f"{BULLET}Watching for {what} at {address} - this can take a minute.")
+    output.detail(f"{BULLET}Watching for {what}{f' at {address}' if address else ''} - this can take a minute.")
     started = time.monotonic()
     while time.monotonic() - started < timeout:
-        if ping_ok(address):
+        found = look()
+        if found:
             elapsed = time.monotonic() - started
             output.progress_clear()
-            output.detail(f"{BULLET}{what.capitalize()} is back at {address} "
+            output.detail(f"{BULLET}{what.capitalize()} is back at {found} "
                           f"(after {elapsed:.0f}s).")
-            return True
+            return found
         elapsed = int(time.monotonic() - started)
         output.progress(f"waiting for {what}... {elapsed}s")
         time.sleep(poll)
     output.progress_clear()
-    output.show(f"{BULLET}No answer from {address} after {timeout:.0f}s.")
-    return False
+    output.show(f"{BULLET}No answer from {address or what} after {timeout:.0f}s.")
+    return None
 
 
 def wait_or_ask(
-    address: str,
+    address: str | None,
+    look: Callable[[], str | None],
     *,
     what: str = "the device",
     timeout: float = 240.0,
     help_lines: Sequence[str] = (),
     other: tuple[str, Callable[[], str]] | None = None,
 ) -> str:
-    """Wait for `address`; if it never answers, offer the sensible ways out -
-    and `other`, a further one: its label, and what to do, giving the address."""
+    """Wait for `what` (wait_for_host); if it never answers, offer the sensible
+    ways out - and `other`, a further one: its label, and what to do, giving
+    the address."""
     while True:
         # "No answer" and the question leave the screen once answered, so
         # keeping on waiting does not stack another copy of them.
         output.transient_begin()
-        if wait_for_host(address, what=what, timeout=timeout):
+        found = wait_for_host(address, look, what=what, timeout=timeout)
+        if found:
             output.transient_end()
-            return address
+            return found
         choice = ask_choice(
             "What would you like to do",
             [

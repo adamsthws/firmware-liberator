@@ -231,6 +231,8 @@ NOT_MIRRORED = {
     "tests/autoflash/test_route_screens.py": "every route's whole run, through runner.py's loop and "
                                              "output.py's drawing, read back with "
                                              "tools/repo/unattended_run.py",
+    "tests/autoflash/test_carried_on.py": "a run carried on, through runner.py's loop and every family's steps, "
+                                          "never reaching another device",
     "tests/autoflash/test_end_screens.py": "every way a run ends, drawn by report.py, readout.py and "
                                            "output.py, read back and checked with "
                                            "tools/repo/unattended_run.py",

@@ -139,6 +139,7 @@ def read_signal(ctx: Context, leaving: str, size: int) -> int | None:
     # That is read in OpenBeken's source only, never seen on a device or in
     # the emulator, so it is not relied on: WEAK_SIGNAL_MOVE["openbeken"]
     # asks you to switch it off and on instead.
+    ctx.state.require_address()   # before the go-ahead: ESPHome's signal not read stops nothing
     signal = join.device_signal(ctx.device) if leaving == "OpenBeken" else join.esphome_device_signal(ctx)
     return join.note_signal(ctx, signal, [
         "Nothing has been written yet. After the change the device has to",
@@ -259,7 +260,7 @@ def step_openbeken_update(ctx: Context) -> dict[str, Any]:
     download slot as O1 has it fetch ESPHome: its settings are kept, and its
     driver, finding the Wi-Fi set, imports nothing from the store again."""
     image, version = images.image(ctx, "openbeken")
-    host = ctx.state.input("device_ip")
+    host = ctx.state.require_address()
     seconds = serve_to_device(ctx, images.as_sent(ctx, "U3", image), f"OpenBeken {version}",
                             lambda url: openbeken.ota_http(host, url), unstick=lambda: restart.restart_openbeken(host))
     return {"seconds": seconds, "version": version}

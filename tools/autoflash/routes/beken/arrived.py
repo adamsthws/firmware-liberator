@@ -88,9 +88,9 @@ def step_backup(ctx: Context) -> dict[str, Any]:
     """B4 - the device's own data, read out of it through OpenBeken's
     /api/flash, on a run from OpenBeken (back_up): through the installer on
     a run from Sonoff's firmware (helper.step_backup)."""
-    host = ctx.state.input("device_ip")
     start, size = records.BEKEN_REGION
-    return back_up(ctx, lambda progress: openbeken.read_flash(host, start, size, progress=progress),
+    return back_up(ctx, lambda progress: openbeken.read_flash(ctx.state.require_address(), start, size,
+                                                              progress=progress),
                    lambda found: openbeken.info(found, timeout=3.0) is not None, OPENBEKEN_READ)
 
 

@@ -72,7 +72,7 @@
     ],
     [
       "bad-option",
-      "--replace-own-build|needs to be told which firmware|cannot go to |cannot switch to|begun with an ESPHome build of its own|not sent from a test run|^not from a test run|eWeLink account given|than the one given with --device-mac"
+      "--replace-own-build|needs to be told which firmware|cannot go to |cannot switch to|begun with an ESPHome build of its own|not sent from a test run|^not from a test run|eWeLink account given|than the one given with --device-mac|given with --device-ip, is another device"
     ],
     [
       "ewelink-account",
@@ -116,7 +116,7 @@
     ],
     [
       "device-no-answer",
-      "did not answer within|did not restart within|did not answer\\b"
+      "did not answer within|did not restart within|did not answer\\b|does not answer on your network"
     ]
   ],
   "failureClasses": {

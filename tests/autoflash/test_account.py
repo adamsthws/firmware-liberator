@@ -219,7 +219,8 @@ class DescribeTests(unittest.TestCase):
 class FindAccountDeviceTests(unittest.TestCase):
     def ctx(self):
         return types.SimpleNamespace(email=lambda: "owner@example.com", forget_account=mock.Mock(),
-                                     account_devices=mock.Mock(return_value=[S60]))
+                                     account_devices=mock.Mock(return_value=[S60]),
+                                     state=types.SimpleNamespace(input=lambda key: None))
 
     def test_the_one_s60_answering_is_chosen_without_asking(self):
         sighting = account.Sighting(account.account_device(S60), "192.0.2.50")

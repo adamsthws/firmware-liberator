@@ -461,11 +461,8 @@ class Context:
 
     @property
     def device(self) -> device.Device:
-        host = self.state.input("device_ip")
-        if not host:
-            raise Abort("device_ip is not set; pass --device-ip")
         return device.Device(
-            host,
+            self.state.require_address(),
             user=self.state.input("web_user"),
             password=self.web_password,
             # Found again by its hardware address once a restart brings it

@@ -214,6 +214,27 @@ against those your eWeLink account gives its devices:
 - **"is another device"** - the address belongs to something else, such as
   the router.
 
+**"another device has ... now, and this run's ... does not answer on your network"**
+
+You carried on a run, but another device has the address its own was at: your
+router gave it out again, after a power cut, say. The tool sends that other
+device nothing. It looked for the run's own by its MAC address and did not find
+it. Check that your device is switched on and on your Wi-Fi, then run the tool
+again: it is found at whatever address it has.
+
+A run whose device was left part way first looks for the network such a device
+raises. It then stops with "this run's device does not answer on your network"
+at a step that needs it there. Do the same.
+
+If the device at that address is your device after all, it now joins your Wi-Fi
+through a repeater or an access point that shows its own MAC address in place of
+the device's. Let it join your router directly, as it did when the run began, or
+start a new run for it with `--new` and `--device-ip`.
+
+The tool cannot tell apart two devices behind one such repeater, as both show
+its MAC address. Before you carry on a run there, check that its own device is
+switched on.
+
 **"could not tell which device the one at ... is"**
 
 The tool acts on a device only once it knows which kind it is, as each kind

@@ -102,7 +102,8 @@ class EsphomeUpdatePasswordTests(unittest.TestCase):
         self.addCleanup(patch.stop)
         from types import SimpleNamespace
         inputs = {"device_ip": "192.0.2.50", "device_kind": kind}
-        state = SimpleNamespace(input=inputs.get, set_input=inputs.__setitem__, is_done=lambda step: False)
+        state = SimpleNamespace(input=inputs.get, set_input=inputs.__setitem__, is_done=lambda step: False,
+                                require_address=lambda: "192.0.2.50")
         return SimpleNamespace(state=state, esphome_password=password, esphome_key=key)
 
     def test_asked_for_before_the_go_ahead_and_sent_with_the_update(self):

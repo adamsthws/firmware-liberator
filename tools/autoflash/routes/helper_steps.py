@@ -60,7 +60,7 @@ def send_installer(ctx: Context, files: dict[str, bytes], version: str, *, annou
     and on, then sent it again."""
     from tools.autoflash.routes import arrival   # it builds on this module
     kind = kinds.of_run(ctx.state)
-    device_ip, stock_version = ctx.state.require("device_ip", "stock_version")
+    device_ip, stock_version = ctx.state.require_address(), ctx.state.require("stock_version")[0]
     device = account.account_record(ctx)
     listen_ip = ctx.listen_ip()
     port = firewall.choose_port(ctx, "delivery_port", firewall.DELIVERY_PORTS, "the firmware")

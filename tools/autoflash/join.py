@@ -135,10 +135,8 @@ class DeviceFinder:
     def poll(self) -> str | None:
         current = self.ctx.state.input("device_ip")
         mac = self.ctx.state.input("device_mac")
-        if current and hostsys.ping_ok(current):
-            seen = hostsys.neighbour_table().get(current)
-            if not mac or seen in (None, mac):
-                return current
+        if current and hostsys.ping_ok(current) and not self.another_there():
+            return current
         if mac and time.monotonic() - self.last_sweep > self.SWEEP_EVERY:
             self.last_sweep = time.monotonic()
             # With no address yet - a run begun on the installer up on its own
@@ -150,6 +148,16 @@ class DeviceFinder:
                 return found
         return None
 
+    def another_there(self) -> bool:
+        """Whether another device has the address the run's was at: a MAC not
+        its own seen there. None seen - on another network, or through a
+        VPN - says nothing of which it is, but where the address is this
+        computer's own now, whose MAC its table never holds."""
+        address, mac = self.ctx.state.input("device_ip"), self.ctx.state.input("device_mac")
+        if not (address and mac):
+            return False
+        seen = hostsys.neighbour_table().get(address)
+        return seen != mac if seen else address in hostsys.lan_networks()
 
     @staticmethod
     def these_networks() -> list[str]:
@@ -182,7 +190,8 @@ def locate_device(ctx: Context, *, timeout: float = 300.0, setup: bool = False) 
     if setup:
         other = (f"It is showing its own Wi-Fi network ({names.setup_network_hint(ctx)})",
                  lambda: configure_device_wifi(ctx, None, NOT_JOINED))
-    found = prompts.wait_or_ask(ctx.state.input("device_ip"), what="the device", timeout=60.0, other=other)
+    found = prompts.wait_or_ask(ctx.state.input("device_ip"), ctx.finder.poll, what="the device", timeout=60.0,
+                                other=other)
     ctx.set_device_ip(found)
     return found
 

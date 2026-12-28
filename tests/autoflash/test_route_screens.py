@@ -113,6 +113,7 @@ class RouteScreenTests(unittest.TestCase):
         with ExitStack() as patches:
             for owner, name, value in (
                     (safety_locks, "restore_left_locks", mock.Mock()), (unlock, "unlock_tasmota", mock.Mock()),
+                    (routes, "hold_to_its_device", mock.Mock()),
                     (routes, "settle_route", mock.Mock(return_value=(None, source))),
                     (routes, "route_source", mock.Mock(return_value=source)),
                     (routes, "family_of", mock.Mock(return_value=family)),

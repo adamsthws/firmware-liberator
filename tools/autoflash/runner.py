@@ -618,6 +618,7 @@ def run_steps(ctx: Context) -> int:
     try:
         if ctx.state.input("device_mac"):
             runs.hold_device(ctx, ctx.state.input("device_mac"))  # a run carried on: its device is known
+        routes.hold_to_its_device(ctx)
         firmware, _ = routes.settle_route(ctx, defer=True)
         unlock.unlock_tasmota(ctx)
     except routes.NothingToDo as nothing:

@@ -164,6 +164,7 @@ def esphome_signal(ctx: Context, size: Callable[[], int]) -> int | None:
     anything is written. The earliest reading of a run from ESPHome: from
     its Wi-Fi signal sensor (ours has one), else from its native API; None
     where neither gives it, and the run goes on."""
+    ctx.state.require_address()   # before the go-ahead, as the Beken route's read_signal
     signal = join.note_signal(ctx, join.esphome_device_signal(ctx), [
         "Nothing has been written yet. From here the device restarts several",
         "times, and each time it has to rejoin your Wi-Fi on its own; a weak",

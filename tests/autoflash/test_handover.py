@@ -85,7 +85,7 @@ class LostUpdateTests(unittest.TestCase):
     def send(self, *outcomes):
         from types import SimpleNamespace
         inputs = {"device_ip": "192.0.2.50", "device_kind": "sonoff-s60"}
-        ctx = SimpleNamespace(state=SimpleNamespace(input=inputs.get),
+        ctx = SimpleNamespace(state=SimpleNamespace(input=inputs.get, require_address=lambda: "192.0.2.50"),
                               esphome_password=None, esphome_key=None)
         with mock.patch.object(handover.esphome_ota, "upload", side_effect=outcomes) as upload, \
                 mock.patch.object(handover, "wait_out_lost_update") as waited, \
@@ -132,7 +132,7 @@ class SentAsUpdateTests(unittest.TestCase):
 
     def sent(self, raised):
         from types import SimpleNamespace
-        ctx = SimpleNamespace(state=SimpleNamespace(input={"device_ip": "192.0.2.50"}.get),
+        ctx = SimpleNamespace(state=SimpleNamespace(input={}.get, require_address=lambda: "192.0.2.50"),
                               esphome_password=None, esphome_key=None)
         with mock.patch.object(handover.unlock, "esphome_port", return_value=3232), \
                 mock.patch.object(handover.esphome_ota, "upload", side_effect=raised), \

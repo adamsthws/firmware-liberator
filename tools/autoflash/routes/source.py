@@ -106,7 +106,7 @@ def find_current_firmware(ctx: Context) -> str:
                                            esphome_login=ctx.esphome_login)
         except OSError:
             return []
-        # Named (--device-mac), that device alone: never another found beside it.
+        # Named (named_mac), that device alone: never another found beside it.
         return [device for device in found
                 if named is None or (device.mac and hostsys.normalise_mac(device.mac) == named)]
 
@@ -144,7 +144,10 @@ def find_current_firmware(ctx: Context) -> str:
                      f"the {lock.firmware} at {', '.join(hosts)}. If it is the device, {lock.hint}.")
         locked = []
     if not found and not locked:
-        return installer_on_its_network(ctx) or "sonoff"
+        on_its_network = installer_on_its_network(ctx)
+        if not on_its_network:
+            refuse_gone(ctx)
+        return on_its_network or "sonoff"
     stock = "A device still on Sonoff's firmware (it is set up in the eWeLink app)"
     if prompts.UNATTENDED and len(found) == 1:
         chosen = found[0]
@@ -169,6 +172,34 @@ def find_current_firmware(ctx: Context) -> str:
     if (chosen.firmware == "midway" and chosen.name == "the mover") or chosen.firmware == "esphome-update":
         return espressif_source.past_the_commit(ctx, esphome_safe_mode(ctx, chosen.firmware))
     return espressif_source.past_the_commit(ctx, part_way(chosen.firmware))
+
+
+def refuse_gone(ctx: Context) -> None:
+    """Abort where the device the run found before, and is for alone, is not
+    on the network at all: never taken for one on Sonoff's firmware, which
+    may answer nothing but a ping."""
+    mac = ctx.state.input("device_mac")
+    if mac and named_mac(ctx) == mac and not on_the_network(mac):
+        raise Abort(f"this run's device, MAC {mac}, does not answer on your network. Nothing has been sent to it: "
+                    "check it is switched on and on your Wi-Fi, then run this again")
+
+
+def on_the_network(mac: str) -> str | None:
+    """The address the device `mac` answers a ping at, as this computer's
+    neighbour table has it: a device too busy for anything else answers one."""
+    return next((host for host, seen in hostsys.neighbour_table().items()
+                 if seen == mac and hostsys.ping_ok(host)), None)
+
+
+# Firmware a device runs whole, at a run's start (runs.run_source): on any other it was part way already.
+WHOLE = ("sonoff", "tasmota", "esphome", "openbeken", "outdated")
+
+
+def left_part_way_by(state: RunState) -> bool:
+    """Whether the run `state` wrote to its device, or found it part way (WHOLE)."""
+    from tools.autoflash import routes
+    return (runs.run_source(state) not in WHOLE
+            or not runs.wrote_nothing(state, routes.family_of(state).DESTRUCTIVE_STEPS))
 
 
 def part_way(running: str) -> str:
@@ -326,10 +357,15 @@ INSTALLER_LEFT_ON_ITS_NETWORK = ("the device is on this tool's installer, left b
                                  "back to Sonoff (settings kept), then try again")
 
 
+# The input a run keeps the MAC of its device in while that is looked for, and no other taken.
+CHOSEN = "chosen_mac"
+
+
 def named_mac(ctx: Context) -> str | None:
-    """The MAC the run was given for its device (--device-mac), as
-    hostsys.normalise_mac writes it; None where none was."""
-    named = getattr(ctx, "device_mac_given", None)
+    """The MAC of the device the run is for, and no other, as
+    hostsys.normalise_mac writes it: given with --device-mac, or found by the
+    run before it was carried on (CHOSEN). None where neither names one."""
+    named = getattr(ctx, "device_mac_given", None) or ctx.state.input(CHOSEN)
     return named if isinstance(named, str) else None
 
 
@@ -430,6 +466,7 @@ def installer_on_its_network(ctx: Context) -> str | None:
         # Named, that device alone is offered: never another whose network shares its name.
         mac = ask_which_installer(network, {named: devices[named]} if named else devices)
         if mac is None:
+            ctx.state.set_input(CHOSEN, None)
             return None
     if left[mac] == "readout":
         raise Abort(INSTALLER_LEFT_ON_ITS_NETWORK.format(who="a readout stopped part way", network=network))
@@ -701,6 +738,7 @@ def tasmota_kind(ctx: Context, host: str) -> str:
 def adopt_device(ctx: Context, found: "detect.Found") -> None:
     """This run is for the device `found`: its address, and its MAC to file it by."""
     ctx.set_device_ip(found.host)
+    ctx.state.set_input(CHOSEN, None)   # found: the MAC the network shows, not always the chip's own
     mac = found.mac or hostsys.mac_of(found.host)
     if mac and records.MAC_RE.match(mac):
         mac = hostsys.normalise_mac(mac)
