@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-09T18:25:45Z",
-  "description": "A standing log of tests and emulator scenarios that failed once and passed on a rerun with no change, so how often each flakes can be seen over time.\n\nHow to log one: add a comment to this issue, one occurrence per comment, in this form:\nFLAKE \u003cdate YYYY-MM-DD\u003e | \u003ctest id or scenario name\u003e | \u003cmachine\u003e | \u003ccommit\u003e | \u003cwhat failed, one line\u003e\nCount a test's occurrences with: bw show \u003cthis id\u003e | grep -c '| \u003ctest id\u003e |'\n\nWhat to do with them:\n- Seen twice or more: open an issue of its own to find the cause (ask the maintainer first), and link it here.\n- Seen only once, and not again for some months: disregard it.\n\nDone when: never closed while it serves as the log; closed only if a better place for the log replaces it.",
+  "description": "Tests and emulator scenarios that failed once and passed on a rerun with no change. Each type of flake is a child issue of this one, with its own occurrences and status (since 2026-12-28; the comments below are the log until then, copied into the children).\n\nHow to log one:\n- A type that has a child: add a comment to that child, one occurrence per comment: FLAKE \u003cdate YYYY-MM-DD\u003e | \u003ctest id or scenario name\u003e | \u003cmachine\u003e | \u003ccommit\u003e | \u003cwhat failed, one line\u003e\n- A new type: a new child (bw create \"Flake: \u003cwhat is seen\u003e\" --parent fw-liberator-nte), its first occurrence in the description. Same test, other failure: another type. Same cause, several tests: one type.\n- One seen again after its child was closed as fixed: reopen it if the commit had the fix, and say so.\n\nWhat to do with them:\n- Fixed: name the commit on the child, and close it.\n- Seen twice or more: worth looking into. P3; P4 while seen once.\n- Seen once, and not again for some months: close the child, saying so.\n\nWithout a child, by the maintainer's choice (2026-12-28): the POW Elite's installer\u003esonoff:R1sel@before:deviceoff-1, 'the meter did not confirm the switch' (2026-12-08, 2026-12-28). Its occurrences stay in the comments here.\n\nDone when: never closed while it serves as the list.",
   "id": "fw-liberator-nte",
   "labels": [
     "emulator",
@@ -295,5 +295,5 @@
   "status": "open",
   "title": "Flaky tests and scenarios: each occurrence logged, the repeat ones looked into",
   "type": "task",
-  "updated_at": "2026-12-28T16:23:43Z"
+  "updated_at": "2026-12-28T16:35:19Z"
 }
