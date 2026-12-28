@@ -1,7 +1,8 @@
 """Inching set in the eWeLink app - a relay that switches itself back a set time
 after it is switched - kept through a conversion from Sonoff's firmware to
 Tasmota or this project's ESPHome, and a move between those two, on each kind
-whose Sonoff firmware is known to keep it (kinds.Kind.inching).
+whose Sonoff firmware is known to keep it (kinds.Kind.inching). A run from an
+ESP8266's Sonoff firmware finds interlock in the same record (interlock.py).
 
 Most often the relay goes off a time after it comes on. The firmware of the
 kinds with one relay can have it the other way too: on a time after it goes
@@ -11,7 +12,8 @@ each relay, in one of FORMS, which the device's Sonoff backup holds
 (devices/shared-esphome/inching.yaml), which hold every time any form has.
 Tasmota has the first as PulseTime<n>, n from 1, and the second as that with
 PowerOnState 5. All start the time as the relay is switched, however it was, and
-as the power comes back.
+as the power comes back, but Sonoff's on most ESP8266s, which has the relay off
+then instead (docs/what-happens.md says so).
 
 PowerOnState is one setting for every relay, and 5 leaves each off as the power
 comes back: so a relay that comes on by itself is carried to Tasmota only on a
@@ -45,7 +47,7 @@ from typing import TYPE_CHECKING, Any, Callable, NamedTuple
 from tools.autoflash import esphome, kinds, motor, output, run_record, runs
 from tools.autoflash.device import DeviceError
 from tools.autoflash.errors import Abort
-from tools.espressif import ais_records, flashmap, inspect_stock_nvs
+from tools.espressif import ais_records, esp8266_settings, flashmap, inspect_stock_nvs
 
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
@@ -66,11 +68,13 @@ class Form:
     each relay, n from 0, the names of its settings among Sonoff's (SPACES;
     "" for a firmware that only switches off, which has no action); none for
     Sonoff's ais SDK, which has a record of its own
-    (ais_records.outlet_pulse). And the longest time it takes (ms)."""
+    (ais_records.outlet_pulse), nor for an ESP8266's firmware, whose record is
+    of a `shape`. And the longest time it takes (ms)."""
     longest: int
     state: str = ""
     time: str = ""
     action: str = ""
+    shape: esp8266_settings.Shape | None = None
 
 
 # The kinds' forms (kinds.Kind.inching). The names differ by case alone, which
@@ -79,6 +83,10 @@ FORMS = {
     "off only": Form(3_600_000, "pulse{}State", "pulse{}Time"),
     "either way": Form(3_599_500, "pulse{}state", "pulse{}time", "pulse{}action"),
     "ais": Form(86_399_500),
+    "esp8266 switch": Form(esp8266_settings.LONGEST, shape=esp8266_settings.SWITCH),
+    "esp8266 thermostat": Form(esp8266_settings.LONGEST, shape=esp8266_settings.THERMOSTAT),
+    "esp8266 meter": Form(esp8266_settings.LONGEST, shape=esp8266_settings.METER),
+    "esp8266 four channels": Form(esp8266_settings.LONGEST, shape=esp8266_settings.FOUR_CHANNELS),
 }
 # The NVS namespaces Sonoff's firmware keeps its settings in, each a JSON
 # object under the key content: the POWCT's has inching in the first, the
@@ -119,7 +127,12 @@ CARRIED = "Inching carried across: {}."
 NOT_CARRIED = "Inching not carried across: {}."
 SET_IT = " Set {} {}."
 NO_SETTING = " The ESPHome on it gives no setting for it."
-NOT_READ = "Inching, if you had it set, not carried across: its Sonoff backup could not be read."
+# Where the backup does not say: one line for both settings of a kind that has
+# interlock too, as one record holds them (interlock.py says nothing then).
+INCHING_IF_SET, BOTH_IF_SET = "Inching, if you had it set", "Interlock and inching, if you had them set"
+NOT_READ = "{}, not carried across: its Sonoff backup could not be read."
+NOT_UNDERSTOOD = "{}, not carried across: Sonoff's settings in its backup are not understood."
+UNREAD = {NOT_READ: "not read", NOT_UNDERSTOOD: "not understood"}   # each as the run's record has it
 NOT_SAID = "Inching, if you had it set, not carried across: {} did not say."
 # The firmwares a move leaves, as the person reads them, and the run's input
 # that keeps what the one it left had: each relay's number, as text, to its
@@ -188,22 +201,35 @@ def outlets_record(flash: bytes) -> bytes | None:
     return nvs_values(flash).get(("outlets", "conf"))
 
 
-def in_backup(ctx: Context, form: Form) -> dict[int, Inching] | None:
+def esp8266_kept(ctx: Context, form: Form) -> tuple[esp8266_settings.Settings | None, str]:
+    """An ESP8266's inching and interlock in the device's Sonoff backup, logged
+    as they are kept there; None, and which of UNREAD, where it does not say."""
+    record = motor.read_backup(ctx, lambda flash: esp8266_settings.newest(flash, form.shape))
+    if record is None:
+        return None, NOT_READ
+    output.log_only(f"    Sonoff's relay settings in the backup: {esp8266_settings.fields(record, form.shape)}")
+    return esp8266_settings.settings(record, form.shape), NOT_UNDERSTOOD
+
+
+def in_backup(ctx: Context, form: Form) -> tuple[dict[int, Inching] | None, str]:
     """Each relay's inching in the device's Sonoff backup, logged as it is
-    kept there; None where it cannot be read."""
+    kept there; None, and which of UNREAD, where it does not say."""
+    if form.shape:
+        both, unread = esp8266_kept(ctx, form)
+        return both and {relay: Inching(width) for relay, width in both.inching.items()}, unread
     if form.state:
         settings = motor.read_backup(ctx, lambda flash: sonoff_settings(form, flash))
         if settings is None:
-            return None
+            return None, NOT_READ
         kept = json.dumps({key: value for key, value in settings.items() if key.startswith("pulse") or key == AUTO_MODE})
         found = in_settings(form, settings)
     else:
         record = motor.read_backup(ctx, outlets_record)
         if record is None:
-            return None
+            return None, NOT_READ
         kept, found = record.hex(), in_record(form, record)
     output.log_only(f"    Sonoff's inching settings in the backup: {kept}")
-    return found
+    return found, NOT_READ
 
 
 def pulse_time(width: int) -> int:
@@ -218,10 +244,17 @@ def seconds(value: int) -> float:
     return value - WHOLE if value > TENTHS else value / 10
 
 
+def relays(kind: kinds.Kind) -> list[int]:
+    """The relays of a kind's own, 1 the first: not a contact that follows
+    it, which has no inching."""
+    others = () if kind.contact_follows else range(2, RELAYS + 1)
+    return [1, *(relay for relay in others if motor.TASMOTA_RELAY1 + relay - 1 in kind.tasmota_gpio)]
+
+
 def comes_on(kind: kinds.Kind) -> bool:
     """Whether Tasmota can have the kind's relay come on by itself: only with
     no other relay but a contact that follows it, as PowerOnState is for all."""
-    return kind.contact_follows or motor.TASMOTA_RELAY2 not in kind.tasmota_gpio
+    return len(relays(kind)) == 1
 
 
 def commands(relay: int, inching: Inching) -> dict[str, int]:
@@ -339,12 +372,6 @@ def give_esphome(ctx: Context, given: dict[int, Inching | None]) -> set[int]:
     return has
 
 
-def relays(kind: kinds.Kind) -> list[int]:
-    """The relays of a kind's own, 1 the first: not a contact that follows
-    it, which has no inching."""
-    return [1] if comes_on(kind) else [1, 2]
-
-
 def tasmota_running(ctx: Context, relay: int) -> Inching | None:
     """What a Tasmota has a relay do, a `width` of 0 for none set; None where
     it does not say."""
@@ -459,18 +486,22 @@ def set_up(ctx: Context, to: Firmware) -> dict[str, Any]:
     ctx.state.set_input("inching_said", None)   # the step may be done again
     if before in MOVES:
         found, unread, where = noted(ctx), NOT_SAID.format(MOVES[before]), f"on {MOVES[before]}"
+        outcome = "not read"
     else:
-        found, unread, where = in_backup(ctx, FORMS[kind.inching]), NOT_READ, "in the eWeLink app"
+        found, why = in_backup(ctx, FORMS[kind.inching])
+        unread, where = why.format(BOTH_IF_SET if kind.interlock else INCHING_IF_SET), "in the eWeLink app"
+        outcome = UNREAD[why]
     if found is None and before is None:
         output.log_only("    Neither what the device ran before nor its Sonoff inching settings are known.")
         return {}
     if found is None:
-        return say_at_the_end(ctx, [unread], "not read")
+        return say_at_the_end(ctx, [unread], outcome)
+    # The four-channel build's record has channels a device with fewer relays has nothing on.
+    found = {relay: inching for relay, inching in found.items() if relay in relays(kind)}
     possible = {relay: inching for relay, inching in found.items() if inching.width and to.can(kind, inching)}
     # Every relay's, none too: the firmware may still have what it had when the
     # device was on it before, its settings kept.
-    has = to.give(ctx, {relay: possible.get(relay) for relay in sorted({*relays(kind), *found})}) if before \
-        else set(possible)
+    has = to.give(ctx, {relay: possible.get(relay) for relay in relays(kind)}) if before else set(possible)
     if not found:
         return {}
     carried = {relay: inching for relay, inching in possible.items() if before and relay in has}

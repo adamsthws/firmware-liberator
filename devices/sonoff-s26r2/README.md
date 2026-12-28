@@ -56,6 +56,17 @@ page for the S26 has a section on the
 ["S26 Release 2"](https://github.com/tasmota/docs/blob/b52f59cd682eaab455c15b36df860493dd6d4b85/docs/devices/Sonoff-S26-Smart-Socket.md),
 on where to connect to it, with no pins of its own.
 
+## Inching
+
+Inching set in the eWeLink app - the relay switches itself off a set time after it
+comes on - is carried across **from Sonoff's firmware to Tasmota**, and the end of
+the run says so. After a power cut Sonoff's firmware leaves such a relay off; on
+Tasmota one that was on comes back on, for its whole time again.
+**This project's ESPHome for it has no such setting**: there the relay stays on
+until it is switched off. [What happens to your
+device](../../docs/what-happens.md#inching) says how to change it on Tasmota, and
+what the run says of a time it cannot carry.
+
 ## Files
 
 - **Tasmota**: the official release, given the template in

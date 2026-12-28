@@ -89,22 +89,28 @@ def newest(flash: bytes, shape: Shape) -> bytes | None:
     return flash[at:at + shape.length]
 
 
-def settings(record: bytes, shape: Shape) -> Settings | None:
-    """What a record says; None where any of it is not understood, those of its
-    settings not given here too."""
+def fields(record: bytes, shape: Shape) -> dict[str, list[int | None]]:
+    """The settings in a record as its firmware has them, each one's numbers by
+    its name in Shape, None for one never set."""
     def values(at: int, size: int, count: int) -> list[int | None]:
         found = [record[at + size * n:at + size * (n + 1)] for n in range(count)]
         return [None if each == b"\xff" * size else int.from_bytes(each, "little") for each in found]
 
     channels, size = shape.channels, shape.size
-    startups, states = values(shape.startup, size, channels), values(shape.state, size, channels)
-    pulses, widths = values(shape.pulse, size, channels), values(shape.width, 4, channels)
-    locks = [] if shape.lock is None else values(shape.lock, 1, 1)
-    if shape.common:
-        common, width = values(shape.common[0], size, 1), values(shape.common[1], 4, 1)
-        if common == [1]:
-            pulses, widths = common * channels, width * channels
-        states, widths = states + common, widths + width
+    return {"startup": values(shape.startup, size, channels), "state": values(shape.state, size, channels),
+            "pulse": values(shape.pulse, size, channels), "width": values(shape.width, 4, channels),
+            "lock": [] if shape.lock is None else values(shape.lock, 1, 1),
+            "common": [*values(shape.common[0], size, 1), *values(shape.common[1], 4, 1)] if shape.common else []}
+
+
+def settings(record: bytes, shape: Shape) -> Settings | None:
+    """What a record says; None where any of it is not understood, those of its
+    settings not given here too."""
+    startups, states, pulses, widths, locks, common = fields(record, shape).values()
+    if common:
+        if common[0] == 1:
+            pulses, widths = [1] * shape.channels, common[1:] * shape.channels
+        states, widths = states + common[:1], widths + common[1:]
     if not (set(startups) <= {None, 0, 1, 2} and set(states + pulses + locks) <= {None, 0, 1}
             and all(width is None or (0 < width <= LONGEST and width % STEP == 0) for width in widths)):
         return None

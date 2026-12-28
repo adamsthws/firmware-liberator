@@ -97,15 +97,25 @@ found.
   which the tool does not carry across. Tasmota and ESPHome go by the figures the
   meter's own chip sends. You can set Tasmota's against a meter you trust
   ([how](https://tasmota.github.io/docs/Power-Monitoring-Calibration/)).
-- **Inching, timers, and the current, power and voltage limits you set in eWeLink
-  stop**, and are not carried across. If something is unsafe without them, take it
-  off before you convert the device, and set your own after: ESPHome has an
-  [overload threshold](esphome.md#what-it-reports), and Tasmota `MaxPower` and, for
-  inching, `PulseTime`
-  ([its commands](https://tasmota.github.io/docs/Commands/)). Leave Tasmota's
+- **Timers, and the current, power and voltage limits you set in eWeLink stop**, and
+  are not carried across; inching is, to Tasmota ([more](#inching)). If something is
+  unsafe without them, take it off before you convert the device, and set your own
+  after: ESPHome has an [overload threshold](esphome.md#what-it-reports), and Tasmota
+  `MaxPower` ([its commands](https://tasmota.github.io/docs/Commands/)). Leave Tasmota's
   `Rule3` alone: the tool keeps the device's Sonoff identity there.
 - **On Tasmota, leave its serial log off** (`SerialLog 0`): the serial line is the
   meter's.
+
+## Inching
+
+Inching set in the eWeLink app - the relay switches itself off a set time after it
+comes on - is carried across **from Sonoff's firmware to Tasmota**, and the end of
+the run says so. After a power cut Sonoff's firmware leaves such a relay off; on
+Tasmota one that was on comes back on, for its whole time again.
+**This project's ESPHome for it has no such setting**: there the relay stays on
+until it is switched off. [What happens to your
+device](../../docs/what-happens.md#inching) says how to change it on Tasmota, and
+what the run says of a time it cannot carry.
 
 ## Files
 

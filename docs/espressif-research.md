@@ -1922,8 +1922,8 @@ Both held after a power cut, which left each relay with either off. Where it kee
 them is [below](#inching-and-interlock-on-the-esp8266-builds), and what a readout does to
 them in
 [the 4CH R3's research](../devices/sonoff-4chr3/research.md#interlock-and-inching).
-The firmware does this, so on any other firmware
-neither happens unless it is set up there.
+A conversion to Tasmota sets both up there; this
+project's ESPHome for these devices has neither.
 
 ### The MINI's build
 
@@ -2143,7 +2143,8 @@ its flash, in clear, and the four-channel one interlock too. Each was set throug
 its pins and in its flash; and how each finds its record was read from its code
 ([how](#tools-and-methods)) (28 December 2026).
 [`esp8266_settings.py`](../tools/espressif/esp8266_settings.py) reads it the same
-way, from a backup. Nothing is carried to another firmware by it yet.
+way, from a backup. A conversion to Tasmota carries both
+([`inching.py`](../tools/autoflash/inching.py), [`interlock.py`](../tools/autoflash/interlock.py)).
 
 | Model | Set in the emulator | Read in code or on a public flash | Its record (`Shape` there) |
 |---|---|---|---|
@@ -2227,6 +2228,21 @@ same each time:
 
 With 0x7E000 erased the second sector is read, whichever is the newer: so a cut
 there can lose the change, or keep it. Each record is whole either way.
+
+**Carried to Tasmota** (28 December 2026). Set in Sonoff's firmware as the app sets
+them, on a test copy the tool then converted, and watched on the relays' pins on
+Tasmota 16.0.0, read about seven times a second:
+
+| Test copy | Set | On Tasmota |
+|---|---|---|
+| S20, TH16 R2, MINI | 3 s | `PulseTime1 30`: off about 3 s after it came on, over the network and by its button; the MINI's by its wall switch too |
+| 4CH R3 | 2, 3, 4 and 3,600 s on relays 1 to 4 | each its own; relay 4 still on when it was looked at |
+| Dual R2, on its own public flash with 3.8.2 | 3 s on channel 2, 4 s on 3 | relay 2 goes off, relay 1 stays on; channel 3 has no relay there and is left |
+| 4CH R3 on 3.8.2 and 3.4.1, TX 3-gang | interlock | one of its relays on at a time, over the network and by its buttons; every one off after a power cut, interlock kept |
+| 4CH R3 | interlock, then `PulseTime2 30` typed | relay 2 took relay 1 off, and went off about 3 s later |
+
+After a power cut a relay that was on with `PulseTime` came back on, and went off once
+the whole time had passed again.
 
 ### The ZBBridge's file and updater
 

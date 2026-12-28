@@ -512,17 +512,15 @@ check.
   Sonoff's firmware (`PSF-B04-GL`). Shown in the emulator with the 3.8.2
   eWeLink offers it and with the 3.4.1 published as the 4CH Pro's, on the
   S26R2's published flash. Its pins are Blakadder's template for the `4CHR3`.
-  Interlock and inching set in eWeLink are Sonoff's firmware's, and stop once it
-  is converted; a readout keeps both, but a relay on by inching as it starts may
-  stay on
-  ([its page](devices/sonoff-4chr3/README.md#interlock-and-inching-stop-with-sonoffs-firmware)).
+  A readout keeps interlock and inching set in eWeLink, but a relay on by inching
+  as it starts may stay on
+  ([its page](devices/sonoff-4chr3/README.md#interlock-and-inching)).
 - The Sonoff 4CH (eWeLink's `4CH`), a four-channel switch for a DIN rail, is now
   **Readout wanted**, read out as the 4CH R3 is, on its Sonoff firmware
   (`PSF-B04-GL`). Shown in the emulator with the 3.8.2 eWeLink offers it and with
   the 3.4.1 published as the 4CH Pro's, on the S26R2's published flash. It is
   taken to be the 4CH R2, and its pins are Blakadder's template for that and the
-  first 4CH. Its page says what to keep off its outputs, and that interlock and
-  inching stop once it is converted
+  first 4CH. Its page says what to keep off its outputs
   ([its page](devices/sonoff-4ch/README.md#what-to-connect)).
 - The Sonoff L1 (eWeLink's `L1`), an RGB light strip with an infrared remote,
   is now **Readout wanted**, read out as the S20 is, on a build of Sonoff's
@@ -608,10 +606,15 @@ check.
   if the power was cut within a minute, and came back as it was before: a relay
   you had set to switch off at 200 W could be left at 3,500. Look at yours if that
   may have happened, and take the update the tool offers.
-- The pages of the 4CH Pro R3 and R2, the Dual R2, and the TX 2-gang and 3-gang
-  now say that inching and interlock, which keeps two relays from being on
-  together, are not carried across: a relay you had switch off by itself stays
-  on, once converted, until it is switched off.
+- **Inching goes with an ESP8266 device too, from Sonoff's firmware to Tasmota**, and
+  so does **interlock**, which lets only one relay be on at a time, on the devices
+  that have it: the Dual R2, the TX 2-gang and 3-gang, and the 4CHs. A relay you had
+  switch itself off after a time still does, and with interlock every relay is off
+  after a power cut, as on Sonoff's firmware (`PowerOnState 0`). This project's
+  ESPHome for them has neither setting, and the end of the run says so. ESP8266
+  devices are converted in the emulator alone so far
+  ([inching](docs/what-happens.md#inching),
+  [interlock](docs/what-happens.md#interlock)).
 - A run's report on an ESP8266 device converted to Tasmota (so far only the
   S20's, in the emulator) says which way Tasmota went on - written whole, or
   by way of Tasmota lite - why, and how much room the full Tasmota left in

@@ -12,7 +12,7 @@ the network and from its buttons, each button its own relay, as Sonoff's
 firmware does ([the device's page](README.md#the-device)). A relay switches as
 its button is pressed, once however long you hold it. It has no interlock and
 no inching
-([what that means](README.md#interlock-and-inching-stop-with-sonoffs-firmware)).
+([what that means](README.md#interlock-and-inching)).
 Its LED shows the device's status.
 
 Each relay is off after a first start, and otherwise as it was before a

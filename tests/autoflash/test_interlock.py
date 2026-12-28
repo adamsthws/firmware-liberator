@@ -1,0 +1,129 @@
+"""Interlock set in the eWeLink app given to Tasmota as a device arrives there
+from Sonoff's firmware, every relay off after a power cut with it; and said, not
+given, where Tasmota is not known to follow Sonoff's firmware, or on ESPHome."""
+
+from __future__ import annotations
+
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+from tests.autoflash.test_inching import flash_of
+from tools.autoflash import inching, interlock, kinds, output, run_record
+from tools.espressif.esp8266_settings import FOUR_CHANNELS
+
+ON, OFF = flash_of(FOUR_CHANNELS, {}, lock=1), flash_of(FOUR_CHANNELS, {1: 3000})
+CARRIED = "Interlock carried across: one of relays 1 to 4 on at a time, all off after a power cut (PowerOnState 0)."
+
+
+class FakeTasmota:
+    """Tasmota's answers to Interlock and PowerOnState, as 16.0.0 gives them
+    (CmndInterlock and CmndPowerOnState, support_command.ino)."""
+
+    def __init__(self, ignores=""):
+        self.on, self.groups, self.power_on, self.sent, self.ignores = "OFF", "1,2,3,4", 3, [], ignores
+
+    def command(self, text, timeout=None):
+        self.sent.append(text)
+        if text.startswith("Backlog "):
+            for part in text[len("Backlog "):].split("; "):
+                self.command(part)
+            return {}
+        name, _, value = text.partition(" ")
+        if name not in ("Interlock", "PowerOnState"):
+            return {"Command": "Unknown"}
+        if value and text != self.ignores:
+            if name == "PowerOnState":
+                self.power_on = int(value)
+            elif "," in value:
+                self.groups = value
+            else:
+                self.on = "ON" if value == "1" else "OFF"
+        return {name: self.power_on} if name == "PowerOnState" else {"Interlock": self.on, "Groups": self.groups}
+
+    def given(self):
+        return [text for text in self.sent if text.startswith("Backlog ")]
+
+
+class InterlockTests(unittest.TestCase):
+    def give(self, flash, kind=kinds.SONOFF_4CHR3, source="sonoff", device=None, step=interlock.set_up_tasmota, **inputs):
+        inputs, self.device = {"source": source, **inputs}, device or FakeTasmota()
+        self.ctx = SimpleNamespace(device=self.device, state=SimpleNamespace(input=inputs.get, set_input=inputs.__setitem__))
+        with mock.patch.object(interlock.kinds, "of_run", side_effect=lambda state: {id(self.ctx.state): kind}[id(state)]), \
+                mock.patch.object(inching.motor, "read_backup",
+                                  side_effect=lambda ctx, read: ctx.state and flash and read(flash)), \
+                mock.patch.object(output, "log_only") as self.logged, mock.patch.object(inching, "TAKES", 0.0), \
+                mock.patch.object(interlock.time, "sleep"):
+            return step(self.ctx)
+
+    def test_it_is_given_with_every_relay_off_after_a_power_cut_and_said(self):
+        for kind, group, named in ((kinds.SONOFF_4CHR3, "1,2,3,4", "1 to 4"), (kinds.SONOFF_TX3C, "1,2,3", "1 to 3"),
+                                   (kinds.SONOFF_DUALR2, "1,2", "1 and 2")):
+            with self.subTest(kind.key):
+                self.assertEqual(self.give(ON, kind), {"interlock": "carried"})
+                self.assertEqual(self.device.given(), [f"Backlog Interlock {group}; Interlock 1; PowerOnState 0"])
+                self.assertEqual((self.device.on, self.device.groups, self.device.power_on), ("ON", group, 0))
+                line = CARRIED.replace("1 to 4", named)
+                self.assertEqual(interlock.left_to_say(self.ctx), [line])
+                self.assertIn(mock.call(f"    {line}"), self.logged.call_args_list)
+
+    def test_one_off_or_not_said_is_not_given(self):
+        for flash in (OFF, None, b"\xff" * 0x1000, flash_of(FOUR_CHANNELS, {1: 1234}, lock=1)):
+            for step in (interlock.set_up_tasmota, interlock.set_up_esphome):
+                self.assertEqual(self.give(flash, step=step), {})
+                self.assertEqual((self.device.sent, interlock.left_to_say(self.ctx)), ([], []))
+
+    def test_the_step_done_again_gives_nothing_twice_and_says_what_is_so_now(self):
+        self.give(ON)
+        self.assertEqual(self.give(ON, device=self.device), {"interlock": "carried"})
+        self.assertEqual((len(self.device.given()), interlock.left_to_say(self.ctx)), (1, [CARRIED]))
+        self.give(OFF, interlock_said=CARRIED)
+        self.assertEqual(interlock.left_to_say(self.ctx), [])
+
+    def test_each_part_not_taken_stops_the_step_safe_to_do_again(self):
+        for part in ("Interlock 1", "PowerOnState 0"):
+            with self.subTest(part), self.assertRaisesRegex(interlock.Abort, "safe to do this step again"):
+                self.give(ON, device=FakeTasmota(ignores=part))
+        apart = FakeTasmota(ignores="Interlock 1,2,3,4")
+        apart.groups = "1,2 3,4"
+        with self.assertRaises(interlock.Abort):
+            self.give(ON, device=apart)
+
+    def test_a_tasmota_slow_to_take_it_is_given_a_while(self):
+        answers = iter([False, False, False, True])
+        ctx = SimpleNamespace(device=FakeTasmota())
+        with mock.patch.object(interlock, "in_force", side_effect=lambda *_: next(answers)), \
+                mock.patch.object(interlock.time, "sleep") as slept:
+            interlock.give_tasmota(ctx, [1, 2])
+        self.assertEqual(slept.call_args_list, [mock.call(inching.LOOK)] * 2)
+
+    def test_a_tasmota_that_does_not_answer_has_not_taken_it(self):
+        device = SimpleNamespace(command=mock.Mock(side_effect=interlock.DeviceError("no answer")))
+        self.assertFalse(interlock.in_force(device, [1, 2]))
+
+    def test_a_device_whose_run_does_not_know_what_it_ran_is_told_what_to_set(self):
+        self.assertEqual(self.give(ON, source="installer"), {"interlock": "not carried"})
+        self.assertEqual((self.device.sent, interlock.left_to_say(self.ctx)), ([], [
+            "Interlock not carried across: relays 1 to 4 can be on together. Set Backlog Interlock 1,2,3,4; Interlock "
+            "1; PowerOnState 0 in Tasmota's console."]))
+        self.assertEqual(self.give(ON, source="installer", **{run_record.CAME_FROM: "sonoff"}), {"interlock": "carried"})
+
+    def test_the_backups_is_not_given_to_a_device_come_from_another_firmware(self):
+        for source in ("esphome", "tasmota", "untemplated"):
+            for step in (interlock.set_up_tasmota, interlock.set_up_esphome):
+                self.assertEqual(self.give(ON, source=source, step=step), {}, source)
+                self.assertEqual((self.device.sent, interlock.left_to_say(self.ctx)), ([], []))
+
+    def test_esphome_is_said_to_have_no_setting(self):
+        self.assertEqual(self.give(ON, step=interlock.set_up_esphome), {"interlock": "not carried"})
+        self.assertEqual((self.device.sent, interlock.left_to_say(self.ctx)), ([], [
+            "Interlock not carried across: relays 1 to 4 can be on together." + inching.NO_SETTING]))
+
+    def test_a_kind_with_none_is_not_asked(self):
+        for kind in (kinds.SONOFF_S20, kinds.SONOFF_IFAN02, kinds.SONOFF_DUALR3):
+            self.assertEqual(self.give(ON, kind), {})
+            self.assertEqual((self.device.sent, self.logged.call_args_list), ([], []))
+
+
+if __name__ == "__main__":
+    unittest.main()

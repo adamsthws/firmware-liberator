@@ -104,8 +104,8 @@ The 3.8.2 is the two files FlashDumps publishes as
 own build ([the Dual R2's research](../sonoff-dualr2/research.md#its-sonoff-firmware-and-flash)).
 It carries eWeLink's inching settings (`pulses`, `pulseWidth`) and an interlock
 (`lock`), strings read from its user1
-([what they do](#interlock-and-inching)). The tool reads neither from the device,
-so neither goes with a conversion.
+([what they do](#interlock-and-inching)). A conversion to Tasmota carries
+both, from the backup; one to ESPHome neither.
 
 ## Its flash
 

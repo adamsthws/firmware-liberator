@@ -110,10 +110,10 @@ says):
 
   Where between 20 and 100 W the power's correction starts, and which numbers are
   the smaller load's, was not looked for.
-- **The relay's state** looks to be in it too: the public flash's two copies
-  differ in one number, 0 in one and 1 in the other. The inching width looks to
-  be as well: it holds 500, the `pulseWidth` the device reports. In the emulator
-  the firmware wrote the record again at each start.
+- **The relay's state, its power-on state and its inching** are in it too, by what
+  changed in it as each was set in the emulator
+  ([where, and how it is read](../../docs/espressif-research.md#inching-and-interlock-on-the-esp8266-builds)).
+  The firmware wrote the record again at each start.
 - **It names no one**, so a readout's copy keeps it, as it does what any
   model's firmware notes there as it runs, where no text is in it.
 

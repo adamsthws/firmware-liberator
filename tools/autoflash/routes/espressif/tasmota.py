@@ -19,6 +19,7 @@ from tools.autoflash import (
     dry_contact,
     errors,
     inching,
+    interlock,
     join,
     kinds,
     motor,
@@ -627,8 +628,8 @@ def step_configure(ctx: Context) -> dict[str, Any]:
     """F3/F4 - Wi-Fi, settings persistence and the device's template, and
     what its kind sets beyond it (give_kind_settings); then a device that
     drives a motor set up for it, a dry contact set to follow its relay
-    (dry_contact), the inching set in Sonoff's firmware (inching), the meter
-    calibrated, which
+    (dry_contact), the inching and interlock set in Sonoff's firmware (inching,
+    interlock), the meter calibrated, which
     the template's reset put back to the chip's own, and, where its own scan
     finds the network, set to join the strongest access point as it starts.
     A Tasmota in use given its template keeps that setting as its owner
@@ -638,6 +639,7 @@ def step_configure(ctx: Context) -> dict[str, Any]:
     result.update(motor.set_up_tasmota(ctx))
     result.update(dry_contact.set_up_tasmota(ctx))
     result.update(inching.set_up_tasmota(ctx))
+    result.update(interlock.set_up_tasmota(ctx))
     result["meter"] = calibrate_tasmota_meter(ctx)
     if runs.run_source(ctx.state) != "untemplated":
         try:

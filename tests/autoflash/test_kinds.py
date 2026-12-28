@@ -710,6 +710,8 @@ class KnownByTests(unittest.TestCase):
             with self.subTest(kind.key):
                 differ = [field.name for field in dataclasses.fields(kind)
                           if getattr(kind, field.name) != getattr(base, field.name)]
+                # Another firmware keeps inching its own way (test_inching.py holds each kind to its own).
+                own = own | {"inching", "interlock"} if "stock_model" in own else own
                 self.assertLessEqual(set(differ), named | own, differ)
                 self.assertTrue(kind.product_model_decides, "a device with no product model is none of them")
 

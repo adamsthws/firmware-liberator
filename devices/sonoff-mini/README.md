@@ -91,6 +91,17 @@ ESPHome switch the relay twice for each push, as you press it and as you let
 it go, until you do: on Tasmota, give `SwitchMode1 3`; on ESPHome, see
 [`esphome.md`](esphome.md#what-it-reports).
 
+## Inching
+
+Inching set in the eWeLink app - the relay switches itself off a set time after it
+comes on - is carried across **from Sonoff's firmware to Tasmota**, and the end of
+the run says so. After a power cut the relay's whole time starts again, as on
+Sonoff's firmware.
+**This project's ESPHome for it has no such setting**: there the relay stays on
+until it is switched off. [What happens to your
+device](../../docs/what-happens.md#inching) says how to change it on Tasmota, and
+what the run says of a time it cannot carry.
+
 ## Files
 
 - **Tasmota**: the official release, given the template in

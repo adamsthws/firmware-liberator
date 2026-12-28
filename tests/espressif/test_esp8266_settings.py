@@ -310,6 +310,15 @@ class Understood(unittest.TestCase):
                 self.assertEqual(self.said(SWITCH, widths=[width]) is not None, taken)
 
 
+class Fields(unittest.TestCase):
+    def test_each_setting_by_its_name_none_for_one_never_set(self):
+        self.assertEqual(esp8266_settings.fields(record(SWITCH, startups=[None], states=[1], widths=[1234]), SWITCH),
+                         {"startup": [None], "state": [1], "pulse": [0], "width": [1234], "lock": [], "common": []})
+        self.assertEqual(esp8266_settings.fields(record(FOUR_CHANNELS, startups=[0, 1, 2, 3], lock=2), FOUR_CHANNELS),
+                         {"startup": [0, 1, 2, 3], "state": [0] * 4, "pulse": [0] * 4, "width": [1000] * 4, "lock": [2],
+                          "common": [0, 1000]})
+
+
 class Newest(unittest.TestCase):
     def test_a_flash_that_ends_before_the_index_does_is_not_read(self):
         for name, shape in SHAPES.items():

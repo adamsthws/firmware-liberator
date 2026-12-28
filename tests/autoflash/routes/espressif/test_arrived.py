@@ -62,9 +62,10 @@ class CheckStepTests(RouteTestCase):
         asked = []
         with mock.patch.object(esphome, "is_esphome", side_effect=lambda host: asked.append("up") or True), \
                 mock.patch.object(arrived.inching, "set_up_esphome",
-                                  side_effect=lambda ctx: asked.append("inching") or {"inching": "carried"}):
+                                  side_effect=lambda ctx: asked.append("inching") or {"inching": "carried"}), \
+                mock.patch.object(arrived.interlock, "set_up_esphome", return_value={"interlock": "not carried"}):
             result = arrived.step_esphome_check(self.ctx(firmware="esphome"))
-        self.assertEqual((asked, result["inching"]), (["up", "inching"], "carried"))
+        self.assertEqual((asked, result["inching"], result["interlock"]), (["up", "inching"], "carried", "not carried"))
 
     def test_it_recognises_esphome_itself(self):
         with mock.patch.object(esphome, "is_esphome", return_value=True):

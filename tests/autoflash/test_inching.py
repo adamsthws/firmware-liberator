@@ -8,7 +8,9 @@ import itertools
 import json
 import re
 import struct
+import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -16,7 +18,8 @@ from urllib.parse import unquote
 
 from tools.autoflash import esphome, inching, kinds, output, run_record
 from tools.autoflash.inching import FORMS, Inching
-from tools.espressif import ais_records, flashmap, nvs_image
+from tests.espressif.test_esp8266_settings import blank, one_relay, record as esp8266_record, saved
+from tools.espressif import ais_records, esp8266_settings, flashmap, nvs_image
 
 # The Dual R3's user settings with none ever set, as its 1.6.1 starts them.
 NEVER_SET = {"deviceMode": 1, "pulse0State": False, "pulse0Time": 1000, "pulse1State": False, "pulse1Time": 1000}
@@ -25,6 +28,7 @@ NEVER_SET = {"deviceMode": 1, "pulse0State": False, "pulse0Time": 1000, "pulse1S
 # The S60's as its 1.2.0 starts them, as the POW Elite's, the POWCT's and the
 # TH Elite's do.
 S60_NEVER_SET = {"startup0": 2, "pulse0state": False, "pulse0time": 500, "pulse0action": inching.OFF}
+NOT_READ = inching.NOT_READ.format(inching.INCHING_IF_SET)
 OFF_ONLY, EITHER_WAY, AIS = FORMS["off only"], FORMS["either way"], FORMS["ais"]
 
 
@@ -182,7 +186,7 @@ class BackupTests(unittest.TestCase):
                             nvs_image.Item("outlets", "conf", "blob", record(2, 5000))))
         with mock.patch.object(inching.motor, "read_backup", side_effect=lambda _ctx, read: read(flash)), \
                 mock.patch.object(output, "log_only") as logged:
-            self.assertEqual(inching.in_backup(None, AIS), {1: Inching(5000, True)})
+            self.assertEqual(inching.in_backup(None, AIS)[0], {1: Inching(5000, True)})
         self.assertIn(record(2, 5000).hex(), logged.call_args.args[0])
 
     def test_the_others_are_read_from_their_settings_by_their_own_names(self):
@@ -190,7 +194,7 @@ class BackupTests(unittest.TestCase):
                                                          "ssid": "home"}),))
         with mock.patch.object(inching.motor, "read_backup", side_effect=lambda _ctx, read: read(flash)), \
                 mock.patch.object(output, "log_only") as logged:
-            self.assertEqual(inching.in_backup(None, EITHER_WAY), {1: Inching(500)})
+            self.assertEqual(inching.in_backup(None, EITHER_WAY)[0], {1: Inching(500)})
         self.assertNotIn("ssid", logged.call_args.args[0])   # no other setting in the log
 
     @staticmethod
@@ -246,14 +250,16 @@ class PulseTimeTests(unittest.TestCase):
 
 
 class SetUpTests(unittest.TestCase):
-    def give(self, device, settings, source="sonoff", kind=kinds.SONOFF_DUALR3, **inputs):
+    def give(self, device, settings, source="sonoff", kind=kinds.SONOFF_DUALR3, backup=None, **inputs):
+        """The step done, the device's Sonoff backup having `settings`, or its flash read as `backup`."""
         inputs = {"source": source, **inputs}
         set_up = inching.set_up_tasmota
         if isinstance(device, FakeEsphome):
             set_up, inputs = inching.set_up_esphome, {"device_ip": device.HOST, **inputs}
         self.ctx = ctx = SimpleNamespace(device=device, state=SimpleNamespace(input=inputs.get, set_input=inputs.__setitem__))
-        with mock.patch.object(inching.kinds, "of_run", return_value=kind), \
-                mock.patch.object(inching.motor, "read_backup", return_value=settings), \
+        with mock.patch.object(inching.kinds, "of_run", side_effect=lambda state: {id(ctx.state): kind}[id(state)]), \
+                mock.patch.object(inching.motor, "read_backup",
+                                  side_effect=lambda of, read: of.state and (read(backup) if backup else settings)), \
                 mock.patch.object(output, "log_only") as self.logged, mock.patch.object(inching, "TAKES", 0.0), \
                 mock.patch.object(inching.time, "sleep") as self.slept, \
                 mock.patch.object(esphome, "_fetch", side_effect=getattr(device, "fetch", None)):
@@ -334,7 +340,7 @@ class SetUpTests(unittest.TestCase):
     def test_a_backup_that_cannot_be_read_is_said(self):
         device = FakeTasmota()
         self.assertEqual(self.give(device, None), {"inching": "not read"})
-        self.assertEqual((device.sent, inching.left_to_say(self.ctx)), ([], [inching.NOT_READ]))
+        self.assertEqual((device.sent, inching.left_to_say(self.ctx)), ([], [NOT_READ]))
 
     def test_the_step_done_again_gives_nothing_twice_and_still_says_it(self):
         device = FakeTasmota()
@@ -415,11 +421,10 @@ class SetUpTests(unittest.TestCase):
         for kind in kinds.EVERY:
             if kind.inching == "either way" or kind.inching == "ais":
                 self.assertTrue(inching.comes_on(kind), kind.key)
-        device = FakeTasmota()
+        device, kind = FakeTasmota(), replace(kinds.SONOFF_NSPANEL, inching="either way")
         settings = {**S60_NEVER_SET, "pulse0state": True, "pulse0action": 1, "pulse1state": True, "pulse1time": 3000,
                     "pulse1action": 2}
-        with mock.patch.object(inching, "comes_on", return_value=False):
-            self.assertEqual(self.give(device, settings, kind=kinds.SONOFF_S60), {"inching": "not all carried"})
+        self.assertEqual(self.give(device, settings, kind=kind), {"inching": "not all carried"})
         self.assertEqual((device.times, device.power_on), ({"PulseTime2": 30}, 3))
         self.assertEqual(inching.left_to_say(self.ctx), [
             "Inching carried across: relay 2 goes off after 3 s.",
@@ -447,7 +452,7 @@ class SetUpTests(unittest.TestCase):
     def test_a_record_of_a_layout_not_known_is_said_not_to_be_read(self):
         for device in (FakeTasmota(), FakeEsphome()):
             self.assertEqual(self.give(device, b"another layout", kind=kinds.SONOFF_BASICR4), {"inching": "not read"})
-            self.assertEqual((device.sent, inching.left_to_say(self.ctx)), ([], [inching.NOT_READ]))
+            self.assertEqual((device.sent, inching.left_to_say(self.ctx)), ([], [NOT_READ]))
 
     def test_every_espressif_kind_converted_has_a_form_known(self):
         for kind in kinds.EVERY:
@@ -576,7 +581,7 @@ class SetUpTests(unittest.TestCase):
                              ([], ["Inching not carried across: relay 1's 3 s." + inching.NO_SETTING]))
 
     def test_the_step_done_again_says_nothing_of_what_it_said_before(self):
-        self.assertEqual(self.give(FakeEsphome(), NEVER_SET, inching_said=[inching.NOT_READ]), {})
+        self.assertEqual(self.give(FakeEsphome(), NEVER_SET, inching_said=[NOT_READ]), {})
         self.assertEqual(inching.left_to_say(self.ctx), [])
 
     def test_a_relay_does_not_come_on_by_itself_on_esphome_either_where_auto_mode_was_on(self):
@@ -618,10 +623,110 @@ class SetUpTests(unittest.TestCase):
         self.assertEqual(re.findall(r'(?m)^      - "(.+)"$', shared), list(inching.ESPHOME_WAYS.values()))
         for kind in kinds.EVERY:
             config = Path(__file__).resolve().parents[2] / kind.folder / "esphome.yaml"
-            if kind.inching:
+            if kind.inching and kind.family == "espressif":
                 included = re.findall(r'inching\.yaml, vars: \{relay: \w+, name: "([^"]+)"', config.read_text(encoding="utf-8"))
                 self.assertEqual([(f"{name} inching", f"{name} inching direction") for name in included],
                                  [inching.esphome_names(n) for n in range(1, len(included) + 1)], kind.key)
+
+
+def flash_of(shape, times, lock=0):
+    """An ESP8266's flash whose newest record has `times` (ms) set, each channel's by its number."""
+    each = range(1, shape.channels + 1)
+    data = esp8266_record(shape, pulses=[int(n in times) for n in each], widths=[times.get(n, 1000) for n in each],
+                          lock=lock)
+    if not shape.ring:
+        return bytes(one_relay(data, b"", 0))
+    flash = blank()
+    saved(flash, data)
+    return bytes(flash)
+
+
+class Esp8266Tests(unittest.TestCase):
+    """An ESP8266's, from the record its Sonoff firmware keeps outside its stores."""
+    give = SetUpTests.give
+
+    def arrive(self, device, kind, flash, source="sonoff"):
+        return self.give(device, None, source, kind, flash)
+
+    def test_each_form_is_given_and_said(self):
+        for kind, shape in ((kinds.SONOFF_S20, esp8266_settings.SWITCH), (kinds.SONOFF_MINI, esp8266_settings.SWITCH),
+                            (kinds.SONOFF_TH16R2, esp8266_settings.THERMOSTAT),
+                            (replace(kinds.SONOFF_S20, inching="esp8266 meter"), esp8266_settings.METER)):
+            with self.subTest(kind=kind.key, form=kind.inching):
+                self.assertIs(FORMS[kind.inching].shape, shape)
+                device = FakeTasmota()
+                self.assertEqual(self.arrive(device, kind, flash_of(shape, {1: 30500})), {"inching": "carried"})
+                self.assertEqual((device.times, device.power_on), ({"PulseTime1": 130}, 3))
+                self.assertEqual(inching.left_to_say(self.ctx), [
+                    "Inching carried across: relay 1 goes off after 30 s (30.5 s in the eWeLink app)."])
+                self.assertEqual(self.arrive(FakeTasmota(), kind, flash_of(shape, {})), {})
+
+    def test_each_relay_of_the_four_channel_build(self):
+        times = {1: 2000, 2: 3000, 3: 4000, 4: esp8266_settings.LONGEST}
+        for kind in (kinds.SONOFF_DUALR2, kinds.SONOFF_TX3C, kinds.SONOFF_4CHPROR2):
+            own = inching.relays(kind)
+            with self.subTest(kind=kind.key):
+                device = FakeTasmota()
+                self.assertEqual(self.arrive(device, kind, flash_of(esp8266_settings.FOUR_CHANNELS, times)),
+                                 {"inching": "carried"})
+                # A channel the device has no relay on is logged alone.
+                self.assertEqual(device.times, {f"PulseTime{n}": inching.pulse_time(times[n]) for n in own})
+                self.assertEqual(inching.left_to_say(self.ctx)[0].count("relay "), len(own))
+                self.assertIn(str(list(times.values())), self.logged.call_args_list[0].args[0])
+
+    def test_one_on_a_channel_without_a_relay_alone_is_none(self):
+        device = FakeTasmota()
+        self.assertEqual(self.arrive(device, kinds.SONOFF_DUALR2, flash_of(esp8266_settings.FOUR_CHANNELS, {3: 3000})), {})
+        self.assertEqual((device.given(), inching.left_to_say(self.ctx)), ([], []))
+
+    def test_a_backup_not_read_and_one_not_understood_are_said_apart(self):
+        for kind, lead in ((kinds.SONOFF_S20, inching.INCHING_IF_SET), (kinds.SONOFF_4CHR3, inching.BOTH_IF_SET)):
+            shape = FORMS[kind.inching].shape
+            for flash, line, outcome in ((None, inching.NOT_READ, "not read"), (b"\xff" * 0x1000, inching.NOT_READ, "not read"),
+                                         (flash_of(shape, {1: 1234}), inching.NOT_UNDERSTOOD, "not understood")):
+                with self.subTest(kind=kind.key, outcome=outcome):
+                    device = FakeTasmota()
+                    self.assertEqual(self.arrive(device, kind, flash), {"inching": outcome})
+                    self.assertEqual((device.sent, inching.left_to_say(self.ctx)), ([], [line.format(lead)]))
+
+    def test_nothing_of_a_record_is_logged_but_its_settings(self):
+        flash = bytearray(flash_of(esp8266_settings.SWITCH, {1: 1234}))
+        flash[0x7C008:0x7C00C], flash[0x7C014:0x7C01C] = b"home", b"password"
+        self.arrive(FakeTasmota(), kinds.SONOFF_MINI, bytes(flash))
+        logged = " ".join(call.args[0] for call in self.logged.call_args_list)
+        self.assertIn("1234", logged)
+        for text in (b"home", b"password"):
+            self.assertNotIn(text.decode(), logged)
+            self.assertNotIn(text.hex(), logged)
+            self.assertNotIn(str(int.from_bytes(text[:4], "little")), logged)
+
+    def test_this_projects_esphome_is_said_to_have_no_setting(self):
+        self.assertEqual(self.arrive(FakeEsphome(()), kinds.SONOFF_S20, flash_of(esp8266_settings.SWITCH, {1: 3000})),
+                         {"inching": "not all carried"})
+        self.assertEqual(inching.left_to_say(self.ctx),
+                         ["Inching not carried across: relay 1's 3 s." + inching.NO_SETTING])
+
+    def test_the_backup_is_an_espressif_chips(self):
+        ctx = SimpleNamespace(state=SimpleNamespace(input={"device_mac": "12:34:56:ab:cd:ef"}.get))
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "flash.bin").write_bytes(b"flash")
+            for family, read in (("espressif", b"flash"), ("esp8266", b"flash"), ("beken", None)):
+                with mock.patch.object(inching.motor.records, "find_backup",
+                                       return_value=SimpleNamespace(family=family, directory=Path(folder))):
+                    self.assertEqual(inching.motor.read_backup(ctx, bytes), read)
+
+    def test_each_kind_has_the_form_of_its_firmware(self):
+        # By the model it calls itself (docs/espressif-research.md, "Inching and interlock on the ESP8266 builds").
+        # A kind on a model not here, or with the S20's by default, is to be given its own.
+        forms = {"PSA-B01-GL": "esp8266 switch", "ITA-GZ1-GL": "esp8266 switch", "PSF-B01-GL": "esp8266 switch",
+                 "PSF-BD1-GL": "esp8266 switch", "PSA-BHA-GL": "esp8266 thermostat", "PSC-B67-GL": "esp8266 meter",
+                 "PSF-B04-GL": "esp8266 four channels", "PSF-BFB-GL": "", "PSF-BRA-GL": "", "PSF-BTA-GL": ""}
+        for kind in kinds.EVERY:
+            if kind.family == "esp8266":
+                form = "" if kind.fan_speeds else forms[kind.stock_model]
+                self.assertEqual((kind.inching, kind.interlock), (form, form == "esp8266 four channels"), kind.key)
+            else:
+                self.assertFalse(kind.interlock, kind.key)
 
 
 class MoveTests(unittest.TestCase):
@@ -724,7 +829,7 @@ class MoveTests(unittest.TestCase):
         self.assertEqual(arrived.given(), [])
 
     def test_only_a_kind_that_keeps_inching_on_a_firmware_this_tool_installs_is_asked(self):
-        for kind, running in ((kinds.SONOFF_S20, "tasmota"), (kinds.SONOFF_S61, "esphome"), (kinds.SONOFF_S60, "sonoff"),
+        for kind, running in ((kinds.SONOFF_IFAN02, "tasmota"), (kinds.SONOFF_S61, "esphome"), (kinds.SONOFF_S60, "sonoff"),
                               (kinds.SONOFF_S60, "installer"), (kinds.SONOFF_S60, "safeboot")):
             device = FakeTasmota()
             self.assertIsNone(self.note(device, running, kind))
@@ -732,7 +837,14 @@ class MoveTests(unittest.TestCase):
         self.assertIsNone(self.note(FakeTasmota(), "tasmota", kinds.SONOFF_S60, device_ip=None))
         # A contact that follows its relay has none of its own.
         self.assertEqual(inching.relays(kinds.SONOFF_TH_ELITE), [1])
-        self.assertEqual(inching.relays(kinds.SONOFF_DUALR3), [1, 2])
+        for kind, relays in ((kinds.SONOFF_POW_ELITE_20A, 1), (kinds.SONOFF_S20, 1), (kinds.SONOFF_DUALR3, 2),
+                             (kinds.SONOFF_DUALR2, 2), (kinds.SONOFF_TX3C, 3), (kinds.SONOFF_4CHR3, 4)):
+            self.assertEqual(inching.relays(kind), list(range(1, relays + 1)), kind.key)
+
+    def test_a_tasmota_with_four_relays_says_each(self):
+        left = FakeTasmota()
+        left.times.update({"PulseTime2": 30, "PulseTime4": 130})
+        self.assertEqual(self.note(left, "tasmota", kinds.SONOFF_4CHR3), {"2": [3000, False], "4": [30000, False]})
 
     def test_what_a_record_holds_that_is_none_of_it_is_not_known(self):
         for kept in ("x", [1], {"1": 3000}, {"1": ["x", False]}, {"one": [3000, False]}, {"1": [3000]}):

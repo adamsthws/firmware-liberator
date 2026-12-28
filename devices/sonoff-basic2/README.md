@@ -87,6 +87,17 @@ board differs, Tasmota or ESPHome would start on it with its relay or
 button on the wrong pin; its Sonoff firmware, and a readout, are not
 affected.
 
+## Inching
+
+Inching set in the eWeLink app - the relay switches itself off a set time after it
+comes on - is carried across **from Sonoff's firmware to Tasmota**, and the end of
+the run says so. After a power cut Sonoff's firmware leaves such a relay off; on
+Tasmota one that was on comes back on, for its whole time again.
+**This project's ESPHome for it has no such setting**: there the relay stays on
+until it is switched off. [What happens to your
+device](../../docs/what-happens.md#inching) says how to change it on Tasmota, and
+what the run says of a time it cannot carry.
+
 ## Files
 
 - **Tasmota**: the official release, given the template in

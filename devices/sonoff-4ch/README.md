@@ -15,11 +15,10 @@ to Sonoff's firmware, are the
 template and ESPHome. No real one has been converted, and of real ones only a
 first stage has been sent in.
 
-**Interlock and inching set in the eWeLink app stop once it is converted**, so
-two relays can be on together, and a relay stays on until it is switched off.
-Read [what to connect](#what-to-connect) and
-[what to do about those two](#interlock-and-inching-stop-with-sonoffs-firmware)
-first.
+**Interlock and inching set in the eWeLink app go with it to Tasmota, and stop on
+ESPHome**: there two relays can be on together, and a relay stays on until it is
+switched off. Read [what to connect](#what-to-connect) and
+[what to do about those two](#interlock-and-inching) first.
 
 **It is taken to be the 4CH R2**, on what its firmware calls itself
 ([why](#which-4ch-it-is)). Its pins are Blakadder's for the 4CH R2, and the
@@ -129,34 +128,21 @@ pressed; a capacitor stopped it for some months, and then it came back
 ([Tasmota #3652](https://github.com/arendst/Tasmota/issues/3652)). No report
 seen is of a 4CH with nothing wired to its buttons.
 
-### Interlock and inching stop with Sonoff's firmware
+### Interlock and inching
 
 Sonoff's firmware for it can let only one of the four relays be on at a time
-(interlock), or switch a relay off by itself after a time (inching). Both are that
-firmware's, and the tool does not carry them across: once converted, **two relays
-can be on together, and a relay stays on until it is switched off**.
+(interlock), or switch a relay off by itself after a time (inching). They are carried across **to Tasmota**, and
+the end of the run says so. **This project's ESPHome for it has neither**: there
+**two relays can be on together, and a relay stays on until it is switched off**.
 
 **If something is unsafe without them, take it off before you convert the
-device**: a motor for a blind or a gate on two relays, say, whose two directions
-must never be on at once.
+device, to Tasmota too**: a motor for a blind or a gate on two relays, say, whose
+two directions must never be on at once. Nothing keeps the relays apart until the
+tool has set Tasmota up. Then try them with nothing connected first.
 
-On Tasmota you can set both again yourself, in its console:
-
-```
-Backlog Interlock 1,2,3,4; Interlock 1
-PulseTime3 130
-```
-
-The first lets only one of the four relays be on, as Sonoff's interlock does;
-`Backlog Interlock 1,2; Interlock 1` does so for relays 1 and 2 alone, and
-leaves 3 and 4 free. The second switches relay 3 off 30 seconds after it comes
-on (100 more than the seconds you want, from 12 up:
-[Tasmota's commands](https://tasmota.github.io/docs/Commands/#pulsetime)). They
-did so in the emulator (on the 4CH R3's test copy,
-[how](../sonoff-4chr3/research.md#interlock-and-inching)): try them with nothing
-connected first. After a power cut a relay that was on comes back on, a motor's
-too, unless you type `PowerOnState 0`, which leaves every relay off. This
-project's ESPHome for this device has neither interlock nor inching.
+How to change either on Tasmota, for relays 1 and 2 alone, say, and what differs
+after a power cut, is in [What happens to your device](../../docs/what-happens.md#interlock).
+Both were seen on the pins in the emulator ([how](../sonoff-4chr3/research.md#interlock-and-inching)), on the 4CH R3's test copy.
 
 **A readout keeps both settings, but a relay on by inching may not go off.**
 Switch it off, and take off anything unsafe if it stays on, before you start: in

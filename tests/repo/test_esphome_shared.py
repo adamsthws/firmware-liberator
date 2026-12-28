@@ -218,18 +218,22 @@ class InchingTests(unittest.TestCase):
     def setUp(self):
         self.shared = (SHARED / "inching.yaml").read_text(encoding="utf-8")
 
-    def test_each_relay_of_a_kind_whose_sonoff_firmware_keeps_inching_includes_it_and_no_other_does(self):
-        # The others have none of it: the tool cannot read theirs, and four
-        # words a relay do not fit beside an ESP8266's identity with three.
+    @staticmethod
+    def has_it(kind):
+        return bool(kind.inching) and kind.family == "espressif"
+
+    def test_each_relay_of_an_esp32_kind_whose_sonoff_firmware_keeps_inching_includes_it_and_no_other_does(self):
+        # The others have none of it: the tool cannot read theirs, or, on an
+        # ESP8266, four words a relay do not fit beside its identity with three.
         with_it = set()
         for device, config in configs().items():
-            keeps = bool(kinds.find(device).inching)
+            keeps = self.has_it(kinds.find(device))
             with self.subTest(device=device):
                 self.assertEqual({relay: name for relay, name, _ in self.INCLUDE.findall(config)},
                                  relays(config) if keeps else {})
                 self.assertEqual(config.count("inching.yaml"), len(relays(config)) if keeps else 0)
             with_it |= {device} if keeps else set()
-        self.assertEqual(with_it, {kind.key for kind in kinds.EVERY if kind.inching})
+        self.assertEqual(with_it, {kind.key for kind in kinds.EVERY if self.has_it(kind)})
 
     def test_a_motors_outputs_have_none(self):
         # Neither may be switched on its own.

@@ -46,7 +46,7 @@ import dataclasses
 import json
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Callable, TypeVar
+from typing import TYPE_CHECKING, Any, Callable, Iterable, TypeVar
 
 from tools.autoflash import esphome, kinds, output, records, tasmota_rules
 from tools.autoflash.device import DeviceError
@@ -290,7 +290,7 @@ def read_backup(ctx: Context, read: Callable[[bytes], T | None]) -> T | None:
     computer; None without a backup, or one it cannot read."""
     mac = ctx.state.input("device_mac")
     backup = records.find_backup(mac) if mac else None
-    if backup is None or backup.family != "espressif":
+    if backup is None or kinds.CHIP_MAKERS.get(backup.family) != "espressif":
         return None
     try:
         return read((backup.directory / "flash.bin").read_bytes())
@@ -310,11 +310,11 @@ def tasmota_motor(device: Any) -> bool | None:
     return interlocked(interlock) or (isinstance(shutter, dict) and shutter.get("ShutterRelay1") == 1)
 
 
-def interlocked(answer: Any) -> bool:
-    """Whether Tasmota's Interlock answer has relays 1 and 2 in one group, on."""
+def interlocked(answer: Any, relays: Iterable[int] = (1, 2)) -> bool:
+    """Whether Tasmota's Interlock answer has `relays` in one group, on."""
     if not isinstance(answer, dict) or str(answer.get("Interlock")).upper() != "ON":
         return False
-    return any({"1", "2"} <= set(group.split(",")) for group in str(answer.get("Groups", "")).split())
+    return any(set(map(str, relays)) <= set(group.split(",")) for group in str(answer.get("Groups", "")).split())
 
 
 def tasmota_gpio(kind: kinds.Kind, reversed: bool, swapped: bool = False) -> list[int]:

@@ -169,6 +169,12 @@ the jack and that firmware reports a DS18B20 at 0.0 °C: given auto mode with
 limits of 24 and 25 °C, on below and off above, it switched GPIO12 on within a
 second and reported it, with no other command.
 
+**Its inching beside it** (28 December 2026, 3.6.3, 4 s set): the relay auto mode
+switched on was still on 10 and 20 s later. Switched off and on again by the button,
+or told to come on through the stub, it went off 4 s after, auto mode still in the
+record (byte 16, its limits after it). So a conversion to Tasmota, where nothing but
+its owner switches the relay, is given the time as from any other device.
+
 Tasmota and this project's ESPHome have nothing of the kind set up, so after a
 conversion the relay follows no temperature, which the device's page says in
 bold. The tool does not read the limits, nor carry them across.

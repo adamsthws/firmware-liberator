@@ -10,7 +10,7 @@ from __future__ import annotations
 import time
 from typing import Any, TYPE_CHECKING
 
-from tools.autoflash import esphome, inching, join, kinds, motor, names, output, wifi
+from tools.autoflash import esphome, inching, interlock, join, kinds, motor, names, output, wifi
 from tools.autoflash.errors import Abort
 from tools.autoflash.routes import arrival
 from tools.autoflash.routes.arrival import NotBack, until_back
@@ -29,11 +29,12 @@ def step_esphome_check(ctx: Context, wait: float = 180.0) -> dict[str, Any]:
     """I2 - ESPHome started from what was written, and joined the home Wi-Fi;
     then given the device's factory calibration, where its backup has it, a
     motor's settings (esphome_motor), and the inching set in Sonoff's firmware
-    (inching)."""
+    (inching); interlock set there is said not to be (interlock)."""
     result = wait_for_esphome(ctx, wait)
     result["meter"] = calibrate_esphome_meter(ctx)
     result.update(esphome_motor(ctx))
     result.update(inching.set_up_esphome(ctx))
+    result.update(interlock.set_up_esphome(ctx))
     return result
 
 
