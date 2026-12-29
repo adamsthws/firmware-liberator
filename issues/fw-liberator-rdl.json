@@ -18,11 +18,15 @@
     {
       "text": "Built and reviewed: 9ff74385e and 22ca5fe2f on beken-store, stacked on fw-liberator-9v4's steps 3 to 6. Reproduced first on an emulated S61: with the Wi-Fi's one copy in the last sector, or an old password after the current one, the installer never joined and the run asked for its own network to be joined; with the calibration there, it was lost and the run's checks still passed. With the fix, all seven conversions of such stores went through. One reader in C now, ef40.h, for the helper, OpenBeken's driver and ESPHome, held to ef40.py by host tests. Only the Basic Gen5's ESPHome is raised, to 2026.10.0-4. The checks of the S61, Basic Gen5 and Orb Socket pass, and the helper's, 89 of 89. The suite on the stacked tree is running. Not tried on a real device. Saved Beken starts of the fault suite need prep --again.",
       "timestamp": "2026-12-29T00:08:56Z"
+    },
+    {
+      "text": "Landed: 9ff74385e and 22ca5fe2f. The suite: 9190 tests, 28 skipped, exit 0. Not proven: a real device, or a real store in either state.",
+      "timestamp": "2026-12-29T00:17:03Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Sonoff's Beken settings store is read whole, and its current copies taken",
   "type": "bug",
-  "updated_at": "2026-12-29T00:08:56Z"
+  "updated_at": "2026-12-29T00:17:03Z"
 }
