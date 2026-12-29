@@ -87,7 +87,8 @@ def step_openbeken_check(ctx: Context, wait: float = ARRIVAL_WAIT) -> dict[str, 
 def step_backup(ctx: Context) -> dict[str, Any]:
     """B4 - the device's own data, read out of it through OpenBeken's
     /api/flash, on a run from OpenBeken (back_up): through the installer on
-    a run from Sonoff's firmware (helper.step_backup)."""
+    a run from Sonoff's firmware (helper.step_backup). Sonoff's settings are
+    not read here, as there: a move carries those of the firmware it leaves."""
     start, size = records.BEKEN_REGION
     return back_up(ctx, lambda progress: openbeken.read_flash(ctx.state.require_address(), start, size,
                                                               progress=progress),
@@ -182,8 +183,7 @@ def _back_up(ctx: Context, mac: str, read: Callable[[Callable[[int, int], None]]
         # Not asked about, unlike a Sonoff backup on an Espressif device that
         # fails (asked, or an unattended run stopped: installer.read_in_rounds):
         # a Beken device keeps this data, so going on loses none of it.
-        output.tell(f"    The device's data could not be read ({exc}); going on without a backup. "
-                    "The device keeps it.")
+        output.tell(f"    The device's data could not be read ({exc}), so no backup of it is kept. The device keeps it.")
         output.say("    A later run that installs OpenBeken, or starts from it, tries the backup again.")
         return "failed"
     finally:

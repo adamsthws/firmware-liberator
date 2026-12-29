@@ -167,6 +167,7 @@ def step_write(ctx: Context) -> dict[str, Any]:
     room = high - len(plans.padded(full))
     ctx.state.set_input(ROUTE, {"route": route, "reason": reason, "room": room})
     installer = reach(ctx)
+    installer = helper.before_writing_over(ctx, installer)
     info = installer.info()
     running = helper_protocol.slot_address(info)
     if route == "direct" and running != high:

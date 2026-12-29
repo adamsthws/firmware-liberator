@@ -10,10 +10,11 @@ As the helper leaves for what the run wrote, its record is written once more,
 "complete" (COMPLETE): from then on it is the run's history, which no run
 carries on. It stays where the helper kept it until something writes over
 it: in a Beken device's download slot, whose end Sonoff's updater keeps, a
-later run's helper finds it; in the Espressif slot an earlier helper ran
-from, a move from ESPHome erases it as ESPHome's update takes the next
-helper, which erases up to the next 64 KiB past the image
-(docs/espressif-research.md), and on a move from Tasmota there is none.
+later run's helper finds it. On an ESP32 a helper sent on a move from ESPHome
+may find it too, as ESPHome's update need not erase all of it
+(docs/espressif-research.md), and tells that it is old by ESPHome having run
+since (routes/espressif/helper.esphome_has_run). On a move from Tasmota there
+is none.
 
 Where each family keeps it is its own (routes/espressif/helper.py,
 routes/beken/helper.py); the format is shared. PLACES sectors, written in
@@ -55,10 +56,16 @@ HEADER = struct.Struct("<8sHHI")
 DIGEST = 32
 PAYLOAD_MOST = SECTOR - HEADER.size - DIGEST
 # The options a run records, each a choice a fresh run cannot make again by
-# itself: a Dual R3's motor setup (motor.Setup's fields), read from the backup;
+# itself: a Dual R3's motor setup (motor.Setup's fields), from Sonoff's settings;
 # the inching the firmware a move left had (inching.NOTED); the SHA-256 of an
-# ESPHome build of the person's own (--esphome).
-OPTIONS = ("motor", "inching", "esphome_build")
+# ESPHome build of the person's own (--esphome); Sonoff's settings the run read
+# before it wrote over them (sonoff_kept.to_json), which no other has any more; and
+# whether the firmware a move left told it if the device drives a motor (motor.TOLD). An
+# option a release does not know it leaves out as it reads a record, where a field
+# of Record it does not know would have it take the record for none.
+SONOFFS = "sonoff_settings"
+MOTOR_TOLD = "motor_told"
+OPTIONS = ("motor", "inching", "esphome_build", SONOFFS, MOTOR_TOLD)
 # The run's input on a computer that carries on a run by the device's record:
 # the record's own facts (run, begun, backup_taken, sonoff_whole, came_from).
 CARRIED = "carried_from_record"
@@ -112,11 +119,24 @@ class Record:
         """This record, written over `earlier` of the same run (its run and
         when it began alike): a backup once taken stays taken, and Sonoff's
         firmware once changed stays changed. Another run's says nothing of
-        this one's: this one is written as it is."""
-        if earlier is None or (earlier.run, earlier.begun) != (self.run, self.begun):
+        this one's, but what it read of Sonoff's settings, or of a motor, where
+        this one has not: written over, they may be nowhere else. One from
+        before the device last ran Sonoff's firmware does no harm: they are
+        read off it then, and are this run's. But a move's run knows what it
+        left, and takes nothing of a run that was over before it, nor of one
+        that came from another firmware, which was over too."""
+        if earlier is None:
             return self
-        return dataclasses.replace(self, backup_taken=self.backup_taken or earlier.backup_taken,
-                                   sonoff_whole=self.sonoff_whole and earlier.sonoff_whole)
+        same, moved = (earlier.run, earlier.begun) == (self.run, self.begun), self.came_from != "sonoff"
+        merged = self
+        if SONOFFS not in self.options and (earlier.kind, earlier.mac_sha256) == (self.kind, self.mac_sha256) \
+                and (same or not moved or (earlier.status != COMPLETE and earlier.came_from == self.came_from)):
+            theirs = {name: earlier.options[name] for name in (("motor",) if moved else ("motor", SONOFFS))
+                      if name in earlier.options}
+            merged = dataclasses.replace(self, options={**theirs, **self.options})
+        return merged if not same else dataclasses.replace(
+            merged, backup_taken=self.backup_taken or earlier.backup_taken,
+            sonoff_whole=self.sonoff_whole and earlier.sonoff_whole)
 
 
 def mac_sha256(mac: str) -> str:
@@ -189,18 +209,18 @@ def to_write(area: bytes, record: Record) -> tuple[int, bytes] | None:
 
 
 def found_on(read_area: Callable[[], bytes], facts: Callable[[Record], dict[str, Any]],
-             failures: tuple[type[BaseException], ...]) -> Record | None:
+             failures: tuple[type[BaseException], ...], *, over: bool = False) -> Record | None:
     """The run's record a device holds, its area read by `read_area`, checked
     against what the device says of itself (`facts`: mismatch's keywords,
     asked only once there is a record); None where there is none, where it
-    could not be read (`failures`, logged), where it is a run's history
-    (COMPLETE, logged), or where it is not this device's run to carry on,
+    could not be read (`failures`, logged; any other is the caller's), where it
+    is a run's history (COMPLETE, logged) and not `over`, or where it is not this device's run to carry on,
     which is said. One of a later format stops the run. Each family's place
     and reads are its own (routes/espressif/helper.py,
     routes/beken/helper.py)."""
     try:
         found = latest(read_area())
-        if found is not None and found[2].status == COMPLETE:
+        if found is not None and found[2].status == COMPLETE and not over:
             output.log_only(f"    The device holds {OVER} (to {found[2].firmware}, begun {found[2].begun}): there "
                             "is nothing of it to carry on.")
             return None
@@ -234,18 +254,20 @@ def to_carry_on(ctx: Context, record: Record | None) -> Record | None:
              "--new" if getattr(getattr(ctx, "args", None), "new", False) else None)
     if asked is None:
         return record
-    from tools.autoflash import routes   # it builds on this module's callers
+    from tools.autoflash import motor, routes   # they build on this module's callers
+    motor.take_record(ctx, record)   # what drives a motor does whatever the run
     output.tell(f"    The device's record of its conversion to {routes.FIRMWARES[record.firmware]}, {LEFT_OUT}: "
                 f"{asked} was given.")
     return None
 
 
 def mismatch(record: Record, *, chip: str, flash_size: int | None, mac: str | None,
-             table: str | None = None, also: Iterable[str] = ()) -> str | None:
+             table: str | None = None, also: Iterable[str] = (), esphome_since: bool = False) -> str | None:
     """Why `record` is not this device's run to carry on, from what the
     device says of itself; None where it is. `table`: the SHA-256 of the
     device's partition table (None where the family has none), which must be
-    the record's, or one of `also` the run may have written since."""
+    the record's, or one of `also` the run may have written since.
+    `esphome_since`: ESPHome has run on the device since, so the run was over."""
     kind = kinds.by_key(record.kind)
     if kind is None:
         return f"it names a kind of device ({record.kind}) this release does not convert"
@@ -262,6 +284,8 @@ def mismatch(record: Record, *, chip: str, flash_size: int | None, mac: str | No
         return "it was written for another device's MAC"
     if table is not None and table not in {record.table_sha256, *also}:
         return "the device's partition table is not the one the run left"
+    if esphome_since:
+        return "ESPHome has run on the device since"
     return None
 
 
@@ -269,27 +293,43 @@ def of_run(ctx: Context, *, chip: str, flash_size: int, table_sha256: str | None
            backup_taken: bool = False, sonoff_whole: bool = True, complete: bool = False) -> Record:
     """This run's record of itself, with the facts the device gave; COMPLETE
     where the helper is leaving (`complete`)."""
-    from tools.autoflash import inching, motor, runs   # they build on the routes
+    from tools.autoflash import inching, motor, runs, sonoff_kept   # they build on the routes
     state = ctx.state
     options: dict[str, Any] = {}
     if motor.drives(ctx):
         options["motor"] = dataclasses.asdict(motor.motor_setup(ctx))
+    if state.input(motor.TOLD):
+        options[MOTOR_TOLD] = True
     if state.input(inching.NOTED) is not None:
         options["inching"] = state.input(inching.NOTED)
+    if (kept := sonoff_kept.now(ctx)) is not None and sonoff_kept.carries(ctx):
+        options[SONOFFS] = sonoff_kept.to_json(kept)
     if getattr(ctx, "esphome_firmware", None):
         options["esphome_build"] = hashlib.sha256(ctx.esphome_firmware.read_bytes()).hexdigest()
     carried = state.input(CARRIED) or {}
+    run, begun = run_of(state)
     return Record(kind=kinds.of_run(state).key, firmware=runs.run_firmware(state), chip=chip,
                   came_from=came_from_of(state) or "sonoff",
                   flash_size=flash_size, mac_sha256=mac_sha256(state.require("device_mac")[0]),
-                  run=carried.get("run") or state.data["run_id"],
-                  begun=carried.get("begun") or state.data["created_utc"][:10],
+                  run=run, begun=begun,
                   table_sha256=table_sha256, options=options,
                   # What the record carried on said, kept: the record may be
                   # written where none was (the helper moving), not over it.
                   backup_taken=backup_taken or bool(carried.get("backup_taken")),
                   sonoff_whole=sonoff_whole and carried.get("sonoff_whole", True),
                   status=COMPLETE if complete else RUNNING)
+
+
+def run_of(state: Any) -> tuple[str, str]:
+    """The run and when it began, as its record has them: those of the record
+    it carries on, where it does."""
+    carried = state.input(CARRIED) or {}
+    return carried.get("run") or state.data["run_id"], carried.get("begun") or state.data["created_utc"][:10]
+
+
+def its_own(ctx: Context, record: Record) -> bool:
+    """Whether `record` is this run's."""
+    return (record.run, record.begun) == run_of(ctx.state)
 
 
 # What a run carried on by the device's record says, by what the record says
@@ -327,10 +367,10 @@ def take(ctx: Context, record: Record, source: str) -> None:
         state.set_input("update_to", routes.family_of(state).published_version(kinds.of_run(state), record.firmware))
     else:
         state.set_input("source", source)
-    if "motor" in record.options:
-        from tools.autoflash import motor   # it builds on the routes
-        state.set_input("motor_setup", record.options["motor"])
-        state.set_input("motor_running", motor.FROM_RECORD)
+    from tools.autoflash import motor   # it builds on the routes
+    motor.take_record(ctx, record)
+    if record.options.get(MOTOR_TOLD):
+        state.set_input(motor.TOLD, True)
     if "inching" in record.options:
         from tools.autoflash import inching   # it builds on this module
         state.set_input(inching.NOTED, record.options["inching"])

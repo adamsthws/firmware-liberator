@@ -355,22 +355,32 @@ NOT_RESTARTED = ("the installer did not restart into {into} ({why}): switch the 
 
 
 # ------------------------------------------------- the run's record of itself
+# What of the device's record not read leaves it out (record_of, on every
+# family), by whether it is asked for the settings in it: anything, as a run
+# begins; and only what asking again would not change - a read refused, or the
+# device's MAC not told - where they are looked for (sonoff_kept.hold, which tries
+# one cut off again).
+UNREAD: dict[bool, tuple[type[BaseException], ...]] = {   # helper_protocol.Refused is a ValueError
+    False: (helper_protocol.HelperError, ValueError), True: (ValueError,)}
 
 
-def record_of(host: str, mac: Callable[[Helper, dict[str, str]], str | None]) -> run_record.Record | None:
+def record_of(host: str, mac: Callable[[Helper, dict[str, str]], str | None],
+              settings: bool = False) -> run_record.Record | None:
     """The run's record on the helper at `host`, where /info says it goes,
     checked against what the device says of itself (run_record.found_on):
     its chip, flash size and table from /info, and its MAC as the family
     tells it (`mac`, given the helper and its /info; ValueError where it
     cannot be told, which leaves the record out), for a family whose helper
     serves no /efuse (Beken's, the ESP8266's). None where there is none, or
-    none that is this device's run, which is said."""
+    none that is this device's run, which is said, or where it could not be read
+    (UNREAD, logged; any other failure is the caller's). `settings`: asked for
+    Sonoff's settings, which a run that is over has all the same."""
     helper = Helper(host)
     try:
         if not helper.writes():
             return None
         info = helper.info()
-    except (helper_protocol.HelperError, helper_protocol.Refused) as exc:
+    except UNREAD[settings] as exc:
         output.log_only(f"    The device's record of its run could not be read: {exc}")
         return None
 
@@ -383,7 +393,7 @@ def record_of(host: str, mac: Callable[[Helper, dict[str, str]], str | None]) ->
         if at is None:
             raise ValueError("the installer did not say where the run's record goes")
         return helper.read(at, run_record.SIZE)
-    return run_record.found_on(area, said, (helper_protocol.HelperError, helper_protocol.Refused, ValueError))
+    return run_record.found_on(area, said, UNREAD[settings], over=settings)
 
 
 def this_record(ctx: Context, info: dict[str, str], flash_size: int, complete: bool = False) -> run_record.Record:
@@ -395,15 +405,21 @@ def this_record(ctx: Context, info: dict[str, str], flash_size: int, complete: b
                              complete=complete)
 
 
-def keep_record(ctx: Context, helper: Helper, flash_size: int, complete: bool = False) -> bool:
+# What a step that writes over Sonoff's settings says where the record that has
+# them could not be written first (keep_record's `required`).
+RECORD_FIRST = "the device's record of this run, which first has Sonoff's settings,"
+
+
+def keep_record(ctx: Context, helper: Helper, flash_size: int, complete: bool = False, required: bool = False) -> bool:
     """The run's record on the device brought up to date, where /info says it
     goes (helper_protocol.record_place): written in the place not holding the
     latest (run_record.to_write), whole and read back, where what is there is
     not this record. What the record's place holds that is neither a record
     nor clear is cleared first: it is the helper's own, which nothing else
-    writes. Never stops the run: the record is for a computer that carries it
-    on, and a run without one is carried on here. Whether the device holds
-    it now."""
+    writes. Never stops the run, as the record is for a computer that carries
+    it on, and a run without one is carried on here - but where it is
+    `required`, before Sonoff's settings are written over: the step is then
+    tried again (errors.Transient). Whether the device holds it now."""
     try:
         info = helper.info()
         at = helper_protocol.record_place(info)
@@ -424,6 +440,8 @@ def keep_record(ctx: Context, helper: Helper, flash_size: int, complete: bool = 
         if write is None:
             return True
     except (helper_protocol.HelperError, helper_protocol.Refused, ValueError) as exc:
+        if required:
+            raise errors.Transient(f"{RECORD_FIRST} was not written: {exc}") from exc
         output.log_only(f"    The device's record of this run was not written: {exc}")
         return False
     output.log_only(f"    The device's record of this run written at 0x{at + write[0]:x}: to {record.firmware}, "

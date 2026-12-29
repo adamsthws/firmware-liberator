@@ -2,13 +2,14 @@
 computer with no record of the run reads it."""
 import dataclasses
 import hashlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from tools.autoflash import inching, motor, output, run_record
+from tools.autoflash import inching, motor, output, run_record, sonoff_kept
 from tools.autoflash.errors import Abort
 from tools.autoflash.run_record import PLACES, SECTOR, SIZE, Record
 from tools.autoflash.state import RunState
@@ -114,6 +115,39 @@ class PlacesTests(unittest.TestCase):
         self.assertEqual(begun_later.merged(earlier), begun_later)
         self.assertEqual(RECORD.merged(dataclasses.replace(earlier, run=RECORD.run)).backup_taken, True)
 
+    READ = {"relays": {"pulse0State": True}, "motor": None}
+
+    def test_what_another_run_read_of_sonoffs_settings_stays_until_this_one_has_them(self):
+        # Seen by review: they were nowhere but in the record of the run that wrote over them.
+        motors = {"open": 20.0}
+        earlier = dataclasses.replace(RECORD, run="fedcba987654", options={
+            run_record.SONOFFS: self.READ, "motor": motors, "esphome_build": "ab"})
+        mine = {run_record.SONOFFS: {"relays": None, "motor": None}}
+        for name, theirs, this, wanted in (
+                ("not read yet", earlier, RECORD, {run_record.SONOFFS: self.READ, "motor": motors}),
+                ("read", earlier, dataclasses.replace(RECORD, options=mine), mine),
+                ("over", dataclasses.replace(earlier, status=run_record.COMPLETE), RECORD,
+                 {run_record.SONOFFS: self.READ, "motor": motors}),
+                ("a move's", dataclasses.replace(earlier, came_from="esphome"), dataclasses.replace(RECORD, came_from="esphome"),
+                 {"motor": motors}),
+                ("a move's, a conversion's before it", earlier, dataclasses.replace(RECORD, came_from="esphome"), {}),
+                ("a move's, over before it", dataclasses.replace(earlier, status=run_record.COMPLETE),
+                 dataclasses.replace(RECORD, came_from="esphome"), {}),
+                ("of another device", dataclasses.replace(earlier, mac_sha256="00"), RECORD, {}),
+                ("of another kind", dataclasses.replace(earlier, kind="sonoff-s61"), RECORD, {})):
+            with self.subTest(name):
+                _, sector = run_record.next_write(area(run_record.encode(theirs, 1)), this)
+                self.assertEqual(run_record.decode(sector)[1], dataclasses.replace(this, options=wanted))
+
+    def test_an_earlier_release_reads_one_with_them_as_it_reads_any(self):
+        # An option it does not know, it leaves out; a field it does not know would have it take the record for none.
+        sector = run_record.encode(dataclasses.replace(RECORD, options={run_record.SONOFFS: self.READ}), 3)
+        _, version, length, _ = run_record.HEADER.unpack_from(sector)
+        fields = json.loads(sector[run_record.HEADER.size:run_record.HEADER.size + length])
+        self.assertEqual((version, set(fields)), (1, {
+            "kind", "firmware", "chip", "flash_size", "mac_sha256", "run", "begun", "tool", "table_sha256", "options",
+            "backup_taken", "sonoff_whole", "came_from", "status"}))
+
     def test_complete_written_over_one_under_way_and_under_way_again_over_that(self):
         # As the helper leaves, then where a run is sent back to the helper
         # (a Beken image its bootloader refused): each says what it is now.
@@ -176,6 +210,9 @@ class FoundOnTests(unittest.TestCase):
         self.assertIsNone(self.found(lambda: area(run_record.encode(complete, 1))))
         output.tell.assert_not_called()
         self.assertIn(run_record.OVER, output.log_only.call_args.args[0])
+        # But one asked for the settings it has, which stay so.
+        self.assertEqual(run_record.found_on(lambda: area(run_record.encode(complete, 1)), lambda record: self.said,
+                                             (OSError,), over=True), complete)
         # Its facts are never asked: it is no run of this device's to check.
         self.assertIsNone(run_record.found_on(lambda: area(run_record.encode(complete, 1)),
                                               mock.Mock(side_effect=AssertionError("asked")), (OSError,)))
@@ -215,6 +252,14 @@ class CarryOnTests(unittest.TestCase):
         self.assertIsNone(run_record.to_carry_on(self.ctx(new=True), RECORD))
         self.assertIn(f"{run_record.LEFT_OUT}: --new was given", output.tell.call_args.args[0])
 
+    def test_one_left_out_still_says_that_the_device_drives_a_motor(self):
+        # Seen by review: S1 done, nothing else on the device knows of the motor.
+        inputs = {}
+        ctx = self.ctx(new=True)
+        ctx.state = SimpleNamespace(set_input=inputs.__setitem__)
+        self.assertIsNone(run_record.to_carry_on(ctx, dataclasses.replace(RECORD, options={"motor": {"open": 20.0}})))
+        self.assertEqual(inputs, {"motor_setup": {"open": 20.0}, "motor_running": motor.FROM_RECORD})
+
 
 class MismatchTests(unittest.TestCase):
     """A record is carried on only on the device it was written for."""
@@ -238,6 +283,9 @@ class MismatchTests(unittest.TestCase):
 
     def test_a_table_the_run_writes_since_is_its_own(self):
         self.assertIsNone(self.check(table="cd" * 32, also=("cd" * 32,)))
+
+    def test_one_esphome_has_run_since_is_not(self):
+        self.assertEqual(self.check(esphome_since=True), "ESPHome has run on the device since")
 
     def test_a_kind_this_release_does_not_know_is_not(self):
         record = dataclasses.replace(RECORD, kind="sonoff-s99")
@@ -305,6 +353,48 @@ class RunTests(unittest.TestCase):
             other = SimpleNamespace(state=RunState.open(self.tmp / f"other-{number}"), esphome_firmware=None)
             run_record.take(other, kept, "installer")
             self.assertEqual((inching.came_from(other), inching.noted(other)), ("esphome", inching.noted(self.ctx)))
+
+    def test_sonoffs_settings_as_it_read_them_go_with_the_run_to_another_computer(self):
+        self.state.set_input("device_kind", "sonoff-dualr3")
+        self.state.set_input("device_mac", MAC)
+        kept = sonoff_kept.Kept({"pulse0State": True, "pulse0Time": 3000}, {"deviceMode": 1})
+        self.assertNotIn(run_record.SONOFFS, run_record.of_run(self.ctx, chip="esp32", flash_size=0x400000).options)
+        self.state.set_input(sonoff_kept.KEPT, {"from": sonoff_kept.EARLIER, "why": sonoff_kept.GONE})   # not read
+        self.assertNotIn(run_record.SONOFFS, run_record.of_run(self.ctx, chip="esp32", flash_size=0x400000).options)
+        self.state.set_input(sonoff_kept.KEPT, {"from": sonoff_kept.DEVICE, "found": sonoff_kept.to_json(kept)})
+        record = run_record.decode(run_record.encode(run_record.of_run(self.ctx, chip="esp32", flash_size=0x400000), 1))[1]
+        self.assertEqual(sonoff_kept.from_json(record.options[run_record.SONOFFS]), kept)
+        self.state.set_input("firmware", "sonoff")   # a way back carries none
+        self.assertNotIn(run_record.SONOFFS, run_record.of_run(self.ctx, chip="esp32", flash_size=0x400000).options)
+
+    def test_its_own_record_is_the_one_it_carries_on_or_its_own(self):
+        self.assertFalse(run_record.its_own(self.ctx, RECORD))
+        mine = dataclasses.replace(RECORD, run=self.state.data["run_id"], begun=self.state.data["created_utc"][:10])
+        self.assertTrue(run_record.its_own(self.ctx, mine))
+        self.assertFalse(run_record.its_own(self.ctx, dataclasses.replace(mine, begun="2026-01-01")))
+        run_record.take(self.ctx, RECORD, "installer")
+        self.assertTrue(run_record.its_own(self.ctx, RECORD))
+        self.assertFalse(run_record.its_own(self.ctx, mine))
+
+    def test_a_moves_record_says_whether_the_firmware_it_left_told_it_of_a_motor(self):
+        # Seen by review: a move's was taken for told whatever its run was. One begun on Tasmota's safeboot, which
+        # cannot say, gave a motor's device two relays where another computer carried it on, and said nothing.
+        self.state.set_input("device_kind", "sonoff-dualr3")
+        self.state.set_input("device_mac", MAC)
+        for number, (source, told) in enumerate((("esphome", True), ("esphome", False), ("safeboot", None), ("sonoff", None))):
+            self.state.set_input("source", source)
+            self.state.set_input(motor.TOLD, told)
+            record = run_record.of_run(self.ctx, chip="esp32", flash_size=0x400000)
+            kept = run_record.decode(run_record.encode(record, 1))[1]
+            other = SimpleNamespace(state=RunState.open(self.tmp / f"told-{number}"), esphome_firmware=None)
+            run_record.take(other, kept, "installer")
+            with self.subTest(source=source, told=told):
+                self.assertEqual(kept.options, {run_record.MOTOR_TOLD: True} if told else {})
+                self.assertIs(motor.told(other), bool(told))
+                # What the first computer says of it at the end, and reports, this one does.
+                with mock.patch.object(sonoff_kept, "earlier", return_value=None):
+                    self.assertEqual(motor.doubt(other), motor.doubt(self.ctx))
+                    self.assertEqual(motor.doubt(other) is None, bool(told))
 
     def test_a_run_carried_on_keeps_the_record_it_began_with(self):
         # Written again on the computer that carries it on: still that run's.

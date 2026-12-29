@@ -55,7 +55,8 @@ PATTERNS = [(name, re.compile(pattern, re.IGNORECASE)) for name, pattern in (
     ("nothing-to-do", r"already runs Sonoff's firmware: there is nothing to convert"),
     ("crash", r"^something unexpected went wrong"),
     ("no-room", r"has no room to save"),
-    ("device-lost", r"connection to the device was lost"),
+    ("device-lost", r"connection to the device was lost|settings could not be read off the device"
+                    r"|could not be read off its record of the run"),
     ("weak-signal", r"weak Wi-Fi signal"),
     # wifi_security.ASKS' words, each (a test keeps them alike)
     ("wifi-security", r"your Wi-Fi offers WPA3 alone|your Wi-Fi requires protected management frames"),

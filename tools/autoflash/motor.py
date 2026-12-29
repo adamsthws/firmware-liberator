@@ -18,23 +18,33 @@ before.
 The mode is found where the device keeps it, whatever the route:
 
 - Sonoff's firmware keeps it as deviceMode in its user settings (NVS
-  user_usual, content), which the device's Sonoff backup holds: every route
-  out of Sonoff's firmware takes the backup before anything else is written
-  (docs/espressif-research.md#the-dual-r3s-work-mode). eWeLink's workMode says
-  the same (tools/ewelink/relay.motor_mode), but only while the device is on
-  Sonoff's firmware and online; the backup is on this computer.
+  user_usual, content), which every route out of Sonoff's firmware reads off
+  the device before anything is written over them (sonoff_kept.py), as the
+  owner may have changed it in the eWeLink app since the device's backup was
+  taken (docs/espressif-research.md#the-dual-r3s-work-mode). What was found is
+  remembered with the device (sonoff_kept.REMEMBERED), and is in its record of
+  the run. eWeLink's workMode says the same (tools/ewelink/relay.motor_mode),
+  but only while the device is on Sonoff's firmware and online.
 - A device already on Tasmota or ESPHome is asked as the run begins
   (note_running), before it leaves that firmware: Tasmota's interlock or
   shutter, ESPHome's cover.
 
-Either one saying motor is enough: a device whose backup says motor, which an
-earlier release converted to two relays, is put right when it next runs the
-tool. Only the Espressif route has a kind with a motor mode; no Beken device
-the tool converts has one.
+What a run read off the device decides alone. On a move either is enough, the
+firmware the device runs or what its last conversion here found: remembered,
+else, of a device an earlier release converted, its Sonoff backup, so that one
+whose backup says motor, which such a release converted to two relays, is put
+right when it next runs the tool. Only the Espressif route has a kind with a
+motor mode; no Beken device the tool converts has one.
+
+Where none of these told it now - Sonoff's settings are gone, or not understood,
+or the device was found on a firmware that cannot say - the run goes by what was
+known of it before (older): as a motor's where any of that says so, the safe
+side. The end of the run then says what it went by, or that nothing told it, and
+what to do (doubt): two relays are never given to such a device unsaid.
 
 What the motor is set to is carried across the same way (motor_setup): the
 firmware the device ran as the run begins, which has the person's latest,
-else Sonoff's own from the backup - its calibrated travel time, whether its
+else Sonoff's own (sonoff_now) - its calibrated travel time, whether its
 outputs are reversed, and how its wall switches move it
 (docs/espressif-research.md#the-dual-r3s-work-mode) - else DEFAULT: the
 short DEFAULT_TRAVEL, the right way round, the switches as push-buttons.
@@ -48,7 +58,7 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Iterable
 
-from tools.autoflash import esphome, kinds, output, sonoff_kept, tasmota_rules
+from tools.autoflash import esphome, kinds, output, records, run_record, runs, sonoff_kept, tasmota_rules
 from tools.autoflash.device import DeviceError
 from tools.autoflash.errors import Abort
 from tools.espressif import flashmap, inspect_stock_nvs
@@ -261,13 +271,13 @@ def sonoff_setup(settings: dict[str, Any] | None) -> Setup:
 
 def sonoff_settings(flash: bytes) -> dict[str, Any] | None:
     """Sonoff's user settings (user_usual, content) from a backup of its
-    firmware; None from one that has none."""
+    firmware; None from one that has none, or has something else there."""
     settings = flashmap.nvs(flash)
     names, values = inspect_stock_nvs.parse(flash[settings.offset:settings.offset + settings.size])
     for (namespace, key), value in values.items():
         if names.get(namespace) == "user_usual" and key == "content":
             content = json.loads(value.data.split(b"\x00", 1)[0])
-            return content if isinstance(content, dict) else {}
+            return content if isinstance(content, dict) else None
     return None
 
 
@@ -279,10 +289,113 @@ def sonoff_motor(settings: dict[str, Any] | None) -> bool | None:
     return str(settings.get("deviceMode")) != str(SONOFF_RELAYS)
 
 
-def backup_settings(ctx: Context) -> dict[str, Any] | None:
-    """Sonoff's user settings in the device's backup on this computer; None
-    without a backup, or one whose settings cannot be read."""
-    return sonoff_kept.found(ctx).motor
+def remembered(ctx: Context) -> dict[str, Any] | None:
+    """Sonoff's motor settings as this computer's last conversion of the device
+    found them (sonoff_kept.keep); None for one an earlier release converted,
+    or another computer."""
+    mac = ctx.state.input("device_mac")
+    settings = records.read_device(mac).get(sonoff_kept.REMEMBERED) if mac else None
+    return settings if isinstance(settings, dict) else None
+
+
+def older(ctx: Context) -> tuple[dict[str, Any] | None, str]:
+    """Sonoff's motor settings as known here from before, and what has them, as
+    the end of a run says it: as the last conversion here found them, else its
+    Sonoff backup's. But one that says motor before one that does not, where
+    this run looked for them on the device and has none: which is so now is then
+    not known, and two relays given to a motor can burn it out."""
+    kept = [(remembered(ctx), LAST_HERE), (sonoff_kept.in_backup(ctx).motor, sonoff_kept.its_backup(ctx))]
+    known = [(settings, by) for settings, by in kept if settings is not None]
+    if sonoff_kept.source(ctx) is not None:
+        known.sort(key=lambda each: not sonoff_motor(each[0]))
+    return known[0] if known else (None, "")
+
+
+def sonoff_now(ctx: Context) -> dict[str, Any] | None:
+    """Sonoff's motor settings to go by: as this run found them on the device,
+    else as known from before (older); None where none has any that can be read."""
+    held = sonoff_kept.now(ctx)
+    return held.motor if held is not None and held.motor is not None else older(ctx)[0]
+
+
+def found_now(ctx: Context) -> bool:
+    """Whether this run found Sonoff's motor settings on the device, or in its
+    record of the run that did."""
+    held = sonoff_kept.now(ctx)
+    return held is not None and held.motor is not None
+
+
+# The run's input that says the firmware the device ran as the run began told
+# whether it is a motor's; and the one that keeps what the end of the run says
+# where nothing did (doubt), with what it went by, one of sonoff_kept.SOURCES.
+TOLD, DOUBT = run_record.MOTOR_TOLD, "motor_doubt"
+LAST_HERE = "what the last conversion on this computer found"
+ITS_RECORD = "the device's record of its run"
+NOT_UNDERSTOOD = "what Sonoff's settings on the device say of it is not understood"
+NOT_TOLD = ("Motor mode could not be read, as {why}{known}. It is set up as two relays, which can both be on: if it "
+            "drives a motor, take the motor off, then {way}")
+ELSE_RELAYS = ", and {by} has it as two relays"
+# The same of a device given the person's own build (--esphome), whose outputs the tool knows nothing of.
+NOT_TOLD_OWN = ("Motor mode could not be read, as {why}{known}. The device runs your own ESPHome: if it drives a motor, "
+                "make sure it never has both outputs on together.")
+# How a person has a device that was given two relays set up for its motor: a
+# Tasmota interlocked by hand is taken for a motor's as a run begins (tasmota_motor).
+WAYS = {"tasmota": "type Backlog Interlock 1,2; Interlock 1 in Tasmota's console and run this tool on it again.",
+        "esphome": "go back to Sonoff's firmware (--new --firmware sonoff), set motor mode in the eWeLink app and "
+                   "convert it again."}
+
+
+def told(ctx: Context) -> bool:
+    """Whether the device itself told this run if it drives a motor: Sonoff's
+    settings, or the firmware it ran."""
+    return found_now(ctx) or bool(ctx.state.input(TOLD)) or ctx.state.input("motor_running") in ("tasmota", "esphome")
+
+
+def asks_record(ctx: Context) -> bool:
+    """Whether a move, which reads none of Sonoff's settings, is to ask the
+    device's record if it leaves a motor's firmware: begun on the installer,
+    it found none to ask."""
+    return (bool(kinds.of_run(ctx.state).motor_mode) and runs.run_firmware(ctx.state) != "sonoff"
+            and runs.run_source(ctx.state) == "installer" and not told(ctx) and not ctx.state.input("motor_running"))
+
+
+def take_record(ctx: Context, record: run_record.Record | None) -> None:
+    """The motor's setup the device's `record` of a run has, where it has one,
+    taken as what the device ran, whether that run is carried on or not."""
+    if record is not None and "motor" in record.options:
+        ctx.state.set_input("motor_setup", record.options["motor"])
+        ctx.state.set_input("motor_running", FROM_RECORD)
+
+
+def doubt(ctx: Context) -> tuple[str, str] | None:
+    """What the end of a run to Tasmota or ESPHome says where nothing told it
+    now whether the device drives a motor, and what it went by, one of
+    sonoff_kept.SOURCES: to check it is still so, or that it was given two
+    relays, or runs a build of the person's own. None where the device told it,
+    or has no motor mode."""
+    firmware = runs.run_firmware(ctx.state)
+    if not kinds.of_run(ctx.state).motor_mode or told(ctx) or firmware not in WAYS:
+        return None
+    why = sonoff_kept.why(ctx) if sonoff_kept.now(ctx) is None else NOT_UNDERSTOOD
+    _, by = older(ctx)
+    went_by = sonoff_kept.EARLIER if by else sonoff_kept.NONE
+    if not drives(ctx):
+        said = NOT_TOLD_OWN if getattr(ctx, "esphome_firmware", None) else NOT_TOLD
+        return said.format(why=why, known=ELSE_RELAYS.format(by=by) if by else "", way=WAYS[firmware]), went_by
+    if ctx.state.input("motor_running"):
+        by, went_by = ITS_RECORD, sonoff_kept.RECORD
+    return sonoff_kept.ONLY_KNOWN.format(what="motor mode", by=by, why=why), went_by
+
+
+def note_doubt(ctx: Context) -> None:
+    """`doubt` as the device arrives on its firmware, kept for the end of the
+    run (left_to_say) and its report; nothing for a kind with no motor mode."""
+    if not kinds.of_run(ctx.state).motor_mode:
+        return
+    found = doubt(ctx)
+    if found:
+        output.log_only(f"    {found[0]}")
+    ctx.state.set_input(DOUBT, found and list(found))
 
 
 def tasmota_motor(device: Any) -> bool | None:
@@ -499,6 +612,7 @@ def note_running(ctx: Context, firmware: str) -> None:
     kind = kinds.recorded(ctx.state)
     if kind and kind.motor_mode and firmware in ("tasmota", "esphome"):
         found = running_motor(ctx, firmware)
+        ctx.state.set_input(TOLD, found is not None)
         output.log_only(f"    {firmware} on the device runs it as {'a motor' if found else 'relays'}"
                         + ("" if found is not None else " (it did not say)"))
         if found:
@@ -513,20 +627,25 @@ def note_running(ctx: Context, firmware: str) -> None:
 
 
 def drives(ctx: Context) -> bool:
-    """Whether the run's device drives a motor: its Sonoff backup says so, or
-    the firmware it ran as the run began (note_running)."""
+    """Whether the run's device drives a motor: Sonoff's settings say so, as
+    this run found them on it; else either they do as last known (sonoff_now),
+    or the firmware it ran as the run began (note_running)."""
     if not kinds.of_run(ctx.state).motor_mode:
         return False
-    return bool(ctx.state.input("motor_running")) or bool(sonoff_motor(backup_settings(ctx)))
+    running = bool(ctx.state.input("motor_running")) and not found_now(ctx)
+    return running or bool(sonoff_motor(sonoff_now(ctx)))
 
 
 def motor_setup(ctx: Context) -> Setup:
-    """What the motor is to be set to, wherever the device goes: the firmware
-    it ran as the run began (note_running), else its Sonoff backup, else
-    DEFAULT. Its wall switches are the backup's, where it says, for a Tasmota
+    """What the motor is to be set to, wherever the device goes: Sonoff's
+    settings as this run found them on it; else the firmware it ran as the run
+    began (note_running), else Sonoff's as last known (sonoff_now); else
+    DEFAULT. Its wall switches are Sonoff's, where those say, for a Tasmota
     on hold to run without the rule: a run that found no rule set free left it
     so, whatever they were."""
-    running, sonoff = Setup.of(ctx.state.input("motor_setup") or {}), sonoff_setup(backup_settings(ctx))
+    running, sonoff = Setup.of(ctx.state.input("motor_setup") or {}), sonoff_setup(sonoff_now(ctx))
+    if found_now(ctx):
+        return sonoff.over(DEFAULT)
     if ctx.state.input("motor_unruled") and sonoff.switches is not None:
         running = dataclasses.replace(running, switches=None)
     return running.over(sonoff).over(DEFAULT)
@@ -540,17 +659,18 @@ FROM_RECORD = "record"
 def where_from(ctx: Context) -> str:
     """Where the run found the device drives a motor, as the log says it."""
     running = ctx.state.input("motor_running")
-    if running == FROM_RECORD:
-        return "the device's record of its run"
-    return f"the {running} it ran" if running else "its Sonoff backup"
+    if found_now(ctx) or not running:
+        return "Sonoff's settings"
+    return "the device's record of its run" if running == FROM_RECORD else f"the {running} it ran"
 
 
 def log_sonoff_motor(ctx: Context) -> None:
-    """What the backup holds of Sonoff's own motor settings, for the log: what
-    a report of a real one would show of them."""
-    settings = backup_settings(ctx) or {}
+    """What Sonoff's own motor settings are, and where they were found, for the
+    log: what a report of a real one would show of them."""
+    settings = sonoff_now(ctx) or {}
+    at = sonoff_kept.where(ctx) if found_now(ctx) else f"by {older(ctx)[1] or 'nothing'}"
     kept = {key: settings[key] for key in SONOFF_MOTOR_KEYS if key in settings}
-    output.log_only(f"    Motor mode, from {where_from(ctx)}. Sonoff's motor settings in the backup: "
+    output.log_only(f"    Motor mode, from {where_from(ctx)}. Sonoff's motor settings, {at}: "
                     f"{json.dumps(kept) if kept else 'none'}")
 
 
@@ -583,14 +703,16 @@ def say_at_the_end(ctx: Context, lines: list[str]) -> None:
 
 
 def left_to_say(ctx: Context) -> list[str]:
-    """What a run says of the motor once it is done (say_at_the_end); [] for
-    a device that drives none, or was left as it was."""
-    return list(ctx.state.input("motor_said") or [])
+    """What a run says of the motor once it is done (say_at_the_end), and before
+    it of one it was not told of (doubt); [] for a device known to drive none,
+    or left as it was."""
+    return [*(ctx.state.input(DOUBT) or [])[:1], *(ctx.state.input("motor_said") or [])]
 
 
 def timed(ctx: Context) -> bool:
     """Whether the run knows the motor's travel times: not DEFAULT_TRAVEL's."""
-    return Setup.of(ctx.state.input("motor_setup") or {}).timed() or sonoff_setup(backup_settings(ctx)).timed()
+    running = Setup.of(ctx.state.input("motor_setup") or {}).timed() and not found_now(ctx)
+    return running or sonoff_setup(sonoff_now(ctx)).timed()
 
 
 def set_up_tasmota(ctx: Context) -> dict[str, Any]:
@@ -605,6 +727,7 @@ def set_up_tasmota(ctx: Context) -> dict[str, Any]:
     off alone (RESTARTS). One that has every setting already,
     its wall switches' among them in the rule written now, is left as it is,
     the person's travel times with it."""
+    note_doubt(ctx)
     if not drives(ctx):
         return {}
     ctx.state.set_input("motor_said", None)   # the step may be done again

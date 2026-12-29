@@ -365,6 +365,31 @@ class CompleteLastTests(unittest.TestCase):
         self.assertTrue(all(seen), "the app was whole before all it needs")
 
 
+class SonoffsSettingsTests(unittest.TestCase):
+    """No plan carried out beside Sonoff's app writes over its settings while that app is whole, on any layout: what
+    lets the installer say the settings are, by the app alone (routes/espressif/helper.holds_sonoffs)."""
+
+    def test_no_plan_reaches_sonoffs_settings_before_its_app_is_gone(self):
+        app, table = b"\xe9" + b"\x11" * 0x2FFF, tasmota_table()
+        for layout in layouts.ALL:
+            safeboot = b"\xe9" + b"\x5a" * (layout.ota[0] - plans.TASMOTA_SAFEBOOT + 2 * SECTOR)
+            beside = {   # each plan by the slot Sonoff's app is in
+                "D5": (0, plans.bootloader(b"\xe9" * 0x3000, table_sha256=layout.table_sha256, table_copy=layout.table)),
+                "I1, ota_0": (0, plans.esphome_beside_helper(app, layout, 1, b"\1" * SECTOR)),
+                "I1, ota_1": (1, plans.esphome_beside_helper(app, layout, 0, b"\1" * SECTOR)),
+                "S1": (0, plans.tasmota_beside_helper(safeboot, b"\2" * plans.TASMOTA_NVS_SIZE, table, layout))}
+            for name, (slot, plan) in beside.items():
+                gone, reached = False, False
+                with self.subTest(layout=layout.key, plan=name):
+                    for step in plan.steps:
+                        length = step.length if isinstance(step, plans.Erase) else plan.span(step)[1]
+                        if step.address < layout.nvs + layout.nvs_size and layout.nvs < step.address + length:
+                            reached = True
+                            self.assertTrue(gone, f"{step} is over the settings")
+                        gone = gone or step.address <= layout.ota[slot] < step.address + length
+                    self.assertEqual((gone, reached), {"D5": (False, False), "S1": (True, True)}.get(name, (True, False)))
+
+
 class OntoSonoffsLayoutTests(unittest.TestCase):
     """plans.onto_sonoff_layout: from Tasmota's layout, the helper in its
     app0, an app into Sonoff's ota_1 with all it needs, Sonoff's table last."""

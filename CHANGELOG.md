@@ -640,6 +640,21 @@ check.
   power-on state you set in the app is not carried across
   ([OpenBeken](docs/what-happens.md#inching-on-openbeken),
   [ESPHome](docs/what-happens.md#inching-on-esphome)).
+- **What goes with a device from Sonoff's firmware is what it has as you convert
+  it.** Inching, interlock, and a Dual R3's motor mode, travel time, direction and
+  wall switches are read off the device each time, not taken from its first backup,
+  which a readout or an earlier conversion may have kept long before. In 3.3.0 and
+  earlier, a Dual R3 you had set to motor mode in the eWeLink app after that backup,
+  or converted with `--no-backup`, became two relays, which could both be on: if
+  yours drives a motor, take the motor off, go back to Sonoff's firmware, set motor
+  mode in the app again and convert it once more. `--no-backup` now carries all of
+  it too. If reading it fails, the run stops with nothing more written. A device left
+  part way keeps what was read, for a new run or another computer to go on with; where
+  that is not there either, the end of the run says that it went by the backup, and a
+  Dual R3 whose motor mode nothing told is
+  [said to be two relays](devices/sonoff-dualr3/README.md#if-its-motor-mode-could-not-be-read),
+  and what to do. The first backup itself is left as it is
+  ([more](docs/what-happens.md#inching)).
 - A run's report says whether inching and interlock went with the device, in a few
   fixed words for each: never which relay, nor the time you had set
   ([what the tool sends](docs/what-the-tool-sends.md#what-a-report-holds)).

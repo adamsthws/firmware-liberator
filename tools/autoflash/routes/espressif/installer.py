@@ -839,10 +839,14 @@ def step_backup(ctx: Context) -> dict[str, Any]:
     Its stage is "skipped" when no backup could be taken, as the conversion
     does not need one; but a backup that would not come is gone on without
     only by the person's choice: unattended, the run stops here, as B4's
-    does, its outcome recorded (stopped_without_backup)."""
+    does, its outcome recorded (stopped_without_backup). Sonoff's settings
+    that go across are then as the device has them now, whenever the backup
+    was taken, and with none kept too (helper.hold_settings)."""
+    from tools.autoflash.routes.espressif import helper   # it builds on this module
+    begun = taken = False
     if any(ctx.state.status(step) in (DONE, ATTEMPTED) for step in AFTER_BACKUP):
         output.say("    Its Sonoff firmware is written over already, so there is no backup to take.")
-        outcome = "not taken"
+        outcome, begun = "not taken", True
     else:
         skip = backup_not_needed(ctx)
         if skip:
@@ -859,10 +863,13 @@ def step_backup(ctx: Context) -> dict[str, Any]:
             if outcome == "failed" and not waived_backup(ctx):
                 ctx.state.set_input("backup_outcome", outcome)   # as B4 leaves it
                 raise stopped_without_backup(UNATTENDED_NEVER_WITHOUT, *where_sonoff_is(ctx))
+            taken = outcome == "saved"
         require_known_layout(ctx)
     ctx.state.set_input("backup_outcome", outcome)
-    if outcome == "saved":
-        keep_record(ctx, reach_bridge(ctx))
+    held = None if begun else helper.hold_settings(ctx, saved=taken)
+    if held is not None or outcome == "saved":
+        # With whether the backup was taken, and Sonoff's settings as they are now.
+        keep_record(ctx, held.host if held else reach_bridge(ctx))
     return {"outcome": outcome, "stage_outcome": records.BACKUP_OUTCOMES[outcome][0]}
 
 
@@ -1016,9 +1023,11 @@ def waived_backup(ctx: Context) -> bool:
 
 def sonoff_whole_in(ctx: Context, host: str, flash: bytes) -> bool:
     """Whether the backup `flash` holds Sonoff's firmware whole, by what the
-    device holds (helper.sonoff_whole_by): the run's record in the helper's
-    slot, read in the backup itself; a record this run carries on from
-    another computer says so too. Where the record's place cannot be asked,
+    device holds: Sonoff's app what the installer would restart into
+    (helper.fallback_is_sonoff), not what this tool wrote over it, by whichever
+    run; and the run's record in the helper's slot (helper.sonoff_whole_by),
+    read in the backup itself; a record this run carries on from
+    another computer says so too. Where either cannot be asked,
     it is not taken for whole. Read wherever it may be,
     as a run carried on by this computer, begun again with --new, has no
     record of its own of the device's past."""
@@ -1026,8 +1035,12 @@ def sonoff_whole_in(ctx: Context, host: str, flash: bytes) -> bool:
     carried = run_record.carried(ctx)
     if carried and not carried["sonoff_whole"]:
         return False
+    installer = Helper(host)
     try:
-        at = helper.record_at(Helper(host).info())
+        at = helper.record_at(installer.info())
+        if not helper.fallback_is_sonoff(installer):
+            output.log_only("    The installer has no Sonoff firmware to start again: what is kept is no full backup.")
+            return False
     except (HelperError, Refused) as exc:
         output.log_only(f"    Where the device's record of its run is could not be read ({exc}): what is kept is "
                         "not taken for a full backup.")

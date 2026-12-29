@@ -42,6 +42,7 @@ def esphome_motor(ctx: Context) -> dict[str, Any]:
     """A device that drives a motor seen to run the motor's build (its cover),
     and the person told what is left to do; nothing for one in relay mode.
     The person's own build (--esphome) is theirs to have made safe."""
+    motor.note_doubt(ctx)
     if not motor.drives(ctx):
         return {}
     motor.log_sonoff_motor(ctx)

@@ -360,7 +360,10 @@ What each firmware keeps of eWeLink's inching - a relay that switches itself bac
 after a set time - and does with it. Each line says whether it was **seen** in the
 emulator (28 December 2026), **read** in code, a flash or a published source, or is
 **inferred**. [`outlet_settings.py`](../tools/beken/outlet_settings.py) reads it from a
-backup. The ESP chips' is in
+backup, or from the app store as a conversion reads it off the device
+([`sonoff_kept.py`](../tools/autoflash/sonoff_kept.py)): the store alone, which no step
+writes, so it is as Sonoff's firmware left it whenever the installer runs. An S61's
+44 KiB took 0.4 s in the emulator (29 December 2026). The ESP chips' is in
 [the Espressif research](espressif-research.md#inching).
 
 | Device | Version run | How | Inching |
@@ -529,6 +532,14 @@ command was still there after a stay on ESPHome, and after one on Sonoff's firmw
 and a second conversion. So a device arriving on either is given none where the firmware
 it left had none (`inching.set_up`). Sonoff's firmware, back on the device, had the inching it had
 before it was converted.
+
+**After a readout, OpenBeken has no relay** (seen on the S61, 29 December 2026). The
+readout's firmware is an OpenBeken too, and leaves its settings at `0x3e1000`, with no
+pins set. OpenBeken, installed by a conversion later, found them good and set none
+either (`AutoflashImport: Wi-Fi already set, skipping` on its serial line): the run said
+`Relay: Did not switch`, and neither its button nor a command switched it. One never
+read out, and one converted to ESPHome and taken back first, had theirs. ESPHome after a
+readout had its relay.
 
 **How it was watched.** Params went through [the cloud stub](cloud-stub.md) as the app
 sends them, the relay's pin was read on bekensim's control port (`outputs`), and its

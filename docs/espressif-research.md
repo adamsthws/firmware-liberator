@@ -375,6 +375,64 @@ followed each time, and an S60 with none set stayed on. The tool run again kept
 times changed in Tasmota since. The NSPanel's is inferred from the Dual R3's, whose form
 it has: no NSPanel can be converted yet.
 
+#### Sonoff's settings read off the device
+
+A conversion reads what it carries across off the device, as the first backup may be
+older than what the app was last used to change
+([`sonoff_kept.py`](../tools/autoflash/sonoff_kept.py), `spans`): on an ESP32 the
+partition table's sector and the NVS partition its settings are in, on an ESP8266 the
+three sectors its relays' record is in. The installer runs then, so nothing writes
+there meanwhile. The settings do not say whether they are still whole: a partition
+half erased still reads, and an ESP32 converted to ESPHome keeps its NVS partition with
+what Sonoff's firmware left in it. What says so is **Sonoff's app being what the
+installer would restart into**: it is only while it verifies whole and the installer has
+written nothing past the partition table since it started.
+
+| Step | What it writes, in order | Sonoff's settings |
+|---|---|---|
+| D5 (ESP32) | the record, a BASICR4's table copied to `0x8000`, the bootloader | left as they were |
+| S1 (ESP32) | the record; the installer into the other slot, where it runs in the first; the identity; the first sector of safeboot in the first slot, which takes Sonoff's app; safeboot from `0x10000`; the rest of it; Tasmota's settings; its boot selection cleared; the table | under safeboot's second write and Tasmota's settings, once Sonoff's app is gone |
+| I1 (ESP32) | the record, the identity, the first sector of Sonoff's app cleared, ESPHome, that sector, the boot selection | never written; ESPHome uses the partition once it starts |
+| L1 (ESP8266) | the record, the installer's Wi-Fi, its next link with that link's first sector cleared first, the boot parameter | never written, but Sonoff's app is gone from the first link over it on |
+| W1, I1 (ESP8266) | the record, any stale Tasmota settings cleared, the first sector of the app, the image from below, its settings, that sector, eboot | under the image, where that is long enough |
+
+So Sonoff's app is always gone before anything is written where the settings are
+(`plans.py` orders the writes), and a way back writes that app's first sector last. A cut
+in any write leaves the app either whole, the settings with it, or not, and then they are
+not read: after the identity, or in all of I1, that is on the safe side.
+
+- **A backup asks more.** It needs Sonoff's firmware whole, bootloader and all, so D5's
+  record of the run ends that, while the settings may be read until S1 or I1 writes. The
+  record alone would not do for either: it is in the installer's slot, which Sonoff's
+  updater erases as it takes the installer again. Until S1 or I1 writes, a power cut
+  starts Sonoff's firmware, D5 done or not, as the bootloader's sectors are written
+  without making the installer the next start (`plat_before_write` in the helper).
+- **After that, the device's record has them.** The run writes what it read there before
+  each of those steps writes anything else, or the step stops. So a run begun anew, here
+  or on another computer, has them from the record. ESPHome written whole and never
+  started is told from a device that has run it by the settings themselves, where
+  ESPHome keeps its own (`esphome_has_run`): a move is never given an earlier
+  conversion's record.
+- **An earlier release's installer** gives only the whole flash, and has no such record.
+  Where this release's takes its place, over Sonoff's app, the flash is read through it
+  first, about a minute; one from before 4.4.2 cannot be read, and the run says so. The
+  upload erases only as far as this release's image, so what is left of Sonoff's longer app
+  is cleared for the record, as D5 clears it, once that app is no longer whole.
+- **A move carries none of them**, only whether the firmware it left had the device drive a
+  motor. The record says whether that firmware told it, so that a computer that carries
+  the move on says the same of it at the end.
+
+`tests/autoflash/test_settings_after_a_cut.py` stops each step at each write, the device
+left up or its power cut, and has every run there can be take it up: its `TABLE` is what
+each then goes by, on a move and with an earlier release's installer too.
+
+Read in the emulator (29 December 2026), each part checked against the device's own
+SHA-256 of it: an S60's 68 KiB in 0.5 s, a Dual R3's 260 KiB in 2.3 s, and an S20's
+12 KiB in 0.4 s. Set anew in Sonoff's firmware after a readout, each was then converted
+with what it had last: inching on the S60 and the S20, interlock on the 4CH R3, and
+motor mode, its outputs reversed and its wall switches hold to run on the Dual R3. The
+backup's files had the same SHA-256 before and after.
+
 #### Inching on ESPHome
 
 ESPHome has none of its own. `devices/shared-esphome/inching.yaml` adds it to the
@@ -691,13 +749,35 @@ helper's slot until that slot is written over. Should that firmware not start an
 bootloader fall back to the helper, which still verifies, it finds no Wi-Fi
 and raises its own network, onto which the run walks the person as ever
 (`helper_check.py`). The run's record is kept: it holds nothing private, and
-a computer carrying the run on needs it. A record written complete as an
-earlier helper left does not outlast a move from ESPHome: ESPHome's update
-erases up to the next 64 KB past the image it receives (2026.10.0, as for
-the identity's sector below), which on Espressif reaches the record at `0xC4000`-`0xC6000`. Seen in the emulator: the saved
-ESPHome device held a stale complete record at `0xC5000`, and after X3's
-upload of the helper it was all `0xFF` there. On a move from Tasmota there
-is no record there to find.
+a computer carrying the run on needs it.
+
+**A record written as an earlier helper left can outlast a move from ESPHome.**
+ESPHome 2026.10.0 erases its other slot 64 KB at a time ahead of what it writes
+(`next_erase_end` in its `ota_backend.h`), so up to the next 64 KB of the slot past
+what it is sent: the helper's image and its Wi-Fi sector. The record is two
+sectors past the image, in two places of a sector each. The slots of every
+Sonoff layout begin on a 64 KB boundary, so what is left goes by the chip alone.
+For the helper 5.0.0, from its slot's start:
+
+| Chip | Sent | Erased | The record's two places |
+|---|---|---|---|
+| ESP32-C3 | to `0xA5000` | to `0xB0000` | `0xA6000`, `0xA7000`: both erased |
+| ESP32 | to `0x9E000` | to `0xA0000` | `0x9F000`, erased; `0xA0000`, left as it was |
+
+A helper of another size changes both rows. Seen so in the emulator
+(29 December 2026), read through the helper as X3 had sent it, before it wrote:
+on an S60 both places were clear, and on a Dual R3 the first was, while the
+second still held the conversion's record, complete, with Sonoff's settings as
+that run had read them.
+
+So no record is taken for the run's own by its being there. ESPHome opens a
+namespace of its own, `esphome`, in the device's settings as it starts, before
+anything else (`open` in its `esp32/preferences.cpp`). The tool writes none, and
+none was in any of 81 backups of Sonoff's settings taken in the emulator. Where
+ESPHome is whole beside the helper and that namespace is there, the record of a
+run that did not come from ESPHome is of one that was over (`esphome_has_run` in
+`routes/espressif/helper.py`), and is left out. On a move from
+Tasmota there is no record there to find.
 
 **Another Tasmota layout.** Read through the helper, any table of a Tasmota
 with its safeboot is taken where its boot selection is at `0xE000`, its
@@ -2165,7 +2245,8 @@ its flash, in clear, and the four-channel one interlock too. Each was set throug
 its pins and in its flash; and how each finds its record was read from its code
 ([how](#tools-and-methods)) (28 December 2026).
 [`esp8266_settings.py`](../tools/espressif/esp8266_settings.py) reads it the same
-way, from a backup. A conversion carries both, to Tasmota or ESPHome
+way, from a backup, or off the device as a conversion does, which carries both to
+Tasmota or ESPHome ([how it is read](#sonoffs-settings-read-off-the-device))
 ([`inching.py`](../tools/autoflash/inching.py), [`interlock.py`](../tools/autoflash/interlock.py)).
 
 | Model | Set in the emulator | Read in code or on a public flash | Its record (`Shape` there) |

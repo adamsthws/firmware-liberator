@@ -31,7 +31,7 @@ from tests.autoflash import test_readout
 from tests.repo.test_report_answers import FIELDS as LONGEST
 from tools.autoflash import (
     account, cli, firewall, hostsys, kinds, output, prompts, readout, readout_beken, report,
-    report_upload, runner, runs, signup,
+    report_upload, runner, runs, signup, sonoff_kept,
 )
 from tools.autoflash.errors import Abort
 from tools.ewelink import firmware_name
@@ -161,14 +161,14 @@ class EndScreenTests(unittest.TestCase):
         return draw
 
     @staticmethod
-    def conversion_failed(fields, report_id=REPORT_ID, ending="failed"):
+    def conversion_failed(fields, report_id=REPORT_ID, ending="failed", failure=FAILURE):
         def draw():
             ctx = SimpleNamespace(reported=False, state=mock.Mock(input=mock.Mock(return_value=None)),
                                   run_started=time.monotonic(), run_resumed=False, last_report_id=report_id)
             output.stage_begin(8, "Installing interim firmware")
             output.tell("    Waiting for the device to answer...")
             output.stage_end("stopped")
-            output.tell(f"FAILED: {FAILURE}")
+            output.tell(f"FAILED: {failure}")
             runner.tell_how_to_carry_on()
             with mock.patch.object(report, "report_fields", return_value=failed(fields)), \
                     mock.patch.object(report, "run_result", return_value=STOPPED):
@@ -295,6 +295,9 @@ class EndScreenTests(unittest.TestCase):
     LONG = {
         "conversion-longest": (conversion(LONGEST), "hat"),
         "conversion-failed-longest": (conversion_failed(LONGEST), "issue"),
+        # Stops as long as any: Sonoff's settings not read off the device.
+        "conversion-failed-settings": (conversion_failed(ESPRESSIF, failure=sonoff_kept.NOT_READ.format(
+            why="it arrived other than the device has it") + sonoff_kept.STILL_SONOFFS), "issue"),
         "readout-many": (readout_end([device(f"Device {n}", model, f"1.{n}.0", outcome)
                                       for n, (model, outcome) in enumerate(
                                           [("S60TPG", readout.ACCEPTED), ("BASICR4", readout.UNNEEDED),

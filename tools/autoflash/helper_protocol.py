@@ -295,6 +295,28 @@ def _slot(info: dict[str, str], line: str = "running slot") -> tuple[int | None,
         return at, None
 
 
+# The most read from the helper at once, where a range is checked against the
+# helper's own hash of it: one that fails is read again, costing no more than
+# this. Reads of 0x40000 come whole in the emulator, on an ESP8266 too.
+READ_RANGE = 0x8000
+
+
+def read_span(helper: Helper, at: int, length: int, progress: Callable[[int, int], None] | None = None) -> bytes:
+    """`length` bytes from `at` through the installer, READ_RANGE at a time,
+    each as the device's own hash of it says (Helper.read_checked):
+    `progress(done, of)` as each is there. HelperError, saying where, for one
+    that never is."""
+    found = b""
+    for part in range(at, at + length, READ_RANGE):
+        try:
+            found += helper.read_checked(part, min(READ_RANGE, at + length - part))
+        except HelperError as exc:
+            raise HelperError(f"the read stopped at 0x{part:x}: {exc}") from exc
+        if progress:
+            progress(len(found), length)
+    return found
+
+
 class Helper(Booted):
     """The helper at `host`. `as_sent`, for --simulate-bad-image
     (images.as_sent): each write's bytes as they go, its hash still that of

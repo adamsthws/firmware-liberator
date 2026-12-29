@@ -388,7 +388,7 @@ class ArrivedTests(unittest.TestCase):
             self.assertEqual(reads, 3)
         # On screen, no promise of a next time: a run from ESPHome to Sonoff's firmware has no B4.
         shown = told.call_args.args[0]
-        self.assertTrue(shown.endswith("going on without a backup. The device keeps it."), shown)
+        self.assertTrue(shown.endswith("so no backup of it is kept. The device keeps it."), shown)
         self.assertIn("A later run that installs OpenBeken, or starts from it, tries the backup again.",
                       said.call_args.args[0])
         for firmware, source in (("esphome", "openbeken"), ("sonoff", "openbeken"), ("openbeken", "sonoff"),

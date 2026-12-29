@@ -26,9 +26,9 @@ import time
 from typing import Any, Callable, TYPE_CHECKING
 
 from tools.autoflash import (errors, helper_protocol, hostsys, kinds, output, plans, records, run_record, runs,
-                             setup_network)
+                             setup_network, sonoff_kept)
 from tools.autoflash.errors import Abort
-from tools.autoflash.helper_protocol import Helper
+from tools.autoflash.helper_protocol import READ_RANGE, Helper, read_span
 from tools.autoflash.routes import helper_steps
 from tools.autoflash.routes.esp8266 import identity, images
 from tools.autoflash.routes.esp8266.identity import STOCK_SLOT
@@ -50,10 +50,6 @@ STARTS_WITHIN = 180.0
 # What /info says sector 0 holds where it is boot.bin (plat_info_chip), and
 # where it is eboot, once Tasmota or ESPHome was written or ran.
 BOOT_BIN, EBOOT = "0x0 boot.bin", "0x0 eboot"
-# The most read from the helper at once: each range is checked against the
-# helper's hash of it, and one that fails is read again, costing no more than
-# this. Reads of 0x40000 come whole in the emulator.
-READ_RANGE = 0x8000
 # The run's record of what L1 found of boot.bin and chose, for its report
 # (report_data.esp8266_boot): boot.bin's version (None where it prints none)
 # and its sector 0's SHA-256 as esp8266_boot.sector_hash masks it; the plan,
@@ -80,20 +76,23 @@ def layout_of(ctx: Context) -> esp8266_boot.Layout:
     return images.LAYOUTS[kinds.of_run(ctx.state).layout]
 
 
-def keep_record(ctx: Context, helper: Helper, complete: bool = False) -> None:
+def keep_record(ctx: Context, helper: Helper, complete: bool = False, required: bool = False) -> None:
     """The run's record kept on the device (helper_steps.keep_record), in the
     tail past every link, where /info says; and again where the helper had
-    restarted under it, once told the layout anew (helper_steps.forgot_layout)."""
+    restarted under it, once told the layout anew (helper_steps.forgot_layout),
+    or where it is `required`."""
     layout = layout_of(ctx)
     if helper_steps.keep_record(ctx, helper, layout.size, complete):
         return
     try:
-        if not helper_steps.forgot_layout(helper):
+        if helper_steps.forgot_layout(helper):
+            helper.tell_layout(layout.size_map)
+        elif not required:
             return
-        helper.tell_layout(layout.size_map)
     except (helper_protocol.HelperError, helper_protocol.Refused):
-        return   # why it was not written is logged, and never stops the run
-    helper_steps.keep_record(ctx, helper, layout.size, complete)
+        if not required:
+            return   # why it was not written is logged, and never stops the run
+    helper_steps.keep_record(ctx, helper, layout.size, complete, required)
 
 
 def link_name(info: dict[str, str], line: str = "running slot") -> str:
@@ -110,10 +109,10 @@ UNKNOWN_LINK = "an unknown link"
 # ------------------------------------------- a run found on the installer
 
 
-def record_of(host: str) -> run_record.Record | None:
+def record_of(host: str, settings: bool = False) -> run_record.Record | None:
     """The run's record on the helper at `host` (helper_steps.record_of),
     its MAC as mac_said tells it: the ESP8266's helper serves no /efuse."""
-    return helper_steps.record_of(host, mac_said)
+    return helper_steps.record_of(host, mac_said, settings)
 
 
 def mac_said(helper: Helper, info: dict[str, str]) -> str:
@@ -580,17 +579,45 @@ def keep_backup(ctx: Context, host: str, flash: bytes) -> str:
     return "saved"
 
 
+def hold_settings(ctx: Context, installer: Helper | None = None, *, saved: bool = False) -> Helper | None:
+    """The run held to Sonoff's settings as the device has them now
+    (sonoff_kept.hold), Sonoff's firmware whole where the installer names a
+    fallback slot (restarts_into_sonoff's answer): it makes itself the next
+    start before its first write, and names Sonoff's firmware again only while
+    that is whole in its slot, whose first sector goes before anything is
+    written where its settings are (plans.esp8266_eboot_image; the installer's
+    links end below them or begin above)."""
+    return sonoff_kept.hold(ctx, lambda: reach(ctx),
+                            lambda found: helper_protocol.fallback_address(found.info()) is not None,
+                            lambda found: record_of(found.host, settings=True), installer, saved=saved)
+
+
+def before_writing_over(ctx: Context, helper: Helper) -> Helper:
+    """What each step does before it writes over Sonoff's firmware, as the
+    Espressif route's (its before_writing_over): the run held to its settings as
+    they are now, and the device's record made to have them, where the run
+    carries any. The ESP8266 difference: L1 takes the firmware and leaves the
+    settings, but from then on nothing but the record says that they are whole."""
+    held = hold_settings(ctx, helper)
+    if held is not None:
+        keep_record(ctx, held, required=True)
+    return held or helper
+
+
 @said_cut_off
 def step_backup(ctx: Context) -> dict[str, Any]:
     """B4 - the device's Sonoff firmware, kept whole before anything writes over
     it (back_up_stock), the run's record written first, as C3 writes it, and
     again once the backup is kept. Its stage is "skipped" when no backup could
     be taken where the person chose to go on without one; otherwise the run
-    stops here, Sonoff's firmware untouched (backed_up_or_waived)."""
+    stops here, Sonoff's firmware untouched (backed_up_or_waived). Sonoff's
+    settings that go across are then as the device has them now, whenever the
+    backup was taken, and with none kept too (hold_settings)."""
     from tools.autoflash.routes.espressif import installer   # it builds on the shared steps
+    begun = taken = False
     if any(ctx.state.status(step) in (DONE, ATTEMPTED) for step in AFTER_BACKUP):
         output.say("    Its Sonoff firmware is written over already, so there is no backup to take.")
-        outcome = "not taken"
+        outcome, begun = "not taken", True
     elif skip := installer.backup_not_needed(ctx):
         outcome, message = skip
         output.say(f"    {message}")
@@ -599,11 +626,15 @@ def step_backup(ctx: Context) -> dict[str, Any]:
         keep_record(ctx, helper)
         outcome = back_up_from_installer(ctx, helper) if runs.run_source(ctx.state) == "installer" else \
             back_up_stock(ctx, helper.host)
+        taken = outcome == "saved"
     ctx.state.set_input("backup_outcome", outcome)
     if outcome == "saved":
         keep_record(ctx, reach(ctx))
     if not backed_up_or_waived(ctx):
         raise stopped_without_backup(ctx)
+    held = None if begun else hold_settings(ctx, saved=taken)
+    if held is not None:
+        keep_record(ctx, held)   # with Sonoff's settings as they are now
     return {"outcome": outcome, "stage_outcome": records.BACKUP_OUTCOMES[outcome][0]}
 
 
@@ -732,13 +763,6 @@ def joined_wifi(ctx: Context, helper: Helper, info: dict[str, str]) -> tuple[str
     output.private(found[0], "wifi-name")
     output.private(found[1], "wifi-password")
     return found
-
-
-def read_span(helper: Helper, at: int, length: int) -> bytes:
-    """`length` bytes from `at` through the installer, READ_RANGE at a time,
-    each as the device's own hash of it says (Helper.read_checked)."""
-    return b"".join(helper.read_checked(part, min(READ_RANGE, at + length - part))
-                    for part in range(at, at + length, READ_RANGE))
 
 
 def sdk_parameters(ctx: Context, helper: Helper) -> tuple[int, bytes] | None:
@@ -930,6 +954,7 @@ def step_link(ctx: Context) -> dict[str, Any]:
     found = images.build(layout)
     high = found.links[images.HIGH]
     helper = reach(ctx)
+    helper = before_writing_over(ctx, helper)
     info = helper.info()
     running = helper_protocol.slot_address(info)
     sector0 = helper.read_checked(0, SECTOR)

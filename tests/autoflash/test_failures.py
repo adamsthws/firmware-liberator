@@ -25,7 +25,6 @@ CAUGHT = {
     ("openbeken.py", "0x{} did not read back as written"): "arrived.keep_record (OSError)",
     ("openbeken.py", "no OpenBeken answered at {}"): "Booted.wait_for_reboot, restart.read_boot: a look missed",
     ("restart.py", "nothing this tool knows answered at {}"): "Booted.look_for_restart: the mover's look missed",
-    ("helper.py", "the read stopped at 0x{}: {}"): "arrived._back_up, B4's read through the Beken installer",
     ("readout.py", "not from a test run"): "readout.light_post's callers (OSError, ValueError)",
     ("readout.py", "the website answered"): "readout.send's callers (OSError, ValueError)",
     ("report_upload.py", "nowhere to send reports from here"): "report_upload.sending (OSError), kept to send",

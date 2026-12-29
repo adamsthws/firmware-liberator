@@ -102,7 +102,8 @@ the password crosses your local network a few times during a run, in
 plain HTTP:
 
 - inside the Sonoff backup, as the installer sends the device's flash to the
-  tool (not with `--no-backup`). While it runs, the installer answers anyone
+  tool, and, where no backup is taken, inside the part of it that holds the
+  settings a conversion carries across. While it runs, the installer answers anyone
   on your network, but it also takes any firmware it is sent, which could read
   the same memory, so reading it adds no new way in;
 - when the tool reads it in the device's configuration backup (skipped if you
@@ -119,8 +120,9 @@ plain HTTP:
 - when the installer, unable to join, is given the details on its own open
   network, as its own page would send them.
 
-On a Beken device it crosses once, inside the backup (not with `--no-backup`,
-nor when this computer has the device's backup already): the tool reads the
+On a Beken device it crosses once, inside the backup, or, where no backup is
+taken from Sonoff's firmware, inside the store that holds the settings a
+conversion carries across. For a backup on a move, the tool reads the
 last 128 KiB of flash through OpenBeken's `GET /api/flash`, in plain HTTP,
 and Sonoff's store in it holds the password as plain bytes, as OpenBeken's
 Autoflash driver reads it. Tasmota's or OpenBeken's own web password, if
@@ -284,7 +286,8 @@ device's MAC address, with the device's other records:
 
 ```text
 captures/devices/58-cf-79-01-02-03/
-    device.json            the device's eWeLink name and id, model, Sonoff version
+    device.json            the device's eWeLink name and id, model, Sonoff version,
+                           and a Dual R3's motor setup as last converted
     sonoff-backup/         the backup
     runs/20261013-031500/  each conversion of it: its state and its log
 ```
@@ -293,15 +296,21 @@ A run starts in `captures/devices/unidentified/runs/` and moves under the MAC
 as soon as the device is found, before anything is written to it.
 
 The backup is the original: written once, read-only, never replaced. A device
-converted again keeps its first backup, and the warning before PROCEED says so
-rather than reading the device again. `python3 -m tools.autoflash list` shows
+converted again keeps its first backup, and the warning before PROCEED says so.
+What you have since changed in the eWeLink app is not in it, so each conversion
+reads inching, interlock and a motor's setup off the device
+([`sonoff_kept.py`](../tools/autoflash/sonoff_kept.py)): the few parts of its
+memory that hold them, looked through in the computer's memory, with those
+settings alone kept in the run's record, and in the installer's own on the device,
+for a run carried on from another computer. `python3 -m tools.autoflash list` shows
 every backed-up device.
 
 **It holds secrets in plain text:** your Wi-Fi password, as the Sonoff
 firmware saved it, and the device's eWeLink keys. Only your user can read the
 directory and files, `cleanup` keeps them, and they never belong in an issue
 or a discussion. Delete them if you do not want them, or convert with
-`--no-backup` to keep none.
+`--no-backup` to keep none: inching, interlock and a motor's setup still go
+across.
 
 ### An Espressif device's
 

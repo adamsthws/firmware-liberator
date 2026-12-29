@@ -8,8 +8,8 @@ run from an ESP8266's Sonoff firmware finds interlock in the same record
 Most often the relay goes off a time after it comes on. The firmware of the
 kinds with one relay can have it the other way too: on a time after it goes off,
 as for a router switched off to start it again. Each firmware keeps it for each
-relay, in one of FORMS, which the device's Sonoff backup holds
-(docs/espressif-research.md#inching, docs/beken-research.md#inching). ESPHome
+relay, in one of FORMS, read off the device as the run finds it (sonoff_kept.py;
+docs/espressif-research.md#inching, docs/beken-research.md#inching). ESPHome
 has both as settings of each relay (devices/shared-esphome/inching.yaml), which
 hold every time any form has; on an ESP8266, whose Sonoff firmware only switches
 off, the time alone (inching-packed.yaml), told by the kind (has_way). Tasmota
@@ -165,11 +165,11 @@ NOT_CARRIED = "Inching not carried across: {}."
 SET_IT = " Set {} {}."
 NO_SETTING = " The ESPHome on it gives no setting for it."
 OPENBEKEN_OWN = " OpenBeken has a startup command of its own: add this to it, then restart it: {}."
-# Where the backup does not say: one line for both settings of a kind that has
+# Where Sonoff's settings do not say: one line for both settings of a kind that has
 # interlock too, as one record holds them (interlock.py says nothing then).
 INCHING_IF_SET, BOTH_IF_SET = "Inching, if you had it set", "Interlock and inching, if you had them set"
-NOT_READ = "{}, not carried across: its Sonoff backup could not be read."
-NOT_UNDERSTOOD = "{}, not carried across: Sonoff's settings in its backup are not understood."
+NOT_READ = "{}, not carried across: Sonoff's settings could not be read."
+NOT_UNDERSTOOD = "{}, not carried across: Sonoff's settings are not understood."
 UNREAD = {NOT_READ: "not read", NOT_UNDERSTOOD: "not understood"}   # each as the run's record has it
 NOT_SAID = "Inching, if you had it set, not carried across: {} did not say."
 # How carrying it went, as the run's record and its report (report_data.carried)
@@ -266,18 +266,18 @@ def outlets_record(flash: bytes) -> bytes | None:
 
 
 def esp8266_kept(ctx: Context, form: Form) -> tuple[esp8266_settings.Settings | None, str]:
-    """An ESP8266's inching and interlock in the device's Sonoff backup, logged
-    as they are kept there; None, and which of UNREAD, where it does not say."""
+    """An ESP8266's inching and interlock in Sonoff's settings (sonoff_kept.found),
+    logged as they are kept there; None, and which of UNREAD, where they do not say."""
     record = sonoff_kept.found(ctx).relays
     if record is None:
         return None, NOT_READ
-    output.log_only(f"    Sonoff's relay settings in the backup: {esp8266_settings.fields(record, form.shape)}")
+    output.log_only(f"    Sonoff's relay settings, {sonoff_kept.where(ctx)}: {esp8266_settings.fields(record, form.shape)}")
     return esp8266_settings.settings(record, form.shape), NOT_UNDERSTOOD
 
 
-def in_backup(ctx: Context, form: Form) -> tuple[dict[int, Inching] | None, str]:
-    """Each relay's inching in the device's Sonoff backup, logged as it is
-    kept there; None, and which of UNREAD, where it does not say."""
+def in_sonoffs(ctx: Context, form: Form) -> tuple[dict[int, Inching] | None, str]:
+    """Each relay's inching in Sonoff's settings (sonoff_kept.found), logged as
+    it is kept there; None, and which of UNREAD, where they do not say."""
     if form.shape:
         both, unread = esp8266_kept(ctx, form)
         return both and {relay: Inching(width) for relay, width in both.inching.items()}, unread
@@ -285,9 +285,10 @@ def in_backup(ctx: Context, form: Form) -> tuple[dict[int, Inching] | None, str]
     if kept is None:
         return None, NOT_READ
     if form.key:
-        output.log_only(f"    Sonoff's relay settings in the backup: {kept.decode('utf-8', 'backslashreplace')}")
+        output.log_only(f"    Sonoff's relay settings, {sonoff_kept.where(ctx)}: {kept.decode('utf-8', 'backslashreplace')}")
         return in_outlet(form, kept), NOT_UNDERSTOOD
-    output.log_only(f"    Sonoff's inching settings in the backup: {json.dumps(kept) if form.state else kept.hex()}")
+    output.log_only(f"    Sonoff's inching settings, {sonoff_kept.where(ctx)}: "
+                    f"{json.dumps(kept) if form.state else kept.hex()}")
     return in_settings(form, kept) if form.state else in_record(form, kept), NOT_READ
 
 
@@ -665,9 +666,9 @@ def said(relay: int, inching: Inching, to: Firmware, where: str) -> str:
 
 def set_up(ctx: Context, to: Firmware) -> dict[str, Any]:
     """Each relay's inching given to firmware `to`, just arrived on, and seen
-    taken: from the device's Sonoff backup where it came from Sonoff's, what it
-    had there (note_running) where from another of those a run ends on, never the
-    backup's; none to a device whose run does not know what it ran; nothing on
+    taken: Sonoff's own (in_sonoffs) where it came from Sonoff's, what it
+    had there (note_running) where from another of those a run ends on, never
+    Sonoff's; none to a device whose run does not know what it ran; nothing on
     an update, nor to a device that drives a motor. What was carried, and what
     was not, is kept for the end of the run to say (left_to_say)."""
     before, kind = came_from(ctx), kinds.of_run(ctx.state)
@@ -679,7 +680,7 @@ def set_up(ctx: Context, to: Firmware) -> dict[str, Any]:
         found, unread, where = noted(ctx), NOT_SAID.format(MOVES[before]), f"on {MOVES[before]}"
         outcome = UNREAD[NOT_READ]
     else:
-        found, why = in_backup(ctx, FORMS[kind.inching])
+        found, why = in_sonoffs(ctx, FORMS[kind.inching])
         unread, where = why.format(BOTH_IF_SET if kind.interlock else INCHING_IF_SET), "in the eWeLink app"
         outcome = UNREAD[why]
     if found is None and before is None:

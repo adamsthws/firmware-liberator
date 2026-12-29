@@ -170,6 +170,7 @@ def step_write(ctx: Context) -> dict[str, Any]:
     found = images.build(helper.layout_of(ctx))
     high = found.links[images.HIGH].at
     installer = reach(ctx)
+    installer = helper.before_writing_over(ctx, installer)
     info = installer.info()
     running = helper_protocol.slot_address(info)
     planned = (ctx.state.input(helper.BOOT) or {}).get("plan")

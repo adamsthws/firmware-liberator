@@ -353,7 +353,7 @@ def carried(found: Any, outcomes: tuple[str, ...]) -> str | None:
     """How carrying inching or interlock across went, one of its `outcomes`
     (inching.OUTCOMES, interlock.OUTCOMES), whatever the chip: None for a device
     that had none to carry, or a run that did not get so far. Never a time, nor
-    which relay. Where the backup does not say, inching's speaks for both."""
+    which relay. Where Sonoff's settings do not say, inching's speaks for both."""
     return found if found in outcomes else None
 
 

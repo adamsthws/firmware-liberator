@@ -3563,7 +3563,7 @@ def way_checked(n: int, instance: Instance, routes: tuple[str, ...], suite) -> i
         if not instance.start("sonoff"):
             print(f"FAIL  {routes[0]}: the device did not come online", flush=True)
             return 1
-        # Before a readout too: a conversion after it uses the backup that took.
+        # Before a readout too, so that the backup it takes has it, which the way back writes.
         problem = set_in_app(instance, suite) if suite.CARRIED else None
         if problem:
             print(f"FAIL  {routes[0]}, its {suite.CARRIED} set in Sonoff's firmware: {problem}", flush=True)

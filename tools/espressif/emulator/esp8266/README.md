@@ -365,11 +365,10 @@ way begins (`set_in_app` in the Beken suite's
 too): each relay off 3,599.5 s after it comes on, through the
 stub as the app sets it, by the Espressif check's own code
 (`emulator_check.taken_in_app`), and 2 s waited, as a one-relay build saves it in
-two goes. That is before the readout, as a conversion uses the backup a readout
-took, and reads none again. Tasmota and ESPHome must then have it, and each relay,
-given 2 s, go off by itself, seen on its pin; Sonoff's firmware, read out or
-once back, must report it as it was set (`carried_problem`). With `emulator_check.py DEVICE
---interlock` interlock is set in its place
+two goes. That is before the readout, so the backup a readout takes has it too.
+Tasmota and ESPHome must then have it, and each relay, given 2 s, go off by itself,
+seen on its pin; Sonoff's firmware, read out or once back, must report it as it was
+set (`carried_problem`). With `emulator_check.py DEVICE --interlock` interlock is set in its place
 ([what is looked for](../../../../docs/emulator.md#buttons-and-wall-switches)).
 What was seen is in `check-sonoff-FIRMWARE-inching.log` or `-interlock.log`, the
 stub's answers in `check-sonoff-N-inching.log`, beside the runs'.

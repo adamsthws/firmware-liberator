@@ -57,8 +57,8 @@ anything to its pins with it on the mains.**
 
 As two relays, inching set in the eWeLink app - a relay that switches itself off
 a set time after it comes on - is carried across **from Sonoff's firmware to
-Tasmota or ESPHome**, each relay's own time, from your device's Sonoff backup. The end of the
-run says so: `Inching carried across: relay 1 goes off after 3 s.` It works as it
+Tasmota or ESPHome**, each relay's own time, as your device has it when you
+convert it. The end of the run says so: `Inching carried across: relay 1 goes off after 3 s.` It works as it
 did, however the relay is switched on, and after a power cut too.
 
 - **On a move between ESPHome and Tasmota** what you last had on the one it leaves
@@ -77,7 +77,7 @@ did, however the relay is switched on, and after a power cut too.
 - **If the end of the run says it was not carried across**, the relay stays on
   until it is switched off. Set it as it tells you: it names each relay and what to
   type. It says so of a time it does not understand, and where it finds inching in
-  your backup but cannot tell that the device came straight from Sonoff's firmware,
+  your device's Sonoff backup but cannot tell that the device came straight from Sonoff's firmware,
   as when it carries on an unfinished run it has no record of.
 - **Converted by 3.3.0 or earlier**, it was not carried across, and the
   tool does not add it now: set it as above.
@@ -107,11 +107,21 @@ comes out of the conversion as a cover, whichever firmware you choose, and its
 two outputs are never on together - not from Home Assistant, the button, the
 wall switches, nor at a start.
 
-- **Where the mode comes from**: your device's Sonoff backup, which the tool
-  takes before it writes anything over Sonoff's firmware (Sonoff keeps the mode
-  as `deviceMode` in its settings), or, for a device already on Tasmota or
-  ESPHome, how that firmware is set up as the run begins. Either one saying
-  motor is enough. A Dual R3 an earlier release converted to two relays,
+- **Where the mode comes from**: your device itself, whose Sonoff settings
+  (`deviceMode`) the tool reads before it writes anything over them. So if you
+  changed the mode in the app after a readout or an earlier conversion, the mode
+  you have now is the one that counts, not the one in the device's Sonoff backup.
+  The tool writes what it read into its installer's memory on the device before it
+  writes over those settings, so a device left part way still tells a new run, on another
+  computer too.
+- **If the mode cannot be read** there, or is not understood, the tool goes by what it
+  knows from before: what your computer last read of it, or the backup. Either one
+  saying motor makes it a motor's, and the end of the run says what it went by: check
+  it. If neither does, your Dual R3 is set up as two relays, and the end of the run says
+  that its [motor mode could not be read](#if-its-motor-mode-could-not-be-read).
+- **For a device already on Tasmota or ESPHome**, it is how that firmware is set up
+  as the run begins, or what your computer last read of Sonoff's settings: either
+  one saying motor is enough. A Dual R3 an earlier release converted to two relays,
   though its backup says motor, is set up for its motor the next time you run
   the tool on it.
 - **Tasmota**: its shutter, on both relays (`SetOption80 1`, `ShutterRelay1 1`),
@@ -210,6 +220,24 @@ reversal and the wall-switch modes mean was seen in the emulator's Sonoff firmwa
 ([research](../../docs/espressif-research.md#the-dual-r3s-work-mode)); how the
 times suit a real motor, with its own limit switches, is for its owner to
 check.
+
+### If its motor mode could not be read
+
+The end of the run then says `Motor mode could not be read`, and your Dual R3 has two
+relays, which can both be on. If no motor is wired to it, there is nothing to do. If one
+is, take the motor off first, and do one of these:
+
+- **On Tasmota**, type `Backlog Interlock 1,2; Interlock 1` in its console, then run the
+  tool on it again and choose Tasmota: it takes a Dual R3 interlocked so for a motor's,
+  and sets it up as one. Then set its travel times.
+- **On either**, go back to Sonoff's firmware (`--new --firmware sonoff`), set motor mode
+  in the eWeLink app, and convert it again.
+
+Then [check it on your motor](#checking-it-on-your-motor).
+
+With an ESPHome build of your own (`--esphome`), the tool does not know how it drives the
+outputs. The end of the run then says only that the mode could not be read: if your Dual R3
+drives a motor, make sure your build never has both outputs on together.
 
 ### Turned round twice in half a second
 

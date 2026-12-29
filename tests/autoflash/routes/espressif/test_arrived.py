@@ -22,7 +22,8 @@ class MotorTests(RouteTestCase):
                 mock.patch.object(esphome, "is_esphome", return_value=True), \
                 mock.patch.object(arrived, "calibrate_esphome_meter", return_value={}), \
                 mock.patch.object(arrived.motor, "drives", return_value=drives), \
-                mock.patch.object(arrived.motor, "backup_settings", return_value={}), \
+                mock.patch.object(arrived.motor, "sonoff_now", return_value={}), \
+                mock.patch.object(arrived.motor, "told", return_value=True), \
                 mock.patch.object(esphome, "cover", return_value={"state": "OPEN"} if cover else None), \
                 mock.patch.object(output, "tell") as told:
             result = arrived.step_esphome_check(ctx)
@@ -52,7 +53,7 @@ class MotorTests(RouteTestCase):
         ctx = self.ctx(firmware="esphome", device_kind="sonoff-dualr3")
         ctx.esphome_firmware = "mine.bin"
         with mock.patch.object(arrived.motor, "drives", return_value=True), \
-                mock.patch.object(arrived.motor, "backup_settings", return_value={}):
+                mock.patch.object(arrived.motor, "sonoff_now", return_value={}):
             self.assertEqual(arrived.esphome_motor(ctx), {"motor": "own build"})
         self.assertIn("never has both outputs on together", " ".join(arrived.motor.left_to_say(ctx)))
 

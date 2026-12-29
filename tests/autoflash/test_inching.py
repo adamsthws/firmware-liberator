@@ -34,6 +34,15 @@ NOT_READ = inching.NOT_READ.format(inching.INCHING_IF_SET)
 OFF_ONLY, EITHER_WAY, AIS = FORMS["off only"], FORMS["either way"], FORMS["ais"]
 
 
+def as_found(relays=None, motor=None):
+    """The input of a run that found these on the device (sonoff_kept.keep)."""
+    return {sonoff_kept.KEPT: {"from": sonoff_kept.DEVICE, "boot": "b", "found": {"relays": relays, "motor": motor}}}
+
+
+# A run that has read nothing yet.
+NO_RUN = SimpleNamespace(state=SimpleNamespace(input={}.get))
+
+
 def record(which, width, header=ais_records.HEADER, size=ais_records.OUTLETS_SIZE):
     """An ais outlets record as the BASICR4's 1.1.0 writes it, its power-on
     delay after."""
@@ -249,7 +258,7 @@ class BackupTests(unittest.TestCase):
                             nvs_image.Item("outlets", "conf", "blob", record(2, 5000))))
         with mock.patch.object(sonoff_kept, "found", return_value=sonoff_kept.of_flash(kinds.SONOFF_BASICR4, flash)), \
                 mock.patch.object(output, "log_only") as logged:
-            self.assertEqual(inching.in_backup(None, AIS)[0], {1: Inching(5000, True)})
+            self.assertEqual(inching.in_sonoffs(NO_RUN, AIS)[0], {1: Inching(5000, True)})
         self.assertIn(ais_records.outlets_alone(record(2, 5000)).hex(), logged.call_args.args[0])
 
     def test_the_others_are_read_from_their_settings_by_their_own_names(self):
@@ -257,7 +266,7 @@ class BackupTests(unittest.TestCase):
                                                          "ssid": "home"}),))
         with mock.patch.object(sonoff_kept, "found", return_value=sonoff_kept.of_flash(kinds.SONOFF_S60, flash)), \
                 mock.patch.object(output, "log_only") as logged:
-            self.assertEqual(inching.in_backup(None, EITHER_WAY)[0], {1: Inching(500)})
+            self.assertEqual(inching.in_sonoffs(NO_RUN, EITHER_WAY)[0], {1: Inching(500)})
         self.assertNotIn("ssid", logged.call_args.args[0])   # no other setting in the log
 
     @staticmethod
@@ -333,6 +342,27 @@ class SetUpTests(unittest.TestCase):
             result = set_up(ctx)
         self.assertEqual(inputs.get(inching.OUTCOME), result.get("inching"))   # its report says what the step does
         return result
+
+    def test_what_the_device_has_now_is_given_and_not_what_its_backup_had(self):
+        now, one = {**S60_NEVER_SET, "pulse0state": True, "pulse0time": 5000}, kinds.SONOFF_S60
+        before = {**now, "pulse0time": 3000}
+        for found, given in ((now, {"PulseTime1": 50}), (S60_NEVER_SET, {})):   # changed, and taken off
+            device = FakeTasmota()
+            self.give(device, before, kind=one, **as_found(relays=found))
+            self.assertEqual(device.times, given)
+            self.assertIn("read off the device", self.logged.call_args_list[0].args[0])
+        self.assertEqual(self.give(FakeTasmota(), before, kind=one, **as_found()), {"inching": "not read"})
+        device = FakeTasmota()
+        self.give(device, before, kind=one, **{sonoff_kept.KEPT: {"from": sonoff_kept.EARLIER}})
+        self.assertEqual(device.times, {"PulseTime1": 30})
+        self.assertIn("in its earlier Sonoff backup", self.logged.call_args_list[0].args[0])
+
+    def test_auto_mode_is_as_the_device_has_it_now(self):
+        comes_on = {**S60_NEVER_SET, "pulse0state": True, "pulse0time": 3000, "pulse0action": inching.ON}
+        for before, now, outcome in ((1, 0, "carried"), (0, 1, "not all carried")):
+            settings = [{**comes_on, inching.AUTO_MODE: mode} for mode in (before, now)]
+            self.assertEqual(self.give(FakeTasmota(), settings[0], kind=kinds.SONOFF_THR316, **as_found(relays=settings[1])),
+                             {"inching": outcome})
 
     def test_each_relays_time_is_given_and_said(self):
         device = FakeTasmota()
@@ -811,7 +841,7 @@ class Esp8266Tests(unittest.TestCase):
         # None of Sonoff's is: one from elsewhere.
         for ms, kept in ((12_300, 12.0), (90_000_000, inching.PACKED_LONGEST / 1000)):
             device = FakeEsphome((1,), packed=True)
-            with mock.patch.object(inching, "in_backup", return_value=({1: Inching(ms)}, inching.NOT_READ)):
+            with mock.patch.object(inching, "in_sonoffs", return_value=({1: Inching(ms)}, inching.NOT_READ)):
                 self.assertEqual(self.arrive(device, kinds.SONOFF_S20, None), {"inching": "carried"})
             self.assertEqual((device.time["Relay inching"], len(device.sent)), (kept, 1))
             self.assertEqual(inching.left_to_say(self.ctx), [
@@ -820,7 +850,7 @@ class Esp8266Tests(unittest.TestCase):
     def test_a_relay_to_come_on_by_itself_or_with_a_time_too_short_is_given_none_on_esphome_and_said(self):
         for left, said in ((Inching(3000, True), "relay 1's 3 s, to come on after it goes off"), (Inching(99), "relay 1's 0.099 s")):
             device = FakeEsphome((1,), packed=True)
-            with mock.patch.object(inching, "in_backup", return_value=({1: left}, inching.NOT_READ)):
+            with mock.patch.object(inching, "in_sonoffs", return_value=({1: left}, inching.NOT_READ)):
                 self.assertEqual(self.arrive(device, kinds.SONOFF_S20, None), {"inching": "not all carried"})
             self.assertEqual((device.sent, inching.left_to_say(self.ctx)), ([], [f"Inching not carried across: {said}."]))
 

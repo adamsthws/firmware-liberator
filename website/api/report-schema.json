@@ -20,7 +20,7 @@
     ],
     [
       "device-lost",
-      "connection to the device was lost"
+      "connection to the device was lost|settings could not be read off the device|could not be read off its record of the run"
     ],
     [
       "weak-signal",

@@ -13,7 +13,7 @@ from unittest import mock
 from tests.autoflash.test_records import efuse_with_mac
 from tools.autoflash import detect, device, errors, firewall, helper_protocol, hostsys, join, kinds, output, prompts, records
 from tools.autoflash import safety_locks, setup_network, state
-from tools.autoflash.routes.espressif import installer
+from tools.autoflash.routes.espressif import helper, installer
 from tools.autoflash.routes.espressif.helper import RECORD_PAST_IMAGE
 from tools.autoflash.state import DONE, RunState
 from tools.espressif import dump_stock_flash
@@ -810,6 +810,12 @@ class StockBackupTests(unittest.TestCase):
         recorded = mock.patch.object(installer, "keep_record")   # its own tests: RecordKeptTests
         self.recorded = recorded.start()
         self.addCleanup(recorded.stop)
+        held = mock.patch.object(helper, "hold_settings", return_value=None)   # its own tests: test_sonoff_kept.py
+        self.held = held.start()
+        self.addCleanup(held.stop)
+        whole = mock.patch.object(helper, "fallback_is_sonoff", return_value=True)   # what it would restart into
+        self.sonoffs = whole.start()
+        self.addCleanup(whole.stop)
         # Where the helper says its image is: the record a sector past it.
         info = mock.patch.object(installer.Helper, "info", return_value=dict(self.INFO))
         info.start()
@@ -1211,6 +1217,20 @@ class StockBackupTests(unittest.TestCase):
         flash[chips.ESP32C3.bootloader_at:chips.ESP32C3.bootloader_at + len(bootloader)] = bootloader
         self.dump = (bytes(flash), efuse_with_mac(self.MAC), dict(self.REPORT))
         self.assertEqual(self.stage()[0]["outcome"], "saved")
+
+    def test_one_whose_sonoff_firmware_the_tool_wrote_over_is_never_the_full_backup(self):
+        # Seen by review: this release's installer put over Sonoff's slot, then a record saying it whole, or none.
+        from tools.autoflash import run_record
+        record = run_record.Record(kind="sonoff-s60", firmware="esphome", chip="esp32c3", flash_size=0x400000,
+                                   mac_sha256=run_record.mac_sha256(self.MAC), run="earlier", begun="2026-11-01")
+        flash = bytearray(b"\xff" * 0x400000)
+        self.sonoffs.return_value = False
+        for there in (b"", run_record.encode(record, 1)):
+            flash[self.RECORD_AT:self.RECORD_AT + len(there)] = there
+            with self.subTest(record=bool(there)):
+                self.written_over(bytes(flash))
+        self.sonoffs.side_effect = installer.HelperError("gone")   # nor where that cannot be asked
+        self.written_over(bytes(flash))
 
     def test_where_the_record_is_cannot_be_asked_none_is_taken_for_whole(self):
         with mock.patch.object(installer.Helper, "info", side_effect=installer.HelperError("gone")):

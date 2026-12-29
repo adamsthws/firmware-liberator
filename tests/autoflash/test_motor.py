@@ -3,13 +3,14 @@ found in its Sonoff backup or the firmware it runs, and Tasmota set up so that
 its two outputs are never on together."""
 
 import contextlib
+import dataclasses
 import json
 import unittest
 from types import SimpleNamespace
 from unittest import mock
 
 from tests.autoflash.test_tasmota_rules import RELEASED, THEIRS, FakeRuleSets
-from tools.autoflash import kinds, motor, tasmota_rules
+from tools.autoflash import errors, failures, helper_protocol, kinds, motor, run_record, sonoff_kept, tasmota_rules
 from tools.autoflash.errors import Abort
 from tools.espressif import flashmap, inspect_stock_nvs
 from tools.espressif.emulator import board
@@ -162,6 +163,10 @@ class SonoffSettingsTests(unittest.TestCase):
     def test_the_user_settings_are_read(self):
         self.assertEqual(self.settings(b'{"init":"true","deviceMode":2}\x00\xff'), {"init": "true", "deviceMode": 2})
 
+    def test_anything_but_an_object_there_is_none(self):
+        # Not one with nothing set, which its firmware would run as a motor.
+        self.assertIsNone(self.settings(b"[1, 2]\x00"))
+
     def test_none_without_user_settings(self):
         self.assertIsNone(self.settings(b'{"deviceMode":2}\x00', namespace="user_unusual"))
 
@@ -181,25 +186,206 @@ class SonoffSettingsTests(unittest.TestCase):
 
 class DrivesTests(unittest.TestCase):
     def test_a_backup_in_motor_mode_drives_a_motor(self):
-        with mock.patch.object(motor, "backup_settings", return_value={"deviceMode": 2}):
+        with mock.patch.object(motor, "sonoff_now", return_value={"deviceMode": 2}):
             self.assertTrue(motor.drives(ctx()))
 
     def test_a_backup_in_relay_mode_does_not(self):
-        with mock.patch.object(motor, "backup_settings", return_value={"deviceMode": 1}):
+        with mock.patch.object(motor, "sonoff_now", return_value={"deviceMode": 1}):
             self.assertFalse(motor.drives(ctx()))
 
     def test_the_firmware_it_ran_set_up_for_a_motor_does_whatever_the_backup(self):
         for backup in (None, {"deviceMode": 1}):
-            with self.subTest(backup), mock.patch.object(motor, "backup_settings", return_value=backup):
+            with self.subTest(backup), mock.patch.object(motor, "sonoff_now", return_value=backup):
                 self.assertTrue(motor.drives(ctx(running="tasmota")))
 
     def test_no_backup_and_relays_is_relays(self):
-        with mock.patch.object(motor, "backup_settings", return_value=None):
+        with mock.patch.object(motor, "sonoff_now", return_value=None):
             self.assertFalse(motor.drives(ctx()))
 
     def test_a_kind_with_no_motor_mode_never_does(self):
-        with mock.patch.object(motor, "backup_settings", return_value={"deviceMode": 2}):
+        with mock.patch.object(motor, "sonoff_now", return_value={"deviceMode": 2}):
             self.assertFalse(motor.drives(ctx(kind="sonoff-s60", running="tasmota")))
+
+
+class SonoffNowTests(unittest.TestCase):
+    """Which of Sonoff's settings a motor goes by: as this run found them on the
+    device, as this computer's last conversion of it did, or its backup's."""
+    RELAYS, DRIVES = {"deviceMode": 1}, {"deviceMode": 2, "motorCalibrate": True, "calibrate_time": 12000, "motorSwMode": 3}
+
+    def run_of(self, now=None, last=None, backup=None, running=None, setup=None):
+        context = ctx(running=running, setup=setup)
+        if now is not None:
+            context.state.set_input(sonoff_kept.KEPT, {"from": sonoff_kept.DEVICE, "boot": "b",
+                                                       "found": {"relays": None, "motor": now}})
+        for patch in (mock.patch.object(motor.records, "read_device", return_value={sonoff_kept.REMEMBERED: last} if last else {}),
+                      mock.patch.object(sonoff_kept, "in_backup", return_value=sonoff_kept.Kept(None, backup))):
+            patch.start()
+            self.addCleanup(patch.stop)
+        return context
+
+    def test_what_the_device_has_now_decides_whatever_was_known(self):
+        for now, others, drives in ((self.DRIVES, self.RELAYS, True), (self.RELAYS, self.DRIVES, False)):
+            for known in ({}, {"backup": others}, {"last": others}, {"last": others, "backup": others},
+                          {"running": motor.FROM_RECORD, "setup": {"open": 5.0}}):
+                with self.subTest(now=now, known=known):
+                    self.assertIs(motor.drives(self.run_of(now, **known)), drives)
+
+    def test_a_later_move_goes_by_the_last_conversion_and_not_an_older_backup(self):
+        self.assertFalse(motor.drives(self.run_of(last=self.RELAYS, backup=self.DRIVES)))
+        self.assertTrue(motor.drives(self.run_of(last=self.DRIVES, backup=self.RELAYS)))
+        self.assertTrue(motor.drives(self.run_of(last=self.RELAYS, running="tasmota")))   # set up by hand since
+
+    def test_a_device_an_earlier_release_converted_is_judged_by_its_backup(self):
+        self.assertTrue(motor.drives(self.run_of(backup=self.DRIVES)))
+        self.assertFalse(motor.drives(self.run_of(backup=self.RELAYS)))
+        self.assertFalse(motor.drives(self.run_of()))
+
+    def left_to_say(self, context):
+        with mock.patch.object(motor.output, "log_only"):
+            motor.note_doubt(context)
+        return motor.left_to_say(context)
+
+    def test_settings_on_the_device_not_understood_are_a_motors_where_anything_older_says_so_and_it_is_said(self):
+        # Seen by review: an older backup was gone by with nothing said, in relay mode too. Which of two older ones is
+        # so now is not known either, so one that says motor is enough: two free relays can burn a motor out.
+        for source in (sonoff_kept.DEVICE, sonoff_kept.BACKUP, sonoff_kept.RECORD):
+            for known, by in (({"backup": self.DRIVES}, "its Sonoff backup"), ({"last": self.DRIVES}, motor.LAST_HERE),
+                              ({"last": self.RELAYS, "backup": self.DRIVES}, "its Sonoff backup"),
+                              ({"last": self.DRIVES, "backup": self.RELAYS}, motor.LAST_HERE),
+                              ({"running": motor.FROM_RECORD, "backup": self.RELAYS}, motor.ITS_RECORD)):
+                context = self.run_of(**known)
+                context.state.set_input(sonoff_kept.KEPT, {"from": source, "found": {"relays": None, "motor": None}})
+                with self.subTest(source=source, known=known):
+                    self.assertTrue(motor.drives(context))
+                    self.assertEqual(self.left_to_say(context), [sonoff_kept.ONLY_KNOWN.format(
+                        what="motor mode", by=by, why=motor.NOT_UNDERSTOOD)])
+
+    def test_with_none_that_says_motor_it_is_two_relays_and_that_its_mode_could_not_be_read_is_said(self):
+        for known, by in (({}, ""), ({"backup": self.RELAYS}, "its Sonoff backup"), ({"last": self.RELAYS}, motor.LAST_HERE)):
+            for firmware, way in motor.WAYS.items():
+                context = self.run_of(**known)
+                context.state.set_input("firmware", firmware)
+                context.state.set_input(sonoff_kept.KEPT, {"from": sonoff_kept.DEVICE, "found": {"relays": None, "motor": None}})
+                with self.subTest(known=known, firmware=firmware):
+                    self.assertFalse(motor.drives(context))
+                    self.assertEqual(self.left_to_say(context), [motor.NOT_TOLD.format(
+                        why=motor.NOT_UNDERSTOOD, known=motor.ELSE_RELAYS.format(by=by) if by else "", way=way)])
+
+    def test_of_the_persons_own_build_only_that_the_mode_could_not_be_read_is_said(self):
+        # Never that it is two relays: the tool does not know what their build does.
+        for known, by in (({}, ""), ({"backup": self.RELAYS}, "its Sonoff backup")):
+            context = self.run_of(**known)
+            context.state.set_input("firmware", "esphome")
+            context.esphome_firmware = "mine.bin"
+            with self.subTest(known):
+                (said,) = self.left_to_say(context)
+                self.assertEqual(said, motor.NOT_TOLD_OWN.format(why=sonoff_kept.GONE,
+                                                                 known=motor.ELSE_RELAYS.format(by=by) if by else ""))
+                self.assertNotIn("set up as", said)
+                self.assertEqual(context.state.input(motor.DOUBT)[1], sonoff_kept.EARLIER if by else sonoff_kept.NONE)
+
+    def test_a_move_whose_record_cannot_be_read_stops_saying_so_and_nothing_of_sonoffs_settings(self):
+        context = self.run_of()
+        for key, value in {"source": "installer", run_record.CAME_FROM: "esphome"}.items():
+            context.state.set_input(key, value)
+        gone = mock.Mock(side_effect=helper_protocol.HelperError("gone"))
+        with mock.patch.object(sonoff_kept.time, "sleep"), mock.patch.object(sonoff_kept.output, "say") as say, \
+                self.assertRaises(errors.CutOff) as stopped:
+            sonoff_kept.hold(context, object, lambda _: self.fail("whole?"), gone, saved=False)
+        self.assertEqual(str(stopped.exception), sonoff_kept.MOTOR_NOT_READ.format(why="gone") + sonoff_kept.NO_MORE_WRITTEN)
+        self.assertEqual({call.args[0] for call in say.call_args_list}, {sonoff_kept.MOTOR_TRYING_AGAIN.format(why="gone")})
+        self.assertEqual(failures.class_of(stopped.exception), "device-lost")
+
+    def test_nothing_is_said_where_the_device_told_it(self):
+        for context in (self.run_of(self.DRIVES), self.run_of(self.RELAYS, backup=self.DRIVES),
+                        self.run_of(running="tasmota", backup=self.RELAYS)):
+            self.assertEqual(self.left_to_say(context), [])
+        for found, told in ((False, True), (True, True), (None, False)):   # None: it did not answer
+            context = self.run_of()
+            with mock.patch.object(motor, "running_motor", return_value=found), \
+                    mock.patch.object(motor, "running_setup", return_value=motor.Setup()), \
+                    mock.patch.object(motor.output, "log_only"):
+                motor.note_running(context, "esphome")
+            with self.subTest(found):
+                self.assertIs(motor.told(context), told)
+                self.assertEqual(bool(self.left_to_say(context)), not told)
+        for context in (ctx(kind="sonoff-s60"), self.run_of()):
+            context.state.set_input("firmware", "sonoff" if context.state.input("device_kind") != "sonoff-s60" else "tasmota")
+            self.assertEqual(self.left_to_say(context), [])
+
+    def test_a_device_found_on_tasmotas_safeboot_told_nothing(self):
+        # As a run stopped after S1 leaves it, met on another computer: neither its settings nor a record to ask.
+        context = self.run_of()
+        context.state.set_input("source", "safeboot")
+        with mock.patch.object(motor, "running_motor", side_effect=AssertionError("asked")):
+            motor.note_running(context, "safeboot")
+        self.assertEqual(self.left_to_say(context), [motor.NOT_TOLD.format(why=sonoff_kept.GONE, known="", way=motor.WAYS["tasmota"])])
+
+    def test_said_of_the_step_done_again_is_what_is_so_then(self):
+        context = self.run_of()
+        self.assertEqual(len(self.left_to_say(context)), 1)
+        context.state.set_input(motor.TOLD, True)
+        self.assertEqual(self.left_to_say(context), [])
+
+    def test_the_devices_record_of_a_motor_is_taken_whether_its_run_is_carried_on_or_not(self):
+        setup = dataclasses.asdict(motor.Setup(20.0, 21.0, True, 3, False))
+        record = SimpleNamespace(options={"motor": setup})
+        for backup in (None, self.RELAYS):
+            context = self.run_of(backup=backup)
+            motor.take_record(context, record)
+            with self.subTest(backup):
+                self.assertTrue(motor.drives(context))
+                self.assertEqual(dataclasses.asdict(motor.motor_setup(context)), setup)
+        for nothing in (None, SimpleNamespace(options={})):
+            context = self.run_of()
+            motor.take_record(context, nothing)
+            self.assertIsNone(context.state.input("motor_running"))
+
+    def test_a_move_begun_on_the_installer_asks_the_devices_record_once(self):
+        # The firmware it left is not there to ask, and a move reads none of Sonoff's settings.
+        record = run_record.Record(kind="sonoff-dualr3", firmware="tasmota", chip="esp32", flash_size=0x400000, mac_sha256="",
+                                   run="another", begun="2026-12-20", came_from="esphome",
+                                   options={"motor": dataclasses.asdict(motor.Setup(20.0, 21.0))})
+        context, installer = self.run_of(), object()
+        for key, value in {"source": "installer", run_record.CAME_FROM: "esphome"}.items():
+            context.state.set_input(key, value)
+        asked = mock.Mock(return_value=record)
+        for _ in range(2):
+            sonoff_kept.hold(context, lambda: installer, lambda _: self.fail("whole?"), asked, saved=False)
+        asked.assert_called_once_with(installer)
+        self.assertEqual((motor.drives(context), motor.motor_setup(context).open), (True, 20.0))
+        self.assertIsNone(sonoff_kept.source(context))
+        for key, value in {"source": "esphome", "device_kind": "sonoff-s60", "firmware": "sonoff", motor.TOLD: True}.items():
+            context = self.run_of()
+            for each, given in {"source": "installer", run_record.CAME_FROM: "esphome", key: value}.items():
+                context.state.set_input(each, given)
+            self.assertFalse(motor.asks_record(context), key)
+
+    def test_the_setup_is_the_devices_whole_never_part_of_an_older_one(self):
+        older = {**self.DRIVES, "calibrate_time": 30000, "motorDriverReverse": True}
+        record = {"open": 30.0, "close": 30.0, "reversed": True, "switches": 1, "swapped": True}
+        context = self.run_of({"deviceMode": 2, "motorSwMode": 3}, last=older, backup=older, running=motor.FROM_RECORD,
+                              setup=record)
+        self.assertEqual(motor.motor_setup(context), dataclasses.replace(motor.DEFAULT, switches=motor.HOLD_TO_RUN))
+        self.assertFalse(motor.timed(context))
+        self.assertEqual(motor.where_from(context), "Sonoff's settings")
+        context = self.run_of(self.DRIVES, backup=older)
+        self.assertEqual((motor.motor_setup(context).open, motor.timed(context)), (12.0, True))
+
+    def test_the_wall_switches_a_rule_set_was_wanted_for_are_the_last_conversions(self):
+        # Told to empty a rule set and run the tool again: that run is no conversion from Sonoff's firmware.
+        context = self.run_of(last={**self.DRIVES, "motorSwMode": 1}, backup={**self.DRIVES, "motorSwMode": 2},
+                              running="tasmota", setup={"open": 5.0, "close": 5.0, "switches": motor.HOLD_TO_RUN})
+        context.state.set_input("motor_unruled", True)
+        self.assertEqual(motor.motor_setup(context), motor.Setup(5.0, 5.0, False, motor.ONE_BUTTON, False))
+
+    def test_its_esphome_is_the_motors_or_the_relays_as_the_device_is_now(self):
+        from tools.autoflash.routes.espressif import images
+        kind = kinds.find("sonoff-dualr3")
+        built = {drives: images.image_file(kind, drives).name for drives in (True, False)}
+        self.assertNotEqual(built[True], built[False])
+        for now, backup, drives in ((self.DRIVES, self.RELAYS, True), (self.RELAYS, self.DRIVES, False)):
+            self.assertEqual(images.image_file(kind, motor.drives(self.run_of(now, backup=backup))).name, built[drives])
 
 
 class NoteRunningTests(unittest.TestCase):
@@ -342,7 +528,7 @@ class SetUpTasmotaTests(unittest.TestCase):
 
         def give_template(device, template, hostname, named=False):
             device.command(f"Template {template}")
-        with mock.patch.object(motor, "backup_settings", return_value=settings), \
+        with mock.patch.object(motor, "sonoff_now", return_value=settings), mock.patch.object(motor, "told", return_value=True), \
                 mock.patch("tools.autoflash.routes.espressif.tasmota.give_template", side_effect=give_template), \
                 mock.patch.object(motor.output, "tell") as tell, mock.patch.object(motor.output, "say"), \
                 mock.patch.object(motor.output, "log_only"), mock.patch.object(motor.time, "sleep"):
@@ -478,7 +664,7 @@ class SetUpTasmotaTests(unittest.TestCase):
         self.set_up(device, backup={"motorSwMode": motor.ONE_BUTTON})
         device.command('Rule2 "')
         for backup, mode in (({"deviceMode": 2, "motorSwMode": motor.ONE_BUTTON}, motor.ONE_BUTTON), (None, motor.HOLD_TO_RUN)):
-            with self.subTest(backup=backup), mock.patch.object(motor, "backup_settings", return_value=backup), \
+            with self.subTest(backup=backup), mock.patch.object(motor, "sonoff_now", return_value=backup), \
                     mock.patch.object(motor.output, "log_only"):
                 run = ctx(device=device)
                 motor.note_running(run, "tasmota")
@@ -642,7 +828,7 @@ class BeforeRestartTests(unittest.TestCase):
     def stop(self, device, drives=True, kind="sonoff-dualr3"):
         run = ctx(kind=kind, device=device, running="tasmota" if drives else None)
         clock = [0.0]
-        with mock.patch.object(motor, "backup_settings", return_value=None), \
+        with mock.patch.object(motor, "sonoff_now", return_value=None), \
                 mock.patch.object(motor.output, "log_only") as log, \
                 mock.patch.object(motor.time, "monotonic", side_effect=lambda: clock[0]), \
                 mock.patch.object(motor.time, "sleep", side_effect=lambda s: clock.__setitem__(0, clock[0] + s)):
@@ -735,7 +921,7 @@ class SonoffSetupTests(unittest.TestCase):
                 self.assertEqual(motor.sonoff_setup(settings), motor.Setup())
 
     def test_nothing_known_of_the_switches_is_sonoffs_default(self):
-        with mock.patch.object(motor, "backup_settings", return_value={"deviceMode": 2}):
+        with mock.patch.object(motor, "sonoff_now", return_value={"deviceMode": 2}):
             found = motor.motor_setup(ctx())
         self.assertEqual((found.switches, found.swapped), (motor.PUSH_BUTTONS, False))
 
@@ -747,12 +933,12 @@ class SonoffSetupTests(unittest.TestCase):
                 self.assertFalse(motor.sonoff_setup(settings).timed())
 
     def test_nothing_known_is_the_default(self):
-        with mock.patch.object(motor, "backup_settings", return_value={"deviceMode": 2}):
+        with mock.patch.object(motor, "sonoff_now", return_value={"deviceMode": 2}):
             self.assertEqual(motor.motor_setup(ctx()), motor.Setup(motor.DEFAULT_TRAVEL, motor.DEFAULT_TRAVEL, False,
                                                                    motor.PUSH_BUTTONS, False))
 
     def test_what_the_firmware_did_not_say_comes_from_the_backup(self):
-        with mock.patch.object(motor, "backup_settings", return_value={"motorDriverReverse": True}):
+        with mock.patch.object(motor, "sonoff_now", return_value={"motorDriverReverse": True}):
             self.assertEqual(motor.motor_setup(ctx(setup={"open": 5.0, "close": 6.0, "reversed": None})),
                              motor.Setup(5.0, 6.0, True, motor.PUSH_BUTTONS, False))
 
@@ -760,7 +946,7 @@ class SonoffSetupTests(unittest.TestCase):
 class SetUpEsphomeTests(unittest.TestCase):
     def test_the_build_is_given_the_motors_setup_and_read_back(self):
         given = {}
-        with mock.patch.object(motor, "backup_settings", return_value={"motorCalibrate": True,
+        with mock.patch.object(motor, "sonoff_now", return_value={"motorCalibrate": True,
                                                                         "calibrate_time": 8000,
                                                                         "motorDriverReverse": True,
                                                                         "motorSwMode": 1, "motorKeyReverse": True}), \
@@ -775,7 +961,7 @@ class SetUpEsphomeTests(unittest.TestCase):
                                  "Wall switches": "One push-button", "Swap wall switches": True})
 
     def test_one_that_does_not_take_them_stops_the_step(self):
-        with mock.patch.object(motor, "backup_settings", return_value={}), \
+        with mock.patch.object(motor, "sonoff_now", return_value={}), \
                 mock.patch.object(motor.esphome, "set_number"), mock.patch.object(motor.esphome, "set_switch"), \
                 mock.patch.object(motor.esphome, "set_select"), \
                 mock.patch.object(motor.esphome, "entity", return_value=None), \
@@ -797,12 +983,13 @@ class InterlockAnswerTests(unittest.TestCase):
 class LogTests(unittest.TestCase):
     def test_sonoffs_own_motor_settings_are_logged_for_a_report(self):
         settings = {"deviceMode": 2, "calibrate_time": 1234, "motorDriverReverse": 0, "ssid": "Home"}
-        with mock.patch.object(motor, "backup_settings", return_value=settings), \
+        with mock.patch.object(motor, "sonoff_now", return_value=settings), \
+                mock.patch.object(motor, "older", return_value=(settings, motor.LAST_HERE)), \
                 mock.patch.object(motor.output, "log_only") as log:
             motor.log_sonoff_motor(ctx())
         said = log.call_args.args[0]
         self.assertIn(json.dumps({"calibrate_time": 1234, "motorDriverReverse": 0}), said)
-        self.assertIn("its Sonoff backup", said)
+        self.assertIn(motor.LAST_HERE, said)
 
     def test_a_setup_from_the_devices_record_of_its_run_says_so(self):
         # Carried on from another computer (run_record.take): no firmware ran it.

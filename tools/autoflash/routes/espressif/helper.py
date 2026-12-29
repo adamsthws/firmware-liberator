@@ -21,19 +21,20 @@ from __future__ import annotations
 
 import functools
 import time
+import urllib.error
 from typing import Any, Callable, TYPE_CHECKING
 
 from tools.autoflash import device, esphome, kinds, motor, names, output, plans, prompts, records, run_record
-from tools.autoflash import helper_protocol, setup_network, tasmota_settings, wifi_security
+from tools.autoflash import helper_protocol, setup_network, sonoff_kept, tasmota_settings, wifi_security
 from tools.autoflash.state import PENDING
 from tools.autoflash import errors
 from tools.autoflash.errors import Abort
 from tools.autoflash.device import DeviceError
 from tools.autoflash.routes.espressif import identity, images, installer, source
 from tools.autoflash.routes.helper_steps import (  # noqa: F401
-    facts, found_running, phase, restart_helper, run_plan, said_cut_off)
+    UNREAD, facts, found_running, phase, restart_helper, run_plan, said_cut_off)
 from tools.autoflash.runs import ROOT
-from tools.espressif import chips, layouts, nvs_image, sonoff_identity
+from tools.espressif import chips, dump_stock_flash, inspect_stock_nvs, layouts, nvs_image, sonoff_identity
 from tools.espressif.tasmota_release import artifact_bytes, load_manifest
 from tools.autoflash.helper_protocol import Helper
 from tools.espressif.sonoff_identity import IdentityError
@@ -58,11 +59,12 @@ EARLIER_INSTALLER = ("the installer on the device is an earlier release's, which
 STARTS_WITHIN = 90.0
 
 
-def reach(ctx: Context, replace: bool = True) -> Helper:
+def reach(ctx: Context, replace: bool = True, read_first: bool = True) -> Helper:
     """The helper on the device: on the home network, its address kept as the
     device's, or on its own network once this computer has joined it
     (installer.reach_bridge). An installer too old to write is replaced by
-    this release's (replace_earlier_installer) where `replace` and this
+    this release's (replace_earlier_installer, Sonoff's settings read before
+    it where `read_first`) where `replace` and this
     computer holds the device's backup, and aborts otherwise; so does a
     device that answers as something else, and so does a network the
     firmware the run goes to cannot join (wifi_security.require_joinable),
@@ -83,7 +85,7 @@ def reach(ctx: Context, replace: bool = True) -> Helper:
         mac = ctx.state.input("device_mac")
         if not replace or not (mac and records.find_backup(mac)):
             raise Abort(EARLIER_INSTALLER)
-        return replace_earlier_installer(ctx, host)
+        return replace_earlier_installer(ctx, host, read_first)
     if host != setup_network.SETUP_HOST:
         ctx.state.set_input("device_ip", host)
     wifi_security.require_joinable(ctx, helper)
@@ -149,7 +151,31 @@ def upload_taken(host: str, took: Callable[[Helper], bool]) -> bool:
     raise errors.CutOff(f"the installer did not answer at {host} after its upload was cut off")
 
 
-def replace_earlier_installer(ctx: Context, host: str) -> Helper:
+def flash_through_earlier(host: str) -> bytes | None:
+    """The device's whole flash, the hash of it checked, through an earlier
+    release's installer, which gives no part of it alone; None for one from
+    before 4.4.2, which gives none."""
+    output.say("    Sonoff's settings are read off the device through it first - about a minute...")
+    try:
+        return dump_stock_flash.read_dump(host, lambda done, total: output.progress(
+            f"reading Sonoff's settings: {done // 1024:,} of {total // 1024:,} KiB"))[0]
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return None
+        raise
+    finally:
+        output.progress_clear()
+
+
+def holds_sonoffs_app(flash: bytes) -> bool:
+    """Whether a slot of a whole `flash` holds Sonoff's firmware, an app that
+    verifies: what an earlier release put there in its place went over it, and
+    only then ran, on settings of its own."""
+    return any(part.get("image_valid") and (part["app"] or {}).get("project") == plans.SONOFF_PROJECT.decode()
+               for part in dump_stock_flash.check(flash)["partitions"])
+
+
+def replace_earlier_installer(ctx: Context, host: str, read_first: bool = True) -> Helper:
     """An earlier release's installer, which cannot write, replaced by this
     release's helper through its own upload (POST /update, into its other
     app slot), and the helper reached once it has started there. Only where
@@ -157,15 +183,22 @@ def replace_earlier_installer(ctx: Context, host: str) -> Helper:
     firmware where that slot still holds it, and the backup can put it back
     (R1). Switched off and on instead, a device whose earlier run was cut
     off in its own upload into that slot starts nothing - 4.4.2 refuses to
-    start without it (seen: the fault suite's legacy-v1.2.0 at D1)."""
+    start without it (seen: the fault suite's legacy-v1.2.0 at D1). Sonoff's
+    settings are read through it before, unless not `read_first`, the backup
+    just taken holding them: once Sonoff's firmware is written over, nothing
+    says that they are whole (sonoff_kept.hold_before_replacing)."""
     output.say("    The installer on the device is an earlier release's, which cannot write:")
     output.say("    this release's takes its place first.")
+    if read_first:
+        sonoff_kept.hold_before_replacing(ctx, lambda: flash_through_earlier(host), holds_sonoffs_app)
     upload_helper(ctx, host, "installer", "the earlier installer still runs", took=Helper.writes)
     time.sleep(5)   # it restarts a moment after it answers
     started = time.monotonic()
     while True:
         try:
-            return reach(ctx, replace=False)
+            helper = reach(ctx, replace=False)
+            write_record(ctx, helper)   # what was read, for another computer to have
+            return helper
         except Abort as exc:
             if str(exc) != EARLIER_INSTALLER or time.monotonic() - started > STARTS_WITHIN:
                 raise
@@ -176,9 +209,9 @@ def replace_earlier_installer(ctx: Context, host: str) -> Helper:
 # The steps that write over Sonoff's firmware first on every route through the
 # helper: once one has begun, a backup read is no longer a full one.
 WRITES_OVER_SONOFF = ("D5",)
-# What D5 says where the record saying Sonoff's firmware is written over could
-# not be written first: it writes nothing until it is.
-RECORD_FIRST = "the device's record of this run, which says Sonoff's firmware is written over before D5 writes,"
+# What a step that writes over it says where the record saying so could not be
+# written first (before_writing_over): it writes nothing until it is.
+RECORD_FIRST = "the device's record of this run, which first says Sonoff's firmware is written over,"
 # Testing only (run --simulate-record-failure): how many of D5's record writes still to fail.
 SIMULATED_RECORD_FAILURES = 0
 
@@ -213,7 +246,7 @@ def record_at(info: dict[str, str], slot: int | None = None) -> int:
 def sonoff_whole_by(area: bytes) -> bool:
     """Whether Sonoff's firmware is still whole on a device, by the run's
     record it holds (`area`, at record_at): not where one says it was
-    written over, whatever run wrote it. That says it all: D5 writes nothing
+    written over, whatever run wrote it. That says it all: no step writes
     over Sonoff's firmware until the record says so (RECORD_FIRST), and the
     record stays in the helper's slot until Sonoff's own update erases that
     slot whole to install a helper again. So a device without one never had
@@ -236,21 +269,28 @@ def write_record(ctx: Context, helper: Helper, *, slot: int | None = None, requi
     checked as every write is, and only where it changes. What it says comes
     from the run - whether the backup was taken, whether a step writing over
     Sonoff's firmware has begun - and from the device: Sonoff's firmware is
-    whole only where the device says so too (sonoff_whole_by), whichever run
-    wrote there. `required` (D5, before its first write, after the backup):
+    whole only where the device says so too - its records (sonoff_whole_by),
+    whichever run wrote there, and what it would restart into
+    (fallback_is_sonoff), as an installer replaced by this release's was not
+    beside a record. `required` (before_writing_over, after the backup):
     it says Sonoff's firmware is written over, what its place held other than
     a record or clear flash is cleared first, and a record not written stops
     the step, tried again (errors.Transient); otherwise it never stops the
     run - the record is for a computer that carries it on, and a run without
     one is carried on here. In its own slot it never goes over anything but
-    a record or clear flash before D5. `move` (X3, L2, as the helper first
+    a record or clear flash before D5, while Sonoff's app is whole; once it is
+    not, as where the helper took an earlier installer's place over it
+    (replace_earlier_installer), no full backup can want what is there, and it
+    is cleared too. `move` (X3, L2, as the helper first
     answers on a move from ESPHome or Tasmota): there is no Sonoff firmware
     on the device to be whole, and what the place held - the firmware the
     helper was uploaded over, where its upload left it - is cleared first, as
     at D5. `complete` (restart_into, as the helper leaves): the run's history
     (run_record.COMPLETE), which nothing carries on by. A later move's helper
-    does not find it: ESPHome's update erases up to the next 64 KiB past the
-    image it takes, the record with it (seen in the emulator), and from
+    may find it: ESPHome's update erases up to the next 64 KiB of the slot past
+    what it is sent, which reaches all of the record on an ESP32-C3, and on an
+    ESP32 only the first of its places (docs/espressif-research.md). What tells
+    it from this run's is that ESPHome has run since (esphome_has_run). From
     Tasmota there is no record there."""
     global SIMULATED_RECORD_FAILURES
     try:
@@ -267,7 +307,7 @@ def write_record(ctx: Context, helper: Helper, *, slot: int | None = None, requi
         # only what is clear or a record.
         area = own if slot is None else helper.read(area_at, run_record.SIZE)
         if slot is None and area != b"\xff" * len(area) and run_record.latest(area) is None:
-            if not (required or move):
+            if not (required or move) and fallback_is_sonoff(helper):
                 raise ValueError(f"0x{area_at:x} holds something else")
             # D5, after the backup: what a stock update that erases only as far
             # as its image left there - an earlier app's bytes - is cleared, in
@@ -277,10 +317,12 @@ def write_record(ctx: Context, helper: Helper, *, slot: int | None = None, requi
             output.log_only(f"    0x{area_at:x} held something else, cleared for the device's record of this run.")
             area = own = b"\xff" * run_record.SIZE
         whole = not (required or move) and all(ctx.state.status(step) == PENDING for step in WRITES_OVER_SONOFF) \
-            and sonoff_whole_by(own)
+            and sonoff_whole_by(own) and fallback_is_sonoff(helper)
         record = run_record.of_run(ctx, chip=chip, flash_size=size or 0, table_sha256=table,
                                    backup_taken=ctx.state.input("backup_outcome") in records.BACKUP_TAKEN,
                                    sonoff_whole=whole, complete=complete)
+        if slot is not None and (found := run_record.latest(own)):
+            record = record.merged(found[2])   # where it moves to there is none of the run's yet
         write = run_record.to_write(area, record)
         if write is not None:
             helper.write(area_at + write[0], write[1], table, whole=True)
@@ -304,16 +346,19 @@ def installer_mac(helper: Helper, _info: dict[str, str]) -> str:
     return records.mac_from_efuse(helper.efuse())
 
 
-def record_of(host: str) -> run_record.Record | None:
+def record_of(host: str, settings: bool = False) -> run_record.Record | None:
     """The run's record on the helper at `host`, checked against what the
     device says of itself (run_record.found_on); None where there is none,
-    or none that is this device's run, which is said."""
+    or none that is this device's run, which is said, or where it could not be
+    read (helper_steps.UNREAD, logged; any other failure is the caller's).
+    `settings`: asked for Sonoff's settings, which a run that is over has all
+    the same."""
     helper = Helper(host)
     try:
         if not helper.writes():
             return None
         info = helper.info()
-    except (helper_protocol.HelperError, helper_protocol.Refused) as exc:
+    except UNREAD[settings] as exc:
         output.log_only(f"    The device's record of its run could not be read: {exc}")
         return None
 
@@ -321,9 +366,10 @@ def record_of(host: str) -> run_record.Record | None:
         chip, size, table = facts(info)
         # S1 writes Tasmota's table last, the helper running on until it restarts.
         return {"chip": chip, "flash_size": size, "mac": records.mac_from_efuse(helper.efuse()), "table": table,
-                "also": (plans.TASMOTA_TABLE_SHA256,) if record.firmware == "tasmota" else ()}
-    return run_record.found_on(lambda: helper.read(record_at(info), run_record.SIZE), said,
-                               (helper_protocol.HelperError, helper_protocol.Refused, ValueError))
+                "also": (plans.TASMOTA_TABLE_SHA256,) if record.firmware == "tasmota" else (),
+                "esphome_since": record.came_from != "esphome" and esphome_has_run(helper, table)}
+    return run_record.found_on(lambda: helper.read(record_at(info), run_record.SIZE), said, UNREAD[settings],
+                               over=settings)
 
 
 def record_on(ctx: Context, host: str) -> run_record.Record | None:
@@ -467,13 +513,35 @@ def fallback_is_sonoff(helper: Helper) -> bool:
     return fallback_project(helper) == plans.SONOFF_PROJECT
 
 
+# The NVS namespace ESPHome keeps its preferences in, opened as it starts, before
+# it does anything else (esp32/preferences.cpp's open): nothing the tool or
+# Sonoff's firmware writes has it, and a way back writes the settings whole.
+ESPHOME_NAMESPACE = "esphome"
+
+
+def esphome_has_run(helper: Helper, table: str) -> bool:
+    """Whether ESPHome is whole beside the helper, on Sonoff's layout (its
+    `table`'s SHA-256), and has started there: its own namespace is in the
+    device's settings. So a record of a run that did not come from ESPHome is of
+    one that was over before, whatever it says and wherever it was left; without
+    it, a run wrote ESPHome, and a power cut or a stop came before its start."""
+    layout = layouts.by_table(table)
+    if layout is None or fallback_project(helper) != plans.ESPHOME_PROJECT:
+        return False
+    found, _ = inspect_stock_nvs.parse(helper_protocol.read_span(helper, layout.nvs, layout.nvs_size))
+    return ESPHOME_NAMESPACE in found.values()
+
+
 def came_from(ctx: Context, helper: Helper) -> str | None:
     """What the device ran before the helper: as the run, or the device's
     record carried on, says it (run_record.came_from_of); else as the device
     does - Tasmota's layout under the helper, a move from Tasmota, or the
     firmware its fallback holds: ESPHome beside it, a move from ESPHome, or
     Sonoff's, a conversion from it - kept for the run (its record, its
-    report, its backup's folder). None where nothing tells: a run part way
+    report, its backup's folder). But ESPHome beside it that a run from Sonoff's
+    firmware wrote, and that has not started since (esphome_has_run), by the
+    device's record of that run, with Sonoff's settings: a power cut as I1 ended
+    leaves it so. None where nothing tells: a run part way
     whose record was left out, on a device that holds neither."""
     known = run_record.came_from_of(ctx.state)
     if known:
@@ -481,6 +549,8 @@ def came_from(ctx: Context, helper: Helper) -> str | None:
     try:
         found = "tasmota" if tasmota_table_under(helper) is not None else next(
             (name for name, project in PROJECTS.items() if project == fallback_project(helper)), None)
+        if found == "esphome" and (record := record_of(helper.host, settings=True)) and run_record.SONOFFS in record.options:
+            found = "sonoff"
     except (helper_protocol.HelperError, helper_protocol.Refused):
         return None
     if found:
@@ -569,6 +639,41 @@ def sonoff_by_restart(ctx: Context, helper: Helper) -> bool:
     return written is not None and nothing_to_write(helper, written)
 
 
+def holds_sonoffs(ctx: Context, installer: Helper) -> bool:
+    """Whether Sonoff's settings are whole on the device, as its firmware left
+    them, so may be read. They cannot say so themselves: a half-erased NVS still
+    reads, and one ESPHome ran on holds what Sonoff's firmware left there. So
+    Sonoff's app must be what the installer would restart into, which it is
+    only where it verifies and nothing was written past the table since the
+    installer started: no plan writes over the settings before that app's first
+    sector, and a way back writes that sector last (plans.py's rule; a test
+    holds every plan to it). Not a backup's question (sonoff_whole_by): D5
+    writes the bootloader, and a BASICR4's table where nothing of Sonoff's is,
+    and leaves both the app and the settings as they were."""
+    return came_from(ctx, installer) in (None, "sonoff") and fallback_is_sonoff(installer)
+
+
+def hold_settings(ctx: Context, installer: Helper | None = None, *, saved: bool = False) -> Helper | None:
+    """The run held to Sonoff's settings as the device has them now
+    (sonoff_kept.hold)."""
+    return sonoff_kept.hold(ctx, lambda: reach(ctx, read_first=not saved), lambda found: holds_sonoffs(ctx, found),
+                            lambda found: record_of(found.host, settings=True), installer, saved=saved)
+
+
+def before_writing_over(ctx: Context, helper: Helper) -> Helper:
+    """What each step does before it writes over Sonoff's firmware: the run
+    held to its settings as they are now (hold_settings), and the device's
+    record made to say that it is written over, and what those settings were
+    (write_record), so that no computer takes what is left for a whole backup,
+    and each has the settings once they are gone. Not D5 alone: until S1 or I1
+    writes, switching the device off and on starts Sonoff's firmware again. Its
+    settings can then be changed, and its updater, sent the installer again,
+    erases the slot that goes in, the record with it. The helper to go on with."""
+    helper = hold_settings(ctx, helper) or helper
+    write_record(ctx, helper, required=True)
+    return helper
+
+
 @said_cut_off
 def step_bootloader(ctx: Context) -> dict[str, Any]:
     """D5 - ESPHome's bootloader, written whole by the helper: read back, and
@@ -592,7 +697,7 @@ def step_bootloader(ctx: Context) -> dict[str, Any]:
     tasmota = tasmota_table_under(helper)
     if tasmota is None:
         running_slot(helper, layout)   # a helper outside the layout's slots writes nothing
-    write_record(ctx, helper, required=True)   # Sonoff's firmware no longer whole from here
+    helper = before_writing_over(ctx, helper)   # Sonoff's firmware no longer whole from here
     copy = tasmota is None and layout.sonoff_table_at != plans.TABLE_ADDRESS
     bootloader = images.published_bootloader(chip)
     plan = plans.bootloader(bootloader, address=chip.bootloader_at,
@@ -688,6 +793,7 @@ def step_esphome_install(ctx: Context) -> dict[str, Any]:
     layout = images.layout_of(kind)
     if (written := onto_sonoff_written(helper, layout)) is not None:
         return restart_written(ctx, helper, "esphome", written)
+    helper = before_writing_over(ctx, helper)   # and before the image, which a motor has its own of
     tasmota = tasmota_table_under(helper)
     running = None if tasmota else running_slot(helper, layout)
     ssid, password = ctx.wifi()
@@ -838,6 +944,7 @@ def step_tasmota_layout(ctx: Context) -> dict[str, Any]:
         # ota_1 app among it.
         raise Abort("the device's bootloader is not ESPHome's, which D5 writes and Tasmota's layout needs. Nothing "
                     "of Tasmota has been written: run this again with --new")
+    helper = before_writing_over(ctx, helper)
     tasmota = tasmota_table_under(helper)
     copied = tasmota is None and running_slot(helper, layout) == 0
     if copied:

@@ -233,6 +233,10 @@ NOT_MIRRORED = {
                                              "tools/repo/unattended_run.py",
     "tests/autoflash/test_carried_on.py": "a run carried on, through runner.py's loop and every family's steps, "
                                           "never reaching another device",
+    "tests/autoflash/test_settings_as_now.py": "every family's backup step and first writes, held by "
+                                               "sonoff_kept.py to the settings the device has now",
+    "tests/autoflash/test_settings_after_a_cut.py": "every family's steps after its backup, stopped at each write, and "
+                                                    "sonoff_kept.py's settings as each run there can be then has them",
     "tests/autoflash/test_end_screens.py": "every way a run ends, drawn by report.py, readout.py and "
                                            "output.py, read back and checked with "
                                            "tools/repo/unattended_run.py",

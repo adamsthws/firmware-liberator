@@ -24,7 +24,7 @@ import time
 from typing import Any, Callable, TYPE_CHECKING
 
 from tools.autoflash import esphome, helper_protocol, kinds, openbeken, output, plans, records, run_record
-from tools.autoflash import setup_network
+from tools.autoflash import setup_network, sonoff_kept
 from tools.autoflash.errors import Abort
 from tools.autoflash.helper_protocol import Helper
 from tools.autoflash.routes import arrival
@@ -198,31 +198,33 @@ def step_installer_check(ctx: Context) -> dict[str, Any]:
 def read_region(ctx: Context, progress: Callable[[int, int], None]) -> bytes:
     """The device's own data (records.BEKEN_REGION), read through the helper
     range by range, each checked against the device's own hash of it
-    (Helper.read_checked)."""
-    helper = reach(ctx)
-    start, size = records.BEKEN_REGION
-    found = b""
-    for at in range(start, start + size, BACKUP_RANGE):
-        try:
-            found += helper.read_checked(at, min(BACKUP_RANGE, start + size - at))
-        except helper_protocol.HelperError as exc:
-            raise OSError(f"the read stopped at 0x{at:x}: {exc}") from exc
-        progress(len(found), size)
-    return found
+    (helper_protocol.read_span)."""
+    return helper_protocol.read_span(reach(ctx), *records.BEKEN_REGION, progress)
 
 
-# The device's own data is read this much at a time, each hashed on the device.
-BACKUP_RANGE = 0x8000
+def hold_settings(ctx: Context, installer: Helper | None = None, *, saved: bool = False) -> Helper | None:
+    """The run held to Sonoff's settings as the device has them now
+    (sonoff_kept.hold). The Beken difference: they are whole whenever the
+    installer runs, which came straight from Sonoff's firmware, as no step
+    writes their store. So the device's record is never asked for them, nor
+    has to have them before a step writes."""
+    return sonoff_kept.hold(ctx, lambda: reach(ctx), lambda _: True, lambda _: None, installer, saved=saved)
 
 
 @said_cut_off
 def step_backup(ctx: Context) -> dict[str, Any]:
     """B4 - the device's own data backed up through the installer, as
     arrived.step_backup takes it through OpenBeken, with Sonoff's firmware
-    beside it; then the run's record says the backup was taken."""
+    beside it; then the run's record says the backup was taken. Sonoff's
+    settings that go across are then as the device has them now, whenever the
+    backup was taken, and with none kept too (hold_settings)."""
     result = arrived.back_up(ctx, lambda progress: read_region(ctx, progress),
                              lambda host: installer.bridge_answers(host), arrived.INSTALLER_READ)
-    keep_record(ctx, reach(ctx))
+    helper = reach(ctx)
+    keep_record(ctx, helper)
+    held = hold_settings(ctx, helper, saved=result["outcome"] == "saved")
+    if held is not None:
+        keep_record(ctx, held)   # with Sonoff's settings as they are now
     return result
 
 
@@ -261,6 +263,7 @@ def install(ctx: Context, firmware: str, image: bytes, version: str) -> dict[str
     the helper restarted, the stock bootloader installing the image on that
     start (helper_steps.install, the run's record kept on either side)."""
     helper = reach(ctx)
+    helper = hold_settings(ctx, helper) or helper
     done = helper_steps.install(ctx, helper, slot_plan(ctx, helper, firmware, image), firmware, STARTS[firmware])
     return {**done, "version": version, "size": len(image), "restarted_at": round(time.time())}
 

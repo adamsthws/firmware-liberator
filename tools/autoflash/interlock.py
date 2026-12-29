@@ -2,11 +2,11 @@
 kept through a conversion from Sonoff's firmware to Tasmota or this project's
 ESPHome, on each kind whose Sonoff firmware has it (kinds.Kind.interlock). That
 firmware has it for all four of its channels or none, in the record it keeps
-inching in, which the device's Sonoff backup holds (inching.esp8266_kept).
+inching in, read off the device as the run finds it (inching.esp8266_kept).
 
 Turned on, it has every relay stay off as the power comes back, and takes no
-other power-on state; it clears each one's inching too, so a backup has one or
-the other (docs/espressif-research.md#inching-and-interlock-on-the-esp8266-builds).
+other power-on state; it clears each one's inching too, so the record has one
+or the other (docs/espressif-research.md#inching-and-interlock-on-the-esp8266-builds).
 So it is given with each relay off after a power cut: on Tasmota PowerOnState 0, as
 by its own default the relay last on would come back on, which for a motor is one
 that starts by itself; on this project's ESPHome each relay's power-on state Off,
@@ -16,7 +16,7 @@ as of those that would come on, the one with the highest number does
 It is given as a device arrives on Tasmota (F4), whose settings are then its
 defaults, with none, or on ESPHome (I2), and by no later run, so what its owner
 sets there since stays. An ESPHome without the setting, as an earlier build or the
-owner's own may be, is said and never stops a run. A backup that does not say is
+owner's own may be, is said and never stops a run. A record that does not say is
 said with inching's, one line for both.
 """
 
@@ -39,7 +39,7 @@ NOT_CARRIED = "Interlock not carried across: relays {} can be on together."
 NOT_ALL_OFF = ("Interlock carried across: one of relays {} on at a time. One can come on by itself after a power cut: "
                "the ESPHome on it did not give each a power-on state to set.")
 # How carrying it went, and the run's input that keeps it, as inching's
-# (inching.OUTCOMES), which speaks for both where the backup does not say.
+# (inching.OUTCOMES), which speaks for both where the record does not say.
 ALL, NONE = "carried", "not carried"
 OUTCOMES = (ALL, NONE)
 OUTCOME = "interlock_outcome"
@@ -121,10 +121,10 @@ def give_esphome(host: str, relays: list[int]) -> tuple[bool | None, bool]:
     return True, all_off
 
 
-def in_backup(ctx: Context) -> bool | None:
-    """Whether the device's Sonoff backup has interlock on, where the run
+def in_sonoffs(ctx: Context) -> bool | None:
+    """Whether Sonoff's settings have interlock on, where the run
     began from Sonoff's firmware, or does not know what the device ran; None
-    where that does not say, or for a kind with none."""
+    where they do not say, or for a kind with none."""
     kind = kinds.of_run(ctx.state)
     if not kind.interlock or inching.came_from(ctx) in inching.MOVES:
         return None
@@ -135,10 +135,10 @@ def in_backup(ctx: Context) -> bool | None:
 
 
 def set_up_tasmota(ctx: Context) -> dict[str, Any]:
-    """Interlock given to a Tasmota just arrived on where the device's backup
-    has it on, but not to a device whose run does not know what it ran. What
+    """Interlock given to a Tasmota just arrived on where Sonoff's settings
+    have it on, but not to a device whose run does not know what it ran. What
     was done is kept for the end of the run to say (left_to_say)."""
-    if not in_backup(ctx):
+    if not in_sonoffs(ctx):
         return {}
     relays = inching.relays(kinds.of_run(ctx.state))
     if inching.came_from(ctx) is None:
@@ -150,7 +150,7 @@ def set_up_tasmota(ctx: Context) -> dict[str, Any]:
 
 def set_up_esphome(ctx: Context) -> dict[str, Any]:
     """The same on ESPHome."""
-    if not in_backup(ctx):
+    if not in_sonoffs(ctx):
         return {}
     relays = inching.relays(kinds.of_run(ctx.state))
     has, all_off = give_esphome(ctx.state.input("device_ip"), relays) if inching.came_from(ctx) else (None, False)

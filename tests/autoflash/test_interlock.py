@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from unittest import mock
 from urllib.parse import unquote
 
-from tests.autoflash.test_inching import flash_of
+from tests.autoflash.test_inching import as_found, flash_of
 from tools.autoflash import esphome, inching, interlock, kinds, output, run_record, sonoff_kept
 from tools.espressif.esp8266_settings import FOUR_CHANNELS
 
@@ -116,6 +116,13 @@ class InterlockTests(unittest.TestCase):
                 line = CARRIED.replace("1 to 4", named)
                 self.assertEqual(interlock.left_to_say(self.ctx), [line])
                 self.assertIn(mock.call(f"    {line}"), self.logged.call_args_list)
+
+    def test_it_is_as_the_device_has_it_now_and_not_as_its_backup_had(self):
+        for before, now, given in ((OFF, ON, {"interlock": "carried"}), (ON, OFF, {}), (None, ON, {"interlock": "carried"})):
+            for step in (interlock.set_up_tasmota, interlock.set_up_esphome):
+                kept = sonoff_kept.of_flash(kinds.SONOFF_4CHR3, now).relays.hex()
+                self.assertEqual(self.give(before, step=step, device=FakeEsphome() if step is interlock.set_up_esphome else
+                                           None, **as_found(relays=kept)), given)
 
     def test_one_off_or_not_said_is_not_given(self):
         for flash in (OFF, None, b"\xff" * 0x1000, flash_of(FOUR_CHANNELS, {1: 1234}, lock=1)):

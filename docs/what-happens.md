@@ -194,7 +194,12 @@ Tasmota is installed part way.
    a part at a time, each part checked against the device's own fingerprint
    of it, so a read cut off goes on from where it stopped, and reads again
    any part that has changed on the device since. A device backed up
-   before is not read again; `--no-backup` skips the step.
+   before keeps that backup, and `--no-backup` keeps none. Either way the
+   installer still reads the part that holds [inching](#inching),
+   [interlock](#interlock) and a motor's setup, so what goes across is what the
+   device has now, not what it had when it was backed up. If that part cannot be
+   read, the run stops, with nothing written over the Sonoff firmware: run it
+   again, or switch the device off and on to go back.
 
    If the installer cannot join your Wi-Fi, it puts up its own open network,
    named like `autoflash-recovery-abcd`. The tool names it and asks you to
@@ -319,8 +324,12 @@ Everything up to the installer goes through eWeLink
    ([what it holds](technical-details.md#a-beken-devices)). Sonoff's firmware
    goes beside it, since step 5 wrote over the device's own: from the update
    file eWeLink offers your device, or else the public copy of it the tool
-   knows by its hash. A device backed up before is not read again;
-   `--no-backup` skips the step.
+   knows by its hash. A device backed up before keeps that backup, and
+   `--no-backup` keeps none. Either way the installer still reads the store
+   that holds [inching](#inching), so what goes across is what the device has
+   now, not what it had when it was backed up. If it cannot be read, the run
+   stops, with nothing more written: run it again, or add
+   `--new --firmware sonoff` to go back to Sonoff's firmware.
 8. **Write the firmware you chose**, OpenBeken or ESPHome, into the download
    area, in blocks the installer checks by their hash and reads back, the
    image's first block last. Before anything is sent, your computer checks
@@ -456,8 +465,8 @@ A meter's energy totals are kept less closely:
 
 Inching, set in the eWeLink app, has a relay switch itself back a set time after
 it is switched. It is carried across **from Sonoff's firmware to Tasmota or
-ESPHome**, and on a Beken device to **OpenBeken**, from your device's Sonoff backup,
-and the end of the run says so: `Inching carried across: relay 1 goes off after 3 s.`
+ESPHome**, and on a Beken device to **OpenBeken**, as your device has it when you
+convert it, and the end of the run says so: `Inching carried across: relay 1 goes off after 3 s.`
 It works as it did, however the relay is switched. In the app a Beken device, or an
 ESP32 device with one relay, can be set either way, an ESP8266 device only the first:
 
@@ -494,6 +503,12 @@ change either again if you run it once more on the device.
   is for every relay, or set its `Relay power-on state` to `Off` on ESPHome.
 - **If the end of the run says it was not carried across**, the relay stays as it
   is switched. Set it as the run tells you.
+- **If the end of the run says it had only your device's Sonoff backup to go by**,
+  Sonoff's settings could no longer be read off the device. The tool keeps them on the
+  device as it writes over them, so a new run on one left part way still has them, on
+  another computer too; this is what is left where that was not possible, as with an
+  installer an old release of the tool left there. What you changed in the app since that
+  backup is not in it: check the time.
 - **On a move between ESPHome and Tasmota, or ESPHome and OpenBeken,** the tool asks
   the firmware the device runs as the run begins, and gives the other what you last had
   there, never what the app had: none, if you turned it off since. A relay that comes on by itself on
@@ -591,8 +606,8 @@ What each firmware keeps, and how this was seen, is in the research on
 Interlock, set in the eWeLink app, lets only one of a device's relays be on at a
 time, as for a motor with a relay for each direction. A device whose page here
 says it has interlock has it for all its relays or none. It is carried across
-**from Sonoff's firmware to Tasmota or ESPHome**, from your device's Sonoff backup,
-and the end of the run says so: `Interlock carried across: one of relays 1 to 4 on
+**from Sonoff's firmware to Tasmota or ESPHome**, as your device has it when you
+convert it, and the end of the run says so: `Interlock carried across: one of relays 1 to 4 on
 at a time, all off after a power cut (PowerOnState 0).`
 
 - **Take off a motor, and anything else that is unsafe with two relays on, before
@@ -613,7 +628,9 @@ at a time, all off after a power cut (PowerOnState 0).`
   [the time](#inching) as well.
 - **An ESPHome of your own** (`--esphome`), or an earlier one of this project's, may
   have no such setting: the end of the run says so, and two relays can be on together.
-- **If the end of the run says the backup could not be read, or its settings are not
+- **If the end of the run says it had only your device's Sonoff backup to go by**,
+  check that interlock is as you want it ([why](#inching)).
+- **If the end of the run says Sonoff's settings could not be read, or are not
   understood**, set `Backlog Interlock 1,2,3,4; Interlock 1; PowerOnState 0`
   yourself on Tasmota, with as many relays as your device has, or on ESPHome
   each relay's power-on state to `Off` and `Interlock` on.
@@ -702,6 +719,11 @@ Wi-Fi. The
 identity is the one the device keeps, or else rebuilt from your eWeLink
 account, which knows the device's id, key, model and kind while the device is
 still in it. The run says which it used.
+
+From its backup the device returns as it was when the backup was taken: with the
+version of Sonoff's firmware it had then, the settings you had made in the eWeLink
+app by then, and the Wi-Fi it was on then. An ESP8266 device's backup is written
+back the same way. What you changed after the backup, make again in the app.
 
 On a Beken device, going back sends Sonoff's firmware the same way: the copy
 kept beside the device's backup, else the file eWeLink offers the device,

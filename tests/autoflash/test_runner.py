@@ -228,6 +228,25 @@ class RunStepsTests(unittest.TestCase):
                 for line in (inching.NOT_READ, interlock.NOT_CARRIED):
                     self.assertEqual(screen.split("Conversion complete!")[1].count(line), 1, screen)
 
+    def test_settings_gone_by_an_earlier_backup_are_said_once_on_the_screen_the_run_ends_on(self):
+        from tools.autoflash import kinds, sonoff_kept
+        said = "For inching this run had only its Sonoff backup of 2026-12-01 to go by"
+        backup = mock.Mock(taken="2026-12-01")
+
+        def execute(ctx, step):
+            output.stage_begin(int(step[1]), "Setting up")
+            if step == "S1":
+                ctx.state.set_input(sonoff_kept.KEPT, {"from": source})
+            output.stage_end("complete")
+            return 0
+        for source, times in ((sonoff_kept.EARLIER, 1), (sonoff_kept.DEVICE, 0), (sonoff_kept.BACKUP, 0)):
+            with self.subTest(source), mock.patch.object(kinds, "of_run", return_value=kinds.SONOFF_S60), \
+                    mock.patch.object(sonoff_kept, "earlier", return_value=backup), \
+                    mock.patch.object(sonoff_kept, "in_backup", return_value=sonoff_kept.Kept({})):
+                screen = self.final_screen(execute, settle_route=mock.Mock(return_value=("esphome", "installer")))
+                ended = " ".join(screen.split("Conversion complete!")[1].split())
+                self.assertEqual(ended.count(said), times, screen)
+
     def test_a_step_gone_back_to_is_drawn_afresh_with_nothing_of_why(self):
         # For a person who knows nothing of the steps: a step a later one found
         # had not taken is done again unseen, as if the first time.

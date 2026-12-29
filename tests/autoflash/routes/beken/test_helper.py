@@ -380,7 +380,7 @@ class BackupTests(BekenHelperTestCase):
         self.assertEqual((saved.directory / "config-0x3e0000.bin").read_bytes(),
                          bytes(self.device.flash[start:start + size]))
         self.assertEqual([call.args[1:] for call in checked.call_args_list],
-                         [(at, helper.BACKUP_RANGE) for at in range(start, start + size, helper.BACKUP_RANGE)])
+                         [(at, helper_protocol.READ_RANGE) for at in range(start, start + size, helper_protocol.READ_RANGE)])
         self.assertTrue(self.record()[2].backup_taken)
         manifest = json.loads((saved.directory / records.BEKEN_MANIFEST).read_text(encoding="utf-8"))
         self.assertEqual(manifest["source"], arrived.INSTALLER_READ)
@@ -400,11 +400,15 @@ class BackupTests(BekenHelperTestCase):
         self.assertIsNone(records.find_backup(MAC))
 
     def test_a_range_that_never_arrives_as_the_device_has_it_is_tried_again_then_given_up(self):
-        with mock.patch.object(helper_protocol.Helper, "read", return_value=b"\0" * helper.BACKUP_RANGE), \
+        with mock.patch.object(helper_protocol.Helper, "read", return_value=b"\0" * helper_protocol.READ_RANGE), \
                 mock.patch.object(arrived.time, "sleep"), \
-                mock.patch.object(installer, "bridge_answers", return_value=True):
-            result = helper.step_backup(self.ctx)
-        self.assertEqual(result["outcome"], "failed")
+                mock.patch.object(installer, "bridge_answers", return_value=True), \
+                self.assertRaisesRegex(errors.CutOff, "Sonoff's settings could not be read off the device"):
+            helper.step_backup(self.ctx)   # stopped for the settings, not for the backup
+        # What is said of the backup does not say that the run goes on, as it does not.
+        self.assertEqual(sum("no backup of it is kept" in str(call) for call in output.tell.call_args_list), 1)
+        self.assertNotIn("going on", str(output.tell.call_args_list + output.say.call_args_list))
+        self.assertEqual(self.ctx.state.input("backup_outcome"), "failed")
         self.assertEqual(self.ctx.state.data["captures"]["B4.attempts"], arrived.BACKUP_TRIES)
 
 
@@ -519,7 +523,7 @@ class InstallTests(BekenHelperTestCase):
 
     def test_cut_off_part_way_it_is_said_as_a_cut(self):
         image = beken_image()
-        helper.keep_record(self.ctx, helper_protocol.Helper(self.host))   # the plan's write the first
+        helper.keep_record(self.ctx, helper.hold_settings(self.ctx))   # the plan's write the first
         self.device.fail = [("/write", 0)] * 3
         with self.assertRaises(errors.CutOff):
             self.install(helper.step_esphome_install, "esphome", image)

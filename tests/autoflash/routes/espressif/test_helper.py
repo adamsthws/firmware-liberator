@@ -3,6 +3,7 @@ the installer), against the stand-in helper of
 tests/autoflash/test_helper_protocol.py."""
 import dataclasses
 import hashlib
+import itertools
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,7 +16,7 @@ from tools.autoflash import esphome, helper_protocol, motor, output, plans, prom
 from tools.autoflash.errors import Abort, CutOff, Transient
 from tools.autoflash.routes.espressif import helper, identity, images, installer
 from tools.autoflash.state import RunState
-from tools.espressif import chips, layouts, sonoff_identity
+from tools.espressif import chips, layouts, nvs_image, sonoff_identity
 from tools.espressif.emulator import partition_wizard
 
 
@@ -249,11 +250,16 @@ class HelperRouteTests(HelperTestCase):
         # Seen in the fault suite (legacy-v1.2.0 at D1): switched off and on
         # as the run said, a 4.4.2 whose upload into Sonoff's slot was cut
         # off refuses to start at all.
-        with mock.patch.object(helper_protocol.Helper, "version", side_effect=[(4, 4, 2), (5, 0, 0)]), \
+        with mock.patch.object(helper_protocol.Helper, "version", side_effect=itertools.chain([(4, 4, 2)],
+                                                                                              itertools.repeat((5, 0, 0)))), \
                 mock.patch.object(helper.records, "find_backup", return_value=SimpleNamespace()), \
                 mock.patch.object(chips.Chip, "bridge_app", return_value=b"\xe9 the helper"), \
+                mock.patch.object(helper.sonoff_kept, "hold_before_replacing") as held, \
+                mock.patch.object(helper.sonoff_kept, "earlier", return_value=None), \
                 mock.patch.object(helper.time, "sleep"):
+            held.side_effect = lambda *_: self.assertEqual(self.device.updates, [])   # before Sonoff's slot is written
             helper.step_bootloader(self.ctx)
+        held.assert_called_once()
         self.assertEqual(self.device.updates, [b"\xe9 the helper"])
         self.assertEqual(self.device.writes[-1][0], chips.ESP32C3.bootloader_at)
 
@@ -760,6 +766,8 @@ class RecordTests(HelperTestCase):
         super().setUp()
         self.ctx.state.set_input("firmware", "esphome")
         self.at = self.device.own[1] + helper.RECORD_PAST_IMAGE
+        self.sonoffs_app = LAYOUT.ota[0] + plans.APP_PROJECT_AT
+        self.device.flash[self.sonoffs_app:LAYOUT.ota[0] + plans.APP_PROJECT_END] = plans.SONOFF_PROJECT.ljust(32, b"\0")
 
     def record(self):
         return run_record.latest(bytes(self.device.flash[self.at:self.at + run_record.SIZE]))
@@ -840,6 +848,20 @@ class RecordTests(HelperTestCase):
         WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host))
         self.assertTrue(self.record()[2].sonoff_whole)
 
+    def test_never_whole_once_the_tool_has_written_over_sonoffs_slot(self):
+        # Seen by review: this release's installer uploaded over it from an earlier release's, at C3, D5 to come and
+        # no record in the slot it then ran from.
+        for name, over in (("the earlier installer", b"autoflash_bridge"), ("ESPHome", plans.ESPHOME_PROJECT)):
+            self.device.flash[self.sonoffs_app:self.sonoffs_app + 32] = over.ljust(32, b"\0")
+            self.device.flash[self.at:self.at + run_record.SIZE] = b"\xff" * run_record.SIZE
+            with self.subTest(name):
+                WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host))
+                self.assertFalse(self.record()[2].sonoff_whole)
+        self.device.others.clear()   # nothing whole there
+        self.device.flash[self.at:self.at + run_record.SIZE] = b"\xff" * run_record.SIZE
+        WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host))
+        self.assertFalse(self.record()[2].sonoff_whole)
+
     def test_one_saying_it_all_already_is_not_written_again(self):
         WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host))
         WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host))
@@ -874,6 +896,19 @@ class RecordTests(HelperTestCase):
         self.device.flash[at:at + run_record.SIZE] = b"\xe9app" * (run_record.SIZE // 4)
         WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host), slot=LAYOUT.ota[1])
         self.assertIsNotNone(run_record.latest(bytes(self.device.flash[at:at + run_record.SIZE])))
+
+    def test_where_the_helper_moves_what_an_earlier_run_read_goes_with_it(self):
+        # On the way back to Sonoff's firmware, say, which reads none of its settings itself: stopped there, the slot
+        # it moved from written over, they would be nowhere.
+        kept = {run_record.SONOFFS: {"relays": None, "motor": {"deviceMode": 2}}}
+        earlier = run_record.Record(kind="sonoff-s60", firmware="tasmota", chip="esp32c3", flash_size=0x400000,
+                                    mac_sha256=run_record.mac_sha256(MAC), run="earlier", begun="2026-12-20", options=kept)
+        self.device.flash[self.at:self.at + plans.SECTOR] = run_record.encode(earlier, 1)
+        self.ctx.state.set_input("firmware", "sonoff")
+        WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host), slot=LAYOUT.ota[0])
+        at = LAYOUT.ota[0] + self.at - LAYOUT.ota[1]
+        moved = run_record.latest(bytes(self.device.flash[at:at + run_record.SIZE]))[2]
+        self.assertEqual((moved.options, moved.run), (kept, self.ctx.state.data["run_id"]))
 
     def test_read_back_on_the_device_it_was_written_for(self):
         WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host))
@@ -928,11 +963,21 @@ class RecordTests(HelperTestCase):
                          b"\xff" * run_record.SECTOR)
         self.assertTrue(HAS_FALLBACK(self.host))   # nothing pinned: the helper's own tail
 
-    def test_never_over_something_else(self):
+    def test_never_over_something_else_while_sonoffs_app_is_whole(self):
         self.device.flash[self.at:self.at + 4] = b"\xe9abc"
+        flash = bytes(self.device.flash)
         WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host))
-        self.assertEqual(self.device.writes, [])
+        self.assertEqual(bytes(self.device.flash), flash)
         self.assertIn("holds something else", output.log_only.call_args.args[0])
+
+    def test_over_it_once_sonoffs_app_is_not_whole(self):
+        # Seen by review: the helper in an earlier installer's place, over Sonoff's app, whose bytes past the helper's
+        # image were left where the record goes, so what was read of Sonoff's settings was on the one computer alone.
+        self.device.flash[self.at:self.at + run_record.SIZE] = b"\x5a" * run_record.SIZE
+        self.device.flash[LAYOUT.ota[0] + 80:LAYOUT.ota[0] + 112] = b"autoflash_bridge".ljust(32, b"\0")
+        WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host))
+        self.assertFalse(self.record()[2].sonoff_whole)
+        self.assertEqual(self.device.writes, [(self.at, plans.SECTOR, True)])
 
     def test_as_the_helper_leaves_it_is_written_complete_before_the_restart(self):
         WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host))
@@ -1339,6 +1384,61 @@ class HandBackToSafebootTests(unittest.TestCase):
                 self.assertEqual(helper.other_app_slot(found, table), beside)
 
 
+class EsphomeSinceTests(HelperTestCase):
+    """An earlier run's record is told from the one under way by whether ESPHome, beside the helper, has run since."""
+
+    def setUp(self):
+        super().setUp()
+        self.device.flash[LAYOUT.ota[0] + 80:LAYOUT.ota[0] + 112] = plans.ESPHOME_PROJECT.ljust(32, b"\0")
+        self.at = helper.record_at(helper_protocol.Helper(self.host).info())
+        self.ctx.state.set_input("source", "installer")
+
+    def settings(self, *namespaces):
+        items = [nvs_image.Item(name, "a", "blob", b"\1") for name in ("user_usual", *namespaces)]
+        self.device.flash[LAYOUT.nvs:LAYOUT.nvs + LAYOUT.nvs_size] = nvs_image.build(items, LAYOUT.nvs_size)
+
+    def record(self, **changed):
+        found = run_record.Record(**{
+            "kind": "sonoff-s60", "firmware": "esphome", "chip": "esp32c3", "flash_size": 0x400000, "run": "earlier",
+            "mac_sha256": run_record.mac_sha256(MAC), "begun": "2026-12-20", "table_sha256": LAYOUT.table_sha256,
+            "options": {run_record.SONOFFS: {"relays": None, "motor": None}}, **changed})
+        self.device.flash[self.at:self.at + run_record.SIZE] = run_record.encode(found, 1).ljust(run_record.SIZE, b"\xff")
+
+    def test_a_record_that_outlasts_esphomes_update_is_no_proof_it_never_ran(self):
+        # Seen by review: on an ESP32 one of its two places is past what the update erases, so a move stopped before
+        # its own was written was taken for a conversion from Sonoff's firmware, and given the first one's settings.
+        for status in (run_record.COMPLETE, run_record.RUNNING):
+            for ran, came in ((False, "sonoff"), (True, "esphome")):
+                self.settings(*([helper.ESPHOME_NAMESPACE] if ran else []))
+                self.record(status=status)
+                self.ctx.state.set_input(run_record.CAME_FROM, None)
+                with self.subTest(status=status, ran=ran):
+                    self.assertEqual(helper.record_of(self.host, settings=True) is None, ran)
+                    self.assertEqual(helper.came_from(self.ctx, helper_protocol.Helper(self.host)), came)
+
+    def test_a_moves_own_record_from_esphome_is_its_own_and_the_settings_are_not_read_for_it(self):
+        self.settings(helper.ESPHOME_NAMESPACE)
+        self.record(came_from="esphome", firmware="tasmota")
+        with mock.patch.object(helper, "esphome_has_run", side_effect=AssertionError("asked")):
+            self.assertIsNotNone(helper.record_of(self.host))
+
+    def test_with_sonoffs_app_or_none_beside_it_the_settings_are_not_read(self):
+        self.record()
+        for project in (plans.SONOFF_PROJECT, None):
+            self.device.flash[LAYOUT.ota[0] + 80:LAYOUT.ota[0] + 112] = (project or b"").ljust(32, b"\0")
+            self.device.others = {0} if project else set()
+            with mock.patch.object(helper_protocol, "read_span", side_effect=AssertionError("read")):
+                self.assertIsNotNone(helper.record_of(self.host))
+
+    def test_settings_that_cannot_be_read_are_never_taken_for_none(self):
+        self.settings(helper.ESPHOME_NAMESPACE)
+        self.record()
+        with mock.patch.object(helper_protocol, "read_span", side_effect=helper_protocol.HelperError("gone")):
+            self.assertIsNone(helper.record_of(self.host))   # as a run begins: not carried on
+            with self.assertRaises(helper_protocol.HelperError):   # asked for the settings: tried again
+                helper.record_of(self.host, settings=True)
+
+
 class CameFromTests(unittest.TestCase):
     """What the device ran before the helper (helper.came_from): as the run
     says, else as the device does, kept for the run."""
@@ -1364,10 +1464,21 @@ class CameFromTests(unittest.TestCase):
                                         (None, plans.SONOFF_PROJECT, "sonoff"), (None, None, None),
                                         (None, b"someone_elses", None)):
             with self.subTest(came=came), mock.patch.object(helper, "tasmota_table_under", return_value=tasmota), \
+                    mock.patch.object(helper, "record_of", return_value=None), \
                     mock.patch.object(helper, "fallback_project", return_value=fallback):
                 ctx = self.ctx(source="installer")
-                self.assertEqual(helper.came_from(ctx, SimpleNamespace()), came)
+                self.assertEqual(helper.came_from(ctx, SimpleNamespace(host="192.0.2.50")), came)
                 self.assertEqual(run_record.came_from_of(ctx.state), came)
+
+    def test_esphome_written_by_a_run_from_sonoffs_firmware_and_not_started_since_is_no_moves(self):
+        # Its power cut as I1 ended: ESPHome whole beside the installer, whose record is that run's. Taken for a move,
+        # a run begun anew carried nothing of Sonoff's, nor said so.
+        for options, came in (({run_record.SONOFFS: {"relays": None, "motor": None}}, "sonoff"), ({}, "esphome")):
+            with self.subTest(came), mock.patch.object(helper, "tasmota_table_under", return_value=None), \
+                    mock.patch.object(helper, "fallback_project", return_value=plans.ESPHOME_PROJECT), \
+                    mock.patch.object(helper, "record_of", return_value=SimpleNamespace(options=options)) as asked:
+                self.assertEqual(helper.came_from(self.ctx(source="installer"), SimpleNamespace(host="192.0.2.50")), came)
+                asked.assert_called_once_with("192.0.2.50", settings=True)
 
 
 if __name__ == "__main__":
