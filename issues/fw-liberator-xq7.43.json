@@ -19,11 +19,15 @@
     {
       "text": "Planned against main fd94903d5, attached (powr3-plan.md). A prototype of the kind passed the whole emulator check on 1.2.1. Its firmware is the POW R2's code; its relay is on while GPIO12 is low and closed with no power, so the check, which read every relay as on while high, is fixed first in a commit of its own. No new emulator image or installer. Taken as the plan recommends: sonoff_from=(), as nothing is known against 1.0.0; the esp8266-4m layout, inferred, a device laid out otherwise being turned down before anything is read; the template's line whole. Seen in the emulator: on the way to Tasmota the load would be on for some two minutes, until Tasmota has its template; to be said on its page, and settled before it wants testers. Being built on branch sonoff-powr3.",
       "timestamp": "2026-12-29T13:05:42Z"
+    },
+    {
+      "text": "Follow-ups filed: fw-liberator-gw7 (the load on, on the way to Tasmota: before it wants testers) and fw-liberator-ldg (the relay's sense).",
+      "timestamp": "2026-12-29T13:35:22Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "POWR3: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-29T13:05:42Z"
+  "updated_at": "2026-12-29T13:35:22Z"
 }
