@@ -8,9 +8,15 @@
   "labels": [
     "tasmota"
   ],
+  "comments": [
+    {
+      "text": "29 Dec 2026: the tool no longer depends on this: fw-liberator-0cj has landed, and an ESP8266's Tasmota fetches its images held to an MD5.",
+      "timestamp": "2026-12-29T02:15:40Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "Tasmota's upload page can check a digest of the image sent to it",
   "type": "feature",
-  "updated_at": "2026-12-24T13:42:26Z"
+  "updated_at": "2026-12-29T02:15:40Z"
 }
