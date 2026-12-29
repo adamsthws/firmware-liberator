@@ -21,11 +21,15 @@
     {
       "text": "Review, round 1: not ready. Three bugs: after D5 a new run (--new, or another computer) takes settings still whole on the device for gone, so a Dual R3 in motor mode can be given two relays with nothing said; C3 with an installer of an earlier release now replaces it over Sonoff's slot and then records Sonoff's firmware as whole; motor settings read but not understood fall back to older ones unsaid. And three to fix besides: settings read only after an old installer is replaced, a lost motor mode neither said nor reported where there is no backup, and interlock and inching not in the device's record for a second computer. All go to a fix round.",
       "timestamp": "2026-12-29T04:56:12Z"
+    },
+    {
+      "text": "The ESP32 fault suite at D5, S1 and I1 on cfd6222cd, before the fix round, 72 scenarios: 69 passed; S1tb@inside:deviceoff-1 the documented brick window; D5w@inside:deviceoff-1 mistimed, its cut landing outside its step; S1:hangup-continue not judged, its emulator having restarted. All 72 run again on the final commits.",
+      "timestamp": "2026-12-29T06:09:28Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Each conversion carries inching and interlock as the device has them now, not as its first backup had them",
   "type": "bug",
-  "updated_at": "2026-12-29T04:56:12Z"
+  "updated_at": "2026-12-29T06:09:28Z"
 }
