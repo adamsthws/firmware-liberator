@@ -123,11 +123,15 @@
     {
       "text": "The stale cut point is fixed: tip 326fb2fa2, unit suite exit 0 (9,344 tests), the scenario passes twice. It was the only one: all 188 write cuts of the 774 scenarios were held to fault-free journals made afresh for all 17 routes. A half-way cut's address now comes from what its route really writes, and prep, starts --check and a batch say so where a cut waits for a write that is not made. A short review, then it lands.",
       "timestamp": "2026-12-29T02:04:48Z"
+    },
+    {
+      "text": "LANDED on main, 9a18bbd08 (29 Dec 2026, 15 commits, not pushed). At that very tip: unit suite 9,373 tests, website tests 474 and lint, all exit 0. A last review of the cut point fix found no bug. The emulator runs were made at its earlier tips (above); between them and this one main brought in inching on the ESP8266 and Beken devices, with no conflict in the code.\nWhat it does: an ESP8266's Tasmota fetches L2's installer and W2's full build itself, held to an MD5; a device left part way that does not answer is never swapped for another (one rule, source.silent_part_way); a run carried on is held to its own device by MAC (routes.hold_to_its_device); silence is never taken for Sonoff's firmware being back; ESP8266 F4 keeps only the device's own Sonoff identity.\nKnown and left, all unlikely: with the installer's network in sight, the question lists no other silent device; a device chosen while a readout had left it on the installer is not remembered once restarted into Sonoff's firmware; two devices behind a repeater that shows its own MAC look alike; an address that changes hands while the tool runs, and the 'step' command, are not covered; a return to Sonoff's firmware confirmed by Wi-Fi alone still ends 'back in the eWeLink app'.",
+      "timestamp": "2026-12-29T02:15:36Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "An ESP8266 Tasmota upload at L2 and W2 is refused when spoilt on its way",
   "type": "bug",
-  "updated_at": "2026-12-29T02:04:48Z"
+  "updated_at": "2026-12-29T02:15:36Z"
 }
