@@ -415,11 +415,15 @@
     {
       "text": "29 Dec 2026: the two proof scenarios whose emulator had stopped by itself are run again, on main fd94903d5, three times each: the S60's sonoff\u003etasmota:S1id@during:deviceoff-1 (each cut inside the write it was aimed at) and the Beken readout sonoff\u003ereadout-all:start:none-alike. 6 of 6 PASS, no emulator stopped by itself. Both proofs stand again.",
       "timestamp": "2026-12-29T12:46:32Z"
+    },
+    {
+      "text": "29 Dec 2026: the whole ESP8266 list waits, besides fw-liberator-f41, for shared code on its way to main from the POW R3 and the Sonoff B1 (fw-liberator-xq7.43, fw-liberator-xq7.41): the inching check, relay.answers, the stub's switches and check_way. The late cuts' build is reviewed once (no bugs, one should-fix) and in its fix round.",
+      "timestamp": "2026-12-29T13:29:22Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-29T12:46:32Z"
+  "updated_at": "2026-12-29T13:29:22Z"
 }
