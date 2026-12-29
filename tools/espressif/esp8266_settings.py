@@ -89,6 +89,19 @@ def newest(flash: bytes, shape: Shape) -> bytes | None:
     return flash[at:at + shape.length]
 
 
+def alone(record: bytes, shape: Shape) -> bytes:
+    """A record with nothing in it but the settings `fields` gives, each in its
+    place: the rest, not all of it known, as in one never written."""
+    channels, size = shape.channels, shape.size
+    places = [(shape.startup, size * channels), (shape.state, size * channels), (shape.pulse, size * channels),
+              (shape.width, 4 * channels), *([] if shape.lock is None else [(shape.lock, 1)]),
+              *([(shape.common[0], size), (shape.common[1], 4)] if shape.common else [])]
+    blank = bytearray(b"\xff" * len(record))
+    for at, length in places:
+        blank[at:at + length] = record[at:at + length]
+    return bytes(blank)
+
+
 def fields(record: bytes, shape: Shape) -> dict[str, list[int | None]]:
     """The settings in a record as its firmware has them, each one's numbers by
     its name in Shape, None for one never set."""

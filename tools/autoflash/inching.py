@@ -53,7 +53,7 @@ import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Callable, NamedTuple
 
-from tools.autoflash import esphome, kinds, motor, openbeken, output, restart, run_record, runs
+from tools.autoflash import esphome, kinds, motor, openbeken, output, restart, run_record, runs, sonoff_kept
 from tools.autoflash.device import DeviceError
 from tools.autoflash.errors import Abort
 from tools.beken import outlet_settings
@@ -193,6 +193,11 @@ def understood(form: Form, width: Any, on: bool = False) -> Inching:
     return Inching(width if known else None, on)
 
 
+def setting_names(form: Form) -> tuple[str, ...]:
+    """The names of every setting in_settings reads of a `form` that has names."""
+    return (*(name.format(n) for n in range(RELAYS) for name in (form.state, form.time, form.action) if name), AUTO_MODE)
+
+
 def in_settings(form: Form, settings: dict[str, Any]) -> dict[int, Inching]:
     """Each relay (1 the first) that Sonoff's settings switch back by itself. A relay with no state there has none set, as that firmware
     starts it."""
@@ -263,7 +268,7 @@ def outlets_record(flash: bytes) -> bytes | None:
 def esp8266_kept(ctx: Context, form: Form) -> tuple[esp8266_settings.Settings | None, str]:
     """An ESP8266's inching and interlock in the device's Sonoff backup, logged
     as they are kept there; None, and which of UNREAD, where it does not say."""
-    record = motor.read_backup(ctx, lambda flash: esp8266_settings.newest(flash, form.shape))
+    record = sonoff_kept.found(ctx).relays
     if record is None:
         return None, NOT_READ
     output.log_only(f"    Sonoff's relay settings in the backup: {esp8266_settings.fields(record, form.shape)}")
@@ -276,25 +281,14 @@ def in_backup(ctx: Context, form: Form) -> tuple[dict[int, Inching] | None, str]
     if form.shape:
         both, unread = esp8266_kept(ctx, form)
         return both and {relay: Inching(width) for relay, width in both.inching.items()}, unread
-    if form.state:
-        settings = motor.read_backup(ctx, lambda flash: sonoff_settings(form, flash))
-        if settings is None:
-            return None, NOT_READ
-        kept = json.dumps({key: value for key, value in settings.items() if key.startswith("pulse") or key == AUTO_MODE})
-        found = in_settings(form, settings)
-    elif form.key:
-        value = motor.read_backup(ctx, outlet_settings.kept)
-        if value is None:
-            return None, NOT_READ
-        output.log_only(f"    Sonoff's relay settings in the backup: {value.decode('utf-8', 'backslashreplace')}")
-        return in_outlet(form, value), NOT_UNDERSTOOD
-    else:
-        record = motor.read_backup(ctx, outlets_record)
-        if record is None:
-            return None, NOT_READ
-        kept, found = record.hex(), in_record(form, record)
-    output.log_only(f"    Sonoff's inching settings in the backup: {kept}")
-    return found, NOT_READ
+    kept = sonoff_kept.found(ctx).relays
+    if kept is None:
+        return None, NOT_READ
+    if form.key:
+        output.log_only(f"    Sonoff's relay settings in the backup: {kept.decode('utf-8', 'backslashreplace')}")
+        return in_outlet(form, kept), NOT_UNDERSTOOD
+    output.log_only(f"    Sonoff's inching settings in the backup: {json.dumps(kept) if form.state else kept.hex()}")
+    return in_settings(form, kept) if form.state else in_record(form, kept), NOT_READ
 
 
 def pulse_time(width: int) -> int:

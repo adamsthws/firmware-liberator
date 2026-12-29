@@ -40,3 +40,19 @@ def pulse(value: bytes) -> tuple[Any, Any, Any] | None:
         return entry["pulse"], entry["switch"], entry["width"]
     except (ValueError, LookupError, TypeError, StopIteration):
         return None
+
+
+# As much as a value with one entry of the firmware's own takes, and more.
+ALONE_MOST = 200
+
+
+def alone(value: bytes) -> bytes:
+    """The value with nothing in it but what `pulse` reads: the rest, not all of
+    it known, left out. Empty for one it does not read, or whose three are no
+    words or number of that firmware's, too long to be."""
+    found = pulse(value)
+    if found is None:
+        return b""
+    entry = {"outlet": 0, **dict(zip(("pulse", "switch", "width"), found))}
+    kept = json.dumps({"pulses": [entry]}, separators=(",", ":")).encode()
+    return kept if len(kept) <= ALONE_MOST else b""

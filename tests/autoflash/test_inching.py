@@ -9,7 +9,6 @@ import itertools
 import json
 import re
 import struct
-import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -17,7 +16,7 @@ from types import SimpleNamespace
 from unittest import mock
 from urllib.parse import unquote
 
-from tools.autoflash import errors, esphome, inching, kinds, openbeken, output, records, run_record
+from tools.autoflash import errors, esphome, inching, kinds, openbeken, output, run_record, sonoff_kept
 from tools.autoflash.inching import FORMS, Inching
 from tests.beken import test_outlet_settings as outlets
 from tests.espressif.test_esp8266_settings import blank, one_relay, record as esp8266_record, saved
@@ -248,15 +247,15 @@ class BackupTests(unittest.TestCase):
         # The test copies have their donor's too.
         flash = flash_with((self.settings("user_usual", {**S60_NEVER_SET, "pulse0state": True}),
                             nvs_image.Item("outlets", "conf", "blob", record(2, 5000))))
-        with mock.patch.object(inching.motor, "read_backup", side_effect=lambda _ctx, read: read(flash)), \
+        with mock.patch.object(sonoff_kept, "found", return_value=sonoff_kept.of_flash(kinds.SONOFF_BASICR4, flash)), \
                 mock.patch.object(output, "log_only") as logged:
             self.assertEqual(inching.in_backup(None, AIS)[0], {1: Inching(5000, True)})
-        self.assertIn(record(2, 5000).hex(), logged.call_args.args[0])
+        self.assertIn(ais_records.outlets_alone(record(2, 5000)).hex(), logged.call_args.args[0])
 
     def test_the_others_are_read_from_their_settings_by_their_own_names(self):
         flash = flash_with((self.settings("user_usual", {**S60_NEVER_SET, "pulse0state": True, "pulse1State": True,
                                                          "ssid": "home"}),))
-        with mock.patch.object(inching.motor, "read_backup", side_effect=lambda _ctx, read: read(flash)), \
+        with mock.patch.object(sonoff_kept, "found", return_value=sonoff_kept.of_flash(kinds.SONOFF_S60, flash)), \
                 mock.patch.object(output, "log_only") as logged:
             self.assertEqual(inching.in_backup(None, EITHER_WAY)[0], {1: Inching(500)})
         self.assertNotIn("ssid", logged.call_args.args[0])   # no other setting in the log
@@ -325,8 +324,8 @@ class SetUpTests(unittest.TestCase):
         self.inputs = inputs
         self.ctx = ctx = SimpleNamespace(device=device, state=SimpleNamespace(input=inputs.get, set_input=inputs.__setitem__))
         with mock.patch.object(inching.kinds, "of_run", side_effect=lambda state: {id(ctx.state): kind}[id(state)]), \
-                mock.patch.object(inching.motor, "read_backup",
-                                  side_effect=lambda of, read: of.state and (read(backup) if backup else settings)), \
+                mock.patch.object(sonoff_kept, "in_backup", side_effect=lambda of: of.state and (
+                    sonoff_kept.of_flash(kind, backup) if backup else sonoff_kept.Kept(settings, settings))), \
                 mock.patch.object(output, "log_only") as self.logged, mock.patch.object(inching, "TAKES", 0.0), \
                 mock.patch.object(inching.time, "sleep") as self.slept, \
                 mock.patch.object(esphome, "_fetch", side_effect=getattr(device, "fetch", None)), \
@@ -856,19 +855,6 @@ class Esp8266Tests(unittest.TestCase):
                 config = config.read_text(encoding="utf-8")
                 self.assertEqual((inching.has_way(kind), not inching.has_way(kind)),
                                  ("/inching.yaml" in config, "/inching-packed.yaml" in config), kind.key)
-
-    def test_the_backup_read_is_the_file_its_chips_are_kept_in(self):
-        ctx = SimpleNamespace(state=SimpleNamespace(input={"device_mac": "12:34:56:ab:cd:ef"}.get))
-        with tempfile.TemporaryDirectory() as folder:
-            (Path(folder) / "flash.bin").write_bytes(b"flash")
-            with mock.patch.object(inching.motor.records, "find_backup") as found:
-                for family, read in (("espressif", b"flash"), ("esp8266", b"flash"), ("beken", None)):
-                    found.return_value = SimpleNamespace(family=family, directory=Path(folder))
-                    self.assertEqual(inching.motor.read_backup(ctx, bytes), read)
-                (Path(folder) / records.BEKEN_BACKUP_BIN).write_bytes(b"region")
-                self.assertEqual(inching.motor.read_backup(ctx, bytes), b"region")
-                found.return_value = None
-                self.assertIsNone(inching.motor.read_backup(ctx, bytes))
 
     def test_each_kind_has_the_form_of_its_firmware(self):
         # By the model it calls itself (docs/espressif-research.md, "Inching and interlock on the ESP8266 builds").

@@ -141,3 +141,15 @@ def outlet_pulse(record: bytes) -> tuple[int, int] | None:
     if len(record) != OUTLETS_SIZE or not record.startswith(HEADER):
         return None
     return record[OUTLET_PULSE], struct.unpack_from("<I", record, OUTLET_PULSE_WIDTH)[0]
+
+
+def outlets_alone(record: bytes) -> bytes:
+    """An outlets record with nothing in it but what `outlet_pulse` reads, each
+    in its place: the rest, not all of it known, left as in a blank flash. Of
+    any other layout, its magic and version alone."""
+    if outlet_pulse(record) is None:
+        return record[:len(HEADER)]
+    blank = bytearray(b"\xff" * OUTLETS_SIZE)
+    for at, length in ((0, len(HEADER)), (OUTLET_PULSE, 1), (OUTLET_PULSE_WIDTH, 4)):
+        blank[at:at + length] = record[at:at + length]
+    return bytes(blank)

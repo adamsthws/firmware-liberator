@@ -14,7 +14,7 @@ from unittest import mock
 from urllib.parse import unquote
 
 from tests.autoflash.test_inching import flash_of
-from tools.autoflash import esphome, inching, interlock, kinds, output, run_record
+from tools.autoflash import esphome, inching, interlock, kinds, output, run_record, sonoff_kept
 from tools.espressif.esp8266_settings import FOUR_CHANNELS
 
 ON, OFF = flash_of(FOUR_CHANNELS, {}, lock=1), flash_of(FOUR_CHANNELS, {1: 3000})
@@ -90,8 +90,8 @@ class InterlockTests(unittest.TestCase):
         inputs, self.device = {"source": source, "device_ip": FakeEsphome.HOST, **inputs}, device or FakeTasmota()
         self.ctx = SimpleNamespace(device=self.device, state=SimpleNamespace(input=inputs.get, set_input=inputs.__setitem__))
         with mock.patch.object(interlock.kinds, "of_run", side_effect=lambda state: {id(self.ctx.state): kind}[id(state)]), \
-                mock.patch.object(inching.motor, "read_backup",
-                                  side_effect=lambda ctx, read: ctx.state and flash and read(flash)), \
+                mock.patch.object(sonoff_kept, "in_backup", side_effect=lambda ctx: ctx.state and (
+                    sonoff_kept.of_flash(kind, flash) if flash else sonoff_kept.Kept())), \
                 mock.patch.object(output, "log_only") as self.logged, mock.patch.object(inching, "TAKES", 0.0), \
                 mock.patch.object(interlock.time, "sleep") as slept, \
                 mock.patch.object(esphome, "_fetch", side_effect=getattr(self.device, "fetch", None)):

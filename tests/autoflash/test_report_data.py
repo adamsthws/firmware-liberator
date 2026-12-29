@@ -9,7 +9,7 @@ from unittest import mock
 
 from tests.autoflash.routes.espressif.test_espressif import RouteTestCase
 from tests.autoflash import test_inching, test_interlock
-from tools.autoflash import errors, inching, interlock, join, kinds, output, report_data
+from tools.autoflash import errors, inching, interlock, join, kinds, output, report_data, sonoff_kept
 from tools.autoflash.routes.espressif import tasmota
 from tools.autoflash.state import RunState
 from tools.espressif import esp8266_settings
@@ -41,8 +41,8 @@ class CarriedTests(ReportTestCase):
         """What Tasmota's step does with both, `backup` the device's flash, or
         an ESP32's settings as they are read from it; or a Beken's OpenBeken's,
         which has a startup command of its owner's."""
-        with mock.patch.object(inching.motor, "read_backup", side_effect=lambda _ctx, read:
-                               read(backup) if isinstance(backup, bytes) else backup), \
+        with mock.patch.object(sonoff_kept, "in_backup", side_effect=lambda of: sonoff_kept.of_flash(
+                    kinds.of_run(of.state), backup) if isinstance(backup, bytes) else sonoff_kept.Kept(backup)), \
                 mock.patch.object(output, "log_only"):
             if ctx.state.input("device_kind") == "sonoff-s61":
                 device = test_inching.FakeOpenBeken(test_inching.BekenTests.OWN)
@@ -117,7 +117,7 @@ class CarriedTests(ReportTestCase):
         with mock.patch.object(tasmota, "configure_tasmota", return_value={}), \
                 mock.patch.object(tasmota, "give_kind_settings", return_value={}), \
                 mock.patch.object(tasmota, "calibrate_tasmota_meter", side_effect=errors.Abort("cut off")), \
-                mock.patch.object(inching.motor, "read_backup", return_value=self.INCHES), \
+                mock.patch.object(sonoff_kept, "in_backup", return_value=sonoff_kept.Kept(self.INCHES)), \
                 mock.patch.object(output, "log_only"), self.assertRaises(errors.Abort):
             tasmota.step_configure(ctx)
         self.assertEqual(self.sent(ctx, "failed", failure="cut off"), ("carried", None))

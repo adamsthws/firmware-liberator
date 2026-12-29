@@ -46,17 +46,15 @@ import dataclasses
 import json
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Callable, Iterable, TypeVar
+from typing import TYPE_CHECKING, Any, Iterable
 
-from tools.autoflash import esphome, kinds, output, records, tasmota_rules
+from tools.autoflash import esphome, kinds, output, sonoff_kept, tasmota_rules
 from tools.autoflash.device import DeviceError
 from tools.autoflash.errors import Abort
 from tools.espressif import flashmap, inspect_stock_nvs
 
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
-
-T = TypeVar("T")
 
 # deviceMode, as Sonoff's firmware reads it at start-up: 1 its relays. It
 # writes 2, a motor, over none or one outside 1 to 3, and 3 is a mode not
@@ -72,6 +70,8 @@ SONOFF_RELAYS = 1
 # own timing uses.
 SONOFF_MOTOR_KEYS = ("calibrate_time", "motorCalibrate", "calibrateWay", "motorLocation", "limitCurrent",
                      "motorDriverReverse", "motorKeyReverse", "motorSwMode")
+# Those and the mode itself: all sonoff_kept.py takes out of a flash for a motor.
+SONOFF_KEYS = ("deviceMode", *SONOFF_MOTOR_KEYS)
 SONOFF_TRAVEL_UNIT = 0.001   # calibrate_time's, in seconds
 # motorSwMode's values, as seen in the emulator: 2, its default for a motor,
 # reads S1 and S2 as push-buttons, acted on as one is let go - S1 opens, S2
@@ -282,21 +282,7 @@ def sonoff_motor(settings: dict[str, Any] | None) -> bool | None:
 def backup_settings(ctx: Context) -> dict[str, Any] | None:
     """Sonoff's user settings in the device's backup on this computer; None
     without a backup, or one whose settings cannot be read."""
-    return read_backup(ctx, sonoff_settings)
-
-
-def read_backup(ctx: Context, read: Callable[[bytes], T | None]) -> T | None:
-    """What `read` finds in the flash of the device's Sonoff backup on this
-    computer, a Beken device's own data alone (records.BEKEN_REGION); None
-    without a backup, or one it cannot read."""
-    mac = ctx.state.input("device_mac")
-    backup = records.find_backup(mac) if mac else None
-    if backup is None:
-        return None
-    try:
-        return read((backup.directory / (records.BEKEN_BACKUP_BIN if backup.family == "beken" else "flash.bin")).read_bytes())
-    except (OSError, ValueError, KeyError):
-        return None
+    return sonoff_kept.found(ctx).motor
 
 
 def tasmota_motor(device: Any) -> bool | None:
