@@ -9,6 +9,7 @@
   "id": "fw-liberator-566",
   "labels": [
     "ewelink",
+    "github",
     "website"
   ],
   "comments": [
@@ -25,5 +26,5 @@
   "status": "open",
   "title": "The website takes a readout whose eWeLink product name has an underscore",
   "type": "bug",
-  "updated_at": "2026-12-29T15:07:34Z"
+  "updated_at": "2026-12-29T15:13:08Z"
 }
