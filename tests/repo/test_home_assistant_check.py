@@ -217,6 +217,16 @@ class LeaveTests(unittest.TestCase):
         made.emulator = mock.Mock()
         return made
 
+    def test_a_check_whose_emulator_stopped_by_itself_does_not_pass(self):
+        for stops, passed in (([], True), (["[!] why"], False)):
+            with self.subTest(stops), tempfile.TemporaryDirectory() as out, mock.patch("builtins.print") as printed:
+                made = self.made(out)
+                made.family, made.n = "beken", 81
+                made.emulator.stops.look.return_value = stops
+                with mock.patch.object(made, "step"), mock.patch.object(made, "leave"):
+                    self.assertIs(made.run(), passed)
+                self.assertEqual("stopped by itself: [!] why" in str(printed.call_args_list), not passed)
+
     def test_logs_that_docker_does_not_give_are_said_and_the_rest_of_the_clean_up_goes_on(self):
         with tempfile.TemporaryDirectory() as out, mock.patch.object(check, "gone") as gone, \
                 mock.patch.object(emulator_harness, "docker", return_value=None) as docker, \

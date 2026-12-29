@@ -187,7 +187,7 @@ from tools.espressif.emulator import attended_engine as espressif_engine  # noqa
 from tools.espressif.emulator.esp8266 import attended_engine as esp8266_engine  # noqa: E402
 from tools.ewelink.stub_cloud import accounts  # noqa: E402
 from tools.repo import (attended_common, cpu_load, disk_space, emulator_cap, emulator_instances, emulator_stats,  # noqa: E402
-                        fault_verdicts, scenario_times, suite_coverage, unattended_run)
+                        emulator_stops, fault_verdicts, scenario_times, suite_coverage, unattended_run)
 from tools.repo.attended_common import SIZE  # noqa: E402
 
 FIRST_INSTANCE = 61
@@ -227,6 +227,9 @@ class Engine(Protocol):
     def run_again(self, n: int, scenario: dict[str, Any], folder: Path, mac: str | None,
                   environment: dict[str, str]) -> tuple[int, Path | None]:
         """The scenario's `again`, on the device as its run left it."""
+
+    def stops(self, n: int) -> emulator_stops.Stops:
+        """Whether emulator `n` stops by itself in the scenario about to be run there."""
 
     def stop(self, n: int) -> None:
         """Emulator `n`, and all beside it, stopped."""
@@ -714,11 +717,19 @@ def judged(scenario: dict[str, Any], folder: Path, code: int, recording: Path | 
 
 def overall(verdicts: list[str]) -> str:
     """A scenario's one verdict, from all its runs' (judged, readout_verdicts):
-    PASS for none; NOT-FIRED where the case was not tried, whatever else was
-    found, as in the fault suites; else the first."""
+    PASS for none; EMULATOR-STOPPED where its emulator stopped by itself, as in
+    the fault suites (fault_verdicts.stopped_verdict); NOT-FIRED where the case
+    was not tried, whatever else was found, as in the fault suites; else the
+    first."""
     if not verdicts:
         return "PASS"
+    if any(verdict.startswith(f"{fault_verdicts.EMULATOR_STOPPED}:") for verdict in verdicts):
+        return fault_verdicts.EMULATOR_STOPPED
     return "NOT-FIRED" if any(verdict.startswith("NOT-FIRED:") for verdict in verdicts) else verdicts[0].split(":")[0]
+
+
+# How much of the serial output of an emulator that stopped by itself is kept, its end (bytes).
+SERIAL_KEPT = 300_000
 
 
 def run_one(n: int, name: str, family: str, scenario: dict[str, Any], results: Path, mac: str,
@@ -729,7 +740,7 @@ def run_one(n: int, name: str, family: str, scenario: dict[str, Any], results: P
     folder.mkdir(parents=True, exist_ok=True)
     on = engine(family)
     started, since = time.monotonic(), time.time()
-    state, product = on.state(n), on.product(mac)
+    state, product, stops = on.state(n), on.product(mac), on.stops(n)
     # A scenario's first run starts its API afresh (the device's state made anew,
     # or copied from a saved one); its `again` shares the first's where the
     # engine keeps it between them (Engine.API_KEPT_BETWEEN_RUNS).
@@ -757,6 +768,9 @@ def run_one(n: int, name: str, family: str, scenario: dict[str, Any], results: P
             verdicts += readout_verdicts(again, family, state, since, code, folder, product, "again-", asked)
         verdicts = [f"{verdict.split(':')[0]}: again: {verdict.split(': ', 1)[1]}" for verdict in verdicts]
     on.stop(n)   # what it left running for an `again` not run: the first run did not pass
+    if recording is not None and (stopped := stops.look()):
+        verdicts += [f"{fault_verdicts.EMULATOR_STOPPED}: {why}" for why in stopped]
+        fault_verdicts.keep_log(stops.path(), folder / "serial.log", most=SERIAL_KEPT)
     verdict = overall(verdicts)
     # Kept beside every batch's folder, so one not sent goes with the next.
     seconds = round(time.monotonic() - started)

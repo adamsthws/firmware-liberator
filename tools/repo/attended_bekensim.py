@@ -26,7 +26,7 @@ from typing import Any, IO
 
 from tools.autoflash import kinds
 from tools.beken.emulator import folders
-from tools.repo import attended_common as common
+from tools.repo import attended_common as common, emulator_stops
 
 
 class Bekensim:
@@ -65,6 +65,11 @@ class Bekensim:
         """Emulator `n`'s state: the tool's records under work/captures/, and the
         API beside it in api/ (SCRIPT computer)."""
         return self.instance(n).state
+
+    def stops(self, n: int) -> emulator_stops.Stops:
+        """Whether emulator `n` stops by itself in the scenario to be run
+        there: all its serial log will hold, as run() makes the device anew."""
+        return emulator_stops.Stops(lambda: self.state(n) / "serial.log")
 
     def stop(self, n: int) -> None:
         """Emulator `n` stopped: its device, and the API beside it. Named, not

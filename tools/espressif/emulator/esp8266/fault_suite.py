@@ -1558,6 +1558,7 @@ def run_chain(instance, slot, fresh: str, steps) -> None:
     name a start (prep)."""
     with slot(DEVICE.family, [instance.n], DEVICE.chip):
         try:
+            instance.stops.begin()
             instance.reset(fresh)
             if not instance.start(fresh):
                 raise SystemExit(f"the device on {fresh} did not come online")
@@ -1577,6 +1578,7 @@ def run_chain(instance, slot, fresh: str, steps) -> None:
                         stop_at(instance, run, STOPPED[saved_as], log)
                     else:
                         run.wait(timeout=RUN_LIMIT)
+                runner.no_stops(instance, f"{saved_as or route}")
                 if saved_as not in STOPPED:
                     if not runner.converted(log):
                         raise SystemExit(f"the run of {route} did not convert the device with no fault: "

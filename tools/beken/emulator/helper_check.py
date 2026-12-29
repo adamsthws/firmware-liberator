@@ -129,6 +129,7 @@ class Emulated(helper_checks.Emulated):
 
     def fresh(self, flash: bytes) -> None:
         self.stop()
+        self.stops.replaced()   # its serial log goes with its state
         folders.clear(self.state)
         self.state.mkdir(parents=True)
         (self.state / "flash.bin").write_bytes(flash)

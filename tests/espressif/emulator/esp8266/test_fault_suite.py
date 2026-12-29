@@ -17,6 +17,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from tests.repo.emulator_fakes import STOPPED_WHY, never_stopped
 from tools.autoflash import kinds, plans, run_record
 from tools.autoflash.routes import esp8266 as routes
 from tools.autoflash.routes.esp8266 import images, own_update
@@ -1169,7 +1170,7 @@ class StartsTests(unittest.TestCase):
 
         runs = []
         with tempfile.TemporaryDirectory() as tmp:
-            instance = mock.MagicMock(state=Path(tmp))
+            instance = mock.MagicMock(stops=never_stopped(), state=Path(tmp))
             Path(tmp, "flash.journal").write_text("", encoding="utf-8")
             instance.all_runs.return_value = []
             instance.tool.side_effect = lambda target, log, new, named: runs.append(
@@ -1247,9 +1248,10 @@ class StartsTests(unittest.TestCase):
 class PrepTests(unittest.TestCase):
     """prep: each chain of PREP on an instance of its own, side by side."""
 
-    def prep(self, count, only=None, fails=()):
+    def prep(self, count, only=None, fails=(), stops=()):
         """prep(81, count) with every run stood in for, each run's device on an instance of its own: the
-        (instance, chain's first start) of each tool run, and what prep raised (None)."""
+        (instance, chain's first start) of each tool run, and what prep raised (None); the emulator of a
+        device fresh as one of `stops` stopping by itself as it runs."""
         lock, ran, live = threading.Lock(), [], {}
         most, pause = [0], time.sleep   # time.sleep itself is stood in for below
         self.taken = []
@@ -1257,7 +1259,7 @@ class PrepTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
 
         def instance(n, crew):
-            made = mock.MagicMock(n=n, state=Path(tmp.name, f"state-{n}"))
+            made = mock.MagicMock(n=n, stops=never_stopped(), state=Path(tmp.name, f"state-{n}"))
             made.state.mkdir(exist_ok=True)
             (made.state / "flash.journal").write_text("", encoding="utf-8")
             made.all_runs.return_value = []
@@ -1268,6 +1270,8 @@ class PrepTests(unittest.TestCase):
             made.start.side_effect = lambda start: start not in fails
 
             def tool(target, log, new, named):
+                if made.fresh in stops:
+                    made.stops = mock.Mock(look=lambda: [STOPPED_WHY])
                 with lock:
                     live[n] = True
                     most[0] = max(most[0], len(live))
@@ -1320,6 +1324,12 @@ class PrepTests(unittest.TestCase):
         self.assertIn("tasmota2: sonoff2>tasmota>sonoff: the device on sonoff2 did not come online", str(raised))
         self.assertIn("stopped2-user1: sonoff2>tasmota>sonoff: the device on sonoff2", str(raised))
         self.assertIn(("unprobed2", "tasmota"), [(fresh, target) for _, fresh, target in ran], "the others ran")
+
+    def test_a_chain_whose_emulator_stopped_by_itself_fails_naming_why(self):
+        _, _, raised = self.prep(3, stops={"sonoff2"})
+        for chain, made in (("tasmota2: sonoff2>tasmota>sonoff", "tasmota2"),
+                            ("stopped2-user1: sonoff2>tasmota>sonoff", "stopped2-user1")):
+            self.assertIn(f"{chain}: the emulator stopped by itself as {made} was made: {STOPPED_WHY}", str(raised))
 
     def test_only_the_chains_of_the_starts_given_run(self):
         ran, _, raised = self.prep(2, only={"stopped-high"})

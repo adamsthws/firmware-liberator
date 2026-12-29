@@ -509,6 +509,26 @@ class MotorCheckTests(unittest.TestCase):
                                  (81, "esphome", owned, None),
                                  (82, "esphome", default, moved), (82, "tasmota", moved, None)])
 
+    def test_a_way_whose_emulator_stopped_by_itself_has_failed(self):
+        from tools.espressif.emulator import public_devices
+        said = (b"board: QEMU was killed by SIGSEGV, not a restart of the device's own\n"
+                b"===== device restarted itself 2026-12-29 10:00:00 =====\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp, "uart.log")
+            log.write_bytes(said)   # another run's before
+
+            def stops():
+                with open(log, "ab") as out:
+                    out.write(said)
+                return 0
+            with mock.patch.object(public_devices, "serial_log", return_value=log), \
+                    mock.patch("builtins.print") as printed:
+                self.assertEqual(check.unstopped(kinds.find("sonoff-s60"), 81, lambda: 0), 0)
+                printed.assert_not_called()
+                self.assertEqual(check.unstopped(kinds.find("sonoff-s60"), 81, stops), 1)
+            printed.assert_called_once()
+            self.assertIn("stopped by itself: QEMU was killed by SIGSEGV", printed.call_args.args[0])
+
     def test_the_owners_rule_over_the_tools_has_the_switches_from_the_backup_again(self):
 
         from tools.espressif.emulator import public_devices, public_dump

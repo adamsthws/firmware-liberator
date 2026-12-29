@@ -37,8 +37,11 @@ for working on it. How to use it is in
   (`--control`): the router switched off and on and given a new password, the
   station on the device's own network joining it while the computer is on it
   (`station`), the buttons, and the power. Each boot's end goes to
-  `serial.log` as `[device] restarted`, `switched off`, `halted` or `stopped`;
-  power switched off just as the firmware restarts (ESPHome once updated)
+  `serial.log` as `[device] restarted`, `switched off`, `halted`, `stopped` or
+  `lost` (its control port answered no more); one that bekensim ended by itself,
+  as `halted (exit status N)`. By that, and by bekensim's own last line, every
+  suite and check tells a stop of the emulator's own, which fails what ran on
+  it, from a planned cut (`tools/repo/emulator_stops.py`). Power switched off just as the firmware restarts (ESPHome once updated)
   ends the boot as restarted, and `switched off` follows it, as the fault
   suites wait for that line before they count a cut as made. The ESP8266
   emulator's device runs on this supervisor too, given its own bekensim
@@ -381,8 +384,8 @@ as it was, but:
 - `DEVICE_TRACE` logs the first call at each address to `net.log`
   (`[EMU_PC]`), not each call, with its arguments, to the serial output
   (`[trace]`);
-- `[device] lost (WHY); its flash is kept` where bekensim's control port
-  went while it ran, a reason the Python engine never gave;
+- `[device] lost (WHY); its flash is kept` where bekensim answered no more on
+  its control port and had to be killed, a reason the Python engine never gave;
 - a CPU error's line (`[!] Emulation finished with python error: ...`) is
   printed once as bekensim's run ends, its exit status 1, not where the
   Python emulator met the error in its output;

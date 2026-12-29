@@ -4519,6 +4519,16 @@ class EndChecksTests(unittest.TestCase):
         cut = said.replace("restarted itself", "powered off")
         self.assertEqual(self.verdict("True", serial=cut)["verdict"], "PASS")
 
+    def test_a_scenario_whose_qemu_ended_by_itself_does_not_pass(self):
+        # As the Beken suite's on bekensim: the supervisor starts it again, and says the device restarted itself.
+        said = ("board: QEMU was killed by SIGSEGV, not a restart of the device's own\n"
+                "===== device restarted itself 2026-12-29 10:00:00 =====\n")
+        row = self.verdict("True", serial=said)
+        self.assertEqual((row["verdict"], row["notes"]["verdict_before_stop"], row["notes"]["emulator_stops"]),
+                         (fs.fault_verdicts.EMULATOR_STOPPED, "PASS",
+                          ["QEMU was killed by SIGSEGV, not a restart of the device's own"]))
+        self.assertEqual(self.verdict("True", serial=said.replace("restarted itself", "powered off"))["verdict"], "PASS")
+
     def test_a_scenario_cut_off_by_the_batch_being_told_to_stop_writes_no_row(self):
         self.verdict("True", cut_off=True)
         self.assertEqual(self.written, [])
@@ -4600,7 +4610,7 @@ class EndChecksTests(unittest.TestCase):
         # --no-api: no API container beside it to wait for at a TERM, which never existed.
         self.assertEqual(sc.crew._containers, {"autoflash-emu-24"})
 
-    def start_made(self, got_there=True, existing=b"old"):
+    def start_made(self, got_there=True, existing=b"old", serial=None):
         """make_start("start") with its run stood in for (its emulator never started): what the crew had
         registered as it ran, and the start's flash after (None where there is none)."""
         crew = fs.batch_workers.printing()
@@ -4619,6 +4629,10 @@ class EndChecksTests(unittest.TestCase):
 
             def run(*args, **options):
                 registered.append(set(crew._containers))
+                if serial:
+                    uart = Path(tmp) / "emu/state-24/logs/uart.log"
+                    uart.parent.mkdir(parents=True)
+                    uart.write_text(serial, encoding="utf-8")
                 making = fs.saved_starts.making(final)
                 making.mkdir(parents=True, exist_ok=True)
                 (making / "flash.bin").write_bytes(b"new")
@@ -4649,6 +4663,13 @@ class EndChecksTests(unittest.TestCase):
     def test_a_start_whose_run_did_not_get_there_leaves_the_one_that_was_ready(self):
         _, _, (flash, finished, making, recipe) = self.start_made(got_there=False)
         self.assertRegex(self.said[0], "NOT MADE")
+        self.assertEqual((flash, finished, making), (b"old", False, False))
+
+    def test_a_start_whose_emulator_stopped_by_itself_leaves_the_one_that_was_ready(self):
+        _, _, (flash, finished, making, recipe) = self.start_made(
+            serial="board: QEMU was killed by SIGSEGV, not a restart of the device's own\n"
+                   "===== device restarted itself 2026-12-29 10:00:00 =====\n")
+        self.assertRegex(self.said[0], "NOT MADE: the emulator stopped by itself: QEMU was killed by SIGSEGV")
         self.assertEqual((flash, finished, making), (b"old", False, False))
 
     def test_a_run_that_is_sent_to_an_api_has_the_api_container_in_the_registry_too(self):

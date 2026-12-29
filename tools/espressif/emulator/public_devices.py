@@ -120,9 +120,10 @@ def checks_problem(instance: int, since: float, firmware: str, kind: kinds.Kind 
     `since` found wrong, as the fault suites judge them
     (fault_verdicts.checks_problem): the relay, and the meter `kind` has,
     with what the emulator is known to miss (fault_verdicts.known_miss) in its
-    serial output from `serial_from` (bytes) on."""
+    serial output from `serial_from` (bytes) on; or that the emulator stopped
+    by itself there (emulator_stops)."""
     from tools.espressif.emulator import fault_suite as fs
-    from tools.repo import fault_verdicts
+    from tools.repo import emulator_stops, fault_verdicts
     state = fs.EMU / f"state-{instance}"
     logs = [text for at, _, text in fs.run_logs(state) if at >= since]
     outcomes = fault_verdicts.run_outcomes(state / "work/captures", since)
@@ -131,9 +132,12 @@ def checks_problem(instance: int, since: float, firmware: str, kind: kinds.Kind 
     try:
         with open(serial_log(instance), "rb") as uart:
             uart.seek(serial_from)
-            serial = uart.read().decode("utf-8", "replace")
+            said = uart.read()
     except OSError:
-        serial = ""
+        said = b""
+    if stops := emulator_stops.of_qemu(said):
+        return f"the emulator stopped by itself: {'; '.join(stops)}"
+    serial = said.decode("utf-8", "replace")
     return fault_verdicts.checks_problem(logs[-1], firmware, fault_verdicts.meter_demand(kind, firmware),
                                          outcomes[-1] if outcomes else None,
                                          fault_verdicts.known_miss(kind, firmware, serial))

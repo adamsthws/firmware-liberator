@@ -23,8 +23,8 @@ from tools.autoflash import names, output, run_record
 from tools.autoflash.routes import beken
 from tools.autoflash.state import RunState
 from tools.beken.emulator import fault_suite
-from tests.repo.emulator_fakes import containers, gone_beside_its_network
-from tools.repo import emulator_harness, fault_verdicts, saved_starts
+from tests.repo.emulator_fakes import STOPPED_SAID, STOPPED_WHY, containers, gone_beside_its_network, never_stopped
+from tools.repo import emulator_harness, emulator_stops, fault_verdicts, saved_starts
 
 # The device's MAC, as its flash would give it: the public dump is not
 # fetched where the tests run (device_mac itself: tests/repo/test_saved_starts.py).
@@ -197,7 +197,8 @@ class EndChecksTests(unittest.TestCase):
 
     def result(self, checks, screen=None, release=None, relay=None, kind=None, outcome=None, said="", kept=None,
                events=(), went=None, stub="ws <- the stub's\n", route="sonoff>openbeken", verdict="PASS",
-               fault=("deviceoff", 1), seen=None, starts=None, earlier=(), lost=None, person_error=None):
+               fault=("deviceoff", 1), seen=None, starts=None, earlier=(), lost=None, person_error=None,
+               serial="the device's own\n"):
         """The scenario's outcome; `kept`, a list given, gets what its folder kept; `lost`, raised by
         its run (EmulatorLost) once it wrote its screen, or a step it takes then, given the device
         and the notes, that must raise it, the device never switched nor waited for; `person_error`,
@@ -226,9 +227,13 @@ class EndChecksTests(unittest.TestCase):
             write_events(run.parent, ("run", {}), ("began", {"step": "B2"}), *events)
             run.write_text(log, encoding="utf-8")
             (Path(tmp) / "flash.bin").write_bytes(b"\xff" * 0x400000)
-            (Path(tmp) / "serial.log").write_text("the device's own\n", encoding="utf-8")
+            (Path(tmp) / "serial.log").write_text(serial, encoding="utf-8")
             (Path(tmp) / "stub.log").write_text(stub, encoding="utf-8")
-            device = SimpleNamespace(kind=fault_suite.STATS_DEVICE, starts=starts or containers("a", logs=["DHCPACK(br0) 198.18.62.51 12:34:56:ab:cd:ef openbeken-abcdef\n"]),
+            device = SimpleNamespace(kind=fault_suite.STATS_DEVICE,
+                                     # None as the scenario begins: its log is written as its device is made.
+                                     stops=mock.Mock(wraps=emulator_stops.Stops(lambda: Path(tmp, "serial.log")),
+                                                     begin=mock.Mock()),
+                                     starts=starts or containers("a", logs=["DHCPACK(br0) 198.18.62.51 12:34:56:ab:cd:ef openbeken-abcdef\n"]),
                                      reset=lambda start: None, account=lambda sc, folder: None, stop=lambda: None,
                                      start=lambda firmware: True, start_failed=None, runs=lambda: [run],
                                      all_events=lambda: output.events(run.parent),
@@ -280,6 +285,32 @@ class EndChecksTests(unittest.TestCase):
         outcome = self.result("True", starts=containers("a", "b"), earlier=[fault_verdicts.EMULATOR_RESTARTED])
         self.assertEqual(outcome["verdict"], fault_verdicts.EMULATOR_LOST_AGAIN)
         self.assertEqual(outcome["notes"]["verdict_before_restart"], "PASS")
+
+    def test_a_scenario_whose_emulator_stopped_by_itself_does_not_pass(self):
+        # Seen: two of 578 passes, their device started again 5 s later as if switched off and on.
+        kept = []
+        for fault in (("deviceoff", 1), ("crash", 1)):
+            outcome = self.result("True", serial=STOPPED_SAID, fault=fault, kept=kept)
+            self.assertEqual(outcome["verdict"], fault_verdicts.EMULATOR_STOPPED)
+            self.assertEqual((outcome["notes"]["emulator_stops"], outcome["notes"]["verdict_before_stop"]),
+                             ([STOPPED_WHY], "PASS"))
+        self.assertIn(STOPPED_WHY, dict(item for item in kept if item[0] == "serial.log")["serial.log"])
+
+    def test_a_scenario_begins_with_no_stop_of_the_one_before_and_keeps_its_own_past_a_new_device(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            instance = fault_suite.Instance(81)
+            instance.state = Path(tmp, "state-81")
+            instance.state.mkdir()
+            log = instance.state / "serial.log"
+            log.write_text(STOPPED_SAID, encoding="utf-8")   # the scenario before's
+            instance.stops.begin()
+            with mock.patch.object(instance, "stop"):
+                instance.reset("sonoff")
+                self.assertEqual(instance.stops.look(), [])
+                log.write_text(STOPPED_SAID, encoding="utf-8")
+                instance.reset("sonoff")
+            self.assertFalse(log.exists())
+            self.assertEqual(instance.stops.look(), [STOPPED_WHY])
 
     def test_a_router_log_that_could_not_be_read_is_the_harness_error_in_the_end(self):
         starts = containers("a", "b", logs=[None])
@@ -529,7 +560,7 @@ class EarlierAttemptTests(unittest.TestCase):
         # As the Espressif suite's: a second attempt wrote over the first's.
         from unittest import mock
         sc = {"id": "sonoff>openbeken:B2:deviceoff-1", "route": "sonoff>openbeken", "step": "B2"}
-        device = mock.Mock(start=mock.Mock(return_value=False), start_failed=None)   # a device that never starts: back at once
+        device = mock.Mock(start=mock.Mock(return_value=False), start_failed=None, stops=never_stopped())   # a device that never starts: back at once
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite, "OUT", Path(tmp)), \
                 mock.patch.object(fault_suite, "MemoryWatch"):
             folder = Path(tmp) / "logs" / "sonoff-openbeken_B2_deviceoff-1"
@@ -850,7 +881,7 @@ class SavedStartsTests(unittest.TestCase):
         self.assertEqual(self.only, [{"esphome"}, {"outdated-esphome"}])
 
     def test_save_puts_the_device_in_place_whole_where_wanted_and_leaves_a_ready_start_when_it_fails(self):
-        instance = SimpleNamespace(state=self.saved / "state", stop=lambda: None)
+        instance = SimpleNamespace(state=self.saved / "state", stop=lambda: None, stops=never_stopped())
         instance.state.mkdir()
         (instance.state / "flash.bin").write_bytes(b"new")
         self.make("esphome")
@@ -863,6 +894,17 @@ class SavedStartsTests(unittest.TestCase):
         fault_suite.save(instance, "esphome")
         self.assertEqual((fault_suite.saved("esphome") / "flash.bin").read_bytes(), b"new")
         self.assertIsNone(fault_suite.start_problem("esphome"))
+
+    def test_a_start_whose_emulator_stopped_by_itself_as_it_was_made_is_not_saved(self):
+        self.make("esphome")
+        state = self.saved / "state"
+        state.mkdir()
+        (state / "serial.log").write_text(STOPPED_SAID, encoding="utf-8")
+        instance = SimpleNamespace(state=state, stop=lambda: None,
+                                   stops=emulator_stops.Stops(lambda: state / "serial.log"))
+        with self.assertRaisesRegex(SystemExit, "stopped by itself as the start esphome was made: .*0x40101d7e"):
+            fault_suite.save(instance, "esphome")
+        self.assertEqual((fault_suite.saved("esphome") / "flash.bin").read_bytes(), b"\0", "the one before left")
 
     def test_a_start_made_with_other_firmware_is_made_again_and_one_with_the_pins_is_not(self):
         for start in ("installer", "openbeken", "esphome", "outdated-openbeken", "outdated-esphome"):
@@ -1053,6 +1095,7 @@ class BatchResultTests(unittest.TestCase):
             instance.return_value.finish.side_effect = finish
             instance.return_value.stop.side_effect = stop
             instance.return_value.state = Path(out)
+            instance.return_value.stops = never_stopped()
             instance.return_value.starts = containers("a")
             instance.return_value.starts.seen()   # its emulator as it ran: nothing outside
             if stops:   # a batch that stopped before its end exits non-zero, saying why
@@ -1465,7 +1508,7 @@ class BatchResultTests(unittest.TestCase):
             raise error or FileNotFoundError(2, "No such file or directory")
         with mock.patch.object(fault_suite, "scenarios", return_value=[{"id": "a", "arg": 1, "route": "sonoff>openbeken"}]), \
                 mock.patch.object(fault_suite.fault_verdicts, "latest", return_value={}), \
-                mock.patch.object(fault_suite, "Instance", return_value=mock.Mock(starts=starts, state=Path("/nonexistent"))), \
+                mock.patch.object(fault_suite, "Instance", return_value=mock.Mock(starts=starts, stops=never_stopped(), state=Path("/nonexistent"))), \
                 mock.patch.object(fault_suite, "record") as record, \
                 mock.patch.object(fault_suite, "run_scenario", side_effect=run), \
                 mock.patch.dict(fault_suite.os.environ, {"AUTOFLASH_BEKEN_EMU_WORKERS": "1"}), \
@@ -1583,7 +1626,7 @@ class CheckTests(unittest.TestCase):
         import io
         from contextlib import redirect_stdout
         log = f"{self.NONE_CONVERTED}[10:00:00]     - '<device-name>' (WS01TPE-E)\n" if log is None else log
-        device = mock.Mock(all_runs=list, last_state=dict, last_log=lambda: log, name_problems=mock.Mock(return_value=[]),
+        device = mock.Mock(stops=never_stopped(), all_runs=list, last_state=dict, last_log=lambda: log, name_problems=mock.Mock(return_value=[]),
                            kind=fault_suite.kinds.SONOFF_WS01_TYPE_E,
                            last_events=lambda: [{"event": "began", "step": step} for step in steps] + [{"event": "ended"}])
         device.tool.return_value.returncode = exit_status
@@ -1674,7 +1717,7 @@ class CheckTests(unittest.TestCase):
         import io
         from contextlib import redirect_stdout
         from unittest import mock
-        device = mock.Mock(all_runs=list, last_state=dict, dhcp_names=lambda: ["autoflash-recovery-CDEF", "openbeken-abcdef"],
+        device = mock.Mock(stops=never_stopped(), all_runs=list, last_state=dict, dhcp_names=lambda: ["autoflash-recovery-CDEF", "openbeken-abcdef"],
                            mac=lambda: MAC, networks=list, name_problems=lambda target: [],
                          last_log=lambda: "[10:00:00] === run started ===\n[10:00:01]     Checks passed: False\n")
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite, "OUT", Path(tmp)), \
@@ -1689,7 +1732,7 @@ class CheckTests(unittest.TestCase):
         from unittest import mock
         log = ("[10:00:00] === run started ===\n[10:00:01]     Relay: Switches (meter unchanged)\n"
                "[10:00:02]     Checks passed: True\n")
-        device = mock.Mock(all_runs=list, last_state=lambda: {"inputs": {"device_kind": kind}},
+        device = mock.Mock(stops=never_stopped(), all_runs=list, last_state=lambda: {"inputs": {"device_kind": kind}},
                            dhcp_names=lambda: ["autoflash-recovery-CDEF", "openbeken-abcdef"], last_log=lambda: log,
                            name_problems=lambda target: [])
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite, "OUT", Path(tmp)), \
@@ -1725,7 +1768,7 @@ class CheckTests(unittest.TestCase):
         from unittest import mock
         from tools.autoflash import kinds
         log = "[10:00:00] === run started ===\n[10:00:02]     Checks passed: True\n"
-        device = mock.Mock(all_runs=list, last_state=dict, name_problems=mock.Mock(return_value=[]),
+        device = mock.Mock(stops=never_stopped(), all_runs=list, last_state=dict, name_problems=mock.Mock(return_value=[]),
                            last_log=lambda: log)
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite, "converted", return_value=True), \
                 mock.patch.object(fault_suite.emulator_stats, "check_run") as recorded, \
@@ -1755,18 +1798,50 @@ class CheckTests(unittest.TestCase):
                          [f"NOTE  sonoff>tasmota, {note}", f"NOTE  tasmota>sonoff, {note}"])
         self.assertNotIn("meter", self.fan_way()[1])
 
-    def fan_way(self, fan=None, **own):
+    def test_a_way_whose_emulator_stopped_by_itself_has_failed(self):
+        # In its first route; and once every route's line is said, as it was started again and looked at.
+        for when, route_line in ((1, f"FAIL  sonoff>tasmota: the emulator stopped by itself: {STOPPED_WHY}"),
+                                 (None, f"FAIL  sonoff>tasmota then tasmota>sonoff: the emulator stopped by itself: "
+                                        f"{STOPPED_WHY}")):
+            with self.subTest(when), tempfile.TemporaryDirectory() as tmp:
+                log, stops = Path(tmp, "serial.log"), never_stopped()
+                stops.path = lambda log=log: log
+
+                def stopped(*_args, log=log, **_kwargs):
+                    log.write_text(STOPPED_SAID, encoding="utf-8")
+                    return mock.Mock()
+                status, said, _, _ = self.fan_way(stops=stops, **({"tool": stopped} if when else {"finish": stopped}))
+                self.assertEqual(status, 1)
+                self.assertEqual(said.count("the emulator stopped by itself"), 1, said)
+                self.assertIn(route_line, said.splitlines())
+
+    def test_a_way_that_raised_says_its_emulator_stopped_by_itself(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()) as said:
+            log, stops = Path(tmp, "serial.log"), never_stopped()
+            stops.path = lambda: log
+
+            def raises(*_args, **_kwargs):
+                log.write_text(STOPPED_SAID, encoding="utf-8")
+                raise RuntimeError("the device did not answer")
+            with self.assertRaisesRegex(RuntimeError, "did not answer"):
+                fault_suite.check_way(5, ("sonoff>tasmota",), suite=SimpleNamespace(
+                    Instance=mock.Mock(return_value=mock.Mock(stops=stops, start=raises)), OUT=Path(tmp)))
+        self.assertIn(f"FAIL  sonoff>tasmota: the emulator stopped by itself: {STOPPED_WHY}", said.getvalue())
+
+    def fan_way(self, fan=None, stops=None, tool=None, finish=None, **own):
         """The ESP8266 check's two routes of a way on a kind with a fan, but
         for what `own` gives its kind, its suite's fan_problem finding `fan`
-        (nothing wrong by default)."""
+        (nothing wrong by default), its emulator's `stops`, its runs `tool`
+        and its end `finish`."""
         import dataclasses
         import io
         import types
         from contextlib import redirect_stdout
         from tools.autoflash import kinds
         log = "[10:00:00] === run started ===\n[10:00:02]     Checks passed: True\n"
-        device = mock.Mock(all_runs=list, last_state=dict, name_problems=mock.Mock(return_value=[]),
+        device = mock.Mock(stops=stops or never_stopped(), all_runs=list, last_state=dict, name_problems=mock.Mock(return_value=[]),
                            last_log=lambda: log)
+        device.tool.side_effect, device.finish.side_effect = tool, finish
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite, "converted", return_value=True), \
                 mock.patch.object(fault_suite.emulator_stats, "check_run"), redirect_stdout(io.StringIO()) as out:
             suite = types.SimpleNamespace(
@@ -1804,7 +1879,7 @@ class CheckTests(unittest.TestCase):
         from contextlib import redirect_stdout
         from tools.autoflash import kinds
         log = "[10:00:00] === run started ===\n[10:00:02]     Checks passed: True\n"
-        device = mock.Mock(all_runs=list, last_state=dict, name_problems=mock.Mock(return_value=[]),
+        device = mock.Mock(stops=never_stopped(), all_runs=list, last_state=dict, name_problems=mock.Mock(return_value=[]),
                            last_log=lambda: log)
         steps = []
         device.tool.side_effect = lambda target, *_args, **_named: steps.append(target) or mock.Mock()
@@ -1859,7 +1934,7 @@ class CheckTests(unittest.TestCase):
         from contextlib import redirect_stdout
         from tools.autoflash import kinds
         log = "[10:00:00] === run started ===\n[10:00:02]     Checks passed: True\n"
-        device = mock.Mock(all_runs=list, last_state=dict, name_problems=mock.Mock(return_value=[]),
+        device = mock.Mock(stops=never_stopped(), all_runs=list, last_state=dict, name_problems=mock.Mock(return_value=[]),
                            last_log=lambda: log)
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite, "converted", return_value=True), \
                 mock.patch.object(fault_suite.emulator_stats, "check_run"), redirect_stdout(io.StringIO()) as out:
@@ -1930,7 +2005,7 @@ class CheckTests(unittest.TestCase):
         from unittest import mock
         from tools.autoflash import kinds
         log = "[10:00:00] === run started ===\n[10:00:02]     Checks passed: True\n"
-        device = mock.Mock(all_runs=list, last_state=dict, name_problems=mock.Mock(return_value=[]),
+        device = mock.Mock(stops=never_stopped(), all_runs=list, last_state=dict, name_problems=mock.Mock(return_value=[]),
                            last_log=lambda: log)
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite, "converted", return_value=True), \
                 mock.patch.object(fault_suite.emulator_stats, "check_run"), redirect_stdout(io.StringIO()) as out:
@@ -1957,7 +2032,7 @@ class CheckTests(unittest.TestCase):
         import types
         from contextlib import redirect_stdout
         from tools.autoflash import kinds
-        device = mock.Mock(all_runs=list, last_state=lambda: {"inputs": {"device_kind": read_as}},
+        device = mock.Mock(stops=never_stopped(), all_runs=list, last_state=lambda: {"inputs": {"device_kind": read_as}},
                            name_problems=mock.Mock(return_value=[]), kind=kinds.SONOFF_S20,
                            stub_said=lambda: b"before the readout", online=mock.Mock(return_value=online))
         device.tool.return_value.returncode = exit_status
@@ -2069,7 +2144,7 @@ class CheckTests(unittest.TestCase):
         from unittest import mock
         log = ("[10:00:00] === run started ===\n[10:00:01]     Relay: Switches (meter unchanged)\n"
                "[10:00:02]     Checks passed: True\n")
-        device = mock.Mock(all_runs=list, last_state=lambda: {"inputs": {"device_kind": "sonoff-basic-1gs"}},
+        device = mock.Mock(stops=never_stopped(), all_runs=list, last_state=lambda: {"inputs": {"device_kind": "sonoff-basic-1gs"}},
                            dhcp_names=lambda: ["autoflash-recovery-CDEF", "esphome-abcdef"], last_log=lambda: log,
                            name_problems=lambda target: [])
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite, "OUT", Path(tmp)), \
@@ -2226,7 +2301,7 @@ class TwoPinRelayTests(unittest.TestCase):
         """What the check of `kind` says along `routes`, and what it looked at
         the two pins for: `found`, what is wrong on the firmware it names."""
         log = "[10:00:00] === run started ===\n[10:00:02]     Checks passed: True\n"
-        device = mock.Mock(all_runs=list, last_state=lambda: {"inputs": {"device_kind": kind.key}}, last_log=lambda: log,
+        device = mock.Mock(stops=never_stopped(), all_runs=list, last_state=lambda: {"inputs": {"device_kind": kind.key}}, last_log=lambda: log,
                            name_problems=lambda target: [])
         looked = []
 
@@ -2388,7 +2463,7 @@ class NamedRunTests(unittest.TestCase):
 
     def test_a_scenario_names_its_runs_device_only_where_it_says_so(self):
         for sc, named in (({}, False), ({"named": True}, True)):
-            device = SimpleNamespace(reset=lambda start: None, account=lambda sc, folder: None,
+            device = SimpleNamespace(stops=never_stopped(), reset=lambda start: None, account=lambda sc, folder: None,
                                      starts=containers("a"), start=lambda firmware: False, start_failed=None,
                                      dhcp_log=lambda: "", named=None, own_network_start=None)
             with self.subTest(sc=sc), tempfile.TemporaryDirectory() as tmp, \
@@ -2801,7 +2876,7 @@ class NotReadyTests(unittest.TestCase):
         sc = {"id": "sonoff>openbeken:B2:deviceoff-1", "route": "sonoff>openbeken", "step": "B2",
               "fault": "deviceoff", "arg": 1, "at": 40}
         with tempfile.TemporaryDirectory() as tmp:
-            device = SimpleNamespace(reset=lambda start: None, account=lambda sc, folder: None, starts=starts,
+            device = SimpleNamespace(stops=never_stopped(), reset=lambda start: None, account=lambda sc, folder: None, starts=starts,
                                      start=lambda firmware: False, start_failed=None, dhcp_log=lambda: "")
             with mock.patch.object(fault_suite, "OUT", Path(tmp)), mock.patch.object(fault_suite, "MemoryWatch"), \
                     mock.patch.object(fault_suite, "RESULTS", Path(tmp, "results.jsonl")):
@@ -3055,7 +3130,7 @@ class PersonTests(unittest.TestCase):
     def scenario_with(self, person, step=None):
         sc = {"id": "a", "route": "sonoff>readout", "step": "read", "fault": "none", "arg": 0}
         with tempfile.TemporaryDirectory() as tmp:
-            device = SimpleNamespace(reset=lambda start: None, account=lambda sc, folder: None, starts=containers("a"),
+            device = SimpleNamespace(stops=never_stopped(), reset=lambda start: None, account=lambda sc, folder: None, starts=containers("a"),
                                      start=lambda firmware: True, start_failed=None, runs=lambda: [], state=Path(tmp),
                                      all_events=list, run_texts=lambda: [], dhcp_log=lambda: "", stub_said=bytes,
                                      name_problems=lambda target, notes: [], last_log=lambda: "")
@@ -3886,7 +3961,7 @@ class ReadoutAllTests(unittest.TestCase):
         sc = {"id": "sonoff>readout-all:start:none-mixed", "route": fault_suite.READOUT_ALL, "step": "start",
               "fault": "none", "arg": "mixed", "at": 40, "account": "mixed"}
         with tempfile.TemporaryDirectory() as tmp:
-            device = SimpleNamespace(reset=lambda start: None, account=lambda sc, folder: None,
+            device = SimpleNamespace(stops=never_stopped(), reset=lambda start: None, account=lambda sc, folder: None,
                                      starts=containers("a"),
                                      start=lambda firmware: True, start_failed=None, runs=lambda: [], state=Path(tmp),
                                      all_events=list, run_texts=lambda: [], dhcp_log=lambda: "", stub_said=bytes,
@@ -4753,7 +4828,7 @@ class PrepTests(unittest.TestCase):
                 state = Path(tmp, kind.key)
                 (state / "flash.bin").parent.mkdir(parents=True)
                 (state / "flash.bin").write_text(kind.key, encoding="utf-8")
-                instance = SimpleNamespace(state=state, stop=lambda: None)
+                instance = SimpleNamespace(state=state, stop=lambda: None, stops=never_stopped())
                 with mock.patch.object(fault_suite, "STATS_DEVICE", kind), mock.patch("builtins.print"):
                     fault_suite.save(instance, "openbeken")
             kept = sorted((path / "flash.bin").read_text(encoding="utf-8") for path in Path(tmp, "saved").iterdir())
@@ -4866,6 +4941,7 @@ class OtherSuiteTests(unittest.TestCase):
             def __init__(self, n, crew=None):
                 self.n, self.crew, self.computer = n, crew, f"made-up-computer-{n}"
                 self.state, self.starts = Path(tmp, f"state-{n}"), containers("a")
+                self.stops = never_stopped()
                 made.append(("instance", n))
 
             def reset(self, start):

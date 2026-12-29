@@ -896,6 +896,14 @@ EMULATOR_RESTARTED = "EMULATOR-RESTARTED"
 # outside, and a batch that ran it again every time would never end. Done, as
 # OOM-CAP-TOO-LOW is, and no verdict on the device.
 EMULATOR_LOST_AGAIN = "EMULATOR-LOST-AGAIN"
+# The verdict of a scenario whose emulator stopped by itself on the way
+# (tools/repo/emulator_stops.py) and was started again, which its device and
+# its run take for a power cut nobody made. The line it stopped with does not
+# say whose doing it was: an access to no memory is as much what the emulator
+# lacks as a fault of the firmware's, this project's image among them. So it
+# is no failure of the tool's, and never done either, however often it comes: a
+# batch runs it again and says the line each time, until its cause is found.
+EMULATOR_STOPPED = "EMULATOR-STOPPED"
 
 # The verdicts a batch takes as done, and does not run again: a pass, a
 # packet to change in a step that moves no data and sent none that could be
@@ -1016,16 +1024,33 @@ def restarted_verdict(starts: emulator_harness.EmulatorStarts, ended: str, notes
     return ended
 
 
+def stopped_verdict(ended: str, stops: Collection[str], notes: dict) -> str:
+    """A scenario's verdict, by every suite alike, given why its emulator
+    stopped by itself each time it did (`stops`, emulator_stops.unplanned),
+    kept in `notes`: EMULATOR-STOPPED, with `ended`, the verdict its runs came
+    to, as verdict_before_stop. A verdict never accepted stands
+    (NEVER_ACCEPTED), and so does one that says the harness failed besides
+    (HARNESS_FAILED): neither is a pass, and each says more."""
+    if not stops:
+        return ended
+    notes["emulator_stops"] = list(stops)
+    if verdict_in(ended, NEVER_ACCEPTED | HARNESS_FAILED):
+        return ended
+    notes["verdict_before_stop"] = ended
+    return EMULATOR_STOPPED
+
+
 def judged_after_restarts(starts: emulator_harness.EmulatorStarts, scenario_id: str, ended: str, notes: dict,
-                          results: Path, own_error: bool = False) -> tuple[str, str]:
-    """A scenario's verdict (restarted_verdict) and the router's log to keep
-    with it, however the scenario ended - its runs coming to `ended`, or an
+                          results: Path, own_error: bool = False, stops: Collection[str] = ()) -> tuple[str, str]:
+    """A scenario's verdict (restarted_verdict, then stopped_verdict of its
+    emulator's own `stops`) and the router's log to keep with it, however the scenario ended - its runs coming to `ended`, or an
     error, or not being ready - by both suites alike: the log read once, whole,
     before anything is decided of it, the emulator looked at last. `own_error`
     as in restarted_verdict."""
     dhcp = starts.dhcp_log()
     starts.seen()
-    return restarted_verdict(starts, ended, notes, lost_last_time(results, scenario_id), own_error), dhcp
+    verdict = restarted_verdict(starts, ended, notes, lost_last_time(results, scenario_id), own_error)
+    return stopped_verdict(verdict, stops, notes), dhcp
 
 
 def fault_stats(folder: Path, *, family: str, device: str, sc: dict, row: dict, started: float, captures: Path,
@@ -1043,13 +1068,13 @@ def fault_stats(folder: Path, *, family: str, device: str, sc: dict, row: dict, 
 
 
 def judged_error(starts: emulator_harness.EmulatorStarts, scenario_id: str, error: BaseException, notes: dict,
-                 results: Path, as_verdict: str) -> str:
+                 results: Path, as_verdict: str, stops: Collection[str] = ()) -> str:
     """The verdict of a scenario that raised `error` (called in the except): the
     suite's `as_verdict` - or HARNESS-ERROR where Docker would not say (DockerSilent,
     or a `docker` call of the suite's own that timed out) - judged as any scenario
     is (judged_after_restarts), with the error and its trace in `notes`: its
-    emulator started again, or never up, is what ended it. By both suites'
-    catch-alls alike."""
+    emulator started again, never up, or stopped by itself (`stops`) is what
+    ended it. By both suites' catch-alls alike."""
     _noted(error, notes)
     silent = emulator_harness.docker_failure(error)
     if later := getattr(error, "helper_later_error", None):   # a helper's Docker failure after its first error
@@ -1057,7 +1082,7 @@ def judged_error(starts: emulator_harness.EmulatorStarts, scenario_id: str, erro
     if silent:
         notes["docker_failure"] = True
     return judged_after_restarts(starts, scenario_id, "HARNESS-ERROR" if silent else as_verdict, notes, results,
-                                 own_error=not silent)[0]
+                                 own_error=not silent, stops=stops)[0]
 
 
 def lost_verdict(error: emulator_harness.EmulatorLost, notes: dict) -> str:
@@ -1111,9 +1136,10 @@ def admitted(crew, family: str, instance: int, chip: str, scenario_id: str, lock
 # start. Worst of all, a scenario that tested nothing: its fault never
 # brought; or the suite's own error, with which an emulator killed for its
 # memory cap (OOM-KILLED, and OOM-CAP-TOO-LOW a second time) or started again
-# from outside (EMULATOR-RESTARTED, and EMULATOR-LOST-AGAIN a second time)
-# ranks - what followed was the cap's or the restart's doing as much as the
-# fault's, so the run says nothing of the tool.
+# from outside (EMULATOR-RESTARTED, and EMULATOR-LOST-AGAIN a second time), or
+# that stopped by itself (EMULATOR-STOPPED), ranks - what followed was the
+# cap's, the restart's or the stop's doing as much as the fault's, so the run
+# says nothing of the tool.
 # A change of emulator that stops a fault landing hides whatever it would have
 # found, so it never passes for better than a failure. A verdict not named
 # here (a new FAIL-..., LEFTOVER, BAD-NAME) ranks as a failure.
@@ -1124,7 +1150,8 @@ VERDICT_ORDER = (
     ("FAIL-UNEXPECTED",),
     ("BRICK",),
     ("NOT-REACHED", "MISTIMED", "NOT-FIRED", "NO-STEP", "NO-INTERNET", "NOT-READY"),
-    ("HARNESS-ERROR", "ERROR", "OOM-KILLED", "OOM-CAP-TOO-LOW", EMULATOR_RESTARTED, EMULATOR_LOST_AGAIN),
+    ("HARNESS-ERROR", "ERROR", "OOM-KILLED", "OOM-CAP-TOO-LOW", EMULATOR_RESTARTED, EMULATOR_LOST_AGAIN,
+     EMULATOR_STOPPED),
 )
 _RANKS = {name: rank for rank, names in enumerate(VERDICT_ORDER) for name in names}
 
@@ -1134,17 +1161,21 @@ _RANKS = {name: rank for rank, names in enumerate(VERDICT_ORDER) for name in nam
 # tested nothing on either run - its fault never brought, the suite's own
 # error, or its emulator killed for its memory cap (OOM-KILLED, and
 # OOM-CAP-TOO-LOW, which a batch takes as done only because running it again
-# would have it killed again) - for there is then nothing to compare
-# (fault_compare.py).
+# would have it killed again), or stopped by itself - for there is then
+# nothing to compare (fault_compare.py).
 NEVER_ACCEPTED = frozenset({"FAIL-UNEXPECTED", "BRICK"})
 TESTED_NOTHING = frozenset({"NOT-REACHED", "MISTIMED", "NOT-FIRED", "NO-STEP", "NO-INTERNET", "NOT-READY",
                             "HARNESS-ERROR", "ERROR", "OOM-KILLED", "OOM-CAP-TOO-LOW", EMULATOR_RESTARTED,
+                            EMULATOR_LOST_AGAIN, EMULATOR_STOPPED})
+# Those of a harness that failed, or an emulator lost to something else than
+# its own stop, which a stop besides does not replace (stopped_verdict).
+HARNESS_FAILED = frozenset({"HARNESS-ERROR", "ERROR", "OOM-KILLED", "OOM-CAP-TOO-LOW", EMULATOR_RESTARTED,
                             EMULATOR_LOST_AGAIN})
 # What a scenario that ended so says nothing of what the cloud allows at once
 # (the Espressif suite's tuner counts the others by whether they were done).
 # Not OOM-KILLED and OOM-CAP-TOO-LOW: a machine short of memory fails all sorts
 # of ways, the cloud's among them, so the tuner counts them as any failure.
-NO_INFORMATION = frozenset({EMULATOR_RESTARTED, EMULATOR_LOST_AGAIN})
+NO_INFORMATION = frozenset({EMULATOR_RESTARTED, EMULATOR_LOST_AGAIN, EMULATOR_STOPPED})
 # The notes that say a HARNESS-ERROR row is Docker's or the emulator's doing,
 # not the scenario's or the cloud's (restarted_verdict, judged_error,
 # admitted set them): no container or no answer from Docker, so
@@ -1261,9 +1292,11 @@ def starved_label(verdict: str | None, notes: dict) -> str:
 def batch_line(instance: int, verdict: str, scenario_id: str, notes: dict, at: float | None = None) -> str:
     """What a batch prints as a scenario ends, both suites alike: the time
     (`at`, now unless given), the emulator instance, the verdict and the
-    scenario, and the starved label (starved_label)."""
+    scenario, the starved label (starved_label), and what its emulator
+    stopped by itself with (stopped_verdict)."""
+    stops = "".join(f"  ({why})" for why in notes.get("emulator_stops", ()))
     return (f"{time.strftime('%T', time.localtime(at))} [{instance}] {verdict:16} {scenario_id}"
-            f"{starved_label(verdict, notes)}")
+            f"{starved_label(verdict, notes)}{stops}")
 
 
 def records_under(work: Path) -> Path:

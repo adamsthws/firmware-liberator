@@ -17,6 +17,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
+from tests.repo.emulator_fakes import STOPPED_SAID, STOPPED_WHY
 from tools.beken.emulator import attended_engine as beken_engine
 from tools.espressif.emulator import attended_engine as espressif_engine
 from tools.espressif.emulator.esp8266 import attended_engine as esp8266_engine
@@ -361,6 +362,26 @@ class AgainTests(unittest.TestCase):
     def test_an_again_that_raised_stops_its_device_once_at_the_end(self):
         self.assertEqual(self.run_one(True, again_raises=True), ["first", "again", "stopped"])
 
+    def test_a_scenario_whose_emulator_stopped_by_itself_does_not_pass(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp, "serial.log")
+            for family, engine in (("beken", beken_engine), ("esp8266", esp8266_engine)):
+                log.unlink(missing_ok=True)
+
+                def run(*_args):
+                    log.write_text(STOPPED_SAID, encoding="utf-8")
+                    return 0, Path("r")
+                with self.subTest(family), mock.patch.object(engine, "run", run), \
+                        mock.patch.object(engine.ENGINE, "state", return_value=Path(tmp)), \
+                        mock.patch.object(attended_suite, "judged", return_value=[]), \
+                        mock.patch.object(attended_suite, "readout_verdicts", return_value=[]), \
+                        mock.patch.object(engine, "stop"), \
+                        mock.patch.object(attended_suite.emulator_stats, "attended_run"):
+                    line = attended_suite.run_one(61, family, family, {"answers": []}, Path(tmp, "results"), None)
+                self.assertTrue(line.startswith("EMULATOR-STOPPED"), line)
+                self.assertTrue(line.endswith(f"\n    EMULATOR-STOPPED: {STOPPED_WHY}"), line)
+                self.assertEqual(Path(tmp, "results", family, "serial.log").read_text(encoding="utf-8"), STOPPED_SAID)
+
     def test_a_first_run_that_failed_is_not_run_again_and_its_device_is_stopped(self):
         self.assertEqual(self.run_one(False), ["first", "stopped"])
 
@@ -498,6 +519,8 @@ class ReadoutVerdictTests(unittest.TestCase):
         self.assertEqual(attended_suite.overall(["FAIL-SCREEN: x", "FAIL-OFFER: y"]), "FAIL-SCREEN")
         self.assertEqual(attended_suite.overall(["FAIL-SCREEN: x", "NOT-FIRED: the offer was sent only after"]),
                          "NOT-FIRED")
+        self.assertEqual(attended_suite.overall(["NOT-FIRED: x", "EMULATOR-STOPPED: [!] why"]), "EMULATOR-STOPPED",
+                         "but where its emulator stopped, as in the fault suites")
         self.assertEqual(attended_suite.overall(["NOT-FIRED: again: the offer was sent only after"]), "NOT-FIRED")
 
     def test_a_conversion_has_no_readout_to_judge(self):

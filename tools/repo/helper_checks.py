@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Callable, Protocol
 
 from tools.autoflash import helper_protocol, plans
-from tools.repo import access_point, emulator_cap
+from tools.repo import access_point, emulator_cap, emulator_stops
 
 # How long a request to the helper may take (Device.ask).
 ASK_WITHIN = 60
@@ -354,9 +354,12 @@ class Emulated:
     --instance N ...), stopped between groups (stop)."""
 
     SCRIPT: Path
+    state: Path   # its state folder, set by the family's
 
     def __init__(self, n: int) -> None:
         self.n = n
+        # Whether it stopped by itself, a device made anew within a group or not.
+        self.stops = emulator_stops.Stops(lambda: self.state / "serial.log")
 
     def run(self, *args: str, timeout: float = 120) -> subprocess.CompletedProcess:
         return subprocess.run([str(self.SCRIPT), "--instance", str(self.n), *args], capture_output=True, text=True,
@@ -371,18 +374,21 @@ def run_groups(label: str, groups: dict[str, Callable[[Emulated], Found]], chose
     """Each chosen group of checks on `emulated`, stopped after each: one that
     raises one of `errors` is a failed check saying so. Each group runs inside
     `admission()`, the slot its emulator takes against the host's cap while it
-    runs. Every check said, and how long each group took. Whether every one
+    runs. An emulator that stopped by itself in a group (emulator_stops) is a
+    failed check too. Every check said, and how long each group took. Whether every one
     passed."""
     passed = True
     for group in chosen:
         started = time.time()
         with admission():
+            emulated.stops.begin()
             try:
                 found = groups[group](emulated)
             except errors as exc:
                 found = [(f"{group}: {exc}", False, "")]
             finally:
                 emulated.stop()
+        found += [(f"the emulator stopped by itself: {why}", False, "") for why in emulated.stops.look()]
         passed &= report(f"{label} {group}", found)
         print(f"{label} {group}: {time.time() - started:.0f} s", flush=True)
     return passed

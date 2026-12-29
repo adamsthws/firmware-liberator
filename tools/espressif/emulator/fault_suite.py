@@ -130,7 +130,7 @@ sys.path.insert(0, str(REPO))
 from tools.autoflash import esphome_ota, kinds, motor, output, records  # noqa: E402
 from tools.autoflash.output import CTRL_C_LOGGED  # noqa: E402
 from tools.autoflash.report import SONOFF_IDENTITY  # noqa: E402
-from tools.repo import batch_workers, cpu_load, disk_space, emulator_cap, emulator_harness, emulator_instances, emulator_stats, fault_gate, fault_points, fault_status, fault_verdicts, fault_yield, own_build, process_group, prune_captures, saved_starts, scenario_times  # noqa: E402
+from tools.repo import batch_workers, cpu_load, disk_space, emulator_cap, emulator_harness, emulator_instances, emulator_stats, emulator_stops, fault_gate, fault_points, fault_status, fault_verdicts, fault_yield, own_build, process_group, prune_captures, saved_starts, scenario_times  # noqa: E402
 from tools.repo.earlier_attempts import keep_earlier  # noqa: E402
 from tools.ewelink.stub_cloud.accounts import ACCOUNTS  # noqa: E402
 from tools.repo.memory_pressure import LOW_MEMORY_KB, MemoryWatch, memory_now  # noqa: E402
@@ -1947,7 +1947,7 @@ MEMORY_EVENTS_UNREAD = threading.Event()
 # The verdict of a scenario OOM-KILLED a second time: its cap is too low for
 # it, and a batch running it again would only have it killed again.
 OOM_AGAIN = "OOM-CAP-TOO-LOW"
-# The board's note of QEMU killed from outside (board.killed), then the
+# The board's note of QEMU killed from outside (board.ended), then the
 # device-supervisor's line that it restarted itself: no power cut, which says
 # "powered off" (fault_points.power_off, `device off`).
 KILLED_UNCUT = re.compile(r"QEMU was killed by SIGKILL[^\n]*\n(?:(?!=====)[^\n]*\n)*===== device restarted itself")
@@ -4508,8 +4508,11 @@ class Scenario:
                 self.notes["oom"] = ("killed for its memory cap a second time: the cap (memory in emu.sh) is too "
                                      "low for this scenario")
         else:
-            # Whether its emulator was started again from outside, or its router's log could not be read.
-            verdict, dhcp = fault_verdicts.judged_after_restarts(self.starts, sc["id"], verdict, self.notes, RESULTS)
+            # Whether its emulator was started again from outside, or its router's log could not be read, or
+            # QEMU ended by itself (killed for its memory cap, above).
+            verdict, dhcp = fault_verdicts.judged_after_restarts(
+                self.starts, sc["id"], verdict, self.notes, RESULTS,
+                stops=emulator_stops.of_qemu(self.serial_text().encode()))
         since = getattr(self, "started", self.created)
         runs = [log for mtime, log, _ in run_logs(self.state) if mtime >= since]
         self.notes["waits"] = fault_verdicts.waits((item for log in runs for item in output.events(log.parent)),
@@ -5055,6 +5058,8 @@ def run_start(n, save, args, crew, stop_after, recipe=None, finish=None, source=
         sc = Scenario(n, {"id": "prep", "step": "C2" if fresh else "", "fault": "prep", "arg": ""}, log, crew)
         monitor = DeviceMonitor(sc).start()
         since = time.time()
+        qemu = emulator_stops.Stops(lambda: EMU / f"state-{n}/logs/uart.log", emulator_stops.of_qemu)
+        qemu.begin()
         stopped = threading.Event()
         if stop_after:
             threading.Thread(target=stopped_after, args=(stop_after, sc, since, stopped), daemon=True).start()
@@ -5082,6 +5087,9 @@ def run_start(n, save, args, crew, stop_after, recipe=None, finish=None, source=
             # Not the device it should be: not one every scenario from it would start wrong, and
             # the one saved before, if any, left as it was (replace).
             raise SystemExit(f"{saved(save)} NOT MADE: its run did not get there - see {log}")
+        if qemu.look():   # as the Beken suite's prep (no_stops): a start is a device no fault came to
+            raise SystemExit(f"{saved(save)} NOT MADE: the emulator stopped by itself: {'; '.join(qemu.look())} "
+                             f"(see {qemu.path()})")
         if finish:
             finish(making)
     saved_starts.replace(EMU / "saved" / saved(save), run, recipe,

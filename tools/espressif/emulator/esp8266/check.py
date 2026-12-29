@@ -63,7 +63,7 @@ from tools.espressif import esp8266_sdk  # noqa: E402
 from tools.espressif.emulator import board, public_dump  # noqa: E402
 from tools.espressif.emulator.esp8266 import flash  # noqa: E402
 from tools.ewelink.stub_cloud import stub_server, update as stub_update  # noqa: E402
-from tools.repo import access_point, emulator_buttons, emulator_cap, emulator_stats, fault_verdicts, saved_starts  # noqa: E402
+from tools.repo import access_point, emulator_buttons, emulator_cap, emulator_stats, emulator_stops, fault_verdicts, saved_starts  # noqa: E402
 
 ESP8266_EMU = ROOT / "tools/espressif/emulator/esp8266/esp8266-emu.sh"
 # Whose key names the device the check emulates, as esp8266-emu.sh reads it;
@@ -171,6 +171,7 @@ class Instance(fault_suite.Instance):
         self.place(start, dry=True)   # refused before anything is stopped or cleared
         self.starts = self.new_starts()
         self.starts.stopped_by_suite(self.stop)
+        self.stops.replaced()   # its serial log goes with its state
         shutil.rmtree(self.state, ignore_errors=True)
         self._mac = None
         if start in self.FRESH:
@@ -573,7 +574,9 @@ def copy_problem(instance: Instance) -> str | None:
             instance.stop()   # its container, by its name: the device's, started again next
             return f"the kept copy's run had not ended after {COPY_RUN_LIMIT} s"
         if run.returncode:
-            return f"the kept copy's run ended with exit status {run.returncode}: {run.stderr.strip()[-200:]}"
+            stopped = emulator_stops.of_bekensim(run.stdout.encode())
+            return (f"the kept copy's run ended with exit status {run.returncode}: "
+                    f"{'; '.join(stopped) or run.stderr.strip()[-200:]}")
         return copy_judged(run.stdout, anonymise.MADE_UP_MAC)
     finally:
         copy.unlink(missing_ok=True)

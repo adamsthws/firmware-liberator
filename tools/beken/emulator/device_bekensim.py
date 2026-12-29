@@ -58,6 +58,13 @@ STOPS_WITHIN = 10.0
 RESET = 3
 
 
+def halted(status: int) -> str:
+    """How a boot that ended by itself, not at the chip's reset, is said: with
+    bekensim's exit status, but where it was told to end on its control port
+    (0)."""
+    return "halted (exit status %d)" % status if status else "halted"
+
+
 def free_port() -> int:
     # Free as it is asked: another process could take it before bekensim
     # does, but nothing else in the device's container listens, and its own
@@ -242,19 +249,32 @@ class Device(device_state.Device):
                 print("[device] bekensim refused how it was started (exit status %d): the line above says why"
                       % boot.returncode, flush=True)
                 raise SystemExit(2) from None
-            why = {None: "lost (%s)" % exc, RESET: "restarted"}.get(boot.poll(), "halted")
+            why = self.ended_by_itself(boot) or "lost (%s)" % exc
         finally:
             control_port.unlink(missing_ok=True)
             if buttons is not None:
                 buttons.set()
-            self.stop_boot(boot)
+            killed = self.stop_boot(boot)
             self.control = self._access_points = self.process = None
+        if why in ("switched off", "stopped", "halted") and not killed and boot.returncode != RESET:
+            # One that had stopped by itself as it was looked at to be switched
+            # off, or stopped, says so all the same (tools/repo/emulator_stops.py).
+            why = halted(boot.returncode) if boot.returncode else why
         (self.air / "network").unlink(missing_ok=True)
         self.networks.heard(None)   # off the air with the boot
         print("[device] %s; its flash is kept" % why, flush=True)
-        if why == "halted":
+        if why.startswith("halted"):
             time.sleep(5)   # not round again at once, should it halt at every boot
         return why
+
+    def ended_by_itself(self, boot: subprocess.Popen) -> str | None:
+        """How a boot whose control port has gone ended, waited for, as its
+        port closes a moment before it ends; None for one that has not."""
+        try:
+            boot.wait(STOPS_WITHIN)
+        except subprocess.TimeoutExpired:
+            return None
+        return "restarted" if boot.returncode == RESET else halted(boot.returncode)
 
     def boot_port(self) -> int:
         """The control port a boot is given: a free one, named in DIR/control-port."""
@@ -263,9 +283,10 @@ class Device(device_state.Device):
     def device_seconds(self) -> float | None:
         return stub_server.device_time(self.control.ask("status")) if self.control else None
 
-    def stop_boot(self, boot: subprocess.Popen) -> None:
+    def stop_boot(self, boot: subprocess.Popen) -> bool:
         """The boot switched off (power off), its flash as it is; killed if it
-        does not end."""
+        does not end. Whether it was."""
+        killed = False
         if boot.poll() is None and self.control is not None:
             try:
                 self.control.ask("power off")
@@ -276,8 +297,10 @@ class Device(device_state.Device):
         except subprocess.TimeoutExpired:
             boot.kill()
             boot.wait()
+            killed = True
         if self.control is not None:
             self.control.close()
+        return killed
 
 
 def main(argv: list[str] | None = None) -> int:

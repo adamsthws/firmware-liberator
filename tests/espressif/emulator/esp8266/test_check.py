@@ -15,6 +15,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
+from tests.repo.emulator_fakes import STOPPED_SAID, STOPPED_WHY
 from tools.autoflash import inching, kinds
 from tools.autoflash.routes import esp8266
 from tools.espressif.emulator.esp8266 import check, flash
@@ -170,6 +171,18 @@ class InstanceTests(unittest.TestCase):
         self.assertEqual(instance.env["AUTOFLASH_ESP8266_EMU_COMPUTER"], instance.computer)
         self.assertEqual(instance.env["AUTOFLASH_ESP8266_EMU_FLASH_DEVICE"], "sonoff-s20")
         self.assertEqual(instance.mac(), flash.otp_mac(4))
+
+    def test_a_new_device_keeps_the_stops_of_the_one_before_it(self):
+        # Its state, and its serial log with it, cleared by this family's own reset.
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(check, "fresh_flash"):
+            instance = check.Instance(4)
+            instance.state = Path(tmp, "state-4")
+            instance.state.mkdir()
+            (instance.state / "serial.log").write_text(STOPPED_SAID, encoding="utf-8")
+            with mock.patch.object(instance, "stop"):
+                instance.reset("sonoff")
+            self.assertFalse((instance.state / "serial.log").exists())
+            self.assertEqual(instance.stops.look(), [STOPPED_WHY])
 
     # Starts as serial.log has them: boot.bin's banner, then what each firmware says.
     SONOFFS = (b"2nd boot version : 1.7(5d6f877)\njump to run user1 @ 1000\nadd if1\n"
@@ -720,6 +733,8 @@ class CopyTests(unittest.TestCase):
     def test_a_run_that_fails_or_never_ends_or_no_readout_kept(self):
         problem, _, _ = self.started(self.copy, status=125)
         self.assertEqual(problem, "the kept copy's run ended with exit status 125: bekensim said why")
+        problem, _, _ = self.started(self.copy, STOPPED_SAID, status=1)
+        self.assertEqual(problem, f"the kept copy's run ended with exit status 1: {STOPPED_WHY}")
         problem, _, stopped = self.started(self.copy, status=None)
         self.assertIn("had not ended after", problem)
         stopped.assert_called_once_with()

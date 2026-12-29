@@ -944,6 +944,8 @@ class ResultsTests(unittest.TestCase):
                          "14:05:09 [81] PASS             sonoff>esphome:J2:cancel-new")
         self.assertTrue(fault_verdicts.batch_line(3, "FAIL", "x", {"memory": {"starved": True}}, at)
                         .endswith("x  (memory-starved)"))
+        self.assertTrue(fault_verdicts.batch_line(3, "EMULATOR-STOPPED", "x", {"emulator_stops": ["[!] why"]}, at)
+                        .endswith("x  ([!] why)"))
 
     def test_a_row_cut_short_is_passed_over_not_every_row_after_it(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1626,13 +1628,14 @@ class VerdictOrderTests(unittest.TestCase):
         self.assertFalse(fault_verdicts.NEVER_ACCEPTED & fault_verdicts.TESTED_NOTHING)
         for name in ("NOT-REACHED", "MISTIMED", "NOT-FIRED", "NO-STEP", "NO-INTERNET", "NOT-READY",
                      "HARNESS-ERROR", "ERROR", "OOM-KILLED", "OOM-CAP-TOO-LOW", fault_verdicts.EMULATOR_RESTARTED,
-                     fault_verdicts.EMULATOR_LOST_AGAIN):
+                     fault_verdicts.EMULATOR_LOST_AGAIN, fault_verdicts.EMULATOR_STOPPED):
             self.assertIn(name, fault_verdicts.TESTED_NOTHING)
 
     def test_an_emulator_killed_for_its_memory_cap_or_lost_tested_nothing(self):
         # What followed the kill was the cap's doing: no better than the
         # suite's own error, and never taken for a failure of the tool's.
-        for name in ("OOM-KILLED", "OOM-CAP-TOO-LOW", fault_verdicts.EMULATOR_RESTARTED, fault_verdicts.EMULATOR_LOST_AGAIN):
+        for name in ("OOM-KILLED", "OOM-CAP-TOO-LOW", fault_verdicts.EMULATOR_RESTARTED, fault_verdicts.EMULATOR_LOST_AGAIN,
+                     fault_verdicts.EMULATOR_STOPPED):
             self.assertEqual(fault_verdicts.verdict_rank(name), fault_verdicts.verdict_rank("HARNESS-ERROR"))
             self.assertGreater(fault_verdicts.verdict_rank(name), fault_verdicts.verdict_rank("BRICK"))
             self.assertTrue(fault_verdicts.verdict_in(name, fault_verdicts.TESTED_NOTHING))
@@ -2168,6 +2171,31 @@ class RestartedVerdictTests(unittest.TestCase):
                 self.assertEqual(notes["verdict_before_restart"], "HARNESS-ERROR")
                 self.assertIn("EmulatorLost", notes["error"])
                 self.assertIn("before_run", notes["trace"])
+
+    def test_a_scenario_whose_emulator_stopped_by_itself_is_never_done_and_says_why(self):
+        for ended in ("PASS", "FAIL", "NOT-FIRED", "NOT-READY", "EXPECTED-BRICK", "NO-TRAFFIC", "FAIL-SCREEN"):
+            notes: dict = {}
+            verdict = fault_verdicts.stopped_verdict(ended, ["[!] why"], notes)
+            self.assertEqual((verdict, notes), (fault_verdicts.EMULATOR_STOPPED,
+                                                {"emulator_stops": ["[!] why"], "verdict_before_stop": ended}))
+            self.assertFalse(fault_verdicts.done({"verdict": verdict, fault_verdicts.POINTS: True}))
+            self.assertEqual(fault_verdicts.stopped_verdict(ended, [], {}), ended)
+
+    def test_what_says_more_than_a_stop_stands_the_stop_noted(self):
+        for ended in ("BRICK", "FAIL-UNEXPECTED", "HARNESS-ERROR", "ERROR", fault_verdicts.EMULATOR_RESTARTED):
+            notes: dict = {}
+            self.assertEqual(fault_verdicts.stopped_verdict(ended, ["[!] why"], notes), ended)
+            self.assertEqual(notes, {"emulator_stops": ["[!] why"]})
+
+    def test_a_scenario_is_judged_by_its_stops_after_its_restarts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for ids, judged in ((("a",), fault_verdicts.EMULATOR_STOPPED),
+                                (("a", "b"), fault_verdicts.EMULATOR_RESTARTED)):
+                starts, notes = containers(*ids), {}
+                starts.seen()
+                self.assertEqual(fault_verdicts.judged_after_restarts(
+                    starts, "x", "PASS", notes, Path(tmp, "results.jsonl"), stops=["[!] why"])[0], judged)
+                self.assertEqual(notes["emulator_stops"], ["[!] why"])
 
     def judged_unseen(self, error, as_verdict, notes=None):
         # No seen() first, as the suites' catch-alls have it where the scenario raised before any look.

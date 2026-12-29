@@ -53,7 +53,7 @@ sys.path.insert(0, str(ROOT))
 
 from tools.autoflash import kinds, records  # noqa: E402
 from tools.autoflash import names as device_names  # noqa: E402
-from tools.repo import emulator_cap, emulator_harness  # noqa: E402
+from tools.repo import emulator_cap, emulator_harness, emulator_stops  # noqa: E402
 
 # The Home Assistant release the check runs, the one devices/*/esphome.md name
 # as tried: moved on by hand, with them, when a newer one is tried. The
@@ -477,6 +477,8 @@ class Espressif:
         self.name = f"autoflash-emu-{n}"
         self.network = f"container:{self.name}"
         self.wifi = (sanitise_device.EMULATOR_WIFI, "")   # its open network
+        self.stops = emulator_stops.Stops(lambda: records.CAPTURES / f"emulation/state-{n}/logs/uart.log",
+                                          emulator_stops.of_qemu)
         # The emulator's own Docker network (emu.sh), where this check reaches it.
         self.docker_network = os.environ.get("AUTOFLASH_EMU_NETWORK", "autoflash-emu")
 
@@ -542,6 +544,7 @@ class Beken:
         self.instance = fault_suite.Instance(n)
         self.start_from, self.out = start, out
         self.network = self.instance.network
+        self.stops = self.instance.stops
         account = dict(line.split("=", 1) for line in fault_suite.ACCOUNT.splitlines() if "=" in line)
         self.wifi = (account["AUTOFLASH_WIFI_SSID"], account["AUTOFLASH_WIFI_PASSWORD"])
 
@@ -725,15 +728,20 @@ class Check:
         self.out.mkdir(parents=True, exist_ok=True)
         (self.out / "verdicts.txt").write_text("", encoding="utf-8")
         print(f"{self.family} emulator {self.n}, kept in {self.out}", flush=True)
+        self.emulator.stops.begin()
         try:
             self.step("started", self.started)
             for name in STEPS:
                 self.step(name, getattr(self, name))
-            return True
+            passed = True
         except Failed:
-            return False
+            passed = False
         finally:
             self.leave()
+        stops = self.emulator.stops.look()
+        for why in stops:   # started again since, as if the device had been switched off and on
+            self.say("FAIL", "emulator", f"it stopped by itself: {why}")
+        return passed and not stops
 
     def leave(self) -> None:
         """Nothing of the check's left running, whatever stopped it: the

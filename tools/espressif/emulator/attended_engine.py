@@ -25,7 +25,7 @@ from typing import Any
 from tools.autoflash import kinds, records
 from tools.espressif.emulator import partition_wizard
 from tools.repo import attended_common as common
-from tools.repo import emulator_harness
+from tools.repo import emulator_harness, emulator_stops
 from tools.repo import saved_starts
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -84,6 +84,14 @@ def state(n: int) -> Path:
     """Emulator `n`'s state: the tool's records under work/captures/, and the
     API beside it in api/ (unattended-test.sh)."""
     return ROOT / "captures/emulation" / f"state-{n}"
+
+
+def stops(n: int) -> emulator_stops.Stops:
+    """Whether emulator `n` stops by itself in the scenario to be run there:
+    what its serial log gains, as one is added to by every run on it."""
+    found = emulator_stops.Stops(lambda: state(n) / "logs/uart.log", emulator_stops.of_qemu)
+    found.begin()
+    return found
 
 
 def stop(n: int) -> None:

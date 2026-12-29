@@ -65,7 +65,7 @@ ENGINE = Engine(beken_suite)
 API_KEPT_BETWEEN_RUNS = ENGINE.API_KEPT_BETWEEN_RUNS
 NEEDS_DEVICE = ENGINE.NEEDS_DEVICE
 device, product, saved_start, state, stop = ENGINE.device, ENGINE.product, ENGINE.saved_start, ENGINE.state, ENGINE.stop
-run, run_again = ENGINE.run, ENGINE.run_again
+run, run_again, stops = ENGINE.run, ENGINE.run_again, ENGINE.stops
 
 
 def ready(n: int, at: Path, wait: float = 300) -> bool:

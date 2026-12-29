@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from tests.repo.emulator_fakes import never_stopped
 from tools.repo import helper_checks
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -198,7 +199,7 @@ class OwnNetworkRetryTests(unittest.TestCase):
 class RunnerTests(unittest.TestCase):
     def test_a_group_that_raises_fails_and_the_emulator_is_stopped_after_each(self) -> None:
         stopped, events = [], []
-        emulated = mock.Mock(stop=lambda: (stopped.append(True), events.append("stop")))
+        emulated = mock.Mock(stops=never_stopped(), stop=lambda: (stopped.append(True), events.append("stop")))
 
         @contextlib.contextmanager
         def admission():

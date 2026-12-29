@@ -116,13 +116,20 @@ class Emulated(helper_checks.Emulated):
         network."""
         if made is None and not (self.state.parent / f"flash-{self.n}.bin").exists():
             self.done("flash", timeout=1800)
-        self.done("--fresh", "device", *([str(made)] if made else []), timeout=1800)
+        self.fresh(*([made] if made else []))
         self.online(0)
         sent = images.build(images.LAYOUTS["esp8266-1m"])
         started = len(self.serial())
         self.done("upgrade", *(str(self.file(name, sent.links[name].data)) for name in (images.USER1, images.USER2)),
                   sent.version)
         self.joined(started)
+
+    def fresh(self, *flash_file: Path) -> None:
+        """A new device, its state cleared, from `flash_file`, else this
+        instance's test flash."""
+        self.stop()
+        self.stops.replaced()   # its serial log goes with its state
+        self.done("--fresh", "device", *map(str, flash_file), timeout=1800)
 
     def online(self, start: int) -> None:
         """Waits until Sonoff's firmware is online at the stub, from `start`
@@ -195,10 +202,9 @@ def layout_checks(emulated: Emulated) -> Found:
     back_on_sonoff(emulated, device, check)
 
     # As the way back starts it: Tasmota's eboot, then its e9 image, its Wi-Fi after it.
-    emulated.stop()
     e9 = images.build(one_mb).links[images.USER1_E9].data
     sent = sonoff.installer_upload(tasmota.official("app")[:plans.SECTOR], e9, *flash.public_dump.HOME_WIFI)
-    emulated.done("--fresh", "device", str(emulated.file("eboot.bin", sent + whole[len(sent):])), timeout=1800)
+    emulated.fresh(emulated.file("eboot.bin", sent + whole[len(sent):]))
     device = emulated.joined()
     info = device.info()
     check("started by eboot, it says the layout is not told", info.get("size map") == helper_protocol.NOT_TOLD
@@ -246,12 +252,11 @@ def record_checks(emulated: Emulated) -> Found:
     back_on_sonoff(emulated, emulated.joined(emulated.serial().rfind(helper_checks.STARTED_BY)), check)
 
     # The helper in user2 as Sonoff's updater leaves it, both copies' word spoilt.
-    emulated.stop()
     user2 = images.build(images.LAYOUTS["esp8266-1m"]).links[images.USER2].data
     spoilt = bytearray(flash.on_user2(record_flash, user2))
     for at in esp8266_record.COPIES:
         spoilt[at + esp8266_record.WORD_AT] ^= 1
-    emulated.done("--fresh", "device", str(emulated.file("spoilt.bin", bytes(spoilt))), timeout=1800)
+    emulated.fresh(emulated.file("spoilt.bin", bytes(spoilt)))
     raised, _ = wait_logged(emulated.serial, OWN_NETWORK, 0, within=JOINED_WITHIN)
     check("with the record's word spoilt, its own network raised", raised >= 0 and JOINED not in emulated.serial(),
           emulated.serial()[-300:])

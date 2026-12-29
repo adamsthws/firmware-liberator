@@ -13,6 +13,7 @@ from unittest import mock
 from tests.espressif.emulator.test_redact import after_an_earlier_release, under_an_earlier_release
 from tools.autoflash import calibration, kinds
 from tools.espressif.emulator import board
+from tools.repo import emulator_stops
 
 S60, POW_ELITE, DUALR3, POWCT = (board.find_kind(key) for key in
                                  ("sonoff-s60", "sonoff-pow-elite", "sonoff-dualr3", "sonoff-powct"))
@@ -603,7 +604,16 @@ class EndTests(unittest.TestCase):
     def test_qemu_that_exits_on_the_guests_reset_says_nothing(self):
         done = self.end("pass")
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertNotIn("killed", done.stderr)
+        self.assertNotIn("QEMU", done.stderr)
+
+    def test_qemu_that_ends_by_itself_otherwise_says_so(self):
+        # A crash or an error of QEMU's own, which the supervisor would call the device's restart.
+        for code, said in (("import os, signal; os.kill(os.getpid(), signal.SIGABRT)", "was killed by SIGABRT"),
+                           ("import sys; sys.exit(1)", "ended with exit status 1")):
+            stderr = self.end(code).stderr
+            self.assertIn(f"board: QEMU {said}, not a restart of the device's own\n", stderr)
+            self.assertEqual(len(emulator_stops.of_qemu(
+                f"{stderr}===== device restarted itself 2026-12-29 03:00:00 =====\n".encode())), 1, "and is judged by it")
 
     @unittest.skipUnless(sys.platform == "linux", "transparent huge pages are Linux's")
     def test_qemu_starts_with_transparent_huge_pages_off(self):

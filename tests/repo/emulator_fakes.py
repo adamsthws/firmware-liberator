@@ -2,9 +2,11 @@
 families' and the harness's."""
 from __future__ import annotations
 
+import os
+from pathlib import Path
 from types import SimpleNamespace
 
-from tools.repo import emulator_harness
+from tools.repo import emulator_harness, emulator_stops
 
 # What a bare `docker inspect NAME` says where NAME's container is gone and a
 # network of the same name is left (a Beken instance's): it inspects the network.
@@ -33,3 +35,14 @@ def gone_beside_its_network(command, **_):
     asked = command[command.index("--type") + 1] if "--type" in command else None
     said = f"Error: No such container: {command[-1]}" if asked == "container" else NETWORK_INSPECTED
     return SimpleNamespace(returncode=1, stdout="", stderr=said)
+
+
+# A device's serial output as its emulator stopped by itself, and why it did: as
+# an ESP8266's had it, Sonoff's firmware starting.
+STOPPED_WHY = "[!] unsupported memory write at 0x00000000 (PC 0x40101d7e)"
+STOPPED_SAID = f"add if1\n{STOPPED_WHY}\n[device] halted (exit status 1); its flash is kept\n2nd boot version : 1.7\n"
+
+
+def never_stopped():
+    """An emulator that never stopped by itself: no serial output to say so."""
+    return emulator_stops.Stops(lambda: Path(os.devnull))

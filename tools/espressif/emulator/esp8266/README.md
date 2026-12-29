@@ -462,7 +462,7 @@ does (`AUTOFLASH_EMU_STUB_OTHERS`, `stub_others` in
   cuts the power at the Nth erase or program covering ADDRESS. An erase is
   cut once done, a program half way, and the run ends with `power cut at
   ...`; a device `esp8266-emu.sh device` runs is started again from its
-  flash 5 s later, the boot taken as halted (`[device] halted`), as the
+  flash 5 s later, the boot taken as halted (`[device] halted (exit status 1)`), as the
   power coming back. The fault suite cuts each write of a conversion this
   way ([below](#the-fault-suite-fault_suitepy)); the line it reads is
   bekensim's `[!] power cut at erase 0x0ff000 (change #12502)`.

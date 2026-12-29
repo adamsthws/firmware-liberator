@@ -99,7 +99,7 @@ sys.path.insert(0, str(ROOT))
 from tools.autoflash import (dry_contact, esphome, inching, interlock, kinds, motor as motor_setup,  # noqa: E402
                              openbeken, restart, tasmota_rules)
 from tools.espressif import layouts  # noqa: E402
-from tools.repo import cpu_load, emulator_buttons, emulator_cap, emulator_stats  # noqa: E402
+from tools.repo import cpu_load, emulator_buttons, emulator_cap, emulator_stats, emulator_stops  # noqa: E402
 
 # Each family's emulator (Kind.family's): the image a device's job waits for,
 # as its workflow publishes it, and the variable that says where the tool
@@ -198,6 +198,21 @@ def written_over(flash: bytes, stock: bytes, layout) -> bytes:
             if flash[at:end] == stock[at:end]:
                 flash[at:end] = bytes([TASMOTA_WROTE]) * (end - at)
     return bytes(flash)
+
+
+def unstopped(kind: kinds.Kind, instance: int, way: Callable[[], int]) -> int:
+    """`way()`, a check's on Espressif emulator `instance`, failed too where
+    the emulator stopped by itself at any moment of it (emulator_stops), as a
+    way on bekensim is (the Beken suite's check_way)."""
+    from tools.espressif.emulator import public_devices
+    stops = emulator_stops.Stops(lambda: public_devices.serial_log(instance), emulator_stops.of_qemu)
+    stops.begin()
+    try:
+        failed = way()
+    finally:   # of a way that raised too, as what may have ended it
+        for why in stops.look():
+            print(f"FAIL  {kind.key}: the emulator stopped by itself: {why}", flush=True)
+    return 1 if stops.look() else failed
 
 
 def check_back(kind: kinds.Kind, instance: int) -> int:
@@ -355,8 +370,8 @@ def check_public_dump(kind: kinds.Kind, instances: list[int], motor: str = "") -
         return 0
 
     try:
-        return sum(public_devices.side_by_side([lambda i=instance, w=firmwares: way(i, w) for firmwares, instance
-                                              in zip(ESPRESSIF_WAYS, instances)]))
+        return sum(public_devices.side_by_side([lambda i=instance, w=firmwares: unstopped(kind, i, lambda: way(i, w))
+                                                for firmwares, instance in zip(ESPRESSIF_WAYS, instances)]))
     finally:
         for instance in instances:
             subprocess.run(["docker", "stop", fault_suite.name(instance)], capture_output=True, check=False)
@@ -2652,7 +2667,8 @@ def main(argv: list[str] | None = None) -> int:
     if kind.family == "espressif" and not kind.ready:   # turned down in the emulator too, unless told
         os.environ["AUTOFLASH_NOT_READY_YET"] = "1"
     if args.back:
-        return check_back(kind, emulator_cap.chosen("espressif", given, 1, chip=kind.chip)[0])
+        instance = emulator_cap.chosen("espressif", given, 1, chip=kind.chip)[0]
+        return unstopped(kind, instance, lambda: check_back(kind, instance))
     return check_device(kind, given, args.motor, args.interlock)
 
 

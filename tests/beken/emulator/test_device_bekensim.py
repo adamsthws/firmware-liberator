@@ -2,6 +2,7 @@
 
 import json
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -36,10 +37,12 @@ class FakeControl:
 
 
 class FakeBoot:
-    """A bekensim process: running until it ends with `returncode`."""
+    """A bekensim process: running until it ends with `returncode`, by itself
+    or told to; one `stuck` ends only killed."""
 
-    def __init__(self, ends_after=None, returncode=0):
+    def __init__(self, ends_after=None, returncode=0, stuck=False):
         self.polls, self.ends_after, self.code, self.returncode = 0, ends_after, returncode, None
+        self.stuck = stuck
 
     def poll(self):
         self.polls += 1
@@ -48,11 +51,13 @@ class FakeBoot:
         return self.returncode
 
     def wait(self, timeout=None):
+        if self.stuck and self.returncode is None:
+            raise subprocess.TimeoutExpired("bekensim", timeout)
         self.returncode = self.code if self.returncode is None else self.returncode
         return self.returncode
 
     def kill(self):
-        pass
+        self.returncode = -9
 
 
 class DeviceBekensimTests(unittest.TestCase):
@@ -357,7 +362,19 @@ class DeviceBekensimTests(unittest.TestCase):
     def test_a_crash_is_a_halt(self):
         with tempfile.TemporaryDirectory() as tmp:
             control, said = self.boot(tmp, FakeBoot(ends_after=1, returncode=1))
+            self.assertEqual(said, ["[device] halted (exit status 1); its flash is kept"])
+
+    def test_told_to_end_on_its_control_port_it_halts_with_no_exit_status(self):
+        # As a fault inside the emulator switches it off (fault_points' switch-off): no stop of its own.
+        with tempfile.TemporaryDirectory() as tmp:
+            _, said = self.boot(tmp, FakeBoot(ends_after=1, returncode=0))
             self.assertEqual(said, ["[device] halted; its flash is kept"])
+
+    def test_a_crash_in_the_moment_it_is_switched_off_is_still_a_halt(self):
+        # The look that finds the power off comes before the one that finds bekensim gone.
+        with tempfile.TemporaryDirectory() as tmp:
+            _, said = self.boot(tmp, FakeBoot(ends_after=0, returncode=1), power="off\n")
+            self.assertEqual(said, ["[device] halted (exit status 1); its flash is kept"])
 
     def test_switched_off_the_boot_is_powered_off(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -416,7 +433,7 @@ class DeviceBekensimTests(unittest.TestCase):
 
     def test_a_control_port_lost_ends_the_boot_and_says_why(self):
         with tempfile.TemporaryDirectory() as tmp:
-            control, said = self.boot(tmp, FakeBoot(), control=FakeControl(lost=True))
+            control, said = self.boot(tmp, FakeBoot(stuck=True), control=FakeControl(lost=True))
             self.assertEqual(said, ["[device] lost (bekensim's control port closed); its flash is kept"])
             self.assertTrue(control.closed)
 
@@ -424,6 +441,13 @@ class DeviceBekensimTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             _, said = self.boot(tmp, FakeBoot(ends_after=0, returncode=3), control=FakeControl(lost=True))
             self.assertEqual(said, ["[device] restarted; its flash is kept"])
+
+    def test_or_how_it_ended_where_its_port_closed_a_moment_before(self):
+        # Seen: 45 boots said lost, bekensim restarting (3) but not yet gone when asked, and one cut.
+        for status, how in ((3, "restarted"), (1, "halted (exit status 1)"), (-11, "halted (exit status -11)")):
+            with self.subTest(status), tempfile.TemporaryDirectory() as tmp:
+                _, said = self.boot(tmp, FakeBoot(returncode=status), control=FakeControl(lost=True))
+                self.assertEqual(said, [f"[device] {how}; its flash is kept"])
 
 
 if __name__ == "__main__":

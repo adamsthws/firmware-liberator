@@ -89,6 +89,13 @@ class PublicDevicesTests(unittest.TestCase):
         self.assertEqual(self.converted("Switches (meter unchanged)", "No readings", kinds.SONOFF_DUALR3, "esphome",
                                         missed), (False, failed))
 
+    def test_a_run_whose_emulator_stopped_by_itself_has_failed(self):
+        ended = ("board: QEMU was killed by SIGSEGV, not a restart of the device's own\n"
+                 "===== device restarted itself 2026-12-29 10:00:00 =====\n")
+        passed, said = self.converted("Switches (meter confirms)", "On: 230 V, 100 W; off: 0 V, 0 W", serial=ended)
+        self.assertFalse(passed)
+        self.assertIn("the emulator stopped by itself: QEMU was killed by SIGSEGV", said)
+
     def test_each_way_goes_on_without_waiting_for_the_other(self):
         import argparse
         import io

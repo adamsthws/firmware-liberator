@@ -186,7 +186,7 @@ from tools.autoflash.routes.beken import images as beken_images  # noqa: E402
 from tools.beken import backup, layouts  # noqa: E402
 from tools.beken.emulator import folders  # noqa: E402
 from tools.ewelink.stub_cloud import accounts  # noqa: E402
-from tools.repo import access_point, batch_workers, cpu_load, disk_space, emulator_cap, emulator_harness, emulator_instances, emulator_stats, fault_gate, fault_points, fault_status, fault_verdicts, fault_yield, own_build, process_group, prune_captures, saved_starts, scenario_times  # noqa: E402
+from tools.repo import access_point, batch_workers, cpu_load, disk_space, emulator_cap, emulator_harness, emulator_instances, emulator_stats, emulator_stops, fault_gate, fault_points, fault_status, fault_verdicts, fault_yield, own_build, process_group, prune_captures, saved_starts, scenario_times  # noqa: E402
 from tools.repo.earlier_attempts import keep_earlier  # noqa: E402
 from tools.repo.memory_pressure import MemoryWatch  # noqa: E402
 
@@ -798,6 +798,8 @@ class Instance:
         self.env = {key: value for key, value in os.environ.items() if key != "AUTOFLASH_BEKEN_EMU_NETWORK"}
         self.env["AUTOFLASH_BEKEN_EMU_COMPUTER"] = self.computer
         self.starts = self.new_starts()
+        # Whether its emulator stopped by itself, in what runs on it (begin(), by what does).
+        self.stops = emulator_stops.Stops(lambda: self.state / "serial.log")
 
     def new_starts(self) -> emulator_harness.EmulatorStarts:
         """Whether anything but the suite starts the device's container again,
@@ -837,6 +839,7 @@ class Instance:
         # Whether the device is still there is unknown where the stop fails, and it may have taken it: the
         # harness's error (restarted_verdict), as the Espressif suite's LOSTAPP stop is.
         self.starts.stopped_by_suite(self.stop)
+        self.stops.replaced()   # its serial log goes with its state
         folders.clear(self.state)
         self._mac = None
         if start != "sonoff":
@@ -1915,6 +1918,7 @@ def run_scenario(instance: Instance, sc: dict) -> dict:
     notes: dict = {}
     memory = MemoryWatch()
     memory.start()
+    instance.stops.begin()
     instance.reset(suite.start_of(sc["route"]))
     instance.named = bool(sc.get("named"))
     instance.own_network_start = suite.start_of(sc["route"]) in getattr(suite, "NAMED_STARTS", ())
@@ -1927,7 +1931,7 @@ def run_scenario(instance: Instance, sc: dict) -> dict:
             raise emulator_harness.DockerSilent(instance.start_failed)
         # Not ready, as another container may be that came up and went (a restart, or none ever up).
         verdict, _ = fault_verdicts.judged_after_restarts(instance.starts, sc["id"], "NOT-READY", notes,
-                                                          suite.RESULTS)
+                                                          suite.RESULTS, stops=instance.stops.look())
         return dict(verdict=verdict, notes=notes)
     instance.starts.seen()
     person = Person(instance, notes, log)
@@ -1989,7 +1993,7 @@ def run_scenario(instance: Instance, sc: dict) -> dict:
                 outcome = dict(outcome, verdict="NOT-FIRED")
     # As the Espressif suite, last, with every read of the router's log made.
     verdict, dhcp = fault_verdicts.judged_after_restarts(instance.starts, sc["id"], outcome["verdict"], notes,
-                                                         suite.RESULTS)
+                                                         suite.RESULTS, stops=instance.stops.look())
     outcome = dict(outcome, verdict=verdict)
     # What is kept of it, each as a clean-up: a file that cannot be written is said, and never
     # replaces the verdict the scenario came to with an error.
@@ -3259,7 +3263,8 @@ def batch(ids_file: str | None = None, first: int = 1, prep_missing: bool = True
                             outcome = dict(verdict="ERROR", notes={})
                             # Its emulator started again, or never up, is what ended it, and judged as any scenario is.
                             outcome["verdict"] = fault_verdicts.judged_error(instance.starts, sc["id"], exc,
-                                                                             outcome["notes"], suite.RESULTS, "ERROR")
+                                                                             outcome["notes"], suite.RESULTS, "ERROR",
+                                                                             instance.stops.look())
                         with lock:
                             # Not once told to stop: what ended the scenario is no result of it.
                             if not workers.record(record, sc, outcome, suite):
@@ -3356,6 +3361,7 @@ def prep_chain(name: str, instance: Instance, slot, only: set[str] | None) -> No
     starts made from a fresh device on the dump, those of `only` saved."""
     with slot(DEVICE.family, [instance.n], DEVICE.chip):
         try:
+            instance.stops.begin()
             instance.reset("sonoff")
             if not instance.start("sonoff"):
                 raise SystemExit("the device did not come online")
@@ -3400,11 +3406,20 @@ def save(instance: Instance, firmware: str, only: set[str] | None = None) -> Non
     as its suite (suite_of) keeps its starts."""
     suite = suite_of(instance)
     instance.stop()
+    no_stops(instance, f"the start {firmware}")
     if only is None or firmware in only:
         saved_starts.replace(suite.saved(firmware),
                              lambda path: shutil.copytree(instance.state, path, ignore=suite.keep_for_saving),
                              suite.recipe_of(firmware))
         print(f"saved the device on {firmware} in {suite.saved(firmware)}", flush=True)
+
+
+def no_stops(instance: Instance, what: str) -> None:
+    """SystemExit where the device's emulator stopped by itself as `what` was
+    made (emulator_stops): a start is a device no fault came to."""
+    if stops := instance.stops.look():
+        raise SystemExit(f"the emulator stopped by itself as {what} was made: {'; '.join(stops)} "
+                         f"(see {instance.state / 'serial.log'})")
 
 
 def prep_update(first: int = 1, slot=saved_starts.admitted, crew: batch_workers.Workers | None = None,
@@ -3526,9 +3541,22 @@ def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
     (Kind.has_relay) it is not pressed: started again on Sonoff's firmware,
     such a device is held to coming online alone.
     What a run is given and how it is judged stay this module's, for every
-    suite alike: RUN_LIMIT, RECOVERY_RUNS, converted and fault_verdicts."""
+    suite alike: RUN_LIMIT, RECOVERY_RUNS, converted and fault_verdicts.
+    The way fails too where the device's emulator stopped by itself at any
+    moment of it (emulator_stops), looked for once all of it is stopped."""
     suite = suite or sys.modules[__name__]
     instance = suite.Instance(n)
+    instance.stops.begin()
+    try:
+        failed = way_checked(n, instance, routes, suite)
+    finally:   # of a way that raised too, as what may have ended it
+        for why in instance.stops.new():   # those no route's line has said
+            print(f"FAIL  {' then '.join(routes)}: the emulator stopped by itself: {why}", flush=True)
+    return 1 if instance.stops.look() else failed
+
+
+def way_checked(n: int, instance: Instance, routes: tuple[str, ...], suite) -> int:
+    """check_way's way, on `instance` (emulator `n`), stopped as it ends."""
     suite.OUT.mkdir(parents=True, exist_ok=True)
     try:
         instance.reset("sonoff")
@@ -3581,6 +3609,7 @@ def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
             kept = None if stays else suite.identity_problem(instance.last_state(), target)
             if kept:
                 problems.append(kept)
+            problems += [f"the emulator stopped by itself: {why}" for why in instance.stops.new()]
             print(f"{'FAIL' if problems else 'PASS'}  {route}{': ' + ', '.join(problems) if problems else ''}", flush=True)
             emulator_stats.check_run(suite.OUT, family=suite.STATS_DEVICE.family, device=suite.STATS_DEVICE.key,
                                      route=route, passed=not problems, seconds=round(time.time() - started),

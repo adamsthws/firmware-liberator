@@ -844,15 +844,18 @@ def no_huge_pages() -> bool:
         return False
 
 
-def killed(code: int) -> str | None:
-    """What the serial log says of QEMU ended by a signal - never the device
-    restarting itself, though device-supervisor's next line says so - or None
-    for QEMU that exited: on the guest's own reset (-no-reboot), or a power
+def ended(code: int) -> str | None:
+    """What the serial log says of QEMU ended by a signal, or with an error -
+    never the device restarting itself, though device-supervisor's next line
+    says so (tools/repo/emulator_stops.py judges by it) - or None for QEMU
+    that ended with none: on the guest's own reset (-no-reboot), or a power
     cut's SIGTERM, which QEMU handles. SIGKILL comes from outside: the
     kernel's when the container is over its memory cap (emu.sh), its biggest
     process killed, which is QEMU."""
-    if code >= 0:
+    if code == 0:
         return None
+    if code > 0:
+        return f"board: QEMU ended with exit status {code}, not a restart of the device's own\n"
     name = signal.Signals(-code).name if -code in signal.valid_signals() else f"signal {-code}"
     why = ": the container over its memory cap (emu.sh), most likely" if -code == signal.SIGKILL else ""
     return f"board: QEMU was killed by {name}, not a restart of the device's own{why}\n"
@@ -874,7 +877,7 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGTERM, lambda *_: qemu.terminate())
     try:
         code = board.serve(qemu)
-        note = killed(code)
+        note = ended(code)
         if note:
             sys.stderr.write(note)
         return code
