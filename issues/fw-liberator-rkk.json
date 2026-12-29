@@ -12,11 +12,15 @@
     {
       "text": "Planned, attached (basic-gen5-relay-plan.md). The board has one 5 V relay, not latching, with two transistors and a resistor beside it, and its test points are named RELAY1 and RELAY2 (from the template's own photographs). Likeliest: P26 pulls it in at full power and P24 holds it at less; the tracks were not seen. Sonoff's own steps (P26; P24 30 ms later; P26 off 30 ms after that; both off at once) are right on every circuit that fits, and P26 alone is not, so both open firmwares take them. No sign that the template's author switched a real relay with it. Both designs prototyped and seen on the pins. Decided: the plan's recommendations, but for step 0's warning, which the fix itself makes needless, as nothing is pushed; OpenBeken's list is left alone until a board is looked at.",
       "timestamp": "2026-12-29T02:02:42Z"
+    },
+    {
+      "text": "Landed: 58373c4a8 (the research and the check), 1ca10a9ab (ESPHome), 0c37ea1e0 (OpenBeken). Both drive the relay in Sonoff's steps, P26 for 60 ms and P24 held, seen on the pins in the emulator: over the network, by the button, with inching, the countdown, each power-on state, safe mode, an update and an image of 3.3.0's updated. The standing check holds every firmware to the steps; six images wrong on purpose, or as before, are refused. 9402 tests, 28 skipped, exit 0; the Basic Gen5's, S61's and Orb Socket's checks pass. The status stays testers-wanted. Not proven: a real board, whose circuit nobody has traced; its page says what a tester should look for, and its research how to look off the mains.",
+      "timestamp": "2026-12-29T04:01:55Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "The Basic Gen5's relay is driven as its board needs, by P26 and P24 or shown to work by P26 alone",
   "type": "bug",
-  "updated_at": "2026-12-29T02:02:42Z"
+  "updated_at": "2026-12-29T04:01:55Z"
 }
