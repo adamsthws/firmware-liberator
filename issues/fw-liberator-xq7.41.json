@@ -44,11 +44,15 @@
     {
       "text": "Landed: dfae2f06a (a device with no readings and no LED setting is asked to keep its light's state), 1d63ba230 (the check's step for a light on driver chips at its own pins) and 23be44b4c (the kind: Readout wanted), with 3e6f2189d, a wording on three other research pages. 9703 tests, 28 skipped, exit 0; website 475. Not proven: a real B1, its flash's size and layout, what it shows while it is read out, the order of its colours on a bulb, what eWeLink does with a state told to it. Before it wants testers: fw-liberator-q73.",
       "timestamp": "2026-12-29T17:22:45Z"
+    },
+    {
+      "text": "2026-12-29: its emulator check ran whole again on the bekensim image to come (52308300beac4e0c, branch f41-rts at 1ee67ac2a), exit status 0, every result passing.",
+      "timestamp": "2026-12-29T18:13:30Z"
     }
   ],
   "priority": 3,
   "status": "closed",
   "title": "B1: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-29T17:22:45Z"
+  "updated_at": "2026-12-29T18:13:30Z"
 }
