@@ -423,11 +423,15 @@
     {
       "text": "LANDED on main, e99f84ada (29 Dec 2026, 2 commits, not pushed): steps 1 and 2 of the status of 29 December. A power cut after a commit that the step's clock calls late counts where the serial output shows the power went before anything had started (after_commit_scenario; the shared runner untouched): I1@esphome-restart and W1@tasmota-restart deviceoff-5 pass 3 of 3 each, and are MISTIMED with the cut brought 10 s late. A saved start's recipe has the SHA-256 of the installer's links and of the ESPHome image, so every saved ESP8266 start is made again once. Two reviews, no bugs. Unit suite exit 0 (9,663 tests).\nLeft: fw-liberator-f41 (cause being looked into); then fresh starts, and the whole list in one run, once the shared code of fw-liberator-xq7.43 and fw-liberator-xq7.41 is on main.",
       "timestamp": "2026-12-29T13:47:26Z"
+    },
+    {
+      "text": "29 Dec 2026: the ESP32 suite's NEVER_MADE is checked again on main e99f84ada, after the change in the order of writes, by runs of every route on nine test copies: it holds. No write it leaves out is made, on the S60, POW Elite, BASICR4, POWCT, DualR3, MINIR4 and TH Elite, so none of those rests on reasoning any more. Of 277 planned @during rows 275 are of writes that are made. The other two are the same one: installer\u003esonoff:R1rest on the TH Elite and the DualR3, planned (crash and power cut) though the route does not make that write there, as the second half of Sonoff's app lies past what the stopped Tasmota conversion wrote over: MISTIMED each time. Not run: the other devices of that layout, and the NSPanel and M5, whose starts from the installer cannot be made (no ESPHome of theirs is published).",
+      "timestamp": "2026-12-29T16:06:23Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-29T13:47:26Z"
+  "updated_at": "2026-12-29T16:06:23Z"
 }
