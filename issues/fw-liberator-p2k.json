@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T15:03:00Z",
+  "description": "From the boot log in GitHub #43 (https://github.com/adamsthws/firmware-liberator/issues/43): a real MINIR4 on 1.2.0, never paired, reports swMode 2, swCtrlReverse off and relaySeparation 0. The tool reads none of them and the MINIR4's page does not mention them. Our ESPHome config toggles the relay each time the wall switch (GPIO27) opens or closes, and Tasmota is left on SwitchMode 0, which does the same. That suits a rocker; a momentary push-button would switch the relay on the press and again on the release. An owner who changed these settings probably loses them on conversion and is not told.\n\nBy their names they are the switch's type, its input reversed and the relay detached from it; none of that is confirmed. devices/sonoff-mini/research.md has the first two names, from the ESP8266 MINI's firmware, their meaning not known there either.\n\nTo do: find each setting's values and what each does, by setting them on Sonoff's firmware in the emulator and working GPIO27; find where they are kept (perhaps the 'device' namespace's 8-byte conf; not known); then carry them across, as inching is. See whether the BASICR4 (same SDK) and other kinds with a wall switch have them too, and open issues for those that do.\n\nDone when: what each value does is in docs/espressif-research.md; a MINIR4 with each setting changed from its default behaves the same at its wall switch after converting to Tasmota and to ESPHome, and between those two, seen in the emulator; anything that cannot be carried is said at the end of the run; and the device's page says what is carried.",
+  "id": "fw-liberator-p2k",
+  "labels": [
+    "esphome",
+    "espressif",
+    "tasmota"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "MINIR4: its wall-switch settings in eWeLink are understood and carried across to Tasmota and ESPHome",
+  "type": "feature",
+  "updated_at": "2026-12-29T15:03:00Z"
+}
