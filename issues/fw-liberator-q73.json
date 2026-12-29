@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T13:35:19Z",
+  "description": "Nothing of a light's colour or brightness is carried when the Sonoff B1 or L1 is converted: in the emulator a B1 starts at a dim white on Tasmota and at both whites full on ESPHome (its plan, on fw-liberator-xq7.41). Sonoff's firmware reports the B1's five channels to eWeLink and keeps them in its flash. To settle before the B1 wants testers. Done when: a B1 and an L1 come up on Tasmota and on ESPHome in the colour and brightness Sonoff's firmware last had, shown in the emulator as far as it can see them, or it is decided not to carry them and their pages say so.",
+  "id": "fw-liberator-q73",
+  "labels": [
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "A light keeps its colour across a conversion, both ways",
+  "type": "feature",
+  "updated_at": "2026-12-29T13:35:19Z"
+}
