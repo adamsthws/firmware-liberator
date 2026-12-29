@@ -57,11 +57,15 @@
     {
       "text": "Landed: c0633cc35 (ESPHome's settings), a2495db2e (given to ESPHome), 292ad78ec (the report), 2e59cecbb (the standing check). The check of every kind on 2e59cecbb, with inching on each kind that has it, and interlock on each that has that: 28 of 28 runs exit 0, on bekensim e5304b396e2cfb97, no emulator stop; the S20, Dual R2 and 4CH R3 had theirs on the same code before its rebase. The suite: 9175 tests, 28 skipped, exit 0. Not proven: a real device. A setting changed after a readout or a first conversion is not carried: fw-liberator-28e.",
       "timestamp": "2026-12-29T00:17:02Z"
+    },
+    {
+      "text": "Run again on main 9a18bbd08, after the ESP8266's checked uploads (fw-liberator-0cj) changed how Tasmota is taken at L2 and W2: the S20, 4CH R3, TH16 R2, MINI, POW R2 and Dual R2 with inching, and the 4CH R3, Dual R2 and TX 3-gang with interlock, 9 of 9 exit 0, no emulator stop.",
+      "timestamp": "2026-12-29T03:10:57Z"
     }
   ],
   "priority": 2,
   "status": "closed",
   "title": "Inching and interlock on the ESP8266 devices: carried across to Tasmota and ESPHome",
   "type": "feature",
-  "updated_at": "2026-12-29T00:17:03Z"
+  "updated_at": "2026-12-29T03:10:57Z"
 }
