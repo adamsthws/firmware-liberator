@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T12:03:01Z",
+  "description": "Whether an ESP8266's Sonoff firmware keeps its settings in the form its kind is known for (helper.other_form) is checked only as a backup is read, so a device backed up before, whose form has changed since, by a Sonoff update say, is converted unchecked. Read in the code; not known to happen. To do: find out first whether any Sonoff update changes the form of a kind the tool converts; if none does, say so beside the check and close this. Done when: that is known, and, if one does, a device in the other form is turned down with a backup or without.",
+  "id": "fw-liberator-38p",
+  "labels": [
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "An ESP8266's settings form is checked where a backup exists already",
+  "type": "bug",
+  "updated_at": "2026-12-29T12:03:01Z"
+}
