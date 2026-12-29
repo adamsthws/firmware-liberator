@@ -1432,14 +1432,18 @@ def stub_ca() -> str | None:
 
 def recipe_of(start: str) -> object:
     """What a saved device was made with (saved_starts.write_recipe): the
-    pinned Tasmota, this checkout's ESPHome, the installer's pin, the Sonoff
-    release and the slot its app is in, and the CA its Sonoff firmware - in
-    its backup, which the way back writes - trusts (stub_ca): a start made on
-    another computer, or here before the CA was made again, trusts another,
-    and its way back would end on a Sonoff firmware this stub cannot serve."""
-    pin = images.published(LAYOUT)
+    pinned Tasmota's version; this checkout's ESPHome's and the installer's,
+    and the SHA-256 firmware.json pins of each of their files, as a build made
+    again under one version is another; the Sonoff release and the slot its app is
+    in, and the CA its Sonoff firmware - in its backup, which the way back
+    writes - trusts (stub_ca): a start made on another computer, or here
+    before the CA was made again, trusts another, and its way back would end
+    on a Sonoff firmware this stub cannot serve."""
+    bridge, esphome_pin = tasmota.CHIP.pin("bridge"), espressif_images.image_pin(STATS_DEVICE)
     user2 = start.endswith("2") or start.startswith("stopped2")
-    return {"tasmota": latest("tasmota"), "esphome": latest("esphome"), "bridge": pin.version,
+    return {"tasmota": latest("tasmota"), "esphome": {key: esphome_pin[key] for key in ("version", "sha256")},
+            "bridge": {"version": bridge["version"],
+                       "sha256": {name: link["sha256"] for name, link in bridge["files"].items()}},
             "sonoff": flash.release(STATS_DEVICE).version, "slot": "user2" if user2 else "user1", "ca": stub_ca()}
 
 

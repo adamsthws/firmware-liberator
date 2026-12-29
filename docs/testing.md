@@ -3019,7 +3019,9 @@ and the runs from it, or from the start it saves, back) on an instance each,
 as many at once as `AUTOFLASH_ESP8266_EMU_WORKERS` says or the computer has
 cores, from `--first-instance` on; the one from `written-high` once
 `stopped-high` is saved. A start's `firmware.json` holds the stub CA its
-Sonoff firmware trusts besides (`stub_ca`). On another machine,
+Sonoff firmware trusts besides (`stub_ca`), and the SHA-256 of the
+installer's links and of the ESPHome image (`recipe_of`), so a start made
+before either was built again, under the same version too, is not ready. On another machine,
 `tools/repo/remote_tree.py HOST prep NAME esp8266` makes the starts in a
 tree, and `--with` shares them out between machines and gathers them into
 each ([spread](#running-it-espressif)). Results are in `captures/emulation/esp8266/suite/`

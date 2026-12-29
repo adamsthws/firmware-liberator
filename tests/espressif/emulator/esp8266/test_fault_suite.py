@@ -1325,6 +1325,23 @@ class StartsTests(unittest.TestCase):
         self.assertEqual(recipe["tasmota"], routes.published_version(kinds.SONOFF_S20, "tasmota"))
         self.assertEqual(suite.recipe_of("tasmota")["slot"], "user1")
 
+    def test_a_start_made_before_a_rebuild_under_the_same_version_is_stale(self):
+        links = suite.tasmota.CHIP.pin("bridge")["files"]
+        self.assertLessEqual({images.USER1, images.USER2, images.HIGH}, links.keys())
+        rebuilt = [(pin, name) for name, pin in links.items()]
+        rebuilt.append((suite.espressif_images.image_pin(suite.STATS_DEVICE), "ESPHome"))
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(suite, "SAVED", Path(tmp)), \
+                mock.patch.object(suite, "walk_problem", return_value=None):
+            for start in ("tasmota", "esphome", "stopped-high"):
+                folder = suite.saved(start)
+                folder.mkdir(parents=True)
+                suite.saved_starts.write_recipe(folder, suite.recipe_of(start))
+                self.assertIsNone(suite.start_problem(start))
+                for pin, name in rebuilt:
+                    with self.subTest(start=start, rebuilt=name), mock.patch.dict(pin, sha256="0" * 64):
+                        self.assertIn("other firmware", suite.start_problem(start))
+                self.assertIsNone(suite.start_problem(start))
+
 
 class PrepTests(unittest.TestCase):
     """prep: each chain of PREP on an instance of its own, side by side."""
