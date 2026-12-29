@@ -115,11 +115,15 @@
     {
       "text": "Rebased on main 22ca5fe2f: tip 19053a836, 15 signed commits; migration 0007 (not applied yet) now holds this branch's three columns beside inching's two. Unit suite, lint and website tests run on it. Emulator proof so far: ESP8266 115 of 125 scenarios (101 pass, 11 expected bricks, the 2 known late cuts, 1 not fired, to be run again), ESP32 86 of 116 and Beken 53 of 67 with no failure; every case done by hand passed, a spoilt download refused 3 of 3.",
       "timestamp": "2026-12-29T00:19:37Z"
+    },
+    {
+      "text": "Emulator proof complete (29 Dec 2026): no failure of the tool.\n- A spoilt download is refused every time and never installed; the person's own OtaUrl comes back exactly, an empty one becomes the build's own and the run says so.\n- ESP8266: the 41 of L2 and W2, 34 pass and 7 expected bricks (cuts in the bootloader's own copy); small gate, 90: 80 pass, 7 expected bricks, the 2 known late cuts, 1 not fired. S60 gate and cancels, 116: 115 pass, 1 expected brick. Beken, 67: all pass.\n- Carried-on runs with another device at the old address: Beken U1, ESP8266 I2 and W2, the installer on its own network, X3: that device was sent nothing in any.\n- Again at the rebased tip 19053a836 with starts made fresh: 10 of 10. Unit suite (9,341), website tests (474) and lint clean there.\nTo fix before it lands: tasmota\u003esonoff:R1user2-user2@during:deviceoff-5 waits for a write this branch no longer makes there, as L2 stages its image elsewhere now; the whole list is being checked for others like it.\nNot proven: the firewall prompt at L2 on Windows; W2 recovered through Tasmota's own setup network, which the emulated Tasmota never raises; a carried-on run with another device at the address on an ESP32.",
+      "timestamp": "2026-12-29T01:14:12Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "An ESP8266 Tasmota upload at L2 and W2 is refused when spoilt on its way",
   "type": "bug",
-  "updated_at": "2026-12-29T00:19:37Z"
+  "updated_at": "2026-12-29T01:14:12Z"
 }
