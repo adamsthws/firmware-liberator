@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from tools.autoflash import kinds
-from tools.repo import emulator_stats
+from tools.repo import emulator_stats, fault_verdicts
 
 ROOT = Path(__file__).resolve().parents[2]
 ADMIN = (ROOT / "website/admin/emulator.js").read_text(encoding="utf-8")
@@ -460,6 +460,12 @@ class EmulatorStatsTests(unittest.TestCase):
                       "a run the person stopped is neither a pass nor a failure (INCONCLUSIVE)")
         self.assertIn(f'export const MANUAL = "{emulator_stats.MANUAL}";',
                       (ROOT / "website/api/emulator.js").read_text(encoding="utf-8"))
+
+    def test_every_verdict_that_says_nothing_of_the_tool_is_inconclusive_in_the_view(self):
+        source = (ROOT / "website/api/emulator.js").read_text(encoding="utf-8")
+        inconclusive = set(re.findall(r'"([A-Z-]+)"', source.split("INCONCLUSIVE = [")[1].split("]")[0]))
+        # But NOT-REACHED, a finding of its own (docs/testing.md).
+        self.assertLessEqual(fault_verdicts.TESTED_NOTHING - {"NOT-REACHED"}, inconclusive)
 
     def test_a_suite_marks_its_runs_and_one_started_by_another_keeps_its_mark(self):
         from tools.autoflash import report_upload

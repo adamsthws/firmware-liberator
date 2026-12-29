@@ -79,7 +79,7 @@ test("the suites' service token sends runs, each taken once however often it is 
 
 test("a verdict the suite could not judge is inconclusive, any other but a pass a failure", () => {
   assert.equal(outcomeOf("PASS"), "pass");
-  for (const verdict of ["MISTIMED", "NOT-FIRED", "NO-INTERNET", "HARNESS-ERROR", "NOT-READY"]) {
+  for (const verdict of ["MISTIMED", "NOT-FIRED", "NO-INTERNET", "HARNESS-ERROR", "NOT-READY", "EMULATOR-STOPPED"]) {
     assert.ok(INCONCLUSIVE.includes(verdict), verdict);
     assert.equal(outcomeOf(verdict), "inconclusive");
   }

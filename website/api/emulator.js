@@ -13,12 +13,14 @@ export const SUITES = ["fault", "attended", "check", MANUAL];
 export const SUITE_RUN = `suite != '${MANUAL}'`;
 
 // The verdicts of a run the suite could not judge - the fault never landed,
-// or landed at the wrong time, the device or the suite itself failed, or the
-// computer lost the internet - and of a run by hand the person stopped
+// or landed at the wrong time, the device or the suite itself failed, the
+// emulator was killed, lost or stopped by itself, or the computer lost the
+// internet - and of a run by hand the person stopped
 // (CANCELLED): neither the tool's pass nor its failure. Each suite's verdicts
 // are in docs/testing.md; any other not PASS is a failure.
 export const INCONCLUSIVE = ["MISTIMED", "NOT-FIRED", "NO-INTERNET", "NO-TRAFFIC", "NO-STEP", "NOT-READY",
-  "HARNESS-ERROR", "HARNESS", "ERROR", "OLD-RUN-FAILED", "CANCELLED"];
+  "HARNESS-ERROR", "HARNESS", "ERROR", "OOM-KILLED", "OOM-CAP-TOO-LOW", "EMULATOR-RESTARTED",
+  "EMULATOR-LOST-AGAIN", "EMULATOR-STOPPED", "OLD-RUN-FAILED", "CANCELLED"];
 
 export const outcomeOf = (verdict) => (verdict === "PASS" ? "pass" : INCONCLUSIVE.includes(verdict)
   ? "inconclusive" : "fail");
