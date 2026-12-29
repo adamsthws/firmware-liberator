@@ -2,6 +2,7 @@
   "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-29T07:17:44Z",
   "created": "2026-12-28T15:38:19Z",
   "description": "When bekensim stops on something it does not have ('[!] unsupported ...' in serial.log), the device's supervisor starts it again after 5 s, as if switched off and on, and the scenario can still say PASS. In the wide gate on 6baa561e2 two passes hid one: tasmota\u003esonoff:R1:double-outage-30 and tasmota\u003esonoff:R1:outage-180, both a write to no memory as Sonoff's firmware started, whose cause is fixed with fw-liberator-yi4. The -crash- scenarios stop so on purpose (a read of address 0). To do: a '[!]' line that is neither a planned power cut nor the scenario's own crash fails the scenario, naming the line, in the suite, the emulator check and helper_check; and the same for the Beken suite if its supervisor does the same. Done when: a stop put in on purpose fails a scenario, and the crash and cut scenarios still pass.",
   "id": "fw-liberator-7gw",
@@ -19,8 +20,8 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "An ESP8266 fault scenario passes though the emulator stopped by itself on the way",
   "type": "bug",
-  "updated_at": "2026-12-29T07:17:43Z"
+  "updated_at": "2026-12-29T07:17:44Z"
 }
