@@ -749,6 +749,20 @@ def inching_problem(kind: kinds.Kind, instance: int, firmware: str, width: int, 
         return device.problem(inching.relays(kind), width, timed)
 
 
+def setting_problem(kind: kinds.Kind, address: str, firmware: str, log: Path) -> str | None:
+    """What is wrong where `kind`, on `firmware` at `address`, says its relays
+    have not the inching last set in Sonoff's firmware, GOES_OFF; None where
+    they have. Not timed: that its relays then go off is the check's to see
+    (InchingDevice.problem). What it said is in `log`."""
+    with open(log, "a", encoding="utf-8") as out:
+        def note(text: str) -> None:
+            out.write(f"{time.strftime('%T')} {text}\n")
+        device = InchingDevice(address, firmware, note, {}, list, inching.has_way(kind))
+        if not device.answers():
+            return "the device did not answer"
+        return device.problem(inching.relays(kind), min(GOES_OFF, INCHING_LONGEST.get(firmware, GOES_OFF)), timed=False)
+
+
 def records_of(instance: int) -> Path:
     """The tool's records of the devices it ran on in Espressif emulator
     `instance` (fault_verdicts.records_under)."""

@@ -536,7 +536,8 @@ A run's end-of-run check of the relay has a point of its own on every
 firmware's check, once the device has answered its first ask and before the
 switches (`fault_points.end_check`, the `end-check` phase): both suites use it
 for the same faults, so a device gone part way through the check is waited
-for there ([below](#what-it-covers-espressif)).
+for there ([below](#what-it-covers-espressif)). So has a conversion's read of
+Sonoff's settings (`fault_points.settings_point`), over in a second or less.
 
 So a fault "at 40%" of a step that moves data lands once 40% of it has moved;
 one in a step that moves none, a wait for a firmware to start or a check of
@@ -856,8 +857,8 @@ Both suites run a batch the same way:
 
 ### The Espressif fault suite
 
-`tools/espressif/emulator/fault_suite.py` has 1,365 scenarios on an S60,
-1,349 on the copy whose helper starts in `ota_1` and so never moves
+`tools/espressif/emulator/fault_suite.py` has 1,377 scenarios on an S60,
+1,361 on the copy whose helper starts in `ota_1` and so never moves
 (`helper_moves`).
 
 #### What it covers (Espressif)
@@ -1121,6 +1122,25 @@ range it stopped at; one that came through all the same is NOT-FIRED. Every
 scenario's run is held to it: a backup that stopped part way and was read
 again from its start is FAIL-BACKUP-RESTARTED.
 
+**The read of Sonoff's settings cut off** (`C3@settings-read`, on
+`sonoff>tasmota`, `fault_points.settings_scenarios`): a conversion carries
+inching, interlock and a motor's setup as the device has them now, read off it at
+its backup step whenever its backup was taken (`sonoff_kept.hold`). So each of
+these begins on a device read out first, and given a setting in the app since
+(`go_settings`, through the stub, so none is for the real cloud). The faults are
+those every suite tries at each of its steps (`SETTINGS_FAULTS`), brought as the run
+tells the read (its `settings-read` phase), a second or less of it. And
+`C3@settings-kept:crash-1-then-changed`, to each firmware: the tool killed once the
+settings are read and in the device's record, the device switched off and on, which
+starts Sonoff's firmware, still whole, and the setting changed once more there before
+the run is carried on. However it went, a converted device must have the setting it was
+given last, asked of its new firmware: its backup's, or none, is FAIL-OLD-SETTINGS, said
+though the fault was never tried; and each file of its backup must be as the readout
+left it, or it is FAIL-BAD-BACKUP (`fault_verdicts.settings_verdict`). One that could
+not be read out or given its setting tried nothing, and is NOT-FIRED, the notes saying
+why (`set_up`). None is listed for a device with no inching to set, or one that drives a
+motor.
+
 **A conversion carried on from another computer** (`crash-1-then-elsewhere`,
 at each step the helper runs: `C3`, `D5` and `I1` to ESPHome; `C3`, `D5`,
 `S1self` and `S1` to Tasmota, `ELSEWHERE_STEPS`): the tool killed once 40%
@@ -1317,13 +1337,13 @@ from the copy's record and its results in a folder of their own
 On any device but the S60,
 the runs of earlier releases and `update>esphome` are left out, and
 `update>tasmota` too until `firmware.json` pins a Tasmota release before the
-current one for its chip (`fault_suite.routes_out`). The TH Elite has 1,244
+current one for its chip (`fault_suite.routes_out`). The TH Elite has 1,256
 scenarios, its helper starting in `ota_1`; the BASICR4, its helper starting
 there too, with its fctry and its table at 0xC000 to write back and no
-`nobackup>sonoff`, 1,236.
+`nobackup>sonoff`, 1,221.
 
 **One list across devices.** Devices of a chip list many of the same
-scenarios - the four classic ESP32s ready now list the same 1,244 - and most
+scenarios - the four classic ESP32s ready now list the same 1,256 - and most
 of those run the same code of the tool's on the same flash on each, so give
 the same verdict on each. `spread` makes each device's list with every
 scenario they share in one list alone, dealt out longest first to the device
@@ -1385,12 +1405,12 @@ the S60's, by Tasmota at F4 and U6 and given to ESPHome at I2
 across. Every other field of `Kind` says why it changes nothing of the path
 (`fault_suite.OFF_THE_PATH`), and a unit test fails on a field in neither.
 So the DualR3 shares nothing and runs all of its list, in relay mode or
-driving a motor, and the S60 and the BASICR4 share nothing either: 1,349
-and 1,236, of which 317 and 255 are their own. Spread across the POW Elite,
-POWCT, TH Elite and DualR3, the four lists of 1,244 come to about 771, 773,
-1,061 and 1,244 (the dealing goes by each scenario's length): 3,849 runs
-instead of 4,976, and with the DualR3's motor copy beside them, 5,093
-instead of 6,220.
+driving a motor, and the S60 and the BASICR4 share nothing either: 1,361
+and 1,221, of which 333 and 271 are their own. Spread across the POW Elite,
+POWCT, TH Elite and DualR3, the four lists of 1,256 come to about 783, 785,
+1,073 and 1,256 (the dealing goes by each scenario's length): 3,897 runs
+instead of 5,024, and with the DualR3's motor copy beside them, 5,141
+instead of 6,268.
 
 The Beken suite runs one device, the S61 (`check` runs the Basic Gen5 apart),
 so it has no list to spread.
@@ -2053,6 +2073,7 @@ above):
 | FAIL-SCREEN | a run of your checkout's tool left on screen what a stage should have taken away (below) |
 | FAIL-ASKED-AGAIN | a run asked for the go-ahead twice, as a step that retried itself once did |
 | FAIL-BACKUP-LINE | a run from a converted device reported no Sonoff backup though its converting run took one, or reported one on a computer without; a run that read the device for one once Sonoff's firmware was written over (carried on elsewhere, or begun again with `--new` on a computer without) must report Partial |
+| FAIL-OLD-SETTINGS | a device converted with its read of Sonoff's settings cut off, or a setting changed after it, has not the inching last set there: its backup's, or none, whatever became of its fault (`fault_verdicts.settings_verdict`) |
 | FAIL-IDENTITY | a run back to Sonoff with no backup did not report the identity as the device's own |
 | LEFTOVER | converted, but the run left a firewall rule, a helper or the tool itself running |
 | OOM-KILLED | (Espressif suite only) the kernel killed a process of the emulator's for its memory cap (`emu.sh`), as its container's memory events count it, or QEMU was killed with no power cut, as the board says on its serial port: whatever followed proves nothing of the fault, so a batch runs it again; the verdict it would have had is in its notes. An Espressif emulator at its cap is not one killed: page cache fills the cap too, and the kernel takes it back first. On Docker with cgroup v1 the container has no memory events, so a kill is seen only where QEMU was killed in a container started again, from its serial output; a batch says so once, and each scenario's notes say `memory_events` unread |
@@ -2442,6 +2463,14 @@ no installer, so keep no record to carry them on elsewhere.
 from the route's last step, and its fault at the same point
 (`fault_points.end_check`).
 
+**The read of Sonoff's settings cut off** (`B4@settings-read`, on
+`sonoff>esphome`), as the Espressif suite's (`settings_scenario`, which the ESP8266
+suite's run too). The power and the router go from inside the emulator, as in the
+end-of-run check; the tool is killed or signalled from outside it, as anywhere, so
+may land once the settings are read and before the step ends. No setting is changed
+between two runs here: the installer replaced the device's Sonoff firmware, so a power
+cut starts the installer again (`fault_coverage.NOT_IN`).
+
 **A stale record of a run** (`installer>esphome:start:stale-complete` and
 `stale-running`: `STALE_SAID`). A Beken device's record outlasts its run, at
 the download slot's end, which Sonoff's updater keeps for a later run's
@@ -2688,6 +2717,7 @@ for the installer, above), and none of these applies:
 | FAIL-SCREEN | as on the Espressif suite, each run recorded through `tools/repo/unattended_run.py` |
 | FAIL-NOT-LATEST | a device converted to OpenBeken or ESPHome, updated from an earlier release's or not, does not run your checkout's release of it |
 | FAIL-SPOILT-FIRMWARE | a device converted to Tasmota on an ESP8266 does not hold the pinned Tasmota byte for byte, or a packet was changed in what its Tasmota fetched as its own update and Tasmota refused none of it (`spoilt_firmware`) |
+| FAIL-OLD-SETTINGS | as on the Espressif suite: a device converted with its read of Sonoff's settings cut off has not the inching last set there, whatever became of its fault |
 | FAIL-OTA-URL | after a Tasmota's own update given up, on an ESP8266 (`ownupdate`): Tasmota's update address is not the one it had, or it was asked for something meanwhile |
 | FAIL-UNEXPECTED | as on the Espressif suite: a run stopped by an error the tool did not see coming, even if the next run converts the device, and whatever else the scenario came to, an EXPECTED-BRICK too: only BRICK is said before it - by its words, or by the run's own outcome classing its stop a crash (`tools/repo/fault_verdicts.py`, both suites') |
 | NOT-REACHED, NOT-FIRED | as on the Espressif suite |
@@ -2823,7 +2853,9 @@ family); `token-login` at B2,
 `diskfull-once` at B4, `ownnet-given` at N1, the end-of-run check faulted
 at the end of each conversion to Tasmota and to ESPHome
 (`fault_points.END_CHECK_ROUTES`: its outages, and the device itself off for
-30 s, `deviceoff-30`), and a bad image at B2, W1, I1, R1, L2 and W2
+30 s, `deviceoff-30`), the read of Sonoff's settings cut off at B4 to Tasmota, and the
+setting changed after it to each firmware (`fault_points.settings_scenarios`),
+and a bad image at B2, W1, I1, R1, L2 and W2
 (`BAD_IMAGE_STEPS`). The steps that move no
 data are faulted as they begin (`STILL_STEPS`, and `STILL_ON` by route: W2
 on the direct route, L1 by option A); a double's second fault there comes
@@ -2972,9 +3004,9 @@ Tasmota from Sonoff's firmware in user2), and the five `STOPPED` starts, in
 which the way back writes, and the run it stopped; it then runs each
 stopped start, and each live one, back to Sonoff's firmware with no fault,
 its journal walked. Every other start is built fresh for
-each scenario, or made live as it begins. `list` has 774 scenarios, `list
-quick` 621, `list gate` 684 and `list gate small` 90, 196 of them cuts at a
-write or after a commit (24 December 2026). Its instances are one chip
+each scenario, or made live as it begins. `list` has 786 scenarios, `list
+quick` 630, `list gate` 693 and `list gate small` 91, 196 of them cuts at a
+write or after a commit (29 December 2026). Its instances are one chip
 (`AUTOFLASH_ESP8266_EMU_CHIP`, `CHIP`), so a saved device, its backup held to
 its chip, starts on any of them. `prep`
 runs its 14 chains (`prep_chains`: each a start's run from a fresh device,

@@ -210,7 +210,7 @@ def start_of(sc):
     from an earlier release's own tree (legacy), which no start holds. Follows
     Scenario.go_watched."""
     route, step, fault = sc["route"], sc["step"], sc["fault"]
-    if route == READOUT_ALL or fault == "legacy" or step == "C2":
+    if route == READOUT_ALL or fault == "legacy" or step == "C2" or sc.get("at") in fault_points.SETTINGS_POINTS:
         return None
     if is_readout(route):
         return ROUTES["tasmota>sonoff"][0] if route == "tasmota>readout" else None
@@ -1078,6 +1078,8 @@ def point(step, at):
     fault_points.Watch."""
     if step == END_CHECK_STEP:
         return fault_points.end_check()
+    if at in fault_points.SETTINGS_POINTS:   # with its backup kept from before, C3 never comes to STARTS_AT's
+        return fault_points.settings_point(step, at)
     start, end = start_mark(step), end_mark(step)
     if step in HELPER_WRITE_STEPS and (at in HELPER_POINTS or at == "after"):
         if at == "after":
@@ -1111,7 +1113,7 @@ def held_to(events, step, at):
     for mark in point(step, at)[0]:
         if ("event" in mark or "any" in mark) and (told := fault_points.told(events, mark)) is not None:
             events = events[told + 1:]
-    end = end_mark(step)
+    end = fault_points.settings_end(step, at) if at in fault_points.SETTINGS_POINTS else end_mark(step)
     if step in HELPER_WRITE_STEPS and at in HELPER_POINTS:
         end = {"any": [{"event": "phase"}, end]}
     return events, end
@@ -1190,6 +1192,8 @@ def scenarios(quick=False):
             yield dict(id=sid(route, "C2", fault, arg), route=route, step="C2", fault=fault, arg=arg, at=40)
     yield from fault_points.end_check_scenarios("espressif", sid, quick, QUICK_OUTAGES,
                                                 DEVICE.has_relay and not (MAC and drives_motor()))
+    yield from fault_points.settings_scenarios("espressif", sid, quick, QUICK_OUTAGES,
+                                               bool(DEVICE.inching) and not (MAC and drives_motor()))
     yield from composite_scenarios()
 
 
@@ -1488,7 +1492,7 @@ REAL_CLOUD_C3FB = {("deviceoff", 1), ("deviceoff", 180), ("outage", 5), ("outage
 
 
 def cloud_matters(sc):
-    if not needs_cloud(sc):
+    if not needs_cloud(sc) or sc.get("at") in fault_points.SETTINGS_POINTS:   # its setting is made through the stub
         return False
     if sc["fault"] == "legacy":
         return sc["step"] == "C2"
@@ -3234,6 +3238,8 @@ class Scenario:
     def go_watched(self):
         sc = self.sc
         route, step = sc["route"], sc["step"]
+        if sc["at"] in fault_points.SETTINGS_POINTS:
+            return self.go_settings()
         if route == READOUT_ALL:
             return self.go_readout_all()
         if is_readout(route):
@@ -3288,6 +3294,71 @@ class Scenario:
         target = OTHER.get(self.target, self.target) if (fault, arg) == ("cancel", "switch") else self.target
         extra = ["--new"] if (fault, arg) == ("cancel", "new") else []
         return self.again(results, target, extra)
+
+    def go_settings(self):
+        """A conversion with its fault at the read of Sonoff's settings
+        (fault_points.settings_scenarios), as the Beken suite's
+        settings_scenario: of a device fresh from Sonoff's firmware, read out,
+        so with a backup of its settings as they were, and given a setting
+        since. Where the setting is changed again after the read (CHANGED),
+        the device is switched off and on first, which starts Sonoff's firmware
+        while nothing is written over it. Then again, as a person would, until
+        the device is converted, which must have the setting last made
+        (settings_wrong)."""
+        from tools.repo import emulator_check
+        sc = self.sc
+        self.target = "sonoff"   # until it is read out
+        results = [(self.run_tool("readout", fresh=True), None)]
+        results[-1] = (results[-1][0], self.readout_result())
+        self.set_up_runs, self.backup_taken = 1, fault_verdicts.backup_files(emulator_check.records_of(self.n))
+        problem = (f"the readout before it ended with exit status {results[-1][0]}" if results[-1][0] else
+                   "the readout before it kept no backup" if not self.backup_taken else
+                   self.given_in_app(emulator_check.MOVED_INCHING if sc.get("then") == fault_points.CHANGED
+                                     else emulator_check.GOES_OFF))
+        if problem:
+            self.notes["set_up"] = problem
+            return self.set_up_missed(results)
+        self.target = ROUTES[sc["route"]][1]
+        fault, arg = sc["fault"], sc["arg"]
+        stop = threading.Event()
+        # Its run writes a log of its own, as go_back_to_sonoff's.
+        injector = threading.Thread(target=self.inject, args=(time.time(), 0, stop, fault, arg), daemon=True)
+        injector.start()
+        results.append((self.run_tool(self.target), None))
+        results[-1] = (results[-1][0], self.screen_result())
+        stop.set()
+        injector.join(fault_wait(arg))
+        if self.fired is None:
+            return self.again(results, self.target, [], untried=self.unfired())
+        if fault == "crash":
+            time.sleep(arg)
+        if sc.get("then") == fault_points.CHANGED:
+            self.say("PERSON: the device switched off and on, and its setting changed in the app")
+            self.ex(DEVICE_CMD, "restart")
+            if problem := self.given_in_app(emulator_check.GOES_OFF):
+                self.not_applied(f"the setting changed after the read: {problem}")
+        return self.again(results, self.target, [])
+
+    def given_in_app(self, width):
+        """Inching of `width` ms set on Sonoff's firmware in the app, at the
+        stub (emulator_check.params_in_app), which waits for the device to be
+        online there; what is wrong where it is not taken."""
+        from tools.repo import emulator_check
+        try:
+            (deviceid,) = json.loads((self.state / "stub-reported.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            return f"the device told the stub no id: {exc}"
+        return emulator_check.params_in_app(self.n, deviceid, Path(self.log).with_name("app.log"),
+                                            emulator_check.inching_params(DEVICE, width))
+
+    def settings_wrong(self, firmware):
+        """The verdict where the device, converted to `firmware`, has not the
+        setting last made in Sonoff's, or its backup is not as the readout left
+        it (fault_verdicts.settings_verdict); None for neither."""
+        from tools.repo import emulator_check
+        problem = emulator_check.setting_problem(DEVICE, f"127.0.0.1:{8080 + self.n}", firmware,
+                                                 Path(self.log).with_name("settings.log"))
+        return fault_verdicts.settings_verdict(problem, emulator_check.records_of(self.n), self.backup_taken, self.notes)
 
     def go_back_to_sonoff(self):
         """The way back to Sonoff's firmware from the installer (installer>sonoff):
@@ -4361,6 +4432,8 @@ class Scenario:
                 special = "FAIL-RETRIED"  # the phase did not ride it out by itself
             elif not nothing and (problem := self.handling_problem(results, done)):
                 special = problem
+            elif converted and sc["at"] in fault_points.SETTINGS_POINTS and (wrong := self.settings_wrong(target_final)):
+                special = wrong   # another setting than the device last had, whatever became of its fault
             elif sc.get("then") == ELSEWHERE and not (asked or nothing) and (elsewhere := fault_verdicts.elsewhere_problem(
                     # The screens since, and the runs' own logs: every run here is one since.
                     Path(self.log).read_bytes()[self.elsewhere_from:].decode("utf-8", "replace")

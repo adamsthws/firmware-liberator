@@ -2180,7 +2180,7 @@ class ScenarioTests(unittest.TestCase):
         self.assertFalse([i for i in every if i.endswith(":outage-60")])
         self.assertEqual({i for i in every - quick},
                          {i for i in every if any(i.endswith(f":outage-{s}") for s in (15, 30, 120))
-                          and ("@" not in i or ":D5@start:" in i) and ">readout:" not in i})
+                          and ("@" not in i or ":D5@start:" in i or ":C3@settings-read:" in i) and ">readout:" not in i})
         self.assertIn("tasmota>sonoff:D5@start:outage-5", quick)
         self.assertIn("sonoff>esphome:C2:outage-180", quick)
         # Not the step faults' outages: those at 10% and 90%, and the readout's.
@@ -2245,7 +2245,9 @@ class ScenarioTests(unittest.TestCase):
                     or sc["step"] in ("start", fs.END_CHECK_STEP):   # the check's own point (EndCheckScenarioTests)
                 continue
             marks, unless = fs.point(sc["step"], sc["at"])
-            if (sc["step"], sc["at"]) != ("D5w", "before"):   # as D5 begins
+            if sc["at"] in fs.fault_points.SETTINGS_POINTS:   # C3 begins with no backup to read
+                self.assertEqual(marks[0], {"event": "began", "step": "C3"}, sc["id"])
+            elif (sc["step"], sc["at"]) != ("D5w", "before"):   # as D5 begins
                 self.assertEqual(marks[0], fs.start_mark(sc["step"]), sc["id"])
             self.assertTrue(all(isinstance(mark, dict) for mark in marks[1:]), sc["id"])
             if not (sc["step"] in fs.HELPER_WRITE_STEPS and sc["at"] == "after"):
@@ -6890,6 +6892,121 @@ class StartsTests(unittest.TestCase):
             fs.main()
         batch.assert_called_once_with(None, False)
         copy.assert_not_called()   # batch makes it itself, once its starts are ready
+
+
+class SettingsScenarioTests(unittest.TestCase):
+    """The read of Sonoff's settings cut off (go_settings), as the Beken
+    suite's settings_scenario."""
+
+    FOUND = [sc for sc in fs.scenarios() if sc["at"] in fs.fault_points.SETTINGS_POINTS]
+    READ, CHANGED = FOUND[0], FOUND[-1]
+
+    def gone(self, sc, code=0, backup="as read out", taken=(None, None), fires=True, state=True):
+        """go_settings of `sc`: what it did, and how it ended."""
+        from tools.repo import emulator_check
+        steps, answers = [], list(taken)
+        with tempfile.TemporaryDirectory() as tmp:
+            scenario = fs.Scenario(24, sc, Path(tmp, "tool.log"))
+            scenario.state = Path(tmp)
+            if state:
+                (scenario.state / "stub-reported.json").write_text('{"1000abcdef": {}}', encoding="utf-8")
+
+            def inject(_since, _headers, _stop, fault, arg):
+                steps.append(f"{fault}-{arg}")
+                scenario.fired = 1.0 if fires else None
+
+            def run_tool(target, extra=(), fresh=False, **_):
+                steps.append((target, fresh))
+                return code if target == "readout" else 0
+
+            def given(_n, deviceid, _log, params):
+                self.assertEqual(deviceid, "1000abcdef")
+                steps.append(params["pulses"][0]["width"])
+                return answers.pop(0)
+            with mock.patch.object(scenario, "run_tool", side_effect=run_tool), \
+                    mock.patch.object(scenario, "readout_result", return_value="Readout kept, not sent"), \
+                    mock.patch.object(scenario, "screen_result", return_value="Stopped"), \
+                    mock.patch.object(scenario, "inject", side_effect=inject), \
+                    mock.patch.object(scenario, "ex", side_effect=lambda *args, **_: steps.append(args[-1])), \
+                    mock.patch.object(scenario, "again", side_effect=lambda results, target, extra, untried=None: (
+                        "again", len(results), target, untried)), \
+                    mock.patch.object(scenario, "finish", side_effect=lambda results, special, set_up: (special, set_up)), \
+                    mock.patch.object(fs.time, "sleep"), \
+                    mock.patch.object(fs.fault_verdicts, "backup_files", return_value={"a": backup} if backup else {}), \
+                    mock.patch.object(emulator_check, "params_in_app", side_effect=given):
+                ended = scenario.go_watched()
+        return steps, ended, scenario
+
+    def test_it_is_read_out_given_a_setting_since_then_tried(self):
+        from tools.repo import emulator_check
+        steps, ended, scenario = self.gone(self.READ)
+        self.assertEqual((steps[:2], sorted(map(str, steps[2:]))), (
+            [("readout", True), emulator_check.GOES_OFF], ["('tasmota', False)", "deviceoff-1"]))
+        self.assertEqual((ended, scenario.set_up_runs), (("again", 2, "tasmota", None), 1))
+        self.assertEqual(self.gone(self.READ, fires=False)[1], ("again", 2, "tasmota", "NOT-FIRED"))
+
+    def test_the_setting_is_changed_on_sonoffs_firmware_started_again_by_a_power_cut(self):
+        from tools.repo import emulator_check
+        steps, ended, scenario = self.gone(self.CHANGED)
+        self.assertEqual(steps[:2], [("readout", True), emulator_check.MOVED_INCHING])
+        self.assertEqual(steps[-2:], ["restart", emulator_check.GOES_OFF])
+        self.assertEqual((ended, scenario.notes), (("again", 2, "esphome", None), {}))
+        _, _, scenario = self.gone(self.CHANGED, taken=(None, "it was not taken (504)"))
+        self.assertTrue(fs.fault_verdicts.not_fired("crash", 1, scenario.notes, {}))
+
+    def test_a_device_that_could_not_be_set_up_tried_nothing(self):
+        for why, wrong in (("exit status 1", {"code": 1}), ("kept no backup", {"backup": None}),
+                           ("not taken", {"taken": ["it was not taken (504)"]}), ("no id", {"state": False})):
+            with self.subTest(why):
+                steps, ended, scenario = self.gone(self.READ, **wrong)
+                self.assertEqual(ended, ("NOT-FIRED", True))
+                self.assertIn(why, scenario.notes["set_up"])
+                self.assertNotIn(("tasmota", False), steps)
+
+    def test_the_converted_device_is_asked_for_the_setting_and_its_backup_looked_at(self):
+        from tools.repo import emulator_check
+        scenario = fs.Scenario(24, self.READ, "/dev/null")
+        scenario.backup_taken = {"a": "as read out"}
+        for problem, verdict in ((None, None), ("relay 1 has no time set", fs.fault_verdicts.OLD_SETTINGS)):
+            with mock.patch.object(emulator_check, "setting_problem", return_value=problem) as asked, \
+                    mock.patch.object(fs.fault_verdicts, "backup_files", return_value={"a": "as read out"}):
+                self.assertEqual(scenario.settings_wrong("tasmota"), verdict)
+            self.assertEqual(asked.call_args.args[:3], (fs.DEVICE, "127.0.0.1:8104", "tasmota"))
+
+    def finished(self, wrong, special=None, sc=READ, converted=True):
+        """finish()'s verdict of a scenario whose device settings_wrong finds `wrong`."""
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp, "tool.log")
+            log.write_text("--- a run\n", encoding="utf-8")
+            scenario = fs.Scenario(24, sc, log)
+            scenario.state, scenario.target, scenario.started = Path(tmp, "state"), "esphome", 0
+            scenario.set_up_runs = 1
+            scenario.memory = mock.Mock(note=mock.Mock(return_value={}))
+            nothing = {name: mock.Mock(return_value=None) for name in (
+                "note_ctrl_c", "note_landed", "landed", "untried", "handling_problem", "bricked", "unexpected")}
+            with mock.patch.multiple(scenario, leftovers=mock.Mock(return_value=[]), serial_text=mock.Mock(return_value=""),
+                                     name_problems=mock.Mock(return_value=[]), screen_problems=mock.Mock(return_value=[]),
+                                     settings_wrong=mock.Mock(return_value=wrong), template_ok=mock.Mock(return_value=True),
+                                     keep=lambda results, verdict, left: verdict, **nothing):
+                return scenario.finish([(0, "Readout kept"), (0, "Converted" if converted else "Stopped")], special,
+                                       ran=special is not None)
+
+    def test_the_backups_setting_is_a_failure_by_its_own_name_whatever_became_of_the_fault(self):
+        old = fs.fault_verdicts.OLD_SETTINGS
+        self.assertEqual([self.finished(None), self.finished(old)], ["PASS", old])
+        for never in ("NOT-FIRED", "NOT-REACHED"):
+            self.assertEqual([self.finished(None, never), self.finished(old, never)], [never, old])
+        self.assertEqual(self.finished(old, sc={**self.READ, "at": 40}), "PASS", "asked of its own scenarios alone")
+
+    def test_they_start_from_sonoffs_firmware_fresh_on_the_stub_and_are_held_to_the_read(self):
+        points = fs.fault_points
+        for sc in self.FOUND:
+            self.assertIsNone(fs.start_of(sc))
+            self.assertEqual((fs.kind_of(sc), fs.point("C3", sc["at"])), ("stub", points.settings_point("C3", sc["at"])))
+            self.assertEqual(fs.held_to([], "C3", sc["at"]), ([], points.settings_end("C3", sc["at"])))
+        with mock.patch.object(fs, "MAC", MAC), mock.patch.object(fs, "drives_motor", return_value=True), \
+                mock.patch.object(fs, "helper_moves", return_value=False):
+            self.assertFalse([sc for sc in fs.scenarios() if sc["at"] in points.SETTINGS_POINTS])
 
 
 if __name__ == "__main__":

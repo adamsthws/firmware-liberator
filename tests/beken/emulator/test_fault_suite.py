@@ -5827,5 +5827,133 @@ class EndCheckScenarioTests(unittest.TestCase):
                 self.assertEqual(outcome["verdict"], said)
 
 
+class SettingsScenarioTests(unittest.TestCase):
+    """The read of Sonoff's settings cut off (settings_scenario): the device
+    read out first and given a setting since, which it must end with."""
+
+    READ = next(sc for sc in fault_suite.scenarios() if sc["at"] == fault_suite.fault_points.SETTINGS_READ)
+    CHANGED = {**READ, "at": fault_suite.fault_points.SETTINGS_KEPT, "fault": "crash", "arg": 1,
+               "then": fault_suite.fault_points.CHANGED}
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.log = Path(tmp.name) / "tool.log"
+        self.steps = []
+
+    def device(self, code=0, starts=True, online=True, taken=None):
+        steps = self.steps
+        self.taken = taken
+        return SimpleNamespace(
+            tool=lambda target, log, new=False: steps.append((target, log.name, new)) or mock.Mock(returncode=code),
+            records=lambda: self.log.parent, all_runs=lambda: [Path("/d/mac/runs/1/run.log")], before=set(), since=0,
+            starts=mock.Mock(starting=lambda: steps.append("its own restart")), stop=lambda: steps.append("off"),
+            start=lambda firmware: steps.append(f"on {firmware}") or starts, stub_said=lambda: b"said before",
+            ready=lambda firmware: steps.append(f"ready {firmware}") or online, lease=lambda: "192.0.2.53")
+
+    def tried(self, sc=READ, outcome="PASS", converted=True, setting=None, backups=("a", "a", "a"), **device):
+        from tools.repo import emulator_check
+        instance, notes, backups = self.device(**device), {}, list(backups)
+
+        def files(_records):
+            found = backups.pop(0)
+            return {"d/flash.bin": found} if found else {}
+        with mock.patch.object(fault_suite, "finish"), \
+                mock.patch.object(fault_suite.fault_verdicts, "backup_files", side_effect=files), \
+                mock.patch.object(fault_suite, "params_in_app", side_effect=lambda _i, _s, _out, params: self.steps.append(
+                    params["pulses"][0]["width"]) or self.taken), \
+                mock.patch.object(fault_suite, "SAVED_AFTER", 0), \
+                mock.patch.object(fault_suite, "step_scenario", side_effect=lambda *_: self.steps.append("tried") or {
+                    "verdict": outcome, "runs": 1, "route": sc["route"]}), \
+                mock.patch.object(fault_suite, "converted", return_value=converted), \
+                mock.patch.object(emulator_check, "setting_problem", return_value=setting) as asked:
+            found = fault_suite.settings_scenario(instance, sc, "esphome", self.log, notes)
+        self.asked = asked.call_args
+        return found["verdict"], notes
+
+    def test_it_is_read_out_given_a_setting_since_then_tried(self):
+        from tools.repo import emulator_check
+        setup = [("readout", "readout.log", True), "its own restart", "off", "on sonoff"]
+        for sc, width in ((self.READ, emulator_check.GOES_OFF), (self.CHANGED, emulator_check.MOVED_INCHING)):
+            self.steps.clear()
+            self.assertEqual(self.tried(sc), ("PASS", {}))
+            self.assertEqual(self.steps, [*setup, width, "tried"])
+            self.assertEqual(self.asked.args[:3], (fault_suite.STATS_DEVICE, "192.0.2.53", "esphome"))
+
+    def test_the_backups_setting_is_a_failure_by_its_own_name_whatever_became_of_the_fault(self):
+        old = "relay 1 is to go off after 3599.5 s, and has no time set"
+        for outcome in ("PASS", *fault_suite.fault_verdicts.UNTRIED):
+            self.assertEqual(self.tried(outcome=outcome, setting=old), (fault_suite.fault_verdicts.OLD_SETTINGS,
+                                                                        {"settings": old}))
+            self.assertEqual(self.tried(outcome=outcome, backups=("a", "a", "b"))[0], "FAIL-BAD-BACKUP")
+        # Another failure stands, and a fault never tried is said of a device with the right one.
+        self.assertEqual(self.tried(outcome="FAIL-STOPPED", setting=old)[0], "FAIL-STOPPED")
+        self.assertEqual(self.tried(outcome="NOT-FIRED")[0], "NOT-FIRED")
+        self.assertEqual(self.tried(outcome="FAIL", converted=False, setting=old), ("FAIL", {}))
+
+    def test_a_device_that_could_not_be_set_up_tried_nothing(self):
+        for why, wrong in (("exit status 1", {"code": 1}), ("kept no backup", {"backups": [""]}),
+                           ("did not start again", {"starts": False}), ("not taken", {"taken": "it was not taken (504)"})):
+            with self.subTest(why):
+                verdict, notes = self.tried(**wrong)
+                self.assertEqual(verdict, "NOT-FIRED")
+                self.assertIn(why, notes["set_up"])
+                self.assertNotIn("tried", self.steps)
+
+    def test_the_setting_is_changed_on_sonoffs_firmware_started_again_by_a_power_cut(self):
+        from tools.repo import emulator_check
+        for wrong, said in (({}, None), ({"off": False}, "the power cut"), ({"online": False}, "Sonoff's firmware back"),
+                            ({"taken": "it was not taken (504)"}, "it was not taken (504)")):
+            with self.subTest(said):
+                self.steps.clear()
+                off, notes = wrong.pop("off", True), {}
+                instance = self.device(**wrong)
+                with mock.patch.object(fault_suite, "look_before_run"), \
+                        mock.patch.object(fault_suite, "cut_power", return_value=off), \
+                        mock.patch.object(fault_suite, "SAVED_AFTER", 0), \
+                        mock.patch.object(fault_suite, "params_in_app", side_effect=lambda _i, _s, _out, params:
+                                          self.steps.append(params["pulses"][0]["width"]) or self.taken):
+                    fault_suite.changed_between(instance, self.log, notes)
+                self.assertEqual(instance.since, len(b"said before"), "online before the cut is not online since")
+                if said:
+                    self.assertIn(said, notes["not_applied"][0])
+                    self.assertTrue(fault_suite.fault_verdicts.not_fired("crash", 1, notes, {}))
+                else:
+                    self.assertEqual((self.steps, notes), (["ready sonoff", emulator_check.GOES_OFF], {}))
+
+    def stepped(self, sc, state="reached", ended=False):
+        """step_scenario at the read: what was asked in the emulator, what of the
+        suite, and whether the setting was then changed."""
+        inside, outside, brought, changed = [], [], [], []
+        instance = SimpleNamespace(run_texts=list, last_events=list, all_events=list,
+                                   in_emulator=lambda spec, run: inside.append(spec["action"]) or {"state": state})
+        with mock.patch.object(fault_suite, "run_to_step", return_value=(mock.Mock(), 5.0)), \
+                mock.patch.object(fault_suite, "at_point", side_effect=lambda *_: outside.append(1) or state), \
+                mock.patch.object(fault_suite, "bring", side_effect=lambda *a, **_: brought.append((a[1], a[5]))), \
+                mock.patch.object(fault_suite, "changed_between", side_effect=lambda *_: changed.append(1)), \
+                mock.patch.object(fault_suite, "finish"), mock.patch.object(fault_suite.time, "sleep"), \
+                mock.patch.object(fault_suite, "converted", return_value=True):
+            fault_suite.step_scenario(instance, sc, "esphome", self.log, {})
+        return inside, len(outside), brought, len(changed)
+
+    def test_the_power_and_the_router_go_from_inside_the_emulator_as_the_read_is_short(self):
+        done, ended = {"event": "done", "step": "B4"}, {"event": "ended"}
+        for fault, arg, action in (("deviceoff", 1, "switch-off"), ("outage", 30, "router-off")):
+            self.assertEqual(self.stepped({**self.READ, "fault": fault, "arg": arg}), ([action], 0, [(fault, done)], 0))
+        self.assertEqual(self.stepped({**self.READ, "fault": "crash"}), ([], 1, [("crash", done)], 0))
+        self.assertEqual(self.stepped(self.CHANGED), ([], 1, [("crash", ended)], 1))
+        self.assertEqual(self.stepped(self.CHANGED, state="missed"), ([], 1, [], 0))
+        # At any other point as before.
+        self.assertEqual(self.stepped({**self.READ, "at": 40, "fault": "outage"}), ([], 1, [("outage", done)], 0))
+
+    def test_a_scenario_at_the_read_runs_as_one_and_its_point_is_the_shared_one(self):
+        for sc in (self.READ, self.CHANGED):
+            self.assertEqual(fault_suite.scenario_point(sc), fault_suite.fault_points.settings_point("B4", sc["at"]))
+        self.assertFalse([sc for sc in fault_suite.scenarios() if sc.get("then") == fault_suite.fault_points.CHANGED],
+                         "a Beken device's Sonoff firmware does not come back at a power cut")
+        with mock.patch.object(fault_suite, "STATS_DEVICE", dataclasses.replace(fault_suite.STATS_DEVICE, inching="")):
+            self.assertFalse([sc for sc in fault_suite.scenarios() if sc["at"] == fault_suite.fault_points.SETTINGS_READ])
+
+
 if __name__ == "__main__":
     unittest.main()

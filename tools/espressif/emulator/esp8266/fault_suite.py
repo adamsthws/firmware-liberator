@@ -116,6 +116,7 @@ DEVICE = kinds.SONOFF_S20
 # the S20, or the ESP8266 kind DEVICE_SETTING names (check.suite_device).
 STATS_DEVICE = check.STATS_DEVICE
 DEVICE_SETTING = check.DEVICE_SETTING
+CARRIED, STUB_TRUST = check.CARRIED, check.STUB_TRUST
 EMU = check.EMU
 OUT = Path(os.environ.get("AUTOFLASH_ESP8266_EMU_SUITE_DIR") or saved_starts.results(EMU / "suite", STATS_DEVICE, DEVICE))
 RESULTS = OUT / "results.jsonl"
@@ -793,6 +794,7 @@ def scenarios(quick: bool = False) -> list[dict]:
     for route in CUT_ROUTES:
         found += after_commit(route)
     found += fault_points.end_check_scenarios(DEVICE.family, sid, quick, QUICK_OUTAGES, STATS_DEVICE.has_relay)
+    found += fault_points.settings_scenarios(DEVICE.family, sid, quick, QUICK_OUTAGES, bool(STATS_DEVICE.inching))
     for sc in writes():
         if sc["quick"] or not quick:
             found.append({key: value for key, value in sc.items() if key not in ("quick", "sequence")})
@@ -831,6 +833,8 @@ def point(route: str, step: str, at, fault: str | None = None) -> tuple[list, li
     that event comes in the step."""
     if step == fault_points.END_CHECK_STEP:
         return fault_points.end_check()
+    if at in fault_points.SETTINGS_POINTS:
+        return fault_points.settings_point(step, at)
     began, done = {"event": "began", "step": step}, {"event": "done", "step": step}
     if (step, fault) in FAULT_POINTS:
         return [began, *FAULT_POINTS[(step, fault)]], [done]

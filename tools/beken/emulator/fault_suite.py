@@ -112,6 +112,11 @@ And a stale record of a run planted through the installer on a device on it
 (STALE_SAID), which a fresh run from a computer with no records of the device
 must neither carry on nor merge into its own (stale_problem).
 
+And the read of Sonoff's settings a conversion carries across, at B4, cut off
+(fault_points.settings_scenarios): from a device read out, then given another
+setting in the app, which it must end with (settings_scenario:
+FAIL-OLD-SETTINGS where it has its backup's, or none).
+
 And readouts (readout_scenarios): of a device fresh from Sonoff's firmware,
 with a fault in the read and as Sonoff's firmware is put back, then what a
 person does until a whole readout.tar is kept and the device works on Sonoff's
@@ -232,6 +237,9 @@ def suite_of(instance) -> object:
                         what a converted device must end on and check
         identity_problem, board_inputs, inputs_problem, copy_problem,
         CHECK_WAYS      its check (check_way)
+        CARRIED, STUB_TRUST
+                        what is set in Sonoff's firmware, and what the stub's
+                        clients trust it by, there and in settings_scenario
         AGAIN_AT        a double's second moment at a step that moves no
                         data, by (route, step, arg) (second_cut)
         sent_again(instance, sc, runs)
@@ -374,6 +382,8 @@ def scenario_point(sc: dict) -> tuple[list, list]:
     begins (ALREADY_STARTED); or at its step's point (point)."""
     if sc.get("write"):
         return write_point(sc["step"], sc["write"], sc["at"])
+    if sc["at"] in fault_points.SETTINGS_POINTS:
+        return fault_points.settings_point(sc["step"], sc["at"])
     if sc.get("then") == ELSEWHERE and sc["step"] in RECORD_HELD:
         return [{"event": "began", "step": sc["step"]}, *RECORD_HELD[sc["step"]]], [{"event": "done", "step": sc["step"]}]
     if (sc["step"], sc["fault"]) in ALREADY_STARTED and start_of(sc["route"]) == beken_images.INSTALLER:
@@ -687,6 +697,7 @@ def scenarios(quick: bool = False) -> list[dict]:
             found.append(dict(id=sid(route, "start", "safemode", "ten"), route=route, step="start",
                               fault="safemode", arg="ten", at=40))
     found += fault_points.end_check_scenarios("beken", sid, quick, QUICK_OUTAGES, STATS_DEVICE.has_relay)
+    found += fault_points.settings_scenarios("beken", sid, quick, QUICK_OUTAGES, bool(STATS_DEVICE.inching))
     found.append(dict(id=sid(OWN_BUILD_ROUTE, "start", "ownbuild", "replaced"), route=OWN_BUILD_ROUTE,
                       step="start", fault="ownbuild", arg="replaced", at=40))
     for route, steps in ELSEWHERE_STEPS.items():
@@ -1953,6 +1964,8 @@ def run_scenario(instance: Instance, sc: dict) -> dict:
                 outcome = write_cut_scenario(instance, sc, target, log, notes)
             elif sc["step"] == "apply":
                 outcome = apply_scenario(instance, sc, target, log, notes)
+            elif sc.get("at") in fault_points.SETTINGS_POINTS:
+                outcome = settings_scenario(instance, sc, target, log, notes)
             elif sc["fault"] in getattr(suite, "OWN_SCENARIOS", {}):
                 outcome = suite.OWN_SCENARIOS[sc["fault"]](instance, sc, target, log, notes)
             elif sc["fault"] == "badimage":
@@ -2513,15 +2526,17 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
         return dict(verdict="NOT-REACHED")
     run, started = reached
     marks, unless = suite.scenario_point(sc)
-    end = {"event": "done", "step": sc["step"]}   # the end-of-run check has none of its own: the run's end is its end
+    settings = sc["at"] in fault_points.SETTINGS_POINTS
+    # The end-of-run check has none of its own: the run's end is its end.
+    end = fault_points.settings_end(step, sc["at"]) if settings else {"event": "done", "step": sc["step"]}
     if sc["fault"] == "readdress":
         # Once the step is done: the device takes its new address as it next asks.
         marks, unless = [marks[0], *unless], []
     elif sc["fault"] == "corrupt":
         marks, unless = suite.scenario_point({**sc, "at": 0})   # as its data begins to move: what is changed is of it
-    if sc["step"] == END_CHECK_STEP:
+    action = IN_EMULATOR.get(fault_points.FIRST_MOMENT.get(sc["fault"], ("",))[0])
+    if sc["step"] == END_CHECK_STEP or settings and action:
         # Brought where its point is followed, inside the emulator, then kept on (inject).
-        action = IN_EMULATOR[fault_points.FIRST_MOMENT[sc["fault"]][0]]
         found = instance.in_emulator({"marks": marks, "unless": unless, "since": started, "action": action}, run)
         point_found = found["state"]
         if point_found == "failed" or found.get("armed") not in (None, "ok"):
@@ -2546,6 +2561,8 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
         if sc["fault"] == "double":
             second_cut(instance, run, sc, notes, cut_at, end)
     finish(run, instance)
+    if sc.get("then") == fault_points.CHANGED and point_found == "reached":
+        changed_between(instance, log, notes)
     elsewhere = sc.get("then") == ELSEWHERE
     if elsewhere:
         # Each run's computer is a container of its own (beken-emu.sh
@@ -2603,6 +2620,80 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
     if wrong:
         return dict(verdict=wrong, runs=runs, route=route)
     return dict(verdict=(nothing or "PASS") if ok else "FAIL", runs=runs, route=route)
+
+
+# -- the read of Sonoff's settings a conversion carries across --------------------
+
+
+def settings_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: dict) -> dict:
+    """A conversion with its fault at the read of Sonoff's settings
+    (fault_points.settings_scenarios), of a device read out before and given a
+    setting since (read_out_first): then the steps' own way of trying it
+    (step_scenario), and, once converted, whatever became of the fault, the
+    device must have the setting last made, and its backup be as the readout
+    left it (fault_verdicts.settings_verdict)."""
+    from tools.repo import emulator_check
+    problem = read_out_first(instance, sc, log.parent)
+    if problem:
+        notes["set_up"] = problem
+        return dict(verdict="NOT-FIRED")   # nothing of it was tried
+    taken = fault_verdicts.backup_files(instance.records())
+    outcome = step_scenario(instance, sc, target, log, notes)
+    if outcome["verdict"] not in ("PASS", *fault_verdicts.UNTRIED) or not converted(log):
+        return outcome
+    address = instance.lease()
+    problem = emulator_check.setting_problem(suite_of(instance).STATS_DEVICE, address, target,
+                                             log.parent / "settings.log") if address else "the device has no address"
+    wrong = fault_verdicts.settings_verdict(problem, instance.records(), taken, notes)
+    return dict(outcome, verdict=wrong) if wrong else outcome
+
+
+def read_out_first(instance: Instance, sc: dict, folder: Path) -> str | None:
+    """The device, on Sonoff's firmware, read out, so with a backup of its
+    settings as they were, then switched off and on, and given a setting
+    since: the one it must end with, or, where that is made later
+    (changed_between), another. What is wrong where a part of it fails. The
+    readout's run is none of the scenario's (Instance.runs), and its names go
+    with its container."""
+    from tools.repo import emulator_check
+    run = instance.tool("readout", folder / "readout.log", new=True)
+    finish(run, instance)
+    if run.returncode or not fault_verdicts.backup_files(instance.records()):
+        return f"the readout before it ended with exit status {run.returncode}, or kept no backup"
+    instance.before = {fault_verdicts.filed_as(path) for path in instance.all_runs()}
+    instance.starts.starting()   # its own restart, as the check's are
+    instance.stop()
+    if not instance.start("sonoff"):
+        return "the device did not start again on Sonoff's firmware after the readout"
+    return given_in_app(instance, folder, emulator_check.MOVED_INCHING if sc.get("then") == fault_points.CHANGED
+                        else emulator_check.GOES_OFF)
+
+
+def given_in_app(instance: Instance, folder: Path, width: int) -> str | None:
+    """Inching of `width` ms set on Sonoff's firmware (params_in_app), and
+    saved there; what is wrong where it is not taken."""
+    from tools.repo import emulator_check
+    suite = suite_of(instance)
+    with open(folder / "app.log", "a", encoding="utf-8") as out:
+        problem = params_in_app(instance, suite, out, emulator_check.inching_params(suite.STATS_DEVICE, width))
+    time.sleep(SAVED_AFTER)
+    return problem
+
+
+def changed_between(instance: Instance, log: Path, notes: dict) -> None:
+    """A run cut off once it has read Sonoff's settings: the device switched
+    off and on, which starts Sonoff's firmware while nothing is written over
+    it, and the setting it must end with made there, before the run is carried
+    on. Noted as not applied where the device is not back on that firmware."""
+    from tools.repo import emulator_check
+    look_before_run(instance)
+    instance.since = len(instance.stub_said())
+    if not cut_power(instance, OFF_FOR):
+        not_applied(notes, "the power cut after the read")
+    elif not instance.ready("sonoff"):
+        not_applied(notes, "Sonoff's firmware back after the read")
+    elif problem := given_in_app(instance, log.parent, emulator_check.GOES_OFF):
+        not_applied(notes, f"the setting changed after the read: {problem}")
 
 
 # -- a power cut at a flash write (a write cut) --------------------------------

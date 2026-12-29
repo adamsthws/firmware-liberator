@@ -302,6 +302,62 @@ def end_check_scenarios(family: str, sid, quick: bool, quick_outages, switches: 
             if not quick or fault == "outage" and arg in quick_outages]
 
 
+# The points of a conversion's read of Sonoff's settings off the device, at its
+# backup step (sonoff_kept.hold): as it is read (output.SETTINGS_READ), a second
+# or less, or three at the longest; and once read, as the device's own record of
+# the run, which then has them, is written. In every suite's `at`.
+SETTINGS_READ, SETTINGS_KEPT = SETTINGS_POINTS = ("settings-read", "settings-kept")
+# What is done after a run cut off at SETTINGS_KEPT (a scenario's `then`): the
+# power cut, which brings Sonoff's firmware back, and another setting made there
+# before the run is carried on.
+CHANGED = "changed"
+# Where each family reads them, the route its faults are tried on - the read is
+# one step's, whichever firmware follows - and those that the settings are
+# changed on, each firmware given them in a way of its own: none on a Beken
+# device, whose Sonoff firmware the installer replaced (fault_coverage.NOT_IN).
+SETTINGS_ROUTES = {"espressif": ("C3", "sonoff>tasmota", ("sonoff>tasmota", "sonoff>esphome")),
+                   "esp8266": ("B4", "sonoff>tasmota", ("sonoff>tasmota", "sonoff>esphome")),
+                   "beken": ("B4", "sonoff>esphome", ())}
+# The faults at the read: those every suite tries at each of its steps, its read
+# of the backup among them (a test holds them to the suites' CORE).
+SETTINGS_FAULTS = [("deviceoff", 1), ("deviceoff", 30), *(("outage", seconds) for seconds in (5, 15, 30, 120, 180)),
+                   ("crash", 1), ("crash", 180), ("ctrlc", "once")]
+
+
+def settings_point(step: str, at: str) -> tuple[list, list]:
+    """Where a fault at one of SETTINGS_POINTS lands, `step` the family's
+    backup step: (marks, unless) for Watch, as every suite's points."""
+    kept = [{"event": "phase", "phase": "run-record"}] if at == SETTINGS_KEPT else []
+    return ([{"event": "began", "step": step}, {"event": "phase", "phase": SETTINGS_READ}, *kept],
+            [{"event": "done", "step": step}])
+
+
+def settings_end(step: str, at: str) -> dict:
+    """The event a fault at one of SETTINGS_POINTS must take hold before: the
+    step's end as they are read; once kept, the run's, as the step ends at
+    once - whether it came before Sonoff's firmware was written over is shown
+    by that firmware back on the device, without which no setting is changed."""
+    return {"event": "ended"} if at == SETTINGS_KEPT else {"event": "done", "step": step}
+
+
+def settings_scenarios(family: str, sid, quick: bool, quick_outages, carries: bool) -> list[dict]:
+    """`family`'s scenarios of a fault at the read of Sonoff's settings
+    (SETTINGS_ROUTES, SETTINGS_FAULTS), and of a setting changed once it is
+    read (CHANGED), each named by its suite's `sid`; `quick`, a routine run's:
+    the outages among `quick_outages` alone. None for a device whose Sonoff
+    firmware has no setting the suites set (`carries`: inching). Each begins
+    from Sonoff's firmware read out, so with a backup from before, and a
+    setting made since."""
+    if not carries:
+        return []
+    step, route, changed = SETTINGS_ROUTES[family]
+    return [*(dict(id=sid(route, step, fault, arg, SETTINGS_READ), route=route, step=step, fault=fault, arg=arg,
+                   at=SETTINGS_READ)
+              for fault, arg in SETTINGS_FAULTS if not quick or fault != "outage" or arg in quick_outages),
+            *(dict(id=sid(each, step, "crash", 1, SETTINGS_KEPT) + f"-then-{CHANGED}", route=each, step=step,
+                   fault="crash", arg=1, at=SETTINGS_KEPT, then=CHANGED) for each in changed)]
+
+
 def find(mark: dict, streams: dict, cursors: dict):
     """Where `mark` is first, at or past the cursors: (stream, its end there),
     or None."""

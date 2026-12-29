@@ -918,6 +918,13 @@ class BrickedTests(unittest.TestCase):
 
 
 class ListsTests(unittest.TestCase):
+    def test_a_fault_at_the_read_of_sonoffs_settings_lands_at_the_shared_point(self):
+        found = [sc for sc in suite.scenarios() if sc["at"] in fault_points.SETTINGS_POINTS]
+        self.assertEqual({sc["route"] for sc in found if sc.get("then")}, {"sonoff>tasmota", "sonoff>esphome"})
+        for sc in found:
+            self.assertEqual(suite.scenario_point(sc), fault_points.settings_point("B4", sc["at"]), sc["id"])
+        self.assertEqual((suite.CARRIED, suite.STUB_TRUST), (check.CARRIED, check.STUB_TRUST))   # settings_scenario's
+
     def test_each_list_counts_as_its_tables_make_it(self):
         # 8 cancel-switch scenarios came with the route from the installer, 47
         # write cuts and 4 after commits with the way back from where a stopped
@@ -925,8 +932,9 @@ class ListsTests(unittest.TestCase):
         # Less 2 doubles at still steps with no second moment (DOUBLE_NOT_AT),
         # and F4's readdress (READDRESS_NOT_AT), and those not yet (NOT_YET:
         # one of them in a routine run). 7 more with Tasmota's own update
-        # refused or given up (badimage, OWN_UPDATE).
-        self.assertEqual((len(suite.scenarios()), len(suite.scenarios(quick=True))), (774, 621))
+        # refused or given up (badimage, OWN_UPDATE). 12 at the read of Sonoff's
+        # settings, 3 of them outages a routine run has not.
+        self.assertEqual((len(suite.scenarios()), len(suite.scenarios(quick=True))), (786, 630))
         self.assertEqual(len([sc for sc in writes_of() if sc["arg"] == 5]), 186)
         self.assertEqual(len([sc for sc in writes_of() if sc["route"].split(">")[0] in
                               (*suite.STOPPED, *suite.LIVE)]), 47)

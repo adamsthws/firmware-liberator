@@ -249,6 +249,7 @@ def hold(ctx: Context, reach: Callable[[], Helper], whole: Callable[[Helper], bo
                 pass
             elif whole(installer):
                 seen_whole, began = True, time.monotonic()
+                output.event("phase", phase=output.SETTINGS_READ)
                 keep(ctx, DEVICE, of_device(kinds.of_run(ctx.state), installer), boot)
                 output.log_only(f"    Sonoff's settings read off the device for this run in {time.monotonic() - began:.1f} "
                                 "s; a backup from before is left as it is.")

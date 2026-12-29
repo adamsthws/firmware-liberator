@@ -2826,3 +2826,31 @@ def ticking(step=1.0):
         now[0] += step
         return now[0]
     return tick
+
+
+class SettingTests(unittest.TestCase):
+    """What a converted device says it has of the setting last made in Sonoff's
+    firmware (setting_problem), as the fault suites ask it."""
+
+    def said(self, firmware, has, answers=True):
+        asked = []
+
+        def esphome(address, relay, way):
+            asked.append((address, relay, way))
+            return check.inching.Inching(has)
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(check.InchingDevice, "answers", return_value=answers), \
+                mock.patch.object(check.inching, "esphome_inching", side_effect=esphome), \
+                mock.patch.object(check.inching, "tasmota_running", return_value=check.inching.Inching(has)), \
+                mock.patch.object(check, "SHOWS_WITHIN", 0):
+            problem = check.setting_problem(kinds.SONOFF_S60, "127.0.0.1:8081", firmware, Path(tmp, "settings.log"))
+        return problem, asked
+
+    def test_the_time_last_set_is_right_as_long_as_the_firmware_can_have_it(self):
+        self.assertEqual(self.said("esphome", check.GOES_OFF), (None, [("127.0.0.1:8081", 1, True)]))
+        self.assertIsNone(self.said("tasmota", check.INCHING_LONGEST["tasmota"])[0])
+
+    def test_the_backups_none_or_a_silent_device_is_not(self):
+        for has, why in ((check.MOVED_INCHING, "goes off after 2700 s"), (0, "has no time set")):
+            self.assertIn(why, self.said("esphome", has)[0])
+        self.assertEqual(self.said("esphome", check.GOES_OFF, answers=False), ("the device did not answer", []))

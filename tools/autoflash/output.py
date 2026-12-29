@@ -80,9 +80,13 @@ EVENTS = "events.jsonl"
 # device having answered its first ask (report.end_check_begun): the fault
 # suites' point inside the check (fault_points.end_check).
 END_CHECK = "end-check"
+# The phase told as Sonoff's settings are about to be read off the device for a
+# conversion to carry across (sonoff_kept.hold), at each try: the fault suites'
+# point in the read (fault_points.settings_point).
+SETTINGS_READ = "settings-read"
 PHASES = frozenset({"backup", "backup-stopped", "backup-resumed", "settings-reset", "template", "own-layout",
                     "read", "read-done", "back", "back-done", "serving", "fetching", "give-wifi", "given-joined",
-                    "promoted", "run-record", END_CHECK})
+                    "promoted", "run-record", END_CHECK, SETTINGS_READ})
 # Advice to switch the device off and on, however worded: each message saying it
 # matches, though wrapped over two lines (tests/autoflash/test_output.py holds
 # them to it).

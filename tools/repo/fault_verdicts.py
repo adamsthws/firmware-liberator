@@ -1613,6 +1613,26 @@ def backup_changed(records: Path, taken: dict[str, str]) -> str | None:
     return f"its Sonoff backup is not as it was taken: {', '.join(changed)}" if changed else None
 
 
+# A device converted with another setting than the one last made in Sonoff's
+# firmware - its backup's, or none - whatever its fault came to: every suite's.
+OLD_SETTINGS = "FAIL-OLD-SETTINGS"
+
+
+def settings_verdict(problem: str | None, records: Path, taken: dict[str, str], notes: dict) -> str | None:
+    """What a conversion that reads Sonoff's settings off the device is a
+    failure of, once converted, whatever became of its fault (OLD_SETTINGS,
+    or FAIL-BAD-BACKUP); None for neither. `problem`: what is wrong with the
+    setting the firmware has (emulator_check.setting_problem); `taken`: the
+    backup's files in `records` as the readout before it left them
+    (backup_files). Why is in `notes`."""
+    for name, why, verdict in (("settings", problem, OLD_SETTINGS),
+                               ("backup", backup_changed(records, taken), "FAIL-BAD-BACKUP")):
+        if why:
+            notes[name] = why
+            return verdict
+    return None
+
+
 def _first_computers(device: Path) -> list[Path]:
     """What of `device`'s folder the computer that began its run keeps."""
     return [*(device / name for name in ("runs", *DEVICE_FILES)),

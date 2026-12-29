@@ -2358,6 +2358,19 @@ class BackupKeptTests(unittest.TestCase):
         (self.backup / "new").write_bytes(b"")
         self.assertEqual(fault_verdicts.backup_changed(self.records, taken), said + "flash.bin, manifest.json, new")
 
+    def test_a_conversion_with_another_setting_or_a_backup_changed_is_a_failure_by_its_own_name(self):
+        taken, notes = fault_verdicts.backup_files(self.records), {}
+        self.assertIsNone(fault_verdicts.settings_verdict(None, self.records, taken, notes))
+        self.assertEqual(notes, {})
+        self.assertEqual(fault_verdicts.settings_verdict("relay 1 has no time set", self.records, taken, notes),
+                         "FAIL-OLD-SETTINGS")
+        (self.backup / "flash.bin").write_bytes(b"other")
+        self.assertEqual(fault_verdicts.settings_verdict(None, self.records, taken, notes), "FAIL-BAD-BACKUP")
+        self.assertEqual(notes, {"settings": "relay 1 has no time set",
+                                 "backup": "its Sonoff backup is not as it was taken: flash.bin"})
+        self.assertFalse({"FAIL-OLD-SETTINGS", "FAIL-BAD-BACKUP"} & (fault_verdicts.DONE | fault_verdicts.UNTRIED))
+        self.assertEqual(fault_verdicts.verdict_rank("FAIL-OLD-SETTINGS"), fault_verdicts.verdict_rank("FAIL"))
+
     def test_none_taken_is_never_taken_for_one_left_alone(self):
         self.assertEqual(fault_verdicts.backup_changed(self.records / "none", {}), "no Sonoff backup was kept")
 

@@ -28,6 +28,20 @@ class SituationTests(unittest.TestCase):
         self.assertEqual(tried["end-check-deviceoff"], {("conversion", "esp8266")})
 
 
+    def test_a_fault_at_the_read_of_sonoffs_settings_is_its_own_situation_and_a_setting_changed_after_it(self):
+        def named(**more):
+            return fault_coverage.situation({"step": "B4", "fault": "crash", "arg": 1, "at": "settings-read", **more})
+        self.assertEqual(named(), "settings-crash")
+        self.assertEqual(named(fault="ctrlc", arg="once"), "settings-ctrlc-once")
+        self.assertEqual(named(at="settings-kept", then="changed"), "settings-changed")
+        self.assertEqual(named(at=40), "crash")
+        tried = fault_coverage.tried()
+        self.assertEqual(tried["settings-changed"], {("conversion", "espressif"), ("conversion", "esp8266")})
+        self.assertIn(("conversion", "beken"), fault_coverage.NOT_IN["settings-changed"])
+        for name in (name for name in tried if name.startswith("settings-")):
+            self.assertEqual(fault_coverage.NOT_EVERYWHERE[name][0], ("conversion",), name)
+
+
 class SuitesTests(unittest.TestCase):
     def test_every_familys_fault_suite_is_counted(self):
         from tools.repo import suite_coverage

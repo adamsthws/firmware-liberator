@@ -18,7 +18,7 @@ from tests.autoflash.routes.espressif.test_helper import WRITE_RECORD, HelperTes
 from tests.autoflash.routes.espressif.test_sonoff_firmware import app_image
 from tests.autoflash.test_records import efuse_with_mac
 from tests.autoflash.test_sonoff_kept import PRIVATE, beken_region, esp8266_flash, flash_of, goes_off
-from tools.autoflash import errors, failures, helper_protocol, hostsys, kinds, records, run_record, sonoff_kept
+from tools.autoflash import errors, failures, helper_protocol, hostsys, kinds, output, records, run_record, sonoff_kept
 from tools.autoflash.routes.beken import helper as beken, images as beken_images
 from tools.autoflash.routes.esp8266 import helper as esp8266, images as esp8266_images
 from tools.autoflash.routes.espressif import helper as espressif, installer
@@ -234,6 +234,23 @@ class Settings:
         self.device.fail = [("/flash", helper_protocol.FAILED)] * helper_protocol.TRIES * 2
         self.back_up()
         self.assertEqual(self.has(), (NOW, sonoff_kept.DEVICE))
+
+    def told(self):
+        """How many times the run told that it reads them (output.SETTINGS_READ)."""
+        with mock.patch.object(sonoff_kept, "output", mock.Mock(SETTINGS_READ=output.SETTINGS_READ)) as said, \
+                contextlib.suppress(errors.CutOff):
+            self.back_up()
+        return said.event.call_args_list.count(mock.call("phase", phase=output.SETTINGS_READ))
+
+    def test_each_try_at_reading_them_is_told_and_a_run_that_reads_none_tells_nothing(self):
+        self.begin()
+        self.assertEqual(self.told(), 0, "with the backup just taken")
+        self.boot = "0000000000000002"
+        self.assertEqual(self.told(), 1)
+        self.assertEqual(self.told(), 0, "held to one start of the installer")
+        self.boot = "0000000000000003"
+        with mock.patch.object(sonoff_kept, "of_device", side_effect=helper_protocol.HelperError("cut off")):
+            self.assertEqual(self.told(), sonoff_kept.TRIES)
 
     def without_record(self, flash):
         """`flash` without the run's record, which is the installer's own."""

@@ -581,6 +581,56 @@ class MovedInStepTests(unittest.TestCase):
         self.assertIsNone(fault_points.moved_in_step([]))
 
 
+class SettingsReadTests(unittest.TestCase):
+    """The points of a conversion's read of Sonoff's settings, every suite's."""
+
+    BEGAN, DONE = {"event": "began", "step": "B4"}, {"event": "done", "step": "B4"}
+    READ, RECORD = ({"event": "phase", "phase": phase} for phase in ("settings-read", "run-record"))
+
+    def looked(self, at, *events):
+        marks, unless = fault_points.settings_point("B4", at)
+        return fault_points.Watch(marks, None, unless=unless,
+                                  events_of=lambda: [{"at": float(n), **each} for n, each in enumerate(events)]).poll()
+
+    def test_the_point_is_the_reads_own_event_in_the_step_and_once_kept_the_records_after_it(self):
+        from tools.autoflash import output
+        self.assertEqual(fault_points.SETTINGS_READ, output.SETTINGS_READ)
+        read, kept = fault_points.SETTINGS_POINTS
+        self.assertEqual(self.looked(read, self.BEGAN, self.RECORD, self.READ), "reached")
+        # The record as the installer first answers is not the one that has them.
+        self.assertEqual(self.looked(kept, self.BEGAN, self.RECORD, self.READ), "waiting")
+        self.assertEqual(self.looked(kept, self.BEGAN, self.RECORD, self.READ, self.RECORD), "reached")
+        for at in (read, kept):   # a run that reads none, as with a backup just taken
+            self.assertEqual(self.looked(at, self.BEGAN, self.RECORD, self.DONE), "missed")
+
+    def test_a_fault_is_held_to_the_step_as_they_are_read_and_to_the_run_once_kept(self):
+        self.assertEqual(fault_points.settings_end("B4", fault_points.SETTINGS_READ), self.DONE)
+        self.assertEqual(fault_points.settings_end("B4", fault_points.SETTINGS_KEPT), {"event": "ended"})
+
+    def test_its_faults_are_those_every_suite_tries_at_its_other_steps(self):
+        from tools.beken.emulator import fault_suite as beken
+        from tools.espressif.emulator import fault_suite as espressif
+        from tools.espressif.emulator.esp8266 import fault_suite as esp8266
+        shared = set(beken.CORE) & set(espressif.CORE) & set(esp8266.CORE)
+        self.assertEqual((set(fault_points.SETTINGS_FAULTS), len(fault_points.SETTINGS_FAULTS)), (shared, len(shared)))
+
+    def test_each_familys_scenarios(self):
+        def sid(route, step, fault, arg, at):
+            return f"{route}:{step}@{at}:{fault}-{arg}"
+        for family, (step, route, changed) in fault_points.SETTINGS_ROUTES.items():
+            with self.subTest(family):
+                found = fault_points.settings_scenarios(family, sid, False, (5, 180), True)
+                self.assertEqual([(sc["fault"], sc["arg"]) for sc in found if sc["at"] == fault_points.SETTINGS_READ],
+                                 fault_points.SETTINGS_FAULTS)
+                self.assertEqual([sc["id"] for sc in found if sc["at"] == fault_points.SETTINGS_KEPT],
+                                 [f"{each}:{step}@settings-kept:crash-1-then-changed" for each in changed])
+                self.assertLessEqual({sc["route"] for sc in found}, {route, *changed})
+                quick = fault_points.settings_scenarios(family, sid, True, (5, 180), True)
+                self.assertEqual({sc["id"] for sc in found} - {sc["id"] for sc in quick},
+                                 {f"{route}:{step}@settings-read:outage-{seconds}" for seconds in (15, 30, 120)})
+                self.assertEqual(fault_points.settings_scenarios(family, sid, False, (5, 180), False), [])
+
+
 class EndCheckTests(unittest.TestCase):
     def test_the_point_is_the_checks_own_event_within_the_run(self):
         from tools.autoflash import output

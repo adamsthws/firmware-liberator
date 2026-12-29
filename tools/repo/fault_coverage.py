@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from typing import Any, Iterable
 
-from tools.repo.fault_points import END_CHECK_STEP
+from tools.repo.fault_points import CHANGED, END_CHECK_STEP, SETTINGS_FAULTS, SETTINGS_POINTS
 from tools.repo.suite_coverage import Cell, Suite
 
 TASMOTA = "an S61 runs no Tasmota"
@@ -22,7 +22,20 @@ SAFEBOOT = "only an ESP32's Tasmota has a safeboot (an S20's has none), and an S
 BERRY = "only an ESP32's Tasmota runs Berry (an S20's has none), and an S61 runs no Tasmota"
 WRITES_THROUGH = "the helper's writes through its own network: a readout writes nothing through it"
 STALE = "a stale record of a run, where a later run's helper finds it: a readout carries no run on"
+SETTINGS = ("the read of Sonoff's settings a conversion carries across (sonoff_kept.py): a readout carries none, and "
+            "leaves the device on Sonoff's firmware with its own")
 FIRST_STAGE = "a readout of a device off Sonoff's firmware reads its first stage alone, sending it nothing"
+
+
+def named(fault: str, arg: Any) -> str:
+    """A fault as a situation is named by it, and by the kind of it its
+    argument names where that is a word (cancel-new, none-mixed): not a length,
+    a release (legacy's), or a fault's own length (double's outage-30)."""
+    if not isinstance(arg, str) or arg.startswith("v"):
+        return fault
+    return f"{fault}-{re.sub(r'-[0-9]+$', '', arg)}"
+
+
 NOT_EVERYWHERE: dict[str, tuple[tuple[str, ...], str]] = {
     **{f"none-{ending}": (("readout",), "a readout ending without the device read whole: a conversion has none")
        for ending in ("alike", "enough", "many", "mixed", "first-stage", "unattended")},
@@ -56,6 +69,8 @@ NOT_EVERYWHERE: dict[str, tuple[tuple[str, ...], str]] = {
        for given_up in ("spoilt", "unreachable", "stopped")},
     **{f"end-check-{fault}": (("conversion",), "the end-of-run check of the relay: a readout makes none")
        for fault in ("outage", "deviceoff")},
+    **{f"settings-{fault}": (("conversion",), SETTINGS)
+       for fault in {named(*fault) for fault in SETTINGS_FAULTS} | {CHANGED}},
     "bootloop-fallback": (("conversion", "espressif"), f"Tasmota's boot loop falling back to its safeboot: {SAFEBOOT}; "
                                                        f"{FIRST_STAGE}"),
     "lostapp-factory": (("conversion", "espressif"), f"Tasmota's own safeboot: {SAFEBOOT}; {FIRST_STAGE}"),
@@ -101,6 +116,9 @@ NOT_IN: dict[str, dict[Cell, str]] = {
                                                         "updater keeps, and an ESP8266's past every link, which the "
                                                         "way back keeps (routes/esp8266/sonoff.py restore_ranges)"}
        for status in ("complete", "running")},
+    f"settings-{CHANGED}": {("conversion", "beken"): "a setting changed in the app after the read, a power cut having "
+                                                     "brought Sonoff's firmware back: a Beken device's installer "
+                                                     "replaced that firmware, so it starts the installer again"},
     "legacy": {("conversion", "esp8266"): "an earlier release's unfinished run taken up: no release has converted "
                                           "an ESP8266, so there is no earlier run to take up"},
 }
@@ -151,17 +169,15 @@ NOT_YET: dict[str, tuple[Cell, ...]] = {
 
 
 def situation(scenario: dict[str, Any]) -> str:
-    """What a scenario tries: its fault, and the kind of it its argument names
-    where that is a word (cancel-new, none-mixed) - not a length, a release
-    (legacy's), or a fault's own length (double's outage-30). A fault inside
-    the end-of-run check is a situation of its own (end-check-outage): tried
-    at the steps, it says nothing of the check's wait."""
-    arg = scenario["arg"]
+    """What a scenario tries: its fault (named). One inside the end-of-run check
+    is a situation of its own (end-check-outage): tried at the steps, it says
+    nothing of the check's wait; and so is one at the read of Sonoff's settings
+    (settings-outage), or a setting changed after it (settings-changed)."""
     if scenario.get("step") == END_CHECK_STEP:
         return f"end-check-{scenario['fault']}"
-    if not isinstance(arg, str) or arg.startswith("v"):
-        return scenario["fault"]
-    return f"{scenario['fault']}-{re.sub(r'-[0-9]+$', '', arg)}"
+    if scenario.get("at") in SETTINGS_POINTS:
+        return f"settings-{scenario.get('then') or named(scenario['fault'], scenario['arg'])}"
+    return named(scenario["fault"], scenario["arg"])
 
 
 def cell(family: str, scenario: dict[str, Any]) -> Cell:
