@@ -35,11 +35,15 @@
     {
       "text": "Follow-ups filed: fw-liberator-q73 (colour carried: before it wants testers), fw-liberator-1zx (flash wear) and fw-liberator-gnw (the LED driver in the emulator).",
       "timestamp": "2026-12-29T13:35:23Z"
+    },
+    {
+      "text": "2026-12-29: built, reviewed twice (no bug in what is installed or written) and rebased onto the POW R3. Proven in the emulator on 7f138eebe: emulator_check.py sonoff-b1 whole on 2.6.0, exit status 0, and sonoff-l1, sonoff-pow, sonoff-s20, sonoff-basic-1gs and sonoff-s60, which share what changed. Five changes made on purpose were each caught. The data pin wrong in the template alone passes Tasmota's step, as the check takes the pins from that template; Sonoff's firmware and ESPHome catch it. Left: a last review of the documents and the unit suite, then landing.",
+      "timestamp": "2026-12-29T17:09:39Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "B1: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-29T13:35:23Z"
+  "updated_at": "2026-12-29T17:09:39Z"
 }
