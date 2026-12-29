@@ -177,7 +177,8 @@ class OfFlashTests(unittest.TestCase):
                 self.assertEqual(sonoff_kept.of_flash(kind, flash), wanted)
 
     def test_a_kind_with_none_to_carry_has_none(self):
-        self.assertEqual(sonoff_kept.of_flash(kinds.SONOFF_IFAN04, esp8266_flash(S20, 3000)), Kept())
+        for kind in (kinds.SONOFF_IFAN04, kinds.SONOFF_POW):
+            self.assertEqual(sonoff_kept.of_flash(kind, esp8266_flash(S20, 3000)), Kept(), kind.key)
 
 
 def matters(shape, record, at):
@@ -303,6 +304,18 @@ class RunTests(unittest.TestCase):
                 self.assertFalse([private for private in PRIVATE.values()
                                   if private in ctx.state.path.read_text(encoding="utf-8")])
 
+    def test_a_kind_with_none_to_carry_asks_nothing_of_the_device_nor_says_anything(self):
+        def asked(*_):
+            raise AssertionError("asked")
+        for kind in (kinds.SONOFF_IFAN04, kinds.SONOFF_POW):
+            for firmware, backed_up in (("tasmota", False), ("esphome", False), ("tasmota", True), ("sonoff", False)):
+                ctx = self.run_of(kind, firmware=firmware)
+                with self.subTest(kind.key, firmware=firmware, backed_up=backed_up):
+                    self.assertIsNone(sonoff_kept.hold(ctx, asked, asked, asked, saved=backed_up))
+                    sonoff_kept.hold_before_replacing(ctx, asked, asked)
+                    self.assertIsNone(ctx.state.input(sonoff_kept.KEPT))
+                    self.assertEqual(sonoff_kept.left_to_say(ctx), [])
+
     def test_one_it_could_not_read_there_is_not_taken_from_the_backup(self):
         ctx = self.run_of(ESP32, flash_of(ESP32, 3000), b"")
         self.assertEqual(sonoff_kept.found(ctx), Kept())
@@ -313,7 +326,8 @@ class RunTests(unittest.TestCase):
                 ("installer", "sonoff", ESP32, False), ("esphome", "tasmota", ESP32, False),
                 ("outdated", "tasmota", ESP32, False), ("safeboot", "esphome", ESP32, False),
                 ("openbeken", "esphome", BEKEN, False), ("sonoff", "openbeken", BEKEN, True),
-                ("sonoff", "tasmota", kinds.SONOFF_IFAN04, False)):
+                ("sonoff", "tasmota", kinds.SONOFF_IFAN04, False),
+                ("sonoff", "tasmota", kinds.SONOFF_POW, False), ("sonoff", "esphome", kinds.SONOFF_POW, False)):
             with self.subTest(source=source, firmware=firmware, kind=kind.key):
                 self.assertIs(sonoff_kept.carries(self.run_of(kind, source=source, firmware=firmware)), wanted)
 

@@ -6,7 +6,7 @@
 
 ## Where it stops
 
-Not worked on yet ([what that means for a listed device](../README.md#devices-listed-without-a-kind)). Its newest Sonoff firmware is an old one: eWeLink offers it nothing after 2.6.0, which keeps its Wi-Fi and its identity in [Sonoff's earlier record](../../docs/espressif-research.md#sonoffs-earlier-record-esp8266), where this tool and its installer now read them for a device that is made a kind to keep them there. The B1 is not one yet, so the tool sends it nothing, and an update in the eWeLink app cannot help. The [POW](../sonoff-pow/README.md) stops at the same place.
+Not worked on yet ([what that means for a listed device](../README.md#devices-listed-without-a-kind)). Its newest Sonoff firmware is an old one: eWeLink offers it nothing after 2.6.0, which keeps its Wi-Fi and its identity in [Sonoff's earlier record](../../docs/espressif-research.md#sonoffs-earlier-record-esp8266), where this tool and its installer now read them for a device that is made a kind to keep them there. The B1 is not one yet, so the tool sends it nothing, and an update in the eWeLink app cannot help. The [POW](../sonoff-pow/README.md), whose newest keeps them there too, is one, and is read out.
 
 ## The device
 

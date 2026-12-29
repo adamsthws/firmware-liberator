@@ -58,7 +58,19 @@ SHARED_ONLY = {
 # one sector for all it saves, erased whole at each write, with the device's
 # Sonoff identity in it: at base.yaml's minute a load always on would wear it
 # out in some ten weeks (docs/espressif-research.md).
-ITS_OWN = {("sonoff-powr2", r"^preferences:")}
+ITS_OWN = {("sonoff-powr2", r"^preferences:"), ("sonoff-pow", r"^preferences:")}
+
+# What stands between a power's handover and its floor, by device: an HLW8012's
+# power pulses come so slowly that one more or less in a 2 s reading is past
+# the delta, so what is sent is averaged. The overload and the energy take each
+# reading, before it.
+SENT_AVERAGED = {"sonoff-pow": (
+    "        # One pulse more or less in 2 s is 5.2 W, past the delta below: sent as\n"
+    "        # the average of the last five readings, 1 W a step. (Of the current it\n"
+    "        # is 0.007 A and of the voltage 0.2 V, within theirs: sent as they come.)\n"
+    "        - sliding_window_moving_average:\n"
+    "            window_size: 5\n"
+    "            send_every: 1\n")}
 
 
 def report_filter(kind: str, indent: int) -> str:
@@ -658,7 +670,7 @@ class MeterTests(unittest.TestCase):
         found = {device: config for device, config in configs().items() if METER.search(config)}
         self.assertEqual(set(found), {"sonoff-s60", "sonoff-s61", "sonoff-pow-elite", "sonoff-pow-elite-20a",
                                       "sonoff-powr316", "sonoff-powct", "sonoff-dualr3", "sonoff-ws01tpf-e",
-                                      "sonoff-powr2"})
+                                      "sonoff-powr2", "sonoff-pow"})
         return found
 
     def builds(self):
@@ -752,7 +764,7 @@ class MeterTests(unittest.TestCase):
         # Last, after any calibration and the CSE7766's average over 2 s.
         expected = {"sonoff-s60": 3, "sonoff-s61": 3, "sonoff-pow-elite": 3, "sonoff-pow-elite-20a": 3,
                     "sonoff-powr316": 3, "sonoff-powct": 3, "sonoff-dualr3": 5, "sonoff-dualr3 motor": 5,
-                    "sonoff-ws01tpf-e": 3, "sonoff-powr2": 3}
+                    "sonoff-ws01tpf-e": 3, "sonoff-powr2": 3, "sonoff-pow": 3}
         for device, config in self.builds().items():
             found = readings(config)
             with self.subTest(device=device):
@@ -774,7 +786,8 @@ class MeterTests(unittest.TestCase):
                     handover = POWER_HANDOVER.search(part)
                     self.assertTrue(handover)
                     self.assertEqual(handover.group(2), ident[len("power"):])
-                    self.assertTrue(part.endswith(handover.group(0) + report_filter("power", 8)), part)
+                    self.assertTrue(part.endswith(handover.group(0) + SENT_AVERAGED.get(device, "")
+                                                  + report_filter("power", 8)), part)
                     # After every other handover and any average.
                     for earlier in ("derived_frame", "throttle_average"):
                         if earlier in part:

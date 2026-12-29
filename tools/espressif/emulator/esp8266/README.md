@@ -291,6 +291,8 @@ On the patches as they are now (26 November 2026):
 | The POW R2's check on 3.5.0 of that build (`AUTOFLASH_ESP8266_EMU_STOCK_APP`), that public flash's own user1, the stub offering 3.7.1 | run whole (28 December 2026), exit status 0, as on 3.7.1, each run starting from 3.5.0 ([how it went](../../../../devices/sonoff-powr2/research.md#in-the-emulator)) |
 | Inching set in Sonoff's firmware as each way of a check began, on the S20, TH16 R2, POW R2 and 4CH R3, and interlock (`--interlock`) on the Dual R2 and 4CH R3 | each check run whole (28 December 2026), exit status 0: Tasmota and ESPHome had what was set and did it on the relays' pins, looked at about every 0.15 s, up to 0.3 s apart on a busy computer; Sonoff's firmware reported it once read out and once back ([the check](#the-check-checkpy)). With the tool made to give neither, the same checks failed |
 | Five of a CSE7766's frames put on the POW R2's serial line by hand, once | Sonoff's 3.7.1, Tasmota and this project's ESPHome each read them, 230 V, 100 W and 0.43 A, Sonoff's with its calibration put on them (24 to 28 December 2026); before bekensim's patch 0042, Sonoff's faulted at them ([more](../../../../devices/sonoff-powr2/research.md#in-the-emulator)) |
+| The first POW's 2.6.1 (`PSC-B01-GL`), which keeps Sonoff's earlier record, on the S26R2's public flash on a 2 MB chip, its account naming product `POW`: its emulator check (`emulator_check.py sonoff-pow`) | run whole (29 December 2026), exit status 0, each conversion's report saying the Sonoff identity was kept: read out first, the 1 MB its header names, back online at the stub by itself, the kept copy started on the 2 MB chip it is sealed for, then converted to Tasmota and back on one emulator and to ESPHome and back on another, each way passing, its button on GPIO0 switching its relay on GPIO12 on every firmware it ends on ([how it went](../../../../devices/sonoff-pow/research.md#the-check)) |
+| An HLW8012's pulses given the first POW by hand on its two pins | Sonoff's 2.6.1 read the power, Tasmota and this project's ESPHome the power, voltage and current, each as its own figures make of them; over its threshold for five seconds, ESPHome switched the relay off (29 December 2026) ([what each read](../../../../devices/sonoff-pow/research.md#pulses-given-by-hand)) |
 | This project's helper 5.0.0, sent the S26R2 as `esp8266-emu.sh upgrade` sends an update (`helper_check.py`) | starts from user2, joins the home Wi-Fi 3.8.2 saved; with the router off raises its own network after its window, tries the home network again only once the station has left it, a whole retry period's time later and more, and joins it with the router back, surveying its one access point once for that try (1 December 2026) |
 | The same helper on the POW R2's public flash made 4 MB, on Sonoff's 3.7.1 (`helper_check.py --only layout`) | finds the SDK's parameters at 0x3FD000 and chooses user1 again there; the 4 MB is read whole, as its own hash has it; restarted, the device is back online on 3.7.1; started by eboot, it writes nothing until told the layout, then past 1 MB and at the parameters (24 December 2026) |
 | The same helper on the B1's 2.6.0, its settings the earlier record (`helper_check.py --only record`) | joins the home Wi-Fi the record names; restarted, the device is back online on 2.6.0; with the record's word spoilt, it raises its own network (24 December 2026) |
@@ -399,6 +401,16 @@ a scratch copy: five of a CSE7766's frames, 120 bytes, after 5,000,000 instructi
 were read by a POW R2's ESPHome, and after 150,000,000 by its Tasmota, which runs
 more of them
 ([what each firmware read](../../../../devices/sonoff-powr2/research.md#in-the-emulator)).
+
+**A meter's pulses** can be put on a pin by hand, on a device on its network, for as
+long as wanted: a program in the device's container (`docker exec`), on one connection
+to its control port, sends `gpio PIN 0` then `gpio PIN 1` for each, and reads what the
+firmware drives with `outputs`, so that it can give a pulse only while a relay is on, or
+at another rate as the pin that chooses what the meter measures changes. It can give a
+few tens a second, as the port takes commands every so many instructions: far fewer than
+a meter's for the mains voltage. Counted by when each was given, they were read on the
+first POW by Sonoff's firmware, Tasmota and this project's ESPHome
+([what each read](../../../../devices/sonoff-pow/research.md#pulses-given-by-hand)).
 
 The device runs the release published for its model (`flash.py --device`):
 the S20 FlashDumps' S26R1/SV files, byte for byte the app an eWeLink offer

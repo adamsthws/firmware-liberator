@@ -11,18 +11,6 @@
     "family": "esp8266",
     "what": "A power switch that Itead says reaches eWeLink over a GSM/GPRS network, with no Wi-Fi needed."
   },
-  "sonoff-pow": {
-    "name": "Sonoff POW",
-    "products": [
-      "POW"
-    ],
-    "firmware_models": [
-      "PSC-B01-GL"
-    ],
-    "chip": "ESP8266",
-    "family": "esp8266",
-    "what": "A Wi-Fi switch with a power meter."
-  },
   "sonoff-b1": {
     "name": "Sonoff B1",
     "products": [

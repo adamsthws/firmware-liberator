@@ -3,7 +3,6 @@ backup held to the device's chip, then written back by the installer started
 by eboot, boot.bin last (R1). Against the ESP8266 helper's stand-in of
 test_helper.py, after a made-up conversion; made-up images throughout."""
 import contextlib
-import dataclasses
 import hashlib
 import json
 import re
@@ -1152,11 +1151,12 @@ class RecordKindTests(NoBackupTestCase):
 
     def setUp(self):
         super().setUp()
-        kind = dataclasses.replace(kinds.SONOFF_S20, sonoff_keeps=esp8266_record.RECORD)
+        kind = kinds.SONOFF_POW
+        self.assertEqual(kind.sonoff_keeps, esp8266_record.RECORD)
         self.ctx.device = mock.Mock()
         self.ctx.device.command.return_value = {"Rule3": {"Rules": sonoff_identity.to_text(
             sonoff_identity.from_factory(FACTORY)).decode()}}
-        self.keep(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY), S20_SAVED_WORDS))
+        self.keep(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY), kind.esphome_saved_words))
         patch = mock.patch.object(kinds, "of_run", return_value=kind)
         patch.start()
         self.addCleanup(patch.stop)

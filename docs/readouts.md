@@ -66,11 +66,13 @@ files instead, and names that link beside its file for the project to check
 
 An ESP8266 device (the Sonoff S20 or BASICR2, say) on a Sonoff version before
 3.4.0 has only that first stage too, with nothing sent to the device: versions
-that old keep your Wi-Fi and the device's identity in another form, which a
-readout does not take off a device yet, or the tool cannot tell. The tool tells you to update it in the eWeLink
+that old keep your Wi-Fi and the device's identity in another form, or the tool
+cannot tell. The tool tells you to update it in the eWeLink
 app, which keeps it paired, and to run the readout again; or, where eWeLink offers
 it no version the tool can read, that it cannot be read
-([why](espressif-research.md#sonoffs-earlier-record-esp8266)). Should the
+([why](espressif-research.md#sonoffs-earlier-record-esp8266)). A Sonoff POW is read out
+all the same: its newest version is that old, and the tool expects that form on it.
+Should the
 memory read turn out to keep them in another form than that model's firmware
 does, the device goes back to its Sonoff firmware, its backup stays on your
 computer, and nothing is sent.
@@ -242,7 +244,7 @@ computer:
   versions leave there as they restart
   ([when they do](espressif-research.md#its-timers-over-a-restart-esp8266)).
   A POW R2's history of what you used, which its Sonoff firmware keeps in the rest
-  of its larger memory, goes too. If anything else is left, or
+  of its larger memory, goes too; a first POW's is past the part that is read. If anything else is left, or
   the firmware it starts is not whole, or its memory is cut short or laid out in a
   way the tool does not know, the copy is not sent
   ([`tools/espressif/esp8266_scrub.py`](../tools/espressif/esp8266_scrub.py)

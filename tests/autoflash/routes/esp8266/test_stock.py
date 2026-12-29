@@ -77,6 +77,18 @@ class FromStockTests(Esp8266TestCase):
             stock.step_identify(ctx)
         self.assertIsNone(ctx.state.input(kinds.TOO_OLD))
 
+    def test_b1_takes_a_first_pow_on_the_version_an_s20_is_turned_down_on(self):
+        # 2.6.1 is the newest eWeLink offers a POW: nothing asked of what it offers, nor said to be updated.
+        ctx = self.context(device_kind=None)
+        ctx.account_devices = lambda: [{**self.DEVICE, "productModel": "POW", "extra": {"model": "PSC-B01-GL"},
+                                        "params": {"fwVersion": "2.6.1"}}]
+        records.remember_device(MAC, ewelink_id="1001234abc")
+        with mock.patch.object(stock.prompts, "section"), \
+                mock.patch.object(stock.account, "ask_account", side_effect=AssertionError("asked")):
+            self.assertEqual(stock.step_identify(ctx)["stock_version"], "2.6.1")
+        self.assertEqual((ctx.state.input("device_kind"), ctx.state.input(kinds.TOO_OLD)), ("sonoff-pow", None))
+        self.assertTrue(kinds.SONOFF_S20.too_old("2.6.1"))
+
     def test_b1_weighs_a_weak_signal_against_the_installer_s_fetch_through_ewelink(self):
         ctx = self.context(device_kind=None)
         ctx.account_devices = lambda: [{**self.DEVICE, "params": {"fwVersion": "3.8.2", "rssi": -82}}]
@@ -193,6 +205,7 @@ class FromStockTests(Esp8266TestCase):
         self.assertIn(kinds.SONOFF_4CH, on_esp8266)
         self.assertIn(kinds.SONOFF_IFAN04, on_esp8266)
         self.assertIn(kinds.SONOFF_POWR2, on_esp8266)
+        self.assertIn(kinds.SONOFF_POW, on_esp8266)
         for kind in on_esp8266:
             other = next(model for model in ("PSA-B01-GL", "PSF-B01-GL") if model != kind.stock_model)
             with self.subTest(kind.key):

@@ -46,10 +46,9 @@ identity.
     python3 tools/espressif/emulator/esp8266/flash.py [--instance N] --model MODEL [--trust-ca CA] [OUT]
 
 writes the release published for MODEL (RELEASES), whether a kind's or, as
-the first POW's PSC-B01-GL and the B1's PSF-BLB-GL, no kind's yet, on the
-S26R2's flash, or that of a kind on MODEL laid out otherwise (donor), its
-record naming MODEL. Not with --device, --app or
---readout. The POW's and the B1's keep the earlier record (esp8266_record.py),
+the B1's PSF-BLB-GL, no kind's yet, on the S26R2's flash, or that of a kind
+on MODEL laid out otherwise (donor), its record naming MODEL. Not with
+--device, --app or --readout. The POW's and the B1's keep the earlier record (esp8266_record.py),
 not the stores, so the donor's stores become one (with_stores): the same
 made-up identity, the emulator's Wi-Fi and the same dispatch address in it.
 The POW's is on a 2 MB flash chip (CHIPS), its meter's record in it (RAN).

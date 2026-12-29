@@ -1301,8 +1301,8 @@ official firmware - and in what is counted on when going back is chosen
   `base.yaml`'s `flash_write_interval` of a minute that is up to 1,440
   erases a day, where flash chips of this sort are commonly rated for about
   100,000 of a sector: some ten weeks of a load always on. Read from the
-  source and worked out. The identity is in the same sector. So the POW R2's
-  config writes them once an hour, 24 erases a day, which is over eleven years.
+  source and worked out. The identity is in the same sector. So the POW's and the
+  POW R2's configs write them once an hour, 24 erases a day, which is over eleven years.
 - **A relay that switches wears it too**, on every ESP8266 device: `relay.yaml`
   has its state written as it switches, or a power cut would bring back an older
   one. Each switch, on or off, is one erase, and takes along whatever totals have
@@ -2177,7 +2177,9 @@ FlashDumps publishes it, at the commit `public_dump.COMMIT` pins, as
 a POW whose first stage was sent in (compared 24 December 2026). Though the
 newest offered, it still keeps
 [the earlier record](#sonoffs-earlier-record-esp8266), and it keeps an energy
-history above the first megabyte of flash. What it keeps where, and how its
+history above the first megabyte of flash. The POW is the one kind that keeps that
+record (`sonoff_keeps`), so no version of it is too old to be read out. What it keeps
+where, and how its
 meter is read, is in [the POW's research](../devices/sonoff-pow/research.md).
 
 ### The POW R2's build
@@ -2239,8 +2241,9 @@ Seen of it in the emulator (24 December 2026), on a test flash:
 
 ### Inching and interlock on the ESP8266 builds
 
-Every Sonoff ESP8266 build seen that drives a relay keeps [inching](#inching) in
-its flash, in clear, and the four-channel one interlock too. Each was set through
+Every Sonoff ESP8266 build seen that drives a relay, but the first POW's, keeps
+[inching](#inching) in its flash, in clear, and the four-channel one interlock too.
+Each was set through
 [the cloud stub](cloud-stub.md) as the app sets it, and watched in the emulator on
 its pins and in its flash; and how each finds its record was read from its code
 ([how](#tools-and-methods)) (28 December 2026).
@@ -2257,6 +2260,7 @@ Tasmota or ESPHome ([how it is read](#sonoffs-settings-read-off-the-device))
 | `PSA-BHA-GL` | 3.6.3 | 3.5.0 | `THERMOSTAT` |
 | `PSC-B67-GL` | 3.7.1, on its 4 MB flash | 3.5.0 | `METER` |
 | `PSF-B04-GL` | 3.8.2, 3.4.1 | 3.5.1, 3.4.1 | `FOUR_CHANNELS` |
+| `PSC-B01-GL` | 2.6.1 | 2.6.1 | none: it has no inching, and its power-on state is elsewhere ([where](../devices/sonoff-pow/research.md#what-261-keeps-of-what-you-set)) |
 
 That the versions between are alike is inferred. A size map of 5 or more, whose
 user2 is further up, was seen on no device, and where such a one keeps its record
@@ -2510,8 +2514,10 @@ and 3.0.1, started as they are in the emulator on the chip they name, put up
 their own network once, then looked for the made-up one. 1.6.0's was not shown, as the
 emulator's ROM lacks a function it calls (below). Test copies on the B1's 2.6.0
 and the POW's 2.6.1, scrubbed, then made another emulated device (`flash.py
---readout`), came online at the stub on their own firmware. No copy reaches it
-yet: a readout still turns down a version before 3.4.0.
+--readout`), came online at the stub on their own firmware. A readout takes one of a
+POW alone, whose newest version keeps the record: run whole in the emulator on 29
+December 2026 ([what was looked for in its copy](../devices/sonoff-pow/research.md#the-check)).
+Any other kind on a version before 3.4.0 is turned down.
 [`esp8266_record.py`](../tools/espressif/esp8266_record.py) reads and writes it,
 and says which of the two a flash keeps. The records of the
 public flashes on 1.6.0, 2.9.0 and 3.0.1, read and written again by it, came out
@@ -2588,7 +2594,7 @@ them, writes them properly.
 - Once updated to 3.8.2, the one on 2.6.0 was read out whole, the copy
   holding none of its Wi-Fi, id, keys or MAC.
 
-So the tool now sends nothing to an ESP8266 device on a version before 3.4.0
+So the tool now sends nothing to an ESP8266 device on a version before 3.4.0, but a POW
 (`sonoff_from` in [`kinds.py`](../tools/autoflash/kinds.py)), and tells its
 owner to update it first, or, where eWeLink offers it nothing from 3.4.0 on, that
 the tool cannot read it. That turns down those on 3.3.0 too. In the emulator, the same day, a readout of the ones

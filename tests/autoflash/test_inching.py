@@ -891,7 +891,8 @@ class Esp8266Tests(unittest.TestCase):
         # A kind on a model not here, or with the S20's by default, is to be given its own.
         forms = {"PSA-B01-GL": "esp8266 switch", "ITA-GZ1-GL": "esp8266 switch", "PSF-B01-GL": "esp8266 switch",
                  "PSF-BD1-GL": "esp8266 switch", "PSA-BHA-GL": "esp8266 thermostat", "PSC-B67-GL": "esp8266 meter",
-                 "PSF-B04-GL": "esp8266 four channels", "PSF-BFB-GL": "", "PSF-BRA-GL": "", "PSF-BTA-GL": ""}
+                 "PSF-B04-GL": "esp8266 four channels", "PSF-BFB-GL": "", "PSF-BRA-GL": "", "PSF-BTA-GL": "",
+                 "PSC-B01-GL": ""}
         for kind in kinds.EVERY:
             if kind.family == "esp8266":
                 form = "" if kind.fan_speeds else forms[kind.stock_model]

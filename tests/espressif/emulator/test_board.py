@@ -78,11 +78,12 @@ class WiringTests(unittest.TestCase):
                 self.assertEqual(board.Wiring.of(kind) is not None, kind.has_meter and kind.chip in board.SOCS)
 
     def test_no_meter_for_an_esp8266_whose_template_has_one(self):
-        # The POW R2's CSE7766 on GPIO3, which QEMU never runs.
-        kind = kinds.SONOFF_POWR2
-        self.assertTrue(kind.has_meter)
-        self.assertIn(board.CSE7766_RX, kind.tasmota_gpio)
-        self.assertIsNone(board.Wiring.of(kind))
+        # The POW R2's CSE7766 on GPIO3, and the first POW's HLW8012, which QEMU never runs.
+        self.assertIn(board.CSE7766_RX, kinds.SONOFF_POWR2.tasmota_gpio)
+        for kind in (kinds.SONOFF_POWR2, kinds.SONOFF_POW):
+            with self.subTest(kind.key):
+                self.assertTrue(kind.has_meter)
+                self.assertIsNone(board.Wiring.of(kind))
 
 
 class Cse7766Tests(unittest.TestCase):

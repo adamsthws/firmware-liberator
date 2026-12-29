@@ -275,7 +275,8 @@ class Kind:
     # The first of Sonoff's versions for it that keeps its Wi-Fi and identity
     # where this tool reads them (3.4.0, say), as numbers; one before is
     # turned down before anything is sent to the device (too_old). () where
-    # none is known not to.
+    # none is known not to, or where they are read whichever it is, as with
+    # sonoff_keeps "record".
     sonoff_from: tuple[int, ...] = ()
     # What the newest Sonoff firmware for it keeps its Wi-Fi and identity in,
     # on an ESP8266 (tools/espressif/esp8266_record.kept): the encrypted
@@ -938,15 +939,16 @@ SONOFF_S20 = Kind(
     sensors=(),
     product_model_decides=True,
     example_product_model="S20",
-    # Every ESP8266 kind's, all made from this one. Every Sonoff build seen up
-    # to 3.0.1 keeps one record in clear at 0x78000; every one from 3.4.0 on,
-    # the encrypted stores this tool and its installer read
-    # (esp8266_stores.py). None in between is public
+    # Every ESP8266 kind's, all made from this one, but one eWeLink offers no
+    # such version (SONOFF_POW). Every Sonoff build seen up to 3.0.1 keeps one
+    # record in clear at 0x78000; every one from 3.4.0 on, the encrypted stores
+    # (esp8266_stores.py). The tool and its installer read both, but only what
+    # the kind's newest keeps (sonoff_keeps). None in between is public
     # (docs/espressif-research.md, "Sonoff's earlier record").
     sonoff_from=(3, 4, 0),
     # That of every build seen that switches one relay, but the THs' and the
-    # POW R2's: a kind on another says its own, and one with no relay, or a
-    # fan's, "" (docs/espressif-research.md, "Inching and interlock on the
+    # POWs': a kind on another says its own, and one with no relay, a fan's
+    # or the first POW's, "" (docs/espressif-research.md, "Inching and interlock on the
     # ESP8266 builds").
     inching="esp8266 switch",
     # Its relay's state and power-on choice, and its inching (inching-store.yaml).
@@ -1295,6 +1297,26 @@ SONOFF_POWR2 = replace(SONOFF_S20, key="sonoff-powr2", name="Sonoff POW R2", sho
                        layout="esp8266-4m", has_meter=True, esphome_saved_words=19,
                        inching="esp8266 meter")
 
+# The first POW, a 16 A switch with a power meter (devices/sonoff-pow/):
+# eWeLink's product model POW, matched whole, its firmware a build of its own
+# (FWSW-01P) that calls itself PSC-B01-GL. The newest eWeLink offers it is 2.6.1,
+# which keeps the earlier, clear record: so no version is too old, and it goes
+# back from its own backup alone. No real one's flash was seen: the kind claims the
+# smallest layout 2.6.1 can start on, the S20's (size map 2, 1 MB), though that
+# firmware writes above the first megabyte. A device laid out otherwise is
+# turned down with Sonoff's firmware left to start again, its report naming the
+# map (laid_out in routes/esp8266/helper.py). Its pins are those of Itead's
+# schematic and of the Sonoff Pow template in Tasmota's TEMPLATES.md: button
+# GPIO0, relay GPIO12, LED GPIO15 (lit when high), and the HLW8012 meter's SEL
+# GPIO5, CF1 GPIO13 and CF GPIO14. The meter drives those last two: never to be
+# outputs, as an S20's GPIO13 is. That template is on Tasmota's Sonoff Pow module
+# (BASE 6); the meter's driver goes by the pins, on Sonoff Basic too. 2.6.1 has
+# no inching. Its ESPHome saves what the POW R2's does but for that.
+SONOFF_POW = replace(SONOFF_S20, key="sonoff-pow", name="Sonoff POW", short="POW",
+                     product=re.compile(r"POW"), stock_model="PSC-B01-GL", example_product_model="POW",
+                     tasmota_gpio=(32, 0, 0, 0, 0, 2592, 0, 0, 224, 2656, 2688, 288, 0, 0),
+                     has_meter=True, sonoff_from=(), sonoff_keeps="record", inching="", esphome_saved_words=17)
+
 
 def _sonoff_m5(gang: int, gpio: tuple[int, ...]) -> Kind:
     """An M5 wall switch of so many gangs: one firmware, wired each its own way.
@@ -1357,7 +1379,8 @@ EVERY = (SONOFF_S60, SONOFF_S61, SONOFF_POW_ELITE, SONOFF_POW_ELITE_20A, SONOFF_
          SONOFF_4CH,
          SONOFF_L1,
          SONOFF_IFAN04,
-         SONOFF_POWR2)
+         SONOFF_POWR2,
+         SONOFF_POW)
 # Every kind the tool converts.
 READY = tuple(kind for kind in EVERY if kind.ready)
 # Being worked on: not converted yet. For the emulator, this variable has the

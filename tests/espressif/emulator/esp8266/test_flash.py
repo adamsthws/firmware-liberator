@@ -819,15 +819,16 @@ class MainTests(unittest.TestCase):
                 "PSF-B04-GL": APP + b"PSF-B04-GL\0\0", "PSF-BD1-GL": APP + b"PSF-BD1-GL\0\0",
                 "PSA-BHA-GL": APP + b"PSA-BHA-GL\0\0",
                 "PSF-BRA-GL": APP + b"PSF-BRA-GL\0\0", "PSF-BTA-GL": APP + b"PSF-BTA-GL\0\0",
+                "PSC-B01-GL": RECORD_APP,   # it names no model
                 "PSF-BFB-GL": APP + b"PSF-BFB-GL\0\0", "PSC-B67-GL": APP + b"PSA-B67-GL\0\0PSC-B67-GL\0\0",
                 "ITA-GZ1-GL": APP + b"the 3.8.1 PSA-B01-GL\0\0ITA-GZ1-GL\0\0"}
-        fetched = {flash.DONOR.file: donor(), flash.PSA_USER1.file: apps["PSA-B01-GL"],
+        fetched = {flash.DONOR.file: readable_donor(), flash.PSA_USER1.file: apps["PSA-B01-GL"],
                    flash.PSF_USER1.file: apps["PSF-B01-GL"], flash.B04_USER1.file: apps["PSF-B04-GL"],
                    flash.BD1_USER1.file: apps["PSF-BD1-GL"], flash.BRA_USER1.file: apps["PSF-BRA-GL"],
                    flash.ITA_USER1.file: apps["ITA-GZ1-GL"], flash.BTA_USER1.file: apps["PSF-BTA-GL"],
                    flash.BFB_USER1.file: apps["PSF-BFB-GL"], flash.B67_USER1.file: apps["PSC-B67-GL"],
                    # Half of a 4 MB flash, as the public one is.
-                   flash.POWR2_DONOR.file: half_read(),
+                   flash.POWR2_DONOR.file: half_read(), flash.POW_USER1.file: apps["PSC-B01-GL"],
                    flash.DUALR2_DONOR.file: donor(mac=bytes.fromhex("58cf79040506"),
                                                   factory={**FACTORY, "device_model": "PSF-B04-GL"}),
                    flash.BASICR2_DONOR.file: donor(mac=bytes.fromhex("58cf79070809")),
@@ -843,8 +844,10 @@ class MainTests(unittest.TestCase):
                     mock.patch("sys.stdout"):
                 out = Path(directory) / "flash.bin"
                 self.assertEqual(flash.main(["--device", kind.key, str(out)]), 0)
-                self.assertEqual(out.read_bytes(), flash.built(flash.one_flash(fetched[flash.donor(kind).file]),
-                                                                 apps[kind.stock_model], model=kind.stock_model))
+                base = flash.one_flash(fetched[flash.donor(kind).file])
+                chip = 0x200000 if kind is kinds.SONOFF_POW else len(base)   # the one on a chip larger than its layout
+                self.assertEqual(out.read_bytes(), flash.built(base.ljust(chip, b"\xff"), apps[kind.stock_model],
+                                                               model=kind.stock_model))
                 self.assertEqual(flash.stub_device(out.read_bytes())["model"], kind.stock_model)
                 if kind is kinds.SONOFF_S26R2:
                     own = Path(directory) / "own.bin"
@@ -860,7 +863,6 @@ class MainTests(unittest.TestCase):
                 self.assertEqual((release.user1.file[-9:], release.user2.file[-9:]), ("user1.bin", "user2.bin"))
                 self.assertNotEqual(release.user1.sha256, release.user2.sha256)
                 # A version the tool reads, as a device on one too old is told to update to it (Kind.too_old).
-                self.assertTrue(kind.sonoff_from)
                 self.assertFalse(kind.too_old(release.version))
         # PSF-B01-GL's, the S26R2's and its group's, the app the test flash runs with no device named.
         self.assertEqual(flash.RELEASES["PSF-B01-GL"], flash.Release("3.8.2", flash.PSF_USER1, flash.PSF_USER2))
@@ -947,6 +949,13 @@ class MainTests(unittest.TestCase):
         from tools.autoflash import kinds
         self.assertEqual(flash.release(kinds.SONOFF_POWR2),
                          flash.Release("3.7.1", flash.B67_USER1, flash.B67_USER2))
+
+    def test_the_first_pows_release_is_its_own_models_on_the_s26r2s_flash_made_larger(self):
+        from tools.autoflash import kinds
+        self.assertEqual(flash.release(kinds.SONOFF_POW),
+                         flash.Release("2.6.1", flash.POW_USER1, flash.POW_USER2))
+        self.assertIs(flash.donor(kinds.SONOFF_POW), flash.DONOR)
+        self.assertEqual({kind.key for kind in kinds.EVERY if kind.stock_model in flash.CHIPS}, {"sonoff-pow"})
 
     def test_a_1_mb_flash_read_as_2_mb_is_taken_once_and_any_other_dump_as_it_is(self):
         one = donor()

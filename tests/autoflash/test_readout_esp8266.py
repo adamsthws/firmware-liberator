@@ -73,13 +73,14 @@ def naming(flash: bytes, user2: bool) -> bytes:
 READ = naming(FLASH, user2=False)
 
 
-def read_of(kind: kinds.Kind) -> bytes:
-    """READ, on a flash laid out as `kind`'s."""
-    return on_map(READ, images.LAYOUTS[kind.layout].size_map)
-
-
 # The same, its Sonoff firmware keeping the earlier settings record in place of the stores.
 EARLIER = naming(with_record(esp8266_record.written(RECORD), b""), user2=False)
+
+
+def read_of(kind: kinds.Kind) -> bytes:
+    """READ, on a flash laid out as `kind`'s, its settings kept as its Sonoff firmware does."""
+    return on_map(EARLIER if kind.sonoff_keeps == esp8266_record.RECORD else READ,
+                  images.LAYOUTS[kind.layout].size_map)
 
 
 class ReadoutTests(unittest.TestCase):
@@ -416,7 +417,7 @@ class ReadoutTests(unittest.TestCase):
                               ("BASIC", kinds.SONOFF_BASIC), ("TX3C", kinds.SONOFF_TX3C),
                               ("RF", kinds.SONOFF_RF), ("4CHR3", kinds.SONOFF_4CHR3),
                               ("4CH", kinds.SONOFF_4CH), ("L1", kinds.SONOFF_L1), ("IFAN04", kinds.SONOFF_IFAN04),
-                              ("POWR2", kinds.SONOFF_POWR2)):
+                              ("POWR2", kinds.SONOFF_POWR2), ("POW", kinds.SONOFF_POW)):
             with self.subTest(product):
                 self.events = []
                 start_run(self)
@@ -447,6 +448,59 @@ class ReadoutTests(unittest.TestCase):
         with self.assertRaisesRegex(Abort, "the installer says size map 2, where it should say 4"):
             self.run_it(self.reading(), self.as_ewelink_says("POWR2", kind.stock_model))
         self.assertNotIn("read", self.events)
+
+    def as_a_pow(self, version: str = "2.6.1") -> dict:
+        """eWeLink's record of a first POW on `version`, which it says when asked too."""
+        kind = kinds.SONOFF_POW
+        patch = mock.patch.object(account, "ask_account", return_value=dataclasses.replace(
+            AS_S20, version=version, model=kind.stock_model, product="POW", latest=offering("2.6.1")))
+        patch.start()
+        self.addCleanup(patch.stop)
+        return record("POW", kind.stock_model)
+
+    def test_a_first_pow_on_2_6_1_is_read_in_full_and_nothing_of_its_owners_sent(self):
+        self.assertEqual(self.run_it(self.reading(flash=read_of(kinds.SONOFF_POW)), self.as_a_pow()), "done")
+        self.assertEqual(self.events, ["sent", "found", "read", "kept", "back"])
+        manifest, files = readout.offer.call_args.args[1:3]
+        self.assertEqual((manifest["read"], manifest["layout"], manifest["flash"]["size"], len(files["flash.bin"])),
+                         (True, "esp8266-1m", 0x100000, 0x100000))
+        self.assertTrue(esp8266_record.holds(files["flash.bin"]))
+        for text in RECORD_TEXTS:
+            self.assertNotIn(text.encode(), files["flash.bin"])
+        self.assertEqual(readout.became(self.ctx).too_old, "")
+
+    def test_a_first_pow_laid_out_otherwise_or_on_another_chip_is_left_on_sonoffs_firmware_and_said(self):
+        # What a real one's flash is, is not known: its report is to say.
+        info = {}
+        patches = self.reading(flash=read_of(kinds.SONOFF_POW))
+        patches[5] = mock.patch.object(readout_esp8266, "Helper", return_value=mock.Mock(info=lambda: info))
+        back = {"fallback slot": "user1 at 0x1000"}
+        for size_map in (3, 4):
+            info.clear()
+            info.update({**info_of(esp8266_boot.layout_of(size_map)), **back})
+            with self.subTest(size_map), self.assertRaisesRegex(
+                    Abort, f"says size map {size_map}, where it should say 2.*go back to its Sonoff firmware"):
+                self.run_it(patches, self.as_a_pow())
+            patches = []
+            self.assertEqual(self.events, ["sent", "found"])
+            self.events.clear()
+            sent = report_data.readout_payload("id", readout.became(self.ctx), 1.0)
+            self.assertEqual((sent["device"], sent["error"], sent["flash_size_map"]),
+                             ("sonoff-pow", "unexpected-layout", size_map))
+        info.clear()
+        info.update({**INFO, **back, "chip": "esp32"})
+        with self.assertRaisesRegex(Abort, "it is on a esp32, not the Sonoff POW's esp8266"):
+            self.run_it(patches, self.as_a_pow())
+        self.assertEqual(self.events, ["sent", "found"])
+        readout.offer.assert_not_called()
+
+    def test_a_first_pow_whose_firmware_keeps_the_later_stores_is_not_sent_once_the_device_is_back(self):
+        with self.assertRaisesRegex(Abort, "does not expect on a Sonoff POW, so the readout was not sent"):
+            self.run_it(self.reading(flash=READ), self.as_a_pow("3.4.0"))
+        self.assertEqual(self.events[-1], "back")
+        readout.offer.assert_not_called()
+        sent = report_data.readout_payload("id", readout.became(self.ctx), 1.0)
+        self.assertEqual((sent["error"], sent["settings_kept"]), ("unexpected-firmware", "stores"))
 
     def as_ewelink_says(self, product: str, stock_model: str) -> dict:
         """eWeLink's record of a device it knows as `product`, its firmware as

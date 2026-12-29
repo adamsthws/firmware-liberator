@@ -97,8 +97,9 @@ What was found out about one device is kept with its files, in its
   it, its relay's rating, what it shares with the TH16 R2, and its check in
   the ESP8266 emulator, on 3.6.3 and on 3.5.0.
 - [Sonoff POW](../devices/sonoff-pow/research.md): its Sonoff firmware, an
-  earlier one than the others', its flash, its pins and its meter, and what
-  both did in the ESP8266 emulator.
+  earlier one than the others', what that keeps of what you set, its flash, its pins
+  and its meter, what each firmware read of pulses given by hand, and its check in
+  the ESP8266 emulator, on 2.6.1.
 - [Sonoff POW R2](../devices/sonoff-powr2/research.md): its Sonoff firmware, its
   4 MB flash, the energy history it keeps there, its meter and the calibration
   kept for it, its pins and rating, what its ESPHome saves and how often, and its

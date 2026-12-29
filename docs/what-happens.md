@@ -454,7 +454,7 @@ cut.
 A meter's energy totals are kept less closely:
 
 - **ESPHome** keeps them as they were up to a minute before the power went, or
-  up to an hour on a POW R2
+  up to an hour on a POW or POW R2
   ([why](../devices/sonoff-powr2/esphome.md#what-it-reports)): each config's
   `flash_write_interval`.
 - **OpenBeken** writes its total each time it has grown by 10 Wh (its

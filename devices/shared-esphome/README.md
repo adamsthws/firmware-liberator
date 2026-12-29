@@ -52,10 +52,10 @@ within them would read as reactive. Any other meter's last readings are taken
 as they are, once each is new.
 
 Every meter is read every 2 s, so that every device behaves alike: a CSE7766,
-which gives twenty readings a second, as an average over 2 s; a CSE7761 or
-BL0937, asked every 2 s (`update_interval: 2s`). A BL0937 measures its voltage
-and its current in turn, skipping the first reading after each switch, so on
-the S61 each of those is new every 8 s. 2 s is
+which gives twenty readings a second, as an average over 2 s; a CSE7761,
+BL0937 or HLW8012, asked every 2 s (`update_interval: 2s`). A BL0937 or HLW8012
+measures its voltage and its current in turn, skipping the first reading after each
+switch, so on the S61 and the first POW each of those is new every 8 s. 2 s is
 the rate every meter here manages; `meter-report.yaml` says how often the
 readings are then sent.
 
@@ -83,7 +83,9 @@ them, so each device's config holds the filter itself.
 A power's filters put one more just before that: a lambda that sends a power
 under `power_report_floor` (3 W) as 0, after the handover to `power_reading`,
 so the overload, the energy and the derived readings see the real reading, and
-before the delta and the interval, so they see the value sent. The apparent and
+before the delta and the interval, so they see the value sent. Between the handover and
+the floor the first POW's has an average of five readings: its HLW8012's pulses are worth
+5.2 W each in 2 s, so one more or less would be sent as a change. The apparent and
 reactive power of `derived-power.yaml` have it too; a current and a voltage
 do not. The screen of a POW Elite or POWCT shows the power as sent, so it too
 shows 0 under the floor.

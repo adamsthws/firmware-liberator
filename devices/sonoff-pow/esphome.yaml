@@ -1,0 +1,165 @@
+# ESPHome for the first Sonoff POW (ESP8266), on Arduino, built for 1 MB of flash.
+#
+# The conversion tool installs this pre-built (artifacts/README.md says how it
+# is built), with no Wi-Fi and no passwords in it: it writes the device's own
+# Wi-Fi into the two placeholders in devices/shared-esphome/wifi-esp32.yaml
+# (tools/autoflash/imprint.py). The installer writes the image raw from the
+# second app slot: Arduino's eboot in the first sector, then the app from 0x1000.
+# What every device has is in devices/shared-esphome/, which Home Assistant
+# fetches with this config when it adopts the device (dashboard_import) and
+# builds it there.
+#
+# Its pins are those of Itead's schematic, which Tasmota's Sonoff Pow template
+# follows, and ESPHome's own page but for the LED (devices/sonoff-pow/README.md).
+
+esphome:
+  # Named as every firmware the conversion installs is, whatever the device.
+  name: esphome
+  friendly_name: esphome
+  comment: Sonoff-POW
+  name_add_mac_suffix: true
+  project:
+    name: liberator.sonoff-pow
+    version: "2026.10.0-1"
+
+# Adopting the device in Home Assistant's ESPHome builder takes this config as
+# a package. update_firmware.py writes the release.
+dashboard_import:
+  package_import_url: github://adamsthws/firmware-liberator/devices/sonoff-pow/esphome.yaml@v4.0.0
+  import_full_config: false
+
+# Built for 1 MB, no filesystem, as every ESP8266 device's: ESPHome's
+# preferences take the sector at 0xFB000, in front of the SDK's radio
+# calibration and parameters (devices/sonoff-pow/esphome.md).
+esp8266:
+  board: esp01_1m
+  # What relay.yaml, overload.yaml and energy-totals.yaml save, written to
+  # flash, as on every other device. On an ESP8266 ESPHome keeps it in RTC
+  # memory otherwise, which a power cut loses.
+  restore_from_flash: true
+
+# The energy totals written each hour, not each minute (base.yaml): an ESP8266
+# has one sector for all it saves, the device's Sonoff identity in it, erased
+# and written whole each time (docs/espressif-research.md). A load always on
+# would wear it out in some ten weeks at each minute. The relay's state, what
+# it does after a power cut and the overload threshold are written as each is set.
+preferences:
+  flash_write_interval: 1h
+
+# Lit when high, by Itead's schematic, where ESPHome's page has it inverted
+# (devices/sonoff-pow/research.md).
+status_led:
+  pin: GPIO15
+
+# What every device has (devices/shared-esphome/README.md), then this one's own.
+# wifi-esp32.yaml for an ESP8266 too: the tool writes its placeholders whatever
+# the Espressif chip, and ESPHome reads none of Sonoff's own settings on it.
+packages:
+  base: !include ../shared-esphome/base.yaml
+  wifi: !include ../shared-esphome/wifi-esp32.yaml
+  relay: !include {file: ../shared-esphome/relay.yaml, vars: {relay: relay, name: "Relay", default: "false", countdown: "Countdown"}}
+  meter_report: !include ../shared-esphome/meter-report.yaml
+  energy: !include {file: ../shared-esphome/energy-totals.yaml, vars: {energy: energy, id_end: "", name_end: ""}}
+  power_reading: !include {file: ../shared-esphome/power-reading.yaml, vars: {id_end: ""}}
+  # Rated 3500 W, 16 A (Itead's page).
+  overload: !include {file: ../shared-esphome/overload.yaml, vars: {relay: relay, id_end: "", name_end: "", max: "3500", default: "3500"}}
+  derived: !include {file: ../shared-esphome/derived-power.yaml, vars: {voltage: voltage, current: current, id_end: "", name_end: ""}}
+
+# No yearly total: saved, it would leave too little room for a Sonoff identity as
+# long as the longest seen (devices/shared-esphome/README.md).
+globals:
+  - id: !extend energy_yearly_wh
+    restore_value: false
+
+switch:
+  - id: relay
+    platform: gpio
+    name: "Relay"
+    pin: GPIO12
+    # Every reading is sent for a few seconds after a switch
+    # (devices/shared-esphome/meter-report.yaml).
+    on_state:
+      - lambda: id(meter_switched_at) = millis();
+
+binary_sensor:
+  - platform: gpio
+    id: button_1
+    internal: true
+    pin:
+      number: GPIO0
+      mode: INPUT_PULLUP
+      inverted: true
+    filters:
+      - delayed_on: 10ms
+      - delayed_off: 10ms
+    on_press:
+      - switch.toggle: relay
+
+sensor:
+  - id: !remove energy_yearly
+  # The HLW8012 meter: CF, its power pulses, on GPIO14; CF1, its current or
+  # voltage pulses, as SEL says, on GPIO13; a 1 mΩ shunt and a 2351:1 divider,
+  # as in Itead's schematic. hlw8012 drives SEL's pin high for the current,
+  # and so it is not inverted here: the board's transistor inverts it, as the
+  # chip itself wants SEL low for the current. Voltage and current are measured
+  # in turn, the first reading after each switch skipped: each is new every 8 s.
+  # What its pulses are worth is worked out from the two parts, the same for
+  # every POW: set yours right by its id (devices/sonoff-pow/esphome.md).
+  - platform: hlw8012
+    id: meter
+    sel_pin: GPIO5
+    cf_pin: GPIO14
+    cf1_pin: GPIO13
+    current_resistor: 0.001
+    voltage_divider: 2351
+    update_interval: 2s
+    change_mode_every: 1
+    current:
+      name: "Current"
+      id: current
+      filters:
+        - or:
+            - throttle: ${meter_report_interval}
+            - delta: ${current_report_delta}
+            - lambda: |-
+                if (millis() - id(meter_switched_at) < ${meter_switch_window_ms}) return x;
+                return {};
+    voltage:
+      name: "Voltage"
+      id: voltage
+      filters:
+        - or:
+            - throttle: ${meter_report_interval}
+            - delta: ${voltage_report_delta}
+            - lambda: |-
+                if (millis() - id(meter_switched_at) < ${meter_switch_window_ms}) return x;
+                return {};
+    power:
+      name: "Power"
+      id: power
+      filters:
+        # Each 2 s reading handed over as it comes, sent or not
+        # (devices/shared-esphome/power-reading.yaml).
+        - lambda: |-
+            id(power_reading).publish_state(x);
+            return x;
+        # One pulse more or less in 2 s is 5.2 W, past the delta below: sent as
+        # the average of the last five readings, 1 W a step. (Of the current it
+        # is 0.007 A and of the voltage 0.2 V, within theirs: sent as they come.)
+        - sliding_window_moving_average:
+            window_size: 5
+            send_every: 1
+        # Under the floor, 0 (devices/shared-esphome/meter-report.yaml).
+        - lambda: |-
+            return std::fabs(x) < ${power_report_floor} ? 0.0f : x;
+        - or:
+            - throttle: ${meter_report_interval}
+            - delta: ${power_report_delta}
+            - lambda: |-
+                if (millis() - id(meter_switched_at) < ${meter_switch_window_ms}) return x;
+                return {};
+    # Energy since boot (Wh), from every one of the meter's own pulses, those
+    # of loads too small for the power reading too; the energy totals add each
+    # rise (devices/shared-esphome/energy-totals.yaml), which sends it as Energy.
+    energy:
+      id: energy

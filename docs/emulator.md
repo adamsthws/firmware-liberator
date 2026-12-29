@@ -1341,8 +1341,8 @@ its own or a near device's, in place of the S26R2's, and the stub's account
 names its product as eWeLink names it, as the tool sends a device's installer
 only to firmware that calls itself that device. `--app USER1` writes another file
 instead, and `--model MODEL` the release `RELEASES` has for a firmware model no
-device of the tool's has yet: the first POW's (`PSC-B01-GL`) and the B1's
-(`PSF-BLB-GL`), which keep their settings in
+device of the tool's has yet: the B1's (`PSF-BLB-GL`). It and the first POW's
+(`PSC-B01-GL`) keep their settings in
 [Sonoff's earlier record](espressif-research.md#sonoffs-earlier-record-esp8266).
 The flash chip is as large as the flash is laid out for, but the POW's, whose
 firmware needs more ([which](../tools/espressif/emulator/esp8266/README.md#the-flash-it-boots)).
@@ -1389,14 +1389,14 @@ kind.
 - **No power meter.** Nothing sends a firmware a meter's frames or pulses, so
   it reads nothing or 0, and the check asks nothing of the meter and says so
   ([more](testing.md#reading-its-results-espressif)). By hand, a few frames can be
-  put on the serial line once
+  put on the serial line once, and slow pulses on a pin for as long as wanted
   ([how](../tools/espressif/emulator/esp8266/README.md#the-check-checkpy)).
 - **A Linux computer only,** as the Beken emulator's.
 - **Few devices on a flash of their own.** The S26R2's public dump, or the
   one `DONORS` in `tools/espressif/emulator/esp8266/flash.py` names: the
   device's own, or for the MINI a Mini R2's and for the TH16 R2 and TH10 R2 a
   TH10's or TH16's. The POW R2's own is half of a 4 MB flash, made whole with
-  the S26R2's last sectors (`one_flash`). No dump of an S20, an
+  the S26R2's last sectors (`one_flash`). No dump of a first POW, an S20, an
   original S26, an S26R1 or an SV is published (their 3.8.2 runs on the
   S26R2's, `flash --device`). The first Basic's published one, on 1.6.0, keeps
   its settings in

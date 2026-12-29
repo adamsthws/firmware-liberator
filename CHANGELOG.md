@@ -309,8 +309,9 @@ check.
   its hardware addresses taken out, and is searched for each of them in
   every form before it goes: one with anything left is not sent
   ([readouts](docs/readouts.md#what-is-taken-out)).
-- An S20, or any other ESP8266 device below, on a Sonoff version before 3.4.0
-  is told to be updated in the eWeLink app first, and nothing is sent to it: a
+- An S20, or any other ESP8266 device below but the first POW, on a Sonoff
+  version before 3.4.0 is told to be updated in the eWeLink app first, and
+  nothing is sent to it: a
   version that old keeps your Wi-Fi and the device's identity where the tool
   cannot read them to take them out
   ([readouts](docs/readouts.md#making-a-readout)). The report says whether
@@ -549,6 +550,16 @@ check.
   seen measuring a load. Its page says what to know before you start: the board
   is live, and the energy history stays with Sonoff's firmware
   ([its page](devices/sonoff-powr2/README.md#where-it-stops)).
+- The first Sonoff POW (eWeLink's `POW`), a Wi-Fi switch with a power meter, is now
+  **Readout wanted**, read out as the S20 is, on its own Sonoff firmware
+  (`PSC-B01-GL`). Shown in the emulator with the 2.6.1 eWeLink offers it, the newest
+  there is; other devices on a version that old are still to be updated first. How a
+  real one's flash is laid out is not known: one laid out otherwise than the tool
+  expects is left on its Sonoff firmware, and its report says how it is. The emulator
+  has no meter for it, so no firmware was seen measuring a load. Its page says what to
+  know before you start: the board is live, and once converted it goes back to Sonoff's
+  firmware from its own backup alone
+  ([its page](devices/sonoff-pow/README.md#where-it-stops)).
 - A readout of a device on the RF Bridge 433's Sonoff firmware
   (`PSF-BRA-GL`) sends nothing known to hold a radio code its remotes and
   sensors taught it: all of the copy but its firmware, the settings the tool

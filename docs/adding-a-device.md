@@ -315,7 +315,8 @@ to follow: the latest commit adding one shows every file it touches.
    earlier Sonoff app too, as a device reporting an older version may run,
    set `AUTOFLASH_ESP8266_EMU_STOCK_APP` to a user1 taken from FlashDumps: an
    app that names no model gets the kind's `stock_model` in the factory
-   record, so the tool takes it as that device.
+   record, so the tool takes it as that device. Firmware that uses more flash than
+   the copy's header names, as the POW's, has its chip's size in `CHIPS`.
 3. **Its ESPHome.** Write `esphome.yaml` before building it: every byte of
    it, comments too, goes into its pin's `inputs_sha256`, so a later comment
    fix means building it again. One with a meter writes its energy totals each
@@ -333,7 +334,8 @@ to follow: the latest commit adding one shows every file it touches.
    own where they run at once, as a check's logs are kept under the device's
    name alone; say in its research what each run showed and did not.
    The emulator gives an ESP8266 no meter to read, so its check says nothing of
-   one: its page has to.
+   one: its page has to. A meter that speaks in pulses can be tried by hand
+   ([how](../tools/espressif/emulator/esp8266/README.md#the-check-checkpy)).
 5. **Show each new check fails** when what it checks is broken, once, in a
    copy with one change (the iFan02's fan step, with its template on the
    Sonoff Basic module and with two speeds swapped), and record that too.

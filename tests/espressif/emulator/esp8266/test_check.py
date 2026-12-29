@@ -111,6 +111,9 @@ class WaysTests(unittest.TestCase):
         # The POW R2's button and relay, the S20's pins; its meter's serial line no input to press.
         self.assertEqual(check.board_inputs(kinds.SONOFF_POWR2), {"buttons": (0,), "switches": (), "pushed": ()})
         self.assertEqual(check.relay_pins(kinds.SONOFF_POWR2), {1: 12})
+        # The first POW's, on the S20's pins too; the pins its meter drives no input to press.
+        self.assertEqual(check.board_inputs(kinds.SONOFF_POW), {"buttons": (0,), "switches": (), "pushed": ()})
+        self.assertEqual(check.relay_pins(kinds.SONOFF_POW), {1: 12})
         # The MINI's button, and the wall switch across its S1 and S2, no push button.
         self.assertEqual(check.board_inputs(kinds.SONOFF_MINI), {"buttons": (0,), "switches": (4,), "pushed": ()})
         self.assertEqual(check.relay_pin(kinds.SONOFF_MINI), 12)
@@ -311,6 +314,7 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(check.sonoff_button(kinds.SONOFF_IFAN04), check.board_inputs(kinds.SONOFF_IFAN04)["buttons"][0])
         # The POW R2's, on a build of its own too.
         self.assertEqual(check.sonoff_button(kinds.SONOFF_POWR2), check.board_inputs(kinds.SONOFF_POWR2)["buttons"][0])
+        self.assertEqual(check.sonoff_button(kinds.SONOFF_POW), check.board_inputs(kinds.SONOFF_POW)["buttons"][0])
         # The 4CH's, its R3's and the 4CH Pro R2's and R3's button 1 too, the iFan02's key line 1, and
         # the MINI's and the TH R2s' buttons, on builds of their own.
         for kind in (kinds.SONOFF_4CH, kinds.SONOFF_4CHR3, kinds.SONOFF_4CHPROR2, kinds.SONOFF_4CHPROR3, kinds.SONOFF_IFAN02, kinds.SONOFF_MINI,
@@ -701,13 +705,12 @@ class CopyTests(unittest.TestCase):
     def test_one_read_off_a_chip_larger_than_its_layout_boots_on_one_as_large(self):
         # The copy is its layout's megabyte: the chip's id in its seal says how much more there is.
         from tools.espressif import esp8266_seal
-        pow_ = dataclasses.replace(check.STATS_DEVICE, stock_model="PSC-B01-GL")
-        chip = flash.CHIPS[pow_.stock_model]
+        chip = flash.CHIPS[kinds.SONOFF_POW.stock_model]
         larger = bytearray(self.copy)
         larger[esp8266_seal.AT:esp8266_seal.AT + 0x1000] = esp8266_seal.with_word(
             self.copy[esp8266_seal.AT:esp8266_seal.AT + 0x1000],
             esp8266_seal.chip_id("12:34:56:ab:cd:ef") ^ flash.emulated_flash_id(chip))
-        with mock.patch.object(check, "STATS_DEVICE", pow_):
+        with mock.patch.object(check, "STATS_DEVICE", kinds.SONOFF_POW):
             problem, seen, _ = self.started(bytes(larger))
             self.assertIsNone(problem)
             self.assertEqual(seen["ran"], bytes(larger).ljust(chip, b"\xff"))
