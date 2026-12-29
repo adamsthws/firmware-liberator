@@ -26,11 +26,15 @@
     {
       "text": "29 Dec 2026: before debugging, try the symptom again. The ESP8266 emulator's image has changed since it was seen: bekensim patches 0041 (a non-maskable interrupt in a loader returns) and 0042 (a restart fills the ROM's own RAM and sets UART0), on main since 28 Dec. Not tried since. Any further change to the image is best made together with others waiting for one, as each means a new image everywhere. Once fixed: the five leave NOT_YET, and the outages listed above and in docs/testing.md are run again.",
       "timestamp": "2026-12-29T02:15:39Z"
+    },
+    {
+      "text": "29 Dec 2026: if this needs a new bekensim image, it is held until the plan for the Sonoff B1 (fw-liberator-xq7.41) is in, as that may need one too (its LED driver is not emulated): both then go into one image. Looking into the cause goes on meanwhile.",
+      "timestamp": "2026-12-29T12:26:34Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "bekensim: a joined ESP8266 station joins the Wi-Fi again after the access point was off",
   "type": "bug",
-  "updated_at": "2026-12-29T12:25:46Z"
+  "updated_at": "2026-12-29T12:26:34Z"
 }
