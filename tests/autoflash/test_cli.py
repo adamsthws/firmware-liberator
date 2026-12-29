@@ -27,6 +27,7 @@ class BeforeTheRunTests(unittest.TestCase):
         self.top and self.taller are the window's two calls."""
         screen = io.StringIO()
         self.top, self.taller = mock.Mock(), mock.Mock()
+        self.addCleanup(routes.apply_target, "tasmota", "sonoff")
         # More patches than one `with` may nest (CPython allows 20 blocks).
         with contextlib.ExitStack() as patched:
             for patch in (

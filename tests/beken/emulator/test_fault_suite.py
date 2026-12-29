@@ -3029,7 +3029,9 @@ class NewRecordTests(unittest.TestCase):
                 mock.patch.object(Path, "mkdir"), mock.patch.object(Path, "write_text"):
             instance.reset("sonoff")
         self.assertFalse(instance.starts.outside)
-        self.assertEqual(instance.starts.dhcp_log().count("\n"), 0)
+        # The container's own log now is another run's, where one is up on this computer.
+        with mock.patch.object(fault_suite.emulator_harness, "container_file", return_value=""):
+            self.assertEqual(instance.starts.dhcp_log().count("\n"), 0)
 
     def test_a_reset_whose_stop_fails_is_judged_a_stop_not_confirmed_not_a_device_never_up(self):
         # A fresh scenario whose own stop Docker did not confirm, the device gone at the look at the end: through

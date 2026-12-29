@@ -556,6 +556,9 @@ class CutOffHintTests(unittest.TestCase):
     real runs, uploads to the bridge and reads from it cut off again and
     again, the device's signal strong, and the computer on Ethernet."""
 
+    def setUp(self):
+        routes.apply_target("tasmota", "sonoff")   # whatever route a test before it left
+
     def hint(self, step, wifi):
         from types import SimpleNamespace
         directory = tempfile.TemporaryDirectory()
