@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T13:35:19Z",
+  "description": "The POW R3's relay is on while GPIO12 is low, and closed with no power (its plan, on fw-liberator-xq7.43). Tasmota first starts on its Sonoff Basic module, which holds GPIO12 low, so the load is on from then until the template is given at F4, after Tasmota's own update from lite to the full build: 2 min 18 s and 2 min 19 s in the emulator. On the way to ESPHome GPIO12 never went low. An unexpected live load is a safety matter, so this comes before the device wants testers. A way to look at: give Tasmota the template as soon as it first answers, before its update to the full build, for a kind whose relay is on while its pin is low. It changes the ESP8266 route's steps, so it needs its own plan, with power cuts at the new step. Done when: in the emulator GPIO12 is low on the way to Tasmota only from Tasmota's first start until it first answers and takes the template, the time stated on the device's page, and an emulator check fails if it is longer.",
+  "id": "fw-liberator-gw7",
+  "labels": [
+    "espressif"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "POW R3: on the way to Tasmota the load is on no longer than its firmware's first start",
+  "type": "feature",
+  "updated_at": "2026-12-29T13:35:19Z"
+}
