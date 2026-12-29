@@ -2,6 +2,7 @@
   "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-29T04:01:56Z",
   "created": "2026-12-28T23:27:06Z",
   "description": "OpenBeken and ESPHome drive the Basic Gen5's (sonoff-basic-1gs) relay by P26 alone, held on, from one person's published template. Sonoff's firmware 1.0.4 drives P26 for about 60 ms as the relay comes on, and P24 from 30 ms into that until it goes off: seen in the emulator, and read in its code, where both pins are constants (devices/sonoff-basic-1gs/research.md, its relay's pins). What the two are wired to is not known. If P26 is a coil's pull-in and P24 its hold, P26 held on may overheat the coil, on a device that switches mains; if it is a latch or another circuit, P26 alone may be wrong another way. To do: look for the board's circuit (published photographs, the FCC filing, the template's own thread and whoever wrote it, the chip that drives the relay, other devices whose firmware has two pins for a relay); then have OpenBeken and ESPHome drive the relay as Sonoff's firmware does, unless what is found shows P26 alone is right. Maintainer's decisions 2026-12-28: the next thing after the work in progress; the device stays testers-wanted. Done when: both open firmwares drive the pins as Sonoff's does, seen in the emulator, or a source shows P26 alone is right; and the device's page says which, and how sure it is.",
   "id": "fw-liberator-rkk",
@@ -19,8 +20,8 @@
     }
   ],
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "The Basic Gen5's relay is driven as its board needs, by P26 and P24 or shown to work by P26 alone",
   "type": "bug",
-  "updated_at": "2026-12-29T04:01:55Z"
+  "updated_at": "2026-12-29T04:01:56Z"
 }
