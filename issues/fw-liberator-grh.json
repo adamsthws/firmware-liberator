@@ -395,11 +395,15 @@
     {
       "text": "29 Dec 2026: by the same rule, all 1,487 kept logs of the two proofs were judged again. Beside the S60 scenario above, one more falls: the Beken readout sonoff\u003ereadout-all:start:none-alike in fw-liberator-0cj's proof, its emulator lost on the way. Run both again. Neither is of the checked update at L2 and W2 or of a carried-on run.",
       "timestamp": "2026-12-29T07:19:12Z"
+    },
+    {
+      "text": "29 Dec 2026: main (59678a447) now reads Sonoff's inching, interlock and motor settings through the installer in every conversion, and S1 and I1 write the device's record first; on the ESP8266 L1, W1 and I1 need it written. So before the whole run: make the ESP8266 starts and journals again, let starts --check say whether a cut point is stale, and check that the ESP32 suite's NEVER_MADE still holds. A fault point at that read is coming in all three suites, and the whole run is best made after it.",
+      "timestamp": "2026-12-29T09:16:33Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-29T07:19:12Z"
+  "updated_at": "2026-12-29T09:16:33Z"
 }
