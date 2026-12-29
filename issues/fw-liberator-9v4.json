@@ -48,11 +48,15 @@
     {
       "text": "Steps 5 and 6 reviewed; 3 to 6 rebased unchanged on main adefd64fe (c0633cc35, a2495db2e, 292ad78ec, 2e59cecbb). The check of every kind goes on with step 6's check, which looks for inching, and interlock with --interlock, on each firmware. Before that 10 kinds had passed step 2's check on steps 3 and 4: 4CH R3, S20, Dual R2, TX 3-gang, MINI, 4CH Pro R3, 4CH, 4CH Pro R2, BASIC2, TX 1-gang. Found by step 6: a conversion reads the backup a readout, or an earlier conversion, took, on every chip, so inching or interlock set in the app after that is not carried, and nothing says so. With the maintainer.",
       "timestamp": "2026-12-28T22:11:52Z"
+    },
+    {
+      "text": "The check of every kind, with inching, and interlock on each kind that has it: 27 of 28 runs passed, no emulator stop; the TX 1-gang's is running.",
+      "timestamp": "2026-12-29T00:08:57Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Inching and interlock on the ESP8266 devices: carried across to Tasmota and ESPHome",
   "type": "feature",
-  "updated_at": "2026-12-28T22:11:52Z"
+  "updated_at": "2026-12-29T00:08:57Z"
 }
