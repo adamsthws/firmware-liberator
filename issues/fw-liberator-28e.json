@@ -25,11 +25,15 @@
     {
       "text": "The ESP32 fault suite at D5, S1 and I1 on cfd6222cd, before the fix round, 72 scenarios: 69 passed; S1tb@inside:deviceoff-1 the documented brick window; D5w@inside:deviceoff-1 mistimed, its cut landing outside its step; S1:hangup-continue not judged, its emulator having restarted. All 72 run again on the final commits.",
       "timestamp": "2026-12-29T06:09:28Z"
+    },
+    {
+      "text": "Fix round 1 done: 3592aeaea, 92da87a8a, b59b73b69. All nine findings held and are fixed. Whether Sonoff's settings are whole is now asked apart from whether a backup may be taken; the device's record carries the settings read, for whichever run takes the device up; and motor settings not understood are never passed over in silence. A table of every write of D5, S1 and I1 (ESP32) and L1, W1 and I1 (ESP8266), cut before and in it and met by each kind of run, is held by a test; it turned up two more faults, fixed. 9536 tests, 28 skipped, exit 0. Now: a second review, of the changes alone, and 172 fault scenarios at those steps, 72 on the ESP32 and 100 on the ESP8266, whose first writes the record now comes before. Open, for later: once W1 or I1 is finished, another computer that takes the device up is told of no interlock or inching.",
+      "timestamp": "2026-12-29T06:58:02Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Each conversion carries inching and interlock as the device has them now, not as its first backup had them",
   "type": "bug",
-  "updated_at": "2026-12-29T06:09:28Z"
+  "updated_at": "2026-12-29T06:58:02Z"
 }
