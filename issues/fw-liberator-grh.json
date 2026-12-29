@@ -427,11 +427,15 @@
     {
       "text": "29 Dec 2026: the ESP32 suite's NEVER_MADE is checked again on main e99f84ada, after the change in the order of writes, by runs of every route on nine test copies: it holds. No write it leaves out is made, on the S60, POW Elite, BASICR4, POWCT, DualR3, MINIR4 and TH Elite, so none of those rests on reasoning any more. Of 277 planned @during rows 275 are of writes that are made. The other two are the same one: installer\u003esonoff:R1rest on the TH Elite and the DualR3, planned (crash and power cut) though the route does not make that write there, as the second half of Sonoff's app lies past what the stopped Tasmota conversion wrote over: MISTIMED each time. Not run: the other devices of that layout, and the NSPanel and M5, whose starts from the installer cannot be made (no ESPHome of theirs is published).",
       "timestamp": "2026-12-29T16:06:23Z"
+    },
+    {
+      "text": "29 Dec 2026: agreed with the maintainer: installer\u003esonoff:R1rest@during (crash and power cut) is left out on the TH Elite and the DualR3 too, whose way back never makes that write there, and every other ESP32 device is checked for the same. Being built, by a rule from each device's layout and app if one can be had, in place of naming devices (branch r1rest-rule).",
+      "timestamp": "2026-12-29T16:32:41Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-29T16:06:23Z"
+  "updated_at": "2026-12-29T16:32:41Z"
 }
