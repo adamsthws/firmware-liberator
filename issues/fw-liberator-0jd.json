@@ -8,6 +8,7 @@
   "labels": [
     "esphome",
     "espressif",
+    "github",
     "tasmota"
   ],
   "comments": [
@@ -20,5 +21,5 @@
   "status": "open",
   "title": "Dual R3 with a BL0939 meter reports its readings on ESPHome and Tasmota",
   "type": "feature",
-  "updated_at": "2026-12-29T15:07:33Z"
+  "updated_at": "2026-12-29T15:13:08Z"
 }
