@@ -75,6 +75,23 @@ class ArrivedTests(unittest.TestCase):
                 result = arrived.step_openbeken_check(a_context(tmp, device_ip=self.server.host))
                 self.assertEqual(result["calibration"], said)
 
+    def test_each_firmware_is_given_the_inching_the_device_had_once_it_answers(self):
+        for kind in ("sonoff-s61", "sonoff-basic-1gs"):   # one with a meter, one with none
+            self.server.kind = kind
+            for step, gives in ((arrived.step_openbeken_check, "set_up_openbeken"), (arrived.step_esphome_check, "set_up_esphome")):
+                with self.subTest(kind=kind, gives=gives), tempfile.TemporaryDirectory() as tmp:
+                    ctx, asked = a_context(tmp, device_ip=self.server.host, device_kind=kind), []
+                    wait_for = arrived.join.wait_for
+                    with mock.patch.object(arrived.join, "wait_for", side_effect=lambda *a, **k: (
+                            wait_for(*a, **k), asked.append("up"))[0]), \
+                            mock.patch.object(arrived.esphome, "is_esphome", return_value=True), \
+                            mock.patch.object(arrived.esphome, "relay", return_value=False), \
+                            mock.patch.object(arrived.esphome, "calibration_state", return_value=None), \
+                            mock.patch.object(arrived.inching, gives, side_effect=lambda of: (
+                                asked.append(of) or {"inching": "carried"})):
+                        self.assertEqual(step(ctx)["inching"], "carried")
+                    self.assertEqual(asked, ["up", ctx])
+
     def test_k1_asks_nothing_of_a_meter_on_a_device_without_one(self):
         with tempfile.TemporaryDirectory() as tmp:
             ctx = a_context(tmp, device_ip=self.server.host, device_kind="sonoff-basic-1gs")
@@ -250,7 +267,7 @@ class ArrivedTests(unittest.TestCase):
             # Counted for the report, by whom.
             self.assertEqual(ctx.state.input("power_cycles"), {"by hand": 1})
             # Timed from the look that found it, not from before the person was asked.
-            self.assertEqual(self.result, {"seconds": 5.0, "calibration": None})
+            self.assertEqual(self.result, {"seconds": 5.0, "calibration": None, "inching": "not read"})
             # And for the report, from the person saying it was back on.
             self.assertEqual(ctx.state.input("back_after_power_cycle"), 7)
 

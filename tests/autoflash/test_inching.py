@@ -1,9 +1,10 @@
-"""Inching set in the eWeLink app given to Tasmota or ESPHome as a device arrives
-there from Sonoff's firmware: each relay's own time and way, from each form it is
+"""Inching set in the eWeLink app given to Tasmota, OpenBeken or ESPHome as a device
+arrives there from Sonoff's firmware: each relay's own time and way, from each form it is
 kept in, seen taken, one Tasmota has no value for as the longest that is not
 longer; and one Sonoff's firmware would not keep, Tasmota cannot have, or of a
 device not known to come from it, left out and said."""
 
+import contextlib
 import itertools
 import json
 import re
@@ -16,9 +17,11 @@ from types import SimpleNamespace
 from unittest import mock
 from urllib.parse import unquote
 
-from tools.autoflash import esphome, inching, kinds, output, run_record
+from tools.autoflash import errors, esphome, inching, kinds, openbeken, output, records, run_record
 from tools.autoflash.inching import FORMS, Inching
+from tests.beken import test_outlet_settings as outlets
 from tests.espressif.test_esp8266_settings import blank, one_relay, record as esp8266_record, saved
+from tools.beken import ef40, outlet_settings
 from tools.espressif import ais_records, esp8266_settings, flashmap, nvs_image
 
 # The Dual R3's user settings with none ever set, as its 1.6.1 starts them.
@@ -121,6 +124,47 @@ class FakeEsphome:
                 if name.startswith(time_name) and seconds and self.on != (way == "Turn on"):
                     self.switched.append(time_name)
         return ""
+
+
+class FakeOpenBeken:
+    """What the tool asks of an OpenBeken for inching: its startup command, set
+    and read back, and `runs`, the one it last started with, which alone acts."""
+    HOST = FakeEsphome.HOST
+
+    def __init__(self, startcmd="", takes=True, deaf=0, restarts=True, lost=False):
+        self.startcmd = self.runs = startcmd
+        self.takes, self.deaf, self.restarts, self.lost = takes, deaf, restarts, lost
+        self.sent, self.restarted = [], 0
+
+    @contextlib.contextmanager
+    def answering(self):
+        """The tool's own requests answered by this one."""
+        with mock.patch.object(openbeken, "info", self.info), mock.patch.object(openbeken, "command", self.command), \
+                mock.patch.object(inching.restart, "restart_openbeken", self.restart):
+            yield
+
+    def info(self, host, timeout=4.0):
+        assert host == self.HOST
+        if self.deaf:
+            self.deaf -= 1
+            return None
+        return {"chipset": "BK7238", "build": "", "startcmd": self.startcmd}
+
+    def command(self, host, text, timeout=10.0):
+        assert host == self.HOST
+        self.sent.append(text)
+        if self.takes:
+            self.startcmd = re.fullmatch(r'StartupCommand "([^"]*)"', text).group(1)
+        if self.lost:   # its answer alone
+            raise ConnectionResetError
+        return "OK"
+
+    def restart(self, host):
+        assert host == self.HOST
+        self.restarted += 1
+        if self.restarts:
+            self.runs = self.startcmd
+        return self.restarts
 
 
 class SonoffInchingTests(unittest.TestCase):
@@ -276,13 +320,17 @@ class SetUpTests(unittest.TestCase):
         set_up = inching.set_up_tasmota
         if isinstance(device, FakeEsphome):
             set_up, inputs = inching.set_up_esphome, {"device_ip": device.HOST, **inputs}
+        if isinstance(device, FakeOpenBeken):
+            set_up, inputs = inching.set_up_openbeken, {"device_ip": device.HOST, **inputs}
+        self.inputs = inputs
         self.ctx = ctx = SimpleNamespace(device=device, state=SimpleNamespace(input=inputs.get, set_input=inputs.__setitem__))
         with mock.patch.object(inching.kinds, "of_run", side_effect=lambda state: {id(ctx.state): kind}[id(state)]), \
                 mock.patch.object(inching.motor, "read_backup",
                                   side_effect=lambda of, read: of.state and (read(backup) if backup else settings)), \
                 mock.patch.object(output, "log_only") as self.logged, mock.patch.object(inching, "TAKES", 0.0), \
                 mock.patch.object(inching.time, "sleep") as self.slept, \
-                mock.patch.object(esphome, "_fetch", side_effect=getattr(device, "fetch", None)):
+                mock.patch.object(esphome, "_fetch", side_effect=getattr(device, "fetch", None)), \
+                getattr(device, "answering", contextlib.nullcontext)():
             result = set_up(ctx)
         self.assertEqual(inputs.get(inching.OUTCOME), result.get("inching"))   # its report says what the step does
         return result
@@ -808,14 +856,18 @@ class Esp8266Tests(unittest.TestCase):
                 self.assertEqual((inching.has_way(kind), not inching.has_way(kind)),
                                  ("/inching.yaml" in config, "/inching-packed.yaml" in config), kind.key)
 
-    def test_the_backup_is_an_espressif_chips(self):
+    def test_the_backup_read_is_the_file_its_chips_are_kept_in(self):
         ctx = SimpleNamespace(state=SimpleNamespace(input={"device_mac": "12:34:56:ab:cd:ef"}.get))
         with tempfile.TemporaryDirectory() as folder:
             (Path(folder) / "flash.bin").write_bytes(b"flash")
-            for family, read in (("espressif", b"flash"), ("esp8266", b"flash"), ("beken", None)):
-                with mock.patch.object(inching.motor.records, "find_backup",
-                                       return_value=SimpleNamespace(family=family, directory=Path(folder))):
+            with mock.patch.object(inching.motor.records, "find_backup") as found:
+                for family, read in (("espressif", b"flash"), ("esp8266", b"flash"), ("beken", None)):
+                    found.return_value = SimpleNamespace(family=family, directory=Path(folder))
                     self.assertEqual(inching.motor.read_backup(ctx, bytes), read)
+                (Path(folder) / records.BEKEN_BACKUP_BIN).write_bytes(b"region")
+                self.assertEqual(inching.motor.read_backup(ctx, bytes), b"region")
+                found.return_value = None
+                self.assertIsNone(inching.motor.read_backup(ctx, bytes))
 
     def test_each_kind_has_the_form_of_its_firmware(self):
         # By the model it calls itself (docs/espressif-research.md, "Inching and interlock on the ESP8266 builds").
@@ -831,15 +883,179 @@ class Esp8266Tests(unittest.TestCase):
                 self.assertFalse(kind.interlock, kind.key)
 
 
+def region(value):
+    """A Beken backup's region whose app store has `value` as its outlet settings."""
+    return outlets.region(ef40.build({outlet_settings.KEY: value}, outlets.SIZE))
+
+
+def inches(pulse="on", switch="off", width=3000):
+    """One with this inching."""
+    return region(outlets.value(outlets.entry(pulse, switch, width)))
+
+
+class BekenTests(unittest.TestCase):
+    """A Beken's, from the value its Sonoff firmware keeps, given to OpenBeken as
+    its startup command, or to ESPHome."""
+    give = SetUpTests.give
+    TEXT = inching.openbeken_text(Inching(3000))
+    OWN = "startDriver NTP; ntp_setServer 192.0.2.1"
+
+    def arrive(self, device, flash, source="sonoff", kind=kinds.SONOFF_S61, **inputs):
+        return self.give(device, None, source, kind, flash, **inputs)
+
+    def test_every_beken_kind_has_its_form_and_no_other_kind(self):
+        self.assertEqual({kind.key for kind in kinds.EVERY if kind.inching == "beken"},
+                         {kind.key for kind in kinds.EVERY if kind.family == "beken" and kind.has_relay})
+        for kind in kinds.EVERY:
+            if kind.family == "beken":
+                self.assertEqual(inching.relays(kind), [1], kind.key)
+        self.assertEqual((FORMS["beken"].longest, inching.STEP), (outlet_settings.LONGEST, outlet_settings.STEP))
+
+    def test_each_way_is_given_to_openbeken_restarted_and_said(self):
+        for switch, on, said in (("off", False, "relay 1 goes off after 3 s"), ("on", True, "relay 1 comes on 3 s after it goes off")):
+            for kind in (kinds.SONOFF_S61, kinds.SONOFF_BASIC_1GS, kinds.SONOFF_WS01):
+                device = FakeOpenBeken()
+                self.assertEqual(self.arrive(device, inches(switch=switch), kind=kind), {"inching": "carried"})
+                self.assertEqual((device.runs, device.restarted), (inching.openbeken_text(Inching(3000, on)), 1))
+                self.assertEqual(inching.left_to_say(self.ctx), [f"Inching carried across: {said}."])
+        self.assertIn('"width":3000', self.logged.call_args_list[0].args[0].replace(" ", ""))
+
+    def test_none_set_gives_openbeken_nothing_and_says_nothing(self):
+        for flash in (region(outlets.NEVER_SET), inches("off", "on", 0)):
+            device = FakeOpenBeken()
+            self.assertEqual(self.arrive(device, flash), {})
+            self.assertEqual((device.sent, device.restarted, inching.left_to_say(self.ctx)), ([], 0, []))
+
+    def test_a_setting_not_understood_is_said_and_none_given(self):
+        for flash in (inches(width=1234), inches(width=0), inches(width="3000"), inches(width=outlet_settings.LONGEST + 500),
+                      inches(switch="sideways"), inches("maybe"), inches(None)):
+            device = FakeOpenBeken()
+            self.assertEqual(self.arrive(device, flash), {"inching": "not understood"})
+            self.assertEqual((device.sent, inching.left_to_say(self.ctx)), ([], [
+                "Inching not carried across: relay 1's setting is not understood. Set its startup command in OpenBeken's "
+                "console, then restart it."]))
+
+    def test_a_backup_that_does_not_say_and_one_not_understood_are_said_apart(self):
+        for flash, line in ((outlets.region(), inching.NOT_READ), (region(b"no json"), inching.NOT_UNDERSTOOD),
+                            (region(outlets.value()), inching.NOT_UNDERSTOOD)):
+            device = FakeOpenBeken()
+            self.assertEqual(self.arrive(device, flash), {"inching": inching.UNREAD[line]})
+            self.assertEqual((device.sent, inching.left_to_say(self.ctx)), ([], [line.format(inching.INCHING_IF_SET)]))
+        self.assertEqual(self.arrive(device, None), {"inching": "not read"})   # no backup
+
+    def test_the_step_done_again_sends_and_restarts_nothing_and_still_says_it(self):
+        device = FakeOpenBeken()
+        self.arrive(device, inches())
+        self.assertEqual(self.arrive(device, inches()), {"inching": "carried"})
+        self.assertEqual((len(device.sent), device.restarted, len(inching.left_to_say(self.ctx))), (1, 1, 1))
+
+    def test_one_left_from_an_earlier_stay_is_taken_out_or_replaced(self):
+        for flash, text in ((inches("off"), ""), (inches(width=5000), inching.openbeken_text(Inching(5000)))):
+            device = FakeOpenBeken(self.TEXT)
+            self.arrive(device, flash)
+            self.assertEqual((device.runs, device.restarted), (text, 1))
+
+    def test_an_owners_startup_command_is_left_alone_and_what_to_add_said_and_none_of_it_logged(self):
+        for own in (self.OWN, self.TEXT + "; " + self.OWN, self.TEXT.replace("backlog ", "")):
+            device = FakeOpenBeken(own)
+            self.assertEqual(self.arrive(device, inches()), {"inching": "not all carried"})
+            self.assertEqual((device.runs, device.sent, device.restarted), (own, [], 0))
+            self.assertEqual(inching.left_to_say(self.ctx), [
+                "Inching not carried across: relay 1's 3 s. OpenBeken has a startup command of its own: add this to it, "
+                f"then restart it: {self.TEXT.removeprefix('backlog ')}."])
+            self.assertNotIn("192.0.2.1", str(self.logged.call_args_list))   # it may hold a password
+            self.assertEqual(self.arrive(device, inches("off")), {})
+            self.assertEqual((device.sent, inching.left_to_say(self.ctx)), ([], []))
+
+    def test_a_text_not_taken_or_a_restart_not_seen_stops_the_step_which_done_again_restarts_it(self):
+        with self.assertRaisesRegex(inching.Abort, "safe to do this step again"):
+            self.arrive(device := FakeOpenBeken(takes=False), inches())
+        self.assertEqual(device.restarted, 0)   # nothing to restart for
+        device = FakeOpenBeken(restarts=False)
+        with self.assertRaisesRegex(inching.Abort, "safe to do this step again"):
+            self.arrive(device, inches())
+        # It has the text, but does not run it.
+        self.assertEqual((device.startcmd, device.runs), (self.TEXT, ""))
+        device.restarts = True
+        self.assertEqual(self.arrive(device, inches(), **self.inputs), {"inching": "carried"})
+        self.assertEqual(device.runs, self.TEXT)
+        self.assertFalse(self.ctx.state.input(inching.RESTART_OWED))
+
+    def test_a_text_gone_after_the_restart_stops_the_step(self):
+        device = FakeOpenBeken()
+        restart = device.restart
+        device.restart = lambda host: restart(host) and not setattr(device, "startcmd", "")
+        with self.assertRaises(inching.Abort):
+            self.arrive(device, inches())
+
+    def test_an_answer_lost_as_it_takes_it_or_a_request_missed_is_no_failure(self):
+        for device in (FakeOpenBeken(lost=True), FakeOpenBeken(deaf=inching.TRIES - 1)):
+            self.assertEqual(self.arrive(device, inches()), {"inching": "carried"})
+            self.assertEqual(device.runs, self.TEXT)
+
+    def test_an_openbeken_that_does_not_say_its_startup_command_is_given_none_and_what_to_set_said(self):
+        device = FakeOpenBeken(deaf=99)
+        self.assertEqual(self.arrive(device, inches()), {"inching": "not all carried"})
+        self.assertEqual((device.sent, inching.left_to_say(self.ctx)), ([], [
+            f'Inching not carried across: relay 1\'s 3 s. Set StartupCommand "{self.TEXT}" in OpenBeken\'s console, then '
+            "restart it."]))
+
+    def test_its_web_password_wanted_is_asked_for(self):
+        for wanted in ("info", "command"):
+            device = FakeOpenBeken()
+            setattr(device, wanted, mock.Mock(side_effect=openbeken.NeedsPassword(device.HOST, False)))
+            with self.assertRaises(errors.Locked):
+                self.arrive(device, inches())
+
+    def test_a_run_that_does_not_know_what_the_device_ran_gives_none(self):
+        device = FakeOpenBeken()
+        self.assertEqual(self.arrive(device, inches(), "installer"), {"inching": "not all carried"})
+        self.assertEqual(device.sent, [])
+
+    def test_a_startup_command_is_read_back_as_it_was_written_and_no_other(self):
+        for width in (500, 3000, 12_300, 3_599_500, outlet_settings.LONGEST, 1, 12_345_678):
+            for on in (False, True):
+                text = inching.openbeken_text(Inching(width, on))
+                self.assertEqual(inching.openbeken_inching(text), Inching(width, on))
+                self.assertNotIn('"', text)   # it goes inside StartupCommand's own
+                self.assertLess(len(text), 1568)   # initCommandLine, new_cfg.h
+        for none in ("", "  "):
+            self.assertEqual(inching.openbeken_inching(none), Inching(0))
+        for at in range(len(self.TEXT)):
+            changed = self.TEXT[:at] + ("x" if self.TEXT[at] != "x" else "y") + self.TEXT[at + 1:]
+            self.assertIsNone(inching.openbeken_inching(changed), changed)
+        for other in (self.TEXT + ";", " " + self.TEXT, self.TEXT + " ", self.TEXT.replace(" 3 1 ", " 3.0 1 "),
+                      self.TEXT.replace(" 3 1 ", " 0 1 "), self.TEXT.replace(" 3 1 ", " 1.2.3 1 "),
+                      self.TEXT.replace("Channel1", "Channel2"), self.TEXT.replace("CH1==1", "CH1==0"), self.OWN):
+            self.assertIsNone(inching.openbeken_inching(other), other)
+
+    def test_the_pages_give_the_text_the_tool_writes(self):
+        docs = Path(__file__).resolve().parents[2] / "docs"
+        for page in ("beken-research.md", "what-happens.md"):
+            self.assertIn(self.TEXT, (docs / page).read_text(encoding="utf-8"), page)
+
+    def test_the_relay_is_on_its_channel_on_every_table(self):
+        tables = list(Path(__file__).resolve().parents[2].glob("devices/*/drv_autoflash_*.c"))
+        self.assertTrue(tables)
+        for table in tables:
+            self.assertEqual(re.findall(r"\.relay_channel = (\d+)", table.read_text(encoding="utf-8")),
+                             [str(inching.OPENBEKEN_CHANNEL)], table.name)
+
+    def test_esphome_without_the_settings_is_said(self):
+        self.assertEqual(self.arrive(FakeEsphome(()), inches()), {"inching": "not all carried"})
+        self.assertEqual(inching.left_to_say(self.ctx), ["Inching not carried across: relay 1's 3 s." + inching.NO_SETTING])
+
+
 class MoveTests(unittest.TestCase):
-    """A device moved between ESPHome and Tasmota: given what the one it left
-    had as the run began, never what its Sonoff backup has."""
+    """A device moved between ESPHome and Tasmota or OpenBeken: given what the
+    one it left had as the run began, never what its Sonoff backup has."""
     BACKUP = {**NEVER_SET, "pulse0State": True, "pulse0Time": 3000}
 
     def note(self, device, running, kind=kinds.SONOFF_DUALR3, **inputs):
         inputs = {"device_kind": kind.key, "device_ip": FakeEsphome.HOST, **inputs}
         ctx = SimpleNamespace(device=device, state=SimpleNamespace(input=inputs.get, set_input=inputs.__setitem__))
         with mock.patch.object(esphome, "_fetch", side_effect=getattr(device, "fetch", None)), \
+                getattr(device, "answering", contextlib.nullcontext)(), \
                 mock.patch.object(output, "log_only") as self.logged, mock.patch.object(inching.time, "sleep") as slept:
             inching.note_running(ctx, running)
         self.waited = slept.call_args_list
@@ -930,8 +1146,28 @@ class MoveTests(unittest.TestCase):
             {"inching": "not all carried"}, ["Inching not carried across: relay 1's 0.05 s."]))
         self.assertEqual(arrived.given(), [])
 
+    def test_between_openbeken_and_esphome_none_where_the_one_it_leaves_has_none(self):
+        # Each keeps its own while the device is on the other.
+        three, s61 = inching.openbeken_text(Inching(3000, True)), kinds.SONOFF_S61
+        for had, given, said in ((three, 3.0, ["Inching carried across: relay 1 comes on 3 s after it goes off."]), ("", 0.0, [])):
+            left, arrived = FakeOpenBeken(had), FakeEsphome((1,))
+            arrived.time["Relay inching"] = 9.0
+            self.assertEqual(self.move(left, "openbeken", arrived, s61)[1], said)
+            self.assertEqual((arrived.time["Relay inching"], left.sent), (given, []))
+        for had, text in ((4.5, inching.openbeken_text(Inching(4500))), (0.0, "")):
+            left, arrived = FakeEsphome((1,)), FakeOpenBeken(three)
+            left.time["Relay inching"] = had
+            self.move(left, "esphome", arrived, s61)
+            self.assertEqual((arrived.runs, arrived.restarted), (text, 1))
+
+    def test_an_openbeken_with_a_startup_command_of_its_owners_does_not_say(self):
+        arrived = FakeEsphome((1,))
+        self.assertEqual(self.move(FakeOpenBeken(BekenTests.OWN), "openbeken", arrived, kinds.SONOFF_S61),
+                         ({"inching": "not read"}, [inching.NOT_SAID.format("OpenBeken")]))
+        self.assertEqual(arrived.sent, [])
+
     def test_only_a_kind_that_keeps_inching_on_a_firmware_this_tool_installs_is_asked(self):
-        for kind, running in ((kinds.SONOFF_IFAN02, "tasmota"), (kinds.SONOFF_S61, "esphome"), (kinds.SONOFF_S60, "sonoff"),
+        for kind, running in ((kinds.SONOFF_IFAN02, "tasmota"), (kinds.SONOFF_S60, "sonoff"),
                               (kinds.SONOFF_S60, "installer"), (kinds.SONOFF_S60, "safeboot")):
             device = FakeTasmota()
             self.assertIsNone(self.note(device, running, kind))

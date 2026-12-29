@@ -1835,10 +1835,10 @@ class CheckTests(unittest.TestCase):
             self.assertEqual((status, len(steps)), (1, count))
             self.assertEqual(said[-1], f"FAIL  sonoff>{'readout' if wrong == 'sonoff' else wrong}, its inching: none")
 
-    def test_no_beken_kinds_inching_or_interlock_is_carried_to_look_for(self):
+    def test_the_check_sets_no_inching_nor_interlock_which_no_beken_kind_has(self):
         from tools.autoflash import kinds
         self.assertEqual(fault_suite.CARRIED, "")
-        self.assertFalse([kind.key for kind in kinds.EVERY if kind.family == "beken" and (kind.inching or kind.interlock)])
+        self.assertFalse([kind.key for kind in kinds.EVERY if kind.family == "beken" and kind.interlock])
 
     def test_no_beken_kind_has_a_fan_to_set(self):
         from tools.autoflash import kinds

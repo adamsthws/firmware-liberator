@@ -754,9 +754,9 @@ def identity_problem(state: dict, firmware: str) -> str | None:
 # fan_problem. The ESP8266's check has its own (check.py).
 FAN_FIRMWARES: tuple[str, ...] = ()
 # What the check sets in Sonoff's firmware as a way begins, to be on every
-# firmware after: nothing, as no Beken kind's inching is carried across
-# (Kind.inching), so this suite has no set_in_app nor carried_problem. The
-# ESP8266's check has its own too.
+# firmware after: nothing, so this suite has no set_in_app nor carried_problem,
+# and no check sees whether a Beken kind's inching (Kind.inching) was carried
+# across. The ESP8266's check has its own of both.
 CARRIED = ""
 # The firmwares the check asks to learn a radio code: none, as no Beken kind
 # has a radio chip on its serial line (Kind.serial_radio), so this suite has

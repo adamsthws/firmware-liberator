@@ -84,6 +84,15 @@ A failure on a real one may need a serial cable, and the device out of the
 wall: unlike an Espressif device, a Beken one has no fallback by switching it
 off and on.
 
+## Inching
+
+Inching set in the eWeLink app - the relay switches itself off a set time after it
+comes on, or on after it goes off - is carried across **from Sonoff's firmware to
+OpenBeken**, as OpenBeken's startup command, and the end of the run says so. It is not
+carried to ESPHome, whose build for this device has no setting for it.
+[What happens to your device](../../docs/what-happens.md#inching-on-openbeken) says how
+to change it, and what is different after a power cut.
+
 ## Files
 
 - **OpenBeken**: [`drv_autoflash_sonoff_ws01tpf_e.c`](drv_autoflash_sonoff_ws01tpf_e.c),

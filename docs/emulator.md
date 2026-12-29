@@ -662,7 +662,8 @@ on, longer than a check takes. Each firmware must then have it, Tasmota as
 power cut. On each way's last, each relay is then given 2 s and switched on, and
 its pin must go off by itself, up to 10 s late on a busy computer; it is left
 with none for the other looks (`InchingDevice.problem`). What was seen is in
-`N-inching.log` and `N-FIRMWARE-inching.log`. A relay that comes on by itself is
+`N-inching.log` and `N-FIRMWARE-inching.log`. A Beken device's is not looked for: its
+check sets none. A relay that comes on by itself is
 not looked at: on Tasmota that needs a `PowerOnState` that changes what the
 power cuts show.
 An ESP8266 device has it looked for the same way, on Tasmota and ESPHome, its

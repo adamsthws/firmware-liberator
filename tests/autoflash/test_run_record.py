@@ -415,7 +415,7 @@ class CameFromTests(unittest.TestCase):
     def test_the_record_then_the_device_then_where_the_run_began(self):
         cases = (({run_record.CARRIED: {"came_from": "esphome"}, "source": "tasmota"}, "esphome"),
                  ({run_record.CAME_FROM: "tasmota", "source": "installer"}, "tasmota"),
-                 ({"source": "untemplated"}, "tasmota"), ({"source": "sonoff"}, "sonoff"),
+                 ({"source": "untemplated"}, "tasmota"), ({"source": "openbeken"}, "openbeken"), ({"source": "sonoff"}, "sonoff"),
                  ({"source": "installer"}, None))
         for inputs, came in cases:
             with self.subTest(inputs=inputs):

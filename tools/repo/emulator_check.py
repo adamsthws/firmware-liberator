@@ -34,7 +34,7 @@ for every device the tool converts, so a new one has it by being added.
         its serial line drives switched (light_problem), a dry contact seen
         to follow its relay until it is separated (ContactDevice.problem),
         and a latching relay's coils seen pulsed as it is switched
-        (LatchingDevice.problem). A device whose Sonoff firmware's inching the
+        (LatchingDevice.problem). An ESP device whose Sonoff firmware's inching the
         tool carries across (Kind.inching) has some set there first, as the
         eWeLink app sets it (set_in_app), and must have it on every firmware
         after, where its relay must then go off by itself

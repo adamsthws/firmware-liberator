@@ -1,21 +1,23 @@
 """Inching set in the eWeLink app - a relay that switches itself back a set time
 after it is switched - kept through a conversion from Sonoff's firmware to
-Tasmota or this project's ESPHome, and a move between those two, on each kind
-whose Sonoff firmware is known to keep it (kinds.Kind.inching). A run from an
-ESP8266's Sonoff firmware finds interlock in the same record (interlock.py).
+Tasmota, OpenBeken or this project's ESPHome, and a move between two of those,
+on each kind whose Sonoff firmware is known to keep it (kinds.Kind.inching). A
+run from an ESP8266's Sonoff firmware finds interlock in the same record
+(interlock.py).
 
 Most often the relay goes off a time after it comes on. The firmware of the
 kinds with one relay can have it the other way too: on a time after it goes off,
 as for a router switched off to start it again. Each firmware keeps it for each
 relay, in one of FORMS, which the device's Sonoff backup holds
-(docs/espressif-research.md#inching). ESPHome has both as settings of each relay
-(devices/shared-esphome/inching.yaml), which hold every time any form has; on an
-ESP8266, whose Sonoff firmware only switches off, the time alone
-(inching-packed.yaml), told by the kind (has_way). Tasmota has the first as
-PulseTime<n>, n from 1, and the second as that with PowerOnState 5. All start
-the time as the relay is switched, however it was, and as the power comes back,
-but Sonoff's on most ESP8266s, which has the relay off then instead
-(docs/what-happens.md says so).
+(docs/espressif-research.md#inching, docs/beken-research.md#inching). ESPHome
+has both as settings of each relay (devices/shared-esphome/inching.yaml), which
+hold every time any form has; on an ESP8266, whose Sonoff firmware only switches
+off, the time alone (inching-packed.yaml), told by the kind (has_way). Tasmota
+has the first as PulseTime<n>, n from 1, and the second as that with
+PowerOnState 5. OpenBeken, a Beken device's, has neither, but its startup
+command can have it do both (OPENBEKEN_TEXT). All start the time as the relay is
+switched, however it was, and as the power comes back, but Sonoff's on most
+ESP8266s, which has the relay off then instead (docs/what-happens.md says so).
 
 PowerOnState is one setting for every relay, and 5 leaves each off as the power
 comes back: so a relay that comes on by itself is carried to Tasmota only on a
@@ -23,33 +25,38 @@ device with no other relay of its own (comes_on). To neither is it from a TH wit
 Sonoff's auto mode on, which stops with Sonoff's firmware: a heater would come
 back on with no thermostat to turn it off.
 
-It is given as a device arrives on Tasmota (F4) or ESPHome (I2), and by no later
-run nor an update, so what its owner sets there since stays. One that comes from
-the other of the two is given what it had there, asked as the run begins
-(note_running), its owner's latest: none where it had none, whatever the Sonoff
-backup says. Each relay is given what it had, none too: a firmware the device was
-on before may have kept its settings from then. A time Tasmota has no value for is
-given as the longest it has that is not longer, as is one an ESP8266's ESPHome has
-none for, and the run's end says both.
+It is given as a device arrives on Tasmota (F4), OpenBeken (K1) or ESPHome (I2,
+or K2 on a Beken), and by no later run nor an update, so what its owner sets
+there since stays. One that comes from another of these, not Sonoff's, is given
+what it had there, asked as the run begins (note_running), its owner's latest:
+none where it had none, whatever the Sonoff backup says. Each relay is given
+what it had, none too: a firmware the device was on before may have kept its
+settings from then. A time Tasmota has no value for is given as the longest it
+has that is not longer, as is one an ESP8266's ESPHome has none for, and the
+run's end says both.
 
 A relay is left without, and the run's end says so and what to set, where its
 setting is not one Sonoff's firmware keeps, which is never guessed, where it is
 not to come on by itself, where the run does not know what the device ran before
 (came_from) or that did not say what it had, or where the ESPHome on it has no
-such settings, as an earlier build or the owner's own may not, or does not answer
-for them: neither stops a run.
+such settings, as an earlier build or the owner's own may not, the OpenBeken a
+startup command of its owner's, or either does not answer for them: none stops a
+run.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
+import re
 import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Callable, NamedTuple
 
-from tools.autoflash import esphome, kinds, motor, output, run_record, runs
+from tools.autoflash import esphome, kinds, motor, openbeken, output, restart, run_record, runs
 from tools.autoflash.device import DeviceError
 from tools.autoflash.errors import Abort
+from tools.beken import outlet_settings
 from tools.espressif import ais_records, esp8266_settings, flashmap, inspect_stock_nvs
 
 if TYPE_CHECKING:
@@ -72,12 +79,14 @@ class Form:
     "" for a firmware that only switches off, which has no action); none for
     Sonoff's ais SDK, which has a record of its own
     (ais_records.outlet_pulse), nor for an ESP8266's firmware, whose record is
-    of a `shape`. And the longest time it takes (ms)."""
+    of a `shape`, nor a Beken's, which keeps one value, `key`, in its app store
+    (outlet_settings). And the longest time it takes (ms)."""
     longest: int
     state: str = ""
     time: str = ""
     action: str = ""
     shape: esp8266_settings.Shape | None = None
+    key: bytes = b""
 
 
 # The kinds' forms (kinds.Kind.inching). The names differ by case alone, which
@@ -90,6 +99,7 @@ FORMS = {
     "esp8266 thermostat": Form(esp8266_settings.LONGEST, shape=esp8266_settings.THERMOSTAT),
     "esp8266 meter": Form(esp8266_settings.LONGEST, shape=esp8266_settings.METER),
     "esp8266 four channels": Form(esp8266_settings.LONGEST, shape=esp8266_settings.FOUR_CHANNELS),
+    "beken": Form(outlet_settings.LONGEST, key=outlet_settings.KEY),
 }
 # The NVS namespaces Sonoff's firmware keeps its settings in, each a JSON
 # object under the key content: the POWCT's has inching in the first, the
@@ -126,6 +136,23 @@ ESPHOME_WAYS = {False: "Turn off", True: "Turn on"}
 # The times inching-packed.yaml keeps (ms): tenths of a second up to PACKED_TENTHS,
 # then half seconds, up to PACKED_LONGEST.
 PACKED_TENTHS, PACKED_LONGEST = 12_000, 16_335_500
+# OpenBeken has no setting for it, and keeps no handler nor timer: its startup
+# command, which it runs at each start, has the relay's channel start a timer as
+# it is switched one way and end it as it is switched the other, and starts it for
+# a relay left so already (docs/beken-research.md#inching). The alias is there as
+# the `if` takes no command with spaces but in quotes, which cannot be inside
+# StartupCommand's own; the timer's number, so that a new one ends the last.
+OPENBEKEN_COMMANDS = ("alias autoflash_inching addRepeatingEventUID {seconds:.8g} 1 {timer} setChannel {channel} {to}; "
+                      "addChangeHandler Channel{channel} == {back} autoflash_inching; "
+                      "addChangeHandler Channel{channel} == {to} cancelRepeatingEvent {timer}; "
+                      "if $CH{channel}=={back} then autoflash_inching")
+OPENBEKEN_TEXT = "backlog " + OPENBEKEN_COMMANDS
+# The relay's channel on every kind's table (relay_channel), and a number no
+# other timer is likely to have.
+OPENBEKEN_CHANNEL, OPENBEKEN_TIMER = 1, 9461
+# The run's input while OpenBeken has been sent a startup command and not been
+# seen to restart since: it runs the new one only then.
+RESTART_OWED = "openbeken_restart_owed"
 # How often each relay's are asked for and given, and how long between (s): a
 # device just started may miss a request.
 TRIES, PAUSE = 4, 2.0
@@ -134,6 +161,7 @@ CARRIED = "Inching carried across: {}."
 NOT_CARRIED = "Inching not carried across: {}."
 SET_IT = " Set {} {}."
 NO_SETTING = " The ESPHome on it gives no setting for it."
+OPENBEKEN_OWN = " OpenBeken has a startup command of its own: add this to it, then restart it: {}."
 # Where the backup does not say: one line for both settings of a kind that has
 # interlock too, as one record holds them (interlock.py says nothing then).
 INCHING_IF_SET, BOTH_IF_SET = "Inching, if you had it set", "Interlock and inching, if you had them set"
@@ -152,7 +180,7 @@ OUTCOME = "inching_outcome"
 # The firmwares a move leaves, as the person reads them, and the run's input
 # that keeps what the one it left had: each relay's number, as text, to its
 # time (ms) and whether it comes on by itself.
-MOVES = {"esphome": "ESPHome", "tasmota": "Tasmota"}
+MOVES = {"esphome": "ESPHome", "tasmota": "Tasmota", "openbeken": "OpenBeken"}
 NOTED = "inching_running"
 
 
@@ -188,6 +216,19 @@ def in_record(form: Form, record: bytes) -> dict[int, Inching] | None:
         return {}
     known = which in (ais_records.PULSE_OFF, ais_records.PULSE_ON)
     return {1: understood(form, width, which == ais_records.PULSE_ON) if known else Inching(None)}
+
+
+def in_outlet(form: Form, value: bytes) -> dict[int, Inching] | None:
+    """The same of a Beken's outlet settings, whose devices have one relay.
+    Its firmware acts on a time the app cannot have set, and on a word it does
+    not know as one it does: neither is guessed at here."""
+    pulse = outlet_settings.pulse(value)
+    if pulse is None:
+        return None
+    state, to, width = pulse
+    if state == "off":
+        return {}
+    return {1: understood(form, width, to == "on") if state == "on" and to in ("on", "off") else Inching(None)}
 
 
 def nvs_values(flash: bytes) -> dict[tuple[str, str], bytes]:
@@ -238,6 +279,12 @@ def in_backup(ctx: Context, form: Form) -> tuple[dict[int, Inching] | None, str]
             return None, NOT_READ
         kept = json.dumps({key: value for key, value in settings.items() if key.startswith("pulse") or key == AUTO_MODE})
         found = in_settings(form, settings)
+    elif form.key:
+        value = motor.read_backup(ctx, outlet_settings.kept)
+        if value is None:
+            return None, NOT_READ
+        output.log_only(f"    Sonoff's relay settings in the backup: {value.decode('utf-8', 'backslashreplace')}")
+        return in_outlet(form, value), NOT_UNDERSTOOD
     else:
         record = motor.read_backup(ctx, outlets_record)
         if record is None:
@@ -311,7 +358,8 @@ def in_force(device: Any, wanted: dict[str, int]) -> bool:
 class Given(NamedTuple):
     """What came of giving a firmware each relay's inching: the relays seen to
     have it, and those it has no such settings for, an earlier ESPHome build
-    and one of the owner's own having none. One in neither did not answer."""
+    and one of the owner's own having none, nor an OpenBeken whose startup
+    command is its owner's. One in neither did not answer."""
     taken: set[int]
     lacking: set[int]
 
@@ -430,6 +478,66 @@ def give_esphome_packed(ctx: Context, given: dict[int, Inching | None]) -> Given
                               for relay, inching in given.items()}, way=False)
 
 
+def openbeken_text(inching: Inching | None, commands: str = OPENBEKEN_TEXT) -> str:
+    """The startup command that has OpenBeken's relay switch itself back as
+    `inching` does, "" for none; or its `commands` alone."""
+    if not inching:
+        return ""
+    return commands.format(seconds=inching.width / 1000, timer=OPENBEKEN_TIMER, channel=OPENBEKEN_CHANNEL,
+                           to=int(inching.on), back=int(not inching.on))
+
+
+def openbeken_inching(text: str) -> Inching | None:
+    """What an OpenBeken with startup command `text` has its relay do, a
+    `width` of 0 for none set; None for any but openbeken_text's, to the
+    letter: its owner's own."""
+    if not text.strip():
+        return Inching(0)
+    said = re.search(r"addRepeatingEventUID ([0-9.]{1,12}) ", text)
+    with contextlib.suppress(ValueError):
+        width = round(float(said[1]) * 1000) if said else 0
+        for inching in (Inching(width), Inching(width, True)):
+            if width and openbeken_text(inching) == text:
+                return inching
+    return None
+
+
+def openbeken_startup(host: str) -> str | None:
+    """OpenBeken's startup command, asked up to TRIES times; None where it does
+    not say."""
+    for attempt in range(TRIES):
+        time.sleep(PAUSE if attempt else 0)
+        text = (openbeken.info(host) or {}).get("startcmd")
+        if isinstance(text, str):
+            return text
+    return None
+
+
+def give_openbeken(ctx: Context, given: dict[int, Inching | None]) -> Given:
+    """OpenBeken given its one relay's inching, none where None, as its startup
+    command, and seen to have it once restarted: a new one is run only at a
+    start, as an alias cannot be given again nor one handler taken out. A
+    startup command of its owner's is left as it is."""
+    host, text = ctx.state.input("device_ip"), openbeken_text(given[1])
+    found = openbeken_startup(host)
+    if found is None:
+        output.log_only("    The OpenBeken on the device did not say what its startup command is.")
+        return Given(set(), set())
+    if openbeken_inching(found) is None:
+        output.log_only("    The OpenBeken on the device has a startup command of its owner's, left as it is.")
+        return Given(set(), {1})
+    if found.strip() != text or ctx.state.input(RESTART_OWED):
+        ctx.state.set_input(RESTART_OWED, True)
+        output.log_only("    OpenBeken is given its startup command, and restarted to run it.")
+        with contextlib.suppress(openbeken.CommandError, *openbeken.NO_ANSWER):   # read back all the same
+            openbeken.command(host, f'StartupCommand "{text}"')
+        if openbeken_startup(host) != text or not restart.restart_openbeken(host) or openbeken_startup(host) != text:
+            raise Abort("OpenBeken did not take the time after which a relay switches itself back (its startup command); "
+                        "it is safe to do this step again")
+        ctx.state.set_input(RESTART_OWED, None)
+    return Given({1}, set())
+
+
 def tasmota_running(ctx: Context, relay: int) -> Inching | None:
     """What a Tasmota has a relay do, a `width` of 0 for none set; None where
     it does not say."""
@@ -452,12 +560,19 @@ def esphome_running(ctx: Context, relay: int) -> Inching | None:
     return found
 
 
+def openbeken_running(ctx: Context, relay: int) -> Inching | None:
+    """The same of an OpenBeken, whose one relay it is: None too where its
+    startup command is its owner's, which may do anything."""
+    text = (openbeken.info(ctx.state.input("device_ip")) or {}).get("startcmd")
+    return openbeken_inching(text) if isinstance(text, str) else None
+
+
 def note_running(ctx: Context, running: str) -> None:
     """What the firmware the device runs as the run begins has each relay do,
     the owner's latest, kept for the run (NOTED): it is gone once the device
     leaves that firmware. Nothing is kept where it does not say."""
     kind, read = kinds.recorded(ctx.state), {"esphome": esphome_running, "tasmota": tasmota_running,
-                                             "untemplated": tasmota_running}.get(running)
+                                             "untemplated": tasmota_running, "openbeken": openbeken_running}.get(running)
     if not (kind and kind.inching and read and ctx.state.input("device_ip")):
         return
     found: dict[str, list[int | bool]] = {}
@@ -492,8 +607,8 @@ class Firmware:
     """How one of the firmwares a run ends on has inching: whether it can have
     a kind's relay do so (`can`), given it (`give`), how long a time given is
     there (`given`, ms), what the run's end says a person sets where it was
-    not (`to_set`, `where`), and what of a relay that comes on by itself it
-    adds (`after_a_cut`)."""
+    not (`to_set`, `where`), what of a relay that comes on by itself it
+    adds (`after_a_cut`), and what of one it has no such settings for (`lacks`)."""
     name: str
     can: Callable[[kinds.Kind, Inching], bool]
     give: Callable[["Context", dict[int, Inching | None]], Given]
@@ -501,6 +616,7 @@ class Firmware:
     to_set: Callable[[int, Inching], list[str]]
     where: str
     after_a_cut: str = ""
+    lacks: Callable[[Inching], str] = lambda inching: NO_SETTING
 
 
 # A relay is not to come on by itself where Sonoff's auto mode, which would
@@ -525,6 +641,14 @@ ESPHOME_PACKED = replace(ESPHOME, can=lambda kind, inching: bool(packed(inching.
                          give=give_esphome_packed, given=packed)
 
 
+# It takes any time, either way.
+OPENBEKEN = Firmware(
+    "openbeken", lambda kind, inching: True, give_openbeken, lambda width: width,
+    lambda relay, inching: [f'StartupCommand "{openbeken_text(inching)}"' if inching.width else "its startup command"],
+    "in OpenBeken's console, then restart it",
+    lacks=lambda inching: OPENBEKEN_OWN.format(openbeken_text(inching, OPENBEKEN_COMMANDS)))
+
+
 def said(relay: int, inching: Inching, to: Firmware, where: str) -> str:
     """What a relay carried across does on firmware `to`, its time `where` it
     was set too, if another."""
@@ -538,7 +662,7 @@ def said(relay: int, inching: Inching, to: Firmware, where: str) -> str:
 def set_up(ctx: Context, to: Firmware) -> dict[str, Any]:
     """Each relay's inching given to firmware `to`, just arrived on, and seen
     taken: from the device's Sonoff backup where it came from Sonoff's, what it
-    had there (note_running) where from the other of the two, never the
+    had there (note_running) where from another of those a run ends on, never the
     backup's; none to a device whose run does not know what it ran; nothing on
     an update, nor to a device that drives a motor. What was carried, and what
     was not, is kept for the end of the run to say (left_to_say)."""
@@ -581,7 +705,8 @@ def set_up(ctx: Context, to: Firmware) -> dict[str, Any]:
                   for part in to.to_set(relay, inching)]
         lines.append(NOT_CARRIED.format(", ".join(said_left(relay, inching) for relay, inching in left.items()))
                      + (SET_IT.format(" and ".join(to_set), to.where) if to_set else "")
-                     + (NO_SETTING if set(possible) & given.lacking else ""))
+                     + "".join(dict.fromkeys(to.lacks(inching) for relay, inching in possible.items()
+                                             if relay in given.lacking)))
     strange = any(inching.width is None for inching in left.values())
     return say_at_the_end(ctx, lines, UNREAD[NOT_UNDERSTOOD] if strange else NOT_ALL if left else ALL)
 
@@ -591,8 +716,13 @@ def set_up_tasmota(ctx: Context) -> dict[str, Any]:
     return set_up(ctx, TASMOTA)
 
 
+def set_up_openbeken(ctx: Context) -> dict[str, Any]:
+    """set_up, as a device arrives on OpenBeken (K1)."""
+    return set_up(ctx, OPENBEKEN)
+
+
 def set_up_esphome(ctx: Context) -> dict[str, Any]:
-    """set_up, as a device arrives on ESPHome (I2)."""
+    """set_up, as a device arrives on ESPHome (I2, or K2 on a Beken)."""
     return set_up(ctx, ESPHOME if has_way(kinds.of_run(ctx.state)) else ESPHOME_PACKED)
 
 

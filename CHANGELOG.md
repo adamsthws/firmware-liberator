@@ -618,6 +618,13 @@ check.
   emulator alone so far
   ([inching](docs/what-happens.md#inching),
   [interlock](docs/what-happens.md#interlock)).
+- **Inching goes with a Beken device (the S61, the Basic Gen5, the Orb Socket) from
+  Sonoff's firmware to OpenBeken**, either way: a relay you had switch itself off, or
+  back on, after a time still does. OpenBeken has no setting for it, so the tool gives it
+  a startup command that does it, and restarts it once. A startup command of your own is
+  left alone, and the end of the run says what to add to it. The power-on state you set
+  in the app is not carried across
+  ([more](docs/what-happens.md#inching-on-openbeken)).
 - A run's report says whether inching and interlock went with the device, in a few
   fixed words for each: never which relay, nor the time you had set
   ([what the tool sends](docs/what-the-tool-sends.md#what-a-report-holds)).

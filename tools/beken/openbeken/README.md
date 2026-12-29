@@ -86,6 +86,11 @@ changes are never touched. It reads the stock EasyFlash store and:
    short name (its mDNS hostname and its name in Home Assistant) and its full
    one (its DHCP hostname).
 
+Inching set in the eWeLink app is not the driver's: the tool gives it to OpenBeken over
+the network once it has started, as its **startup command**
+([what it holds](../../../docs/what-happens.md#inching-on-openbeken)). One that is not
+the tool's own text is left alone.
+
 ## The commands
 
 - **`AutoflashImportWiFi`** runs the first-boot import by hand.

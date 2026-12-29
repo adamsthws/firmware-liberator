@@ -39,10 +39,17 @@ class CarriedTests(ReportTestCase):
 
     def arrive(self, ctx, backup):
         """What Tasmota's step does with both, `backup` the device's flash, or
-        an ESP32's settings as they are read from it."""
+        an ESP32's settings as they are read from it; or a Beken's OpenBeken's,
+        which has a startup command of its owner's."""
         with mock.patch.object(inching.motor, "read_backup", side_effect=lambda _ctx, read:
                                read(backup) if isinstance(backup, bytes) else backup), \
                 mock.patch.object(output, "log_only"):
+            if ctx.state.input("device_kind") == "sonoff-s61":
+                device = test_inching.FakeOpenBeken(test_inching.BekenTests.OWN)
+                ctx.state.set_input("device_ip", device.HOST)
+                with device.answering():
+                    inching.set_up_openbeken(ctx)
+                return
             ctx.device = test_inching.FakeTasmota()
             inching.set_up_tasmota(ctx)
             ctx.device = test_interlock.FakeTasmota()
@@ -68,10 +75,15 @@ class CarriedTests(ReportTestCase):
             ("sonoff-4chr3", "sonoff", flash_of(self.FOUR, {}), (None, None)),
             # One that does not say: inching's speaks for both.
             ("sonoff-4chr3", "sonoff", no_app, ("not read", None)),
-            ("sonoff-4chr3", "sonoff", flash_of(self.FOUR, {1: 1234}, lock=1), ("not understood", None)))
+            ("sonoff-4chr3", "sonoff", flash_of(self.FOUR, {1: 1234}, lock=1), ("not understood", None)),
+            ("sonoff-s61", "sonoff", test_inching.inches(), ("not all carried", None)),   # its owner's startup command
+            ("sonoff-s61", "sonoff", test_inching.inches(width=1234), ("not understood", None)),
+            ("sonoff-s61", "sonoff", b"", ("not read", None)),
+            ("sonoff-s61", "sonoff", test_inching.inches("off"), (None, None)))
         for number, (kind, source, backup, wanted) in enumerate(cases):
             with self.subTest(kind=kind, source=source, wanted=wanted):
-                ctx = self.ctx(run=f"case-{number}", firmware="tasmota", device_kind=kind, source=source)
+                ctx = self.ctx(run=f"case-{number}", firmware="openbeken" if kind == "sonoff-s61" else "tasmota",
+                               device_kind=kind, source=source)
                 self.assertEqual(self.sent(ctx), (None, None), "not there yet")
                 self.arrive(ctx, backup)
                 self.assertEqual(self.sent(ctx), wanted)

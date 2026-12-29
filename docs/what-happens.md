@@ -456,10 +456,10 @@ A meter's energy totals are kept less closely:
 
 Inching, set in the eWeLink app, has a relay switch itself back a set time after
 it is switched. It is carried across **from Sonoff's firmware to Tasmota or
-ESPHome**, from your device's Sonoff backup, and the end of
-the run says so: `Inching carried across: relay 1 goes off after 3 s.` It works as
-it did, however the relay is switched. In the app an ESP32 device with one relay
-can be set either way, an ESP8266 device only the first:
+ESPHome**, and on a Beken device to **OpenBeken**, from your device's Sonoff backup,
+and the end of the run says so: `Inching carried across: relay 1 goes off after 3 s.`
+It works as it did, however the relay is switched. In the app a Beken device, or an
+ESP32 device with one relay, can be set either way, an ESP8266 device only the first:
 
 - **Off a time after it comes on.** On ESPHome this is `Relay inching`
   ([more](#inching-on-esphome)), on Tasmota `PulseTime1`, `PulseTime2` for the
@@ -470,6 +470,9 @@ can be set either way, an ESP8266 device only the first:
   device arrives, if it is off, as it did on Sonoff's firmware. After a power cut
   on Tasmota it stays off for that time, then comes on, even if you had it come on
   at once in the app; on ESPHome its power-on state says.
+
+OpenBeken has no setting for either: the tool gives it a
+[startup command](#inching-on-openbeken) that does both.
 
 **To change it** on Tasmota, type `PulseTime1` in its console with tenths of a
 second up to `111` (`PulseTime1 30` is 3 seconds), or 100 more than the seconds
@@ -490,9 +493,9 @@ change either again if you run it once more on the device.
   is for every relay, or set its `Relay power-on state` to `Off` on ESPHome.
 - **If the end of the run says it was not carried across**, the relay stays as it
   is switched. Set it as the run tells you.
-- **On a move between ESPHome and Tasmota** the tool asks the firmware the device
-  runs as the run begins, and gives the other what you last had there, never what
-  the app had: none, if you turned it off since. A relay that comes on by itself on
+- **On a move between ESPHome and Tasmota, or ESPHome and OpenBeken,** the tool asks
+  the firmware the device runs as the run begins, and gives the other what you last had
+  there, never what the app had: none, if you turned it off since. A relay that comes on by itself on
   a Dual R3's ESPHome does not go to Tasmota, whose `PowerOnState` is for both
   relays; the end of the run says so. If the firmware it leaves does not answer, the
   end of the run says that too.
@@ -503,7 +506,7 @@ change either again if you run it once more on the device.
   switch it, so it always does.
 - **An ESPHome of your own** (`--esphome`) may have no such settings: the end of the
   run says so, and the relay stays as it is switched. So may an earlier one of this
-  project's.
+  project's, and a Beken device's has none.
 - **Converted by 3.3.0 or earlier**, it was not carried across, and the tool does
   not add it now: set it as above.
 - **With a very short time**, such as half a second, the relay can have switched
@@ -513,6 +516,38 @@ change either again if you run it once more on the device.
   `MaxPower`, do not have the relay come on by itself: it would come on again
   after the limit turned it off. On Sonoff's S60 firmware a relay its overload
   protection had turned off stayed off, as it does on ESPHome.
+
+#### Inching on OpenBeken
+
+OpenBeken runs one startup command each time it starts, and the tool uses that: it has
+the relay start a timer as it is switched one way, and end it as it is switched the
+other. For a relay that goes off after 3 seconds it is
+
+```
+backlog alias autoflash_inching addRepeatingEventUID 3 1 9461 setChannel 1 0; addChangeHandler Channel1 == 1 autoflash_inching; addChangeHandler Channel1 == 0 cancelRepeatingEvent 9461; if $CH1==1 then autoflash_inching
+```
+
+and for one that comes on by itself the 0s and 1s after a channel are the other way
+round (`setChannel 1 1`, `Channel1 == 0`, `Channel1 == 1`, `$CH1==0`). The tool restarts
+OpenBeken once to have it run a new one.
+
+- **To change the time**, open OpenBeken's page, `Config`, then `Change Startup Command
+  Text`, change the `3` after `addRepeatingEventUID`, in seconds, submit it and restart
+  the device. Take the whole text out to have no inching. In its console the same is
+  `StartupCommand "..."`.
+- **If you have a startup command of your own**, from an earlier stay on OpenBeken, the
+  tool leaves it as it is, and the end of the run gives you what to add to it: put it
+  after yours with a `;` between, and `backlog ` before both if yours does not begin with
+  it. The tool's own text, changed in anything but its time or its way, is taken for
+  yours too: a move to ESPHome then carries no inching, and the end of the run says
+  OpenBeken did not say.
+- **After a power cut** the relay comes back as it was, and its whole time then starts.
+  The power-on state you set in the app is not carried across on a Beken device. So a
+  relay that comes on by itself, and was off as the power went, stays off for its whole
+  time first, even if in the app you had it come on at once.
+- **Told to come on while it is on already**, the relay does not start its time again, as
+  it did on Sonoff's firmware.
+- **A time of many hours** may run a few percent long.
 
 #### Inching on ESPHome
 
@@ -545,8 +580,9 @@ itself, set the direction first, or a relay that is on goes off once. Then:
   it is set to come on by itself; but after a power cut it comes on again.
 - **Without Wi-Fi or Home Assistant** it goes on working: the device does it alone.
 
-What each firmware keeps, and how this was seen, is in
-[the research](espressif-research.md#inching).
+What each firmware keeps, and how this was seen, is in the research on
+[the ESP chips](espressif-research.md#inching) and on
+[the Beken ones](beken-research.md#inching).
 
 ### Interlock
 

@@ -13,7 +13,7 @@ from __future__ import annotations
 import time
 from typing import Any, Callable, TYPE_CHECKING
 
-from tools.autoflash import errors, esphome, join, kinds, names, openbeken, output, records, runs
+from tools.autoflash import errors, esphome, inching, join, kinds, names, openbeken, output, records, runs
 from tools.autoflash.errors import Abort
 from tools.autoflash.routes import arrival
 from tools.autoflash.routes.arrival import NotBack, NotTaken, StartedAgain, until_back
@@ -42,7 +42,7 @@ def step_openbeken_check(ctx: Context, wait: float = ARRIVAL_WAIT) -> dict[str, 
     as the OpenBeken the tool installs on this kind of device. Written by the
     installer (N3), which restarts into it: an installer that starts again
     instead (StartedAgain) - its bootloader refused the image - sends the run
-    back to N3."""
+    back to N3. It is then given the inching the device had (inching)."""
     kind = kinds.of_run(ctx.state)
     started = time.monotonic()
     sent_by = "N3" if ctx.state.is_done("N3") else None
@@ -81,7 +81,7 @@ def step_openbeken_check(ctx: Context, wait: float = ARRIVAL_WAIT) -> dict[str, 
     if kind.has_meter:
         meter["calibration"] = openbeken.calibration_state(ctx.state.input("device_ip"))
         output.say(f"    Its meter calibration: {meter['calibration'] or 'not said'}.")
-    return {"seconds": seconds, "version": version, "name": name, **meter}
+    return {"seconds": seconds, "version": version, "name": name, **meter, **inching.set_up_openbeken(ctx)}
 
 
 def step_backup(ctx: Context) -> dict[str, Any]:
@@ -220,7 +220,8 @@ def _back_up(ctx: Context, mac: str, read: Callable[[Callable[[int, int], None]]
 
 def step_esphome_check(ctx: Context, wait: float = ARRIVAL_WAIT) -> dict[str, Any]:
     """K2 - ESPHome started from the image, and on the home Wi-Fi, reading its
-    calibration from the device's own store.
+    calibration from the device's own store, and given the inching the device
+    had (inching).
 
     Written by the installer (N2), which restarts into it: an installer that
     starts again instead (StartedAgain) - its bootloader refused the image -
@@ -297,10 +298,10 @@ def step_esphome_check(ctx: Context, wait: float = ARRIVAL_WAIT) -> dict[str, An
     host = ctx.state.input("device_ip")
     if not kinds.of_run(ctx.state).has_meter:
         output.say(f"    ESPHome answered after {seconds}s.")
-        return {"seconds": seconds, **found}
+        return {"seconds": seconds, **found, **inching.set_up_esphome(ctx)}
     calibration = esphome.calibration_state(host)
     output.say(f"    ESPHome answered after {seconds}s; its meter calibration: {calibration or 'not said'}.")
-    return {"seconds": seconds, "calibration": calibration, **found}
+    return {"seconds": seconds, "calibration": calibration, **found, **inching.set_up_esphome(ctx)}
 
 
 def step_sonoff_check(ctx: Context, wait: float = arrival.SONOFF_WAIT) -> dict[str, Any]:

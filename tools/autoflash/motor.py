@@ -287,13 +287,14 @@ def backup_settings(ctx: Context) -> dict[str, Any] | None:
 
 def read_backup(ctx: Context, read: Callable[[bytes], T | None]) -> T | None:
     """What `read` finds in the flash of the device's Sonoff backup on this
-    computer; None without a backup, or one it cannot read."""
+    computer, a Beken device's own data alone (records.BEKEN_REGION); None
+    without a backup, or one it cannot read."""
     mac = ctx.state.input("device_mac")
     backup = records.find_backup(mac) if mac else None
-    if backup is None or kinds.CHIP_MAKERS.get(backup.family) != "espressif":
+    if backup is None:
         return None
     try:
-        return read((backup.directory / "flash.bin").read_bytes())
+        return read((backup.directory / (records.BEKEN_BACKUP_BIN if backup.family == "beken" else "flash.bin")).read_bytes())
     except (OSError, ValueError, KeyError):
         return None
 

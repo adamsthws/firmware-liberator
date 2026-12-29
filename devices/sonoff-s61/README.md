@@ -75,6 +75,15 @@ with other Beken devices is in [`tools/beken/`](../../tools/beken/).
 Pins from [OpenBeken's template for this board](research.md#the-s61s-wiring-proven-openbeken-template),
 which its author checked on hardware, and which agrees with the stock driver.
 
+## Inching
+
+Inching set in the eWeLink app - the relay switches itself off a set time after it
+comes on, or on after it goes off - is carried across **from Sonoff's firmware to
+OpenBeken**, as OpenBeken's startup command, and the end of the run says so. It is not
+carried to ESPHome, whose build for this device has no setting for it.
+[What happens to your device](../../docs/what-happens.md#inching-on-openbeken) says how
+to change it, and what is different after a power cut.
+
 ## Files
 
 - **OpenBeken**: [`drv_autoflash_sonoff_s61.c`](drv_autoflash_sonoff_s61.c),

@@ -464,10 +464,12 @@ no entry of that form, and judges none of them.
 `0x3b0b8` and `0x3b994`).
 
 **OpenBeken has no inching, but its own commands can do it** (seen on OpenBeken
-1.18.320 as the tool installs it, with commands given by hand; read in its source at
+1.18.320 as the tool installs it, read in its source at
 the `app_commit` that `artifacts/firmware.json` pins). A change handler on the relay's
 channel starts a timer, and both are given in the startup command, which
-OpenBeken keeps and runs at each start. For 3 s to go off, on channel 1:
+OpenBeken keeps and runs at each start. The tool gives it so as a device arrives there
+([`inching.py`](../tools/autoflash/inching.py), `OPENBEKEN_TEXT`). For 3 s to go off,
+on channel 1:
 
 ```
 backlog alias autoflash_inching addRepeatingEventUID 3 1 9461 setChannel 1 0; addChangeHandler Channel1 == 1 autoflash_inching; addChangeHandler Channel1 == 0 cancelRepeatingEvent 9461; if $CH1==1 then autoflash_inching
@@ -478,6 +480,13 @@ backlog alias autoflash_inching addRepeatingEventUID 3 1 9461 setChannel 1 0; ad
   86,399.5 s was listed as given. With 0 and 1 the other way round it came on 3.0 s
   after it went off. The Basic Gen5's and the Orb Socket's OpenBeken did the first
   alike.
+- **Given by the tool** (seen, 29 December 2026): each of the four versions above with
+  3 s set through the stub as the app sets it, converted, did the same on P26, over the
+  network, by its button and after a power cut, the S61 1.1.0's set to come on.
+- **What each part does** (seen, each left out in turn). Without the `if`, a relay on
+  as the power came back stayed on. Without the handler that ends the timer nothing seen
+  changed: a new timer takes the place of one with its number, and one that ends with
+  the relay off already switches nothing. It is there so that none runs on.
 - **Told to come on while on**, its time does not start again, unlike Sonoff's.
 - **After a power cut** the time starts whole, as the relay is put by its start value:
   20 s to go off ran 20.3 s from then, and 10 s to come on ended 10.8 s after the
@@ -485,7 +494,7 @@ backlog alias autoflash_inching addRepeatingEventUID 3 1 9461 setChannel 1 0; ad
 - **It is kept** in the startup command alone (`initCommandLine`, 1,568 bytes; read):
   handlers, timers and aliases are in memory. `StartupCommand "TEXT"` sets it, and
   `/api/info` gives it back as `startcmd` (seen). Cut 0.3 s after it was set, it was
-  lost; 1.5 s after, kept. It is empty on a device the tool has just converted.
+  lost; 1.5 s after, kept. Nothing else the tool or its driver does writes it.
 - **A changed text acts after a restart**, 17 s in the emulator: an alias in use cannot
   be given again (`CMD_CreateAliasHelper`), and handlers can only all be cleared at
   once (`clearAllHandlers`), an owner's own among them (read).

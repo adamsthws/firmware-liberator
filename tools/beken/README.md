@@ -343,8 +343,9 @@ the `0x1e1000` config offset) are in
 - **`outlet_settings.py`** reads what Sonoff's firmware keeps of its relay's
   inching from a backup of the device's own data: `kept()` the value the firmware
   would find, `pulse()` its three fields as they are
-  ([what they mean](../../docs/beken-research.md#inching)). Nothing uses it in a
-  conversion.
+  ([what they mean](../../docs/beken-research.md#inching)). The tool gives what they
+  say to the firmware the device arrives on
+  ([`inching.py`](../autoflash/inching.py)).
 - **`obk_config.py`** builds an OpenBeken `mainConfig_t` blob carrying given
   Wi-Fi credentials, with the right ident, version and offsets, a `sizeof` of
   3584, and the **signed-char** `Tiny_CRC8` the shipped binary uses.

@@ -65,7 +65,7 @@ CARRIED = "carried_from_record"
 # What a run that moves a device from a firmware this tool installs came from,
 # by the source it began from: the rest began from Sonoff's firmware.
 MOVED_FROM = {"esphome": "esphome", "tasmota": "tasmota", "safeboot": "tasmota", "untemplated": "tasmota",
-              "committed": "tasmota"}
+              "committed": "tasmota", "openbeken": "openbeken"}
 # The run's input, where the device told what it ran before the helper and
 # neither the run nor a record did (routes/espressif/helper.came_from).
 CAME_FROM = "came_from"

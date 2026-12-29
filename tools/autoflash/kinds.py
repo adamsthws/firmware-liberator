@@ -226,7 +226,8 @@ class Kind:
     contact_follows: bool = False
     # How its Sonoff firmware keeps inching, a relay's switching itself back
     # after a time: one of tools/autoflash/inching.py's FORMS, which carries it
-    # across to either firmware; "" for a kind it is not carried across on.
+    # across to every firmware the tool installs; "" for a kind it is not carried
+    # across on.
     inching: str = ""
     # Whether its Sonoff firmware has interlock, only one relay on at a time,
     # which tools/autoflash/interlock.py carries across, from the record that
@@ -478,6 +479,7 @@ SONOFF_S61 = Kind(
     sensors=(),
     openbeken_revert="AutoflashRevertToStock",
     example_product_model="S61STPF",
+    inching="beken",
 )
 
 # Known from eWeLink's official update file and a pin map, not from a dump of one
@@ -503,6 +505,7 @@ SONOFF_BASIC_1GS = Kind(
     sensors=(),
     openbeken_revert="AutoflashRevertToStock",
     example_product_model="BASIC-1GS",
+    inching="beken",
     # docs/adding-a-device.md#a-beken-device
 )
 
@@ -534,6 +537,7 @@ SONOFF_WS01 = Kind(
     openbeken_revert="AutoflashRevertToStock",
     product_model_decides=True,
     example_product_model="WS01TPF-E",
+    inching="beken",
     # Its 1.0.4's own, not the S61's wlan0: docs/device-names.md.
     sonoff_name_prefix="sonoffws01-",
 )
