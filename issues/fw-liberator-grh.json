@@ -431,11 +431,15 @@
     {
       "text": "29 Dec 2026: agreed with the maintainer: installer\u003esonoff:R1rest@during (crash and power cut) is left out on the TH Elite and the DualR3 too, whose way back never makes that write there, and every other ESP32 device is checked for the same. Being built, by a rule from each device's layout and app if one can be had, in place of naming devices (branch r1rest-rule).",
       "timestamp": "2026-12-29T16:32:41Z"
+    },
+    {
+      "text": "LANDED on main, b09d497c6 (29 Dec 2026, 1 commit, not pushed): whether R1 writes the second half of Sonoff's app is worked out (rest_untouched: where S1's writes end, against where that half begins), no longer by naming devices. installer\u003esonoff:R1rest@during (crash and power cut) leaves the lists of the TH Elite, TH Elite 16A, THR316, Dual R3 and NSPanel; nothing else leaves or joins any list. It agrees with the installer's own lines on all 17 device copies that can be run; the NSPanel's and the M5's are worked out alone. Two reviews, no bugs. Unit suite exit 0 (9,707 tests).",
+      "timestamp": "2026-12-29T17:46:39Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-29T16:32:41Z"
+  "updated_at": "2026-12-29T17:46:39Z"
 }
