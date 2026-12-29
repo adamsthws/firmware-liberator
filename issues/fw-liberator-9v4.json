@@ -2,6 +2,7 @@
   "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-29T00:17:03Z",
   "created": "2026-12-28T11:32:14Z",
   "description": "Inching set in the eWeLink app is carried to Tasmota and ESPHome on the ESP32 kinds (tools/autoflash/inching.py); on the ESP8266 kinds a conversion drops it and the pages only warn. Known: what Sonoff's 3.8.2 does with it and where it is kept (devices/sonoff-4chr3/research.md). To do: read it from the Sonoff backup on each kind that has a relay and is converted; give it to Tasmota as PulseTime; give it to ESPHome from a packed store, as the ESP32 kinds' two settings a relay do not fit beside the identity on kinds with three or four relays; carry it between the two. Interlock stays with fw-liberator-fjk. Done when: on each such kind inching is carried to both, seen on the pins in the emulator for each form of its storage and each number of relays; what cannot be read or does not fit is said and never guessed; and the pages say what is carried. Maintainer's decision 2026-12-28: after ESP32, before Beken (fw-liberator-o97).",
   "id": "fw-liberator-9v4",
@@ -59,8 +60,8 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Inching and interlock on the ESP8266 devices: carried across to Tasmota and ESPHome",
   "type": "feature",
-  "updated_at": "2026-12-29T00:17:02Z"
+  "updated_at": "2026-12-29T00:17:03Z"
 }
