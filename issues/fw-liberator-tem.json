@@ -11,9 +11,15 @@
     "emulator",
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "Answered by fw-liberator-0cj, landed 29 Dec 2026 (9a18bbd08). Through its upload page an ESP8266's Tasmota does take a spoilt image whole, at L2 and at W2, and one was seen to leave a device only a serial cable brings back. The tool no longer sends it that way: Tasmota fetches the image and checks its MD5. corrupt-once and badimage-once run at tasmota\u003esonoff:L2 and unprobed\u003etasmota:W2 and pass, the spoilt one refused and served again. Recorded in docs/espressif-research.md and docs/testing.md.",
+      "timestamp": "2026-12-29T02:15:37Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 fault suite proves whether L2 and W2 take a spoilt image",
   "type": "task",
-  "updated_at": "2026-12-09T10:23:11Z"
+  "updated_at": "2026-12-29T02:15:37Z"
 }
