@@ -8,9 +8,15 @@
   "labels": [
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "2026-12-29: see fw-liberator-yxv (GitHub #46): on a MINIR4 the backup's Wi-Fi is not found at all, as it is only in the pair record. Taking what the installer joined with may settle both.",
+      "timestamp": "2026-12-29T14:36:03Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A conversion gives the new firmware the Wi-Fi the device is on now, not its first backup's",
   "type": "bug",
-  "updated_at": "2026-12-29T12:03:00Z"
+  "updated_at": "2026-12-29T14:36:03Z"
 }
