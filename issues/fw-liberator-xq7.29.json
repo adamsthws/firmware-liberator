@@ -9,9 +9,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "2026-12-29: a method that worked on the Basic Gen5 (fw-liberator-rkk; devices/sonoff-basic-1gs/research.md, its relay's pins). There, Sonoff's firmware was switched over the network, by its button and by a power cut in the emulator while EVERY output pin was read as fast as could be, not the expected one alone: that showed a second pin nobody had named. Then the code was read back from the pins seen: the one place that builds the outlet driver's config, each pin a constant set by an instruction, and the function that drives them, which has a single caller and is given nothing read from flash. For this issue: the emulator check already sees 3.8.2 on this model switch GPIO12 from a press on GPIO0, on the pins inferred. Left are (1) a look at every other pin over the same events and at start, the LED's GPIO13 among them; (2) the code: whether the pin numbers are constants or come from flash; (3) a cross-check: the per-device records changed (the factory record's model, the settings), and the pins looked at again; (4) photographs of a BASIC2 and a PS-16 board (reviews, FCC filings), which on the Basic Gen5 told more of the wiring than the firmware could. An ESP8266 can be read faster than by polling, by the pin trace fw-liberator-9v4's step 3 used (a patch in a copy of the tree only: it changes the emulator image's tag).",
+      "timestamp": "2026-12-29T12:11:49Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "Find where Sonoff's PSF-B01-GL app (FWSW-0185) sets its pins, to test the pins inferred for kinds on that firmware",
   "type": "research",
-  "updated_at": "2026-12-09T16:37:28Z"
+  "updated_at": "2026-12-29T12:11:49Z"
 }
