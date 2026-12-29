@@ -437,7 +437,7 @@ class CarriedTests(unittest.TestCase):
                     self.assertEqual(check.fault_suite.set_in_app(self.instance, check), said)
                 container, checkout, env, deviceid, given, _ = taken.call_args.args
                 self.assertEqual((container, checkout, deviceid, given),
-                                 (self.instance.device, "/work", flash.made_up(4).deviceid, params))
+                                 (self.instance.device, "/work", flash.made_up(4).deviceid, (params,)))
                 self.assertEqual(env, {"SSL_CERT_FILE": "/state/stub-cloud/ca.crt",
                                        "OPENSSL_CONF": "/state/stub-cloud/openssl.cnf",
                                        "AUTOFLASH_EWELINK_API_BASE": "https://192.0.2.1"})

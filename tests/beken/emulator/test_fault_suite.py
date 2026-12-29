@@ -2124,8 +2124,8 @@ class CarriedTests(unittest.TestCase):
             container, checkout, env, deviceid, params, _ = taken.call_args.args
             self.assertEqual((container, checkout, deviceid), (self.instance.device, "/work", "1000abcdef"))
             self.assertEqual(env, {"SSL_CERT_FILE": "/state/ca.crt", "AUTOFLASH_EWELINK_API_BASE": "https://192.0.2.1"})
-            self.assertEqual(params, {"pulses": [{"outlet": 0, "pulse": "on", "switch": "off",
-                                                  "width": emulator_check.GOES_OFF}]})
+            self.assertEqual(params, ({"pulses": [{"outlet": 0, "pulse": "on", "switch": "off",
+                                                   "width": emulator_check.GOES_OFF}]},))
         self.instance.lease = lambda: None
         self.assertEqual(fault_suite.set_in_app(self.instance, fault_suite), "the device has no address")
 
@@ -2215,6 +2215,120 @@ class CarriedTests(unittest.TestCase):
         looks.looks = [(10.0, 0), (10.1, 0), (10.25, 0), (14.0, 0)]
         self.assertEqual(looks.apart(),
                          "4 looks at the pins, half of them within 0.15 s of the last, the longest 3.75 s")
+
+
+class TwoPinRelayTests(unittest.TestCase):
+    """A relay two pins drive (board.py's pull_in), held to Sonoff's steps on
+    its pins."""
+    BASIC = fault_suite.kinds.SONOFF_BASIC_1GS
+
+    def way(self, kind, routes, found=None):
+        """What the check of `kind` says along `routes`, and what it looked at
+        the two pins for: `found`, what is wrong on the firmware it names."""
+        log = "[10:00:00] === run started ===\n[10:00:02]     Checks passed: True\n"
+        device = mock.Mock(all_runs=list, last_state=lambda: {"inputs": {"device_kind": kind.key}}, last_log=lambda: log,
+                           name_problems=lambda target: [])
+        looked = []
+
+        def look(_instance, name):
+            looked.append(name)
+            return "wrong" if name.split("-")[-1] == found else None
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite, "OUT", Path(tmp)), \
+                mock.patch.object(fault_suite, "Instance", return_value=device), \
+                mock.patch.object(fault_suite, "STATS_DEVICE", kind), mock.patch.object(fault_suite, "CARRIED", ""), \
+                mock.patch.object(fault_suite, "inputs_problem", return_value=None), \
+                mock.patch.object(fault_suite, "converted", return_value=True), \
+                mock.patch.object(fault_suite, "meter_demand", return_value=None), \
+                mock.patch.object(fault_suite, "pull_in_problem", side_effect=look), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            status = fault_suite.check_way(4, routes)
+        return status, out.getvalue().splitlines(), looked
+
+    def test_sonoffs_firmware_is_looked_at_before_the_first_conversion_and_each_that_takes_its_steps_after(self):
+        for routes in fault_suite.CONVERTED_WAYS:
+            status, said, looked = self.way(self.BASIC, routes)
+            self.assertEqual(status, 0, said)
+            self.assertEqual(looked, ["4-sonoff", *(route.replace(">", "-") for route in routes
+                                                    if route.split(">")[1] in fault_suite.PULL_IN_FIRMWARES)])
+            right = f"its relay's two pins: {fault_suite.PULLED_IN}"
+            self.assertEqual(said[0], f"PASS  {routes[0]}, before it, {right}")
+            self.assertEqual(said[-1], f"PASS  {routes[-1]}, {right}")
+
+    def test_a_way_whose_firmware_drives_them_otherwise_has_failed(self):
+        status, said, looked = self.way(self.BASIC, ("sonoff>openbeken",), found="sonoff")
+        self.assertEqual((status, said, looked),
+                         (1, ["FAIL  sonoff>openbeken, before it, its relay's two pins: wrong"], ["4-sonoff"]))
+
+    def test_a_relay_one_pin_drives_is_not_looked_at(self):
+        for kind in fault_suite.kinds.EVERY:
+            two = kind is self.BASIC
+            self.assertEqual(fault_suite.pull_in_pins(kind, "sonoff"), (26, 24) if two else None, kind.key)
+            self.assertEqual(fault_suite.held_by_the_pull_in_pin(kind, "openbeken"), {1: 26} if two else {}, kind.key)
+        self.assertEqual(self.way(fault_suite.kinds.SONOFF_S61, ("sonoff>openbeken",))[2], [])
+        self.assertEqual(fault_suite.relay_pins(self.BASIC), {1: 24}, "the pin that shows it")
+        self.assertEqual(fault_suite.relay_pins(fault_suite.kinds.SONOFF_S61), {1: 26})
+
+    def looked(self, firmware, taken=None, answers=True, back=True, found=None):
+        """pull_in_problem's own work, and the PullInDevice it asks, with the
+        params the app sent as it is told on, off, and the power cut."""
+        from tools.beken.emulator import pin_trace
+        from tools.repo import emulator_check
+        sent, devices = [], []
+
+        def judge(device, press, power_cut):
+            devices.append(device)
+            if firmware == "sonoff":
+                device.ask(True, False)
+            press()
+            power_cut()
+            return found
+        with tempfile.TemporaryDirectory() as tmp:
+            instance = fault_suite.Instance(4)
+            instance.state = Path(tmp)
+            instance.lease, instance.deviceid = (lambda: "192.0.2.53"), (lambda: "1000abcdef")
+            (instance.state / "stub.log").write_bytes(b"12345")
+            (instance.state / "stub-reported.json").write_text(
+                '{"1000abcdef": {"params": {"switches": [{"outlet": 0, "switch": "on"}]}}}', encoding="utf-8")
+            with mock.patch.object(fault_suite, "OUT", Path(tmp)), \
+                    mock.patch.object(fault_suite, "STATS_DEVICE", self.BASIC), \
+                    mock.patch.object(fault_suite, "PULL_IN_FIRMWARES", (firmware,)), \
+                    mock.patch.object(pin_trace, "Trace") as trace, \
+                    mock.patch.object(fault_suite, "cut_power") as cut, \
+                    mock.patch.object(instance, "ready", return_value=back), \
+                    mock.patch.object(emulator_check, "taken_in_app",
+                                      side_effect=lambda *given: sent.append(given[4]) or taken), \
+                    mock.patch.object(emulator_check.Device, "answers", return_value=answers), \
+                    mock.patch.object(emulator_check.Device, "press") as pressed, \
+                    mock.patch.object(emulator_check.PullInDevice, "problem", judge):
+                said = fault_suite.pull_in_problem(instance, f"openbeken-{firmware}")
+            self.assertTrue(Path(tmp, f"check-openbeken-{firmware}-pins.log").is_file())
+        trace.assert_called_once_with("autoflash-beken-emu-4")
+        if devices:
+            device, = devices
+            self.assertIs(device.trace, trace.return_value.__enter__.return_value)
+            self.assertEqual((device.pins, device.firmware), ((26, 24), firmware))
+            self.assertEqual([call.args[1] for call in pressed.call_args_list], [6])
+            cut.assert_called_once_with(instance, fault_suite.OFF_FOR)
+            self.assertEqual(instance.since, 5, "online once it says so after the cut")
+        return said, sent, devices
+
+    def test_sonoffs_is_switched_as_the_app_does_with_its_state_kept_over_the_power_cut(self):
+        said, sent, (device,) = self.looked("sonoff")
+        self.assertIsNone(said)
+        self.assertEqual(sent, [(fault_suite.KEEPS_ITS_STATE,),
+                                tuple({"switches": [{"switch": on, "outlet": 0}]} for on in ("on", "off"))])
+
+    def test_the_others_through_their_pages(self):
+        for firmware in ("openbeken", "esphome"):
+            said, sent, (device,) = self.looked(firmware)
+            self.assertEqual((said, sent, device.ask), (None, [], device.switch))
+
+    def test_what_is_wrong_is_said_and_a_device_that_does_not_answer_or_come_back_fails(self):
+        self.assertEqual(self.looked("openbeken", found="left on")[0], "left on")
+        self.assertEqual(self.looked("openbeken", back=False)[0], "the device did not come back after a power cut")
+        self.assertEqual(self.looked("openbeken", answers=False)[::2], ("the device did not answer", []))
+        self.assertEqual(self.looked("sonoff", taken="it was not taken (504)")[::2],
+                         ("its power-on state set: it was not taken (504)", []))
 
 
 class BadImageScenarioTests(unittest.TestCase):

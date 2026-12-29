@@ -35,23 +35,35 @@ for 4 MB, and `152085` or `154285` for 2 MB. Stock's serial boot log also prints
 
 ## Its relay's pins on Sonoff's firmware
 
-**Sonoff's firmware (1.0.4) drives two pins for the relay, P26 and P24, and it is
-P24 that stays high while the relay is on.** The published template, and so
-[the pins](README.md#the-device) OpenBeken and ESPHome are given here, has the relay
-on P26 alone. **What the two are wired to is not known**: the emulator has no relay,
-and nobody has looked at a real one's board here. So this does not say which pin is
-right, or whether P26 alone works the relay.
+**Sonoff's firmware (1.0.4) works the relay by two pins, P26 and P24, in three steps of
+30 ms: P26 on, P24 on too, P26 off.** P24 alone is then on for as long as the relay is,
+and both go off together. OpenBeken and ESPHome are given P26 alone here, held
+on, as the published template has it.
 
-**Seen** in the Beken emulator on 28 December 2026, on a flash newly made from the
-public S61 dump and 1.0.4, every output read about every 4 ms of the device's time.
-The same each time:
+**What the two are wired to is not known** ([the board](#its-relay-and-board)): the
+emulator has no relay, so it shows what a firmware does to the pins, never what the board
+does with them.
+
+**Seen** in the Beken emulator on 28 and 29 December 2026, on a flash newly made from the
+public S61 dump and 1.0.4, every output read about every 4 ms of the device's time:
 
 | Done | P26 | P24 |
 |---|---|---|
-| switched on, 4 times over the network, 3 by its button | high for 60 ms | high about 30 ms after P26, and stays high |
-| told to come on while on | stays low | stays high |
-| switched off, 3 times over the network, 3 by its button | low already | goes low |
-| the power back, the relay to come on (power-on state on, and as it was) | high for about 70 ms, 1.4 s after the chip starts | high about 35 ms after P26, and stays high |
+| switched on, over the network or by its button, over 20 times | on for 56 to 62 ms | on 27 to 33 ms after P26, and stays |
+| told to come on while on | stays off | stays on |
+| switched off | off already | off |
+| on, then off within 150 ms, down one connection | nothing | nothing: the two are taken as one |
+| on, then off 300 ms later | the whole 60 ms | on 30 ms after P26, off 250 ms later |
+| on, off, on, each within 100 ms of the last | one whole pull-in | on, once |
+| on, off, on, 200 ms apart | two whole pull-ins | on, off, on |
+| while on: off, then on within 100 ms | nothing | stays on |
+| inching, 0.5 s to go off | the whole 60 ms | off 0.5 s after P26 came on |
+| inching, 0.5 s to come on, switched off | the whole 60 ms, 0.5 s later | off, then on again |
+| the power back, the relay to come on (power-on state on, and as it was) | on for about 70 ms, 1.36 s after the chip starts | on about 35 ms after P26, and stays |
+| an update taken (the tool's installer, sent through eWeLink) | off | off from the restart on |
+
+So a pull-in is never cut short and never repeated, and any restart lets the relay go
+until the firmware has started again.
 
 **Read** in that firmware's code, which does just that (its app taken out and placed as
 [on the Orb Socket](../sonoff-ws01tpf-e/research.md#how-they-were-read); addresses are
@@ -62,17 +74,109 @@ The same each time:
   (byte 0), two pins for each (byte 1), the first pin 26 (byte 3, `0x2b072`), the
   second 24 (byte 4, `0x2b078`), both high when on. It is given to the driver's
   init (`0x36160`), which that code alone calls. No setting is read for it.
-- **The driver works a relay with two pins in steps**, one at each call of its timer
-  (`0x35834`): the first pin on (`0x358ce`), then the second on (`0x3592c`), then the
-  first off (`0x359a6`). Switching off puts both off (`0x358f0`).
+- **The steps are a timer's, every 30 ms.** The driver's table of timed routines, at
+  `0x12d108`, holds each one's period in ms and its address; its second row is
+  `(1, 30, 0x35835)`, the step routine. With a change waiting it does one thing a call:
+  the first pin on (`0x358ce`), then the second on (`0x3592c`), then the first off
+  (`0x359a6`). Switching off puts both off in one call (`0x358f0`).
+- **A step under way is finished first**: what is wanted is looked at only between
+  changes, so the three are never cut short.
+- **Nothing else turns the first pin on.** The setter (`0x35c20`) only marks a change as
+  waiting where the config has two pins.
 - **The S61's 1.0.2 has no second pin**: its config (`0x2b012`) sets byte 0 and pin 26
-  alone, and P26 stays high there while the relay is on.
+  alone, and P26 stays high there while the relay is on. So do its 1.1.0 and the S41's
+  1.0.6.
+- **The BASIC-1GSP's 1.0.5 has the same steps with the pins the other way round**: P24
+  first, P26 held (its config is at `0x2b340`, its step routine at `0x3bfe4`). A pin map
+  copied from one of the two to the other would hold the pull-in pin on.
 
 So the S61's bootloader and settings, which the rebuilt flash runs on, are not what
 makes it do this: the pins come from the Basic Gen5's own app.
 
-**What it may be** (inferred, and no more than one reading): a relay's coil driven hard
-through P26 to pull in, then held through P24.
+## Its relay and board
 
-**What would settle it**: on a real one, off the mains, its relay's driver traced to
-the chip's pins.
+**The relay is an ordinary one, with one 5 V coil.** It is marked `FANHAR W14-1AT DC5V`,
+`10A 250VAC`, in photographs of two units: [the template's
+thread](https://www.elektroda.com/rtvforum/topic4167932.html) and
+[CNX Software's review](https://www.cnx-software.com/2025/11/06/review-sonoff-basic-gen5-matter-switch-and-tx-gen2-matter-smart-wall-switch).
+[Its datasheet](https://static.chipdip.ru/lib/783/DOC039783985.pdf) (read) gives the coil
+69.4 ohms, 72 mA and 0.36 W; it pulls in at 3.75 V or less within 10 ms, lets go at
+0.25 V or more, and may be given 6.5 V at most. The series has no latching type.
+
+**What else the photographs show:** two boards, `BASIC-1GS-PWR V1.0` with the relay and
+`BASIC-1GS-WIFI V1.2` standing in it. The Wi-Fi board's edge has two pads named `CR1`
+and `CR2`, the main board two test points named `RELAY1` and `RELAY2`. Beside the coil's
+pins are two small transistors (`Q1`, `Q2`), a larger resistor (`R20`) and a diode. No
+photograph shows the tracks, so which line is which pin, what each transistor switches
+and what `R20` is were not read. The [FCC filing](https://fccid.io/2APN5-BASIC1GS) lists
+no schematic.
+
+**The circuits that would fit** (inferred):
+
+| | Pulled in at full voltage, held through the resistor | Held at full voltage, pulled in by something stronger | Each pin gives a part of the current |
+|---|---|---|---|
+| How well it fits the photographs | well: two transistors and one larger resistor. By far the likeliest | less: nothing is seen that makes or stores a higher voltage | less: one larger resistor is seen, not two |
+| P26 alone, held on | the relay works, its coil at its full 0.36 W all the time: within its rating, but more heat and current than the board was built for | the relay may let go again, or its coil be given more than it may have | the relay may not pull in, or only weakly |
+| P24 alone, held on | too little to pull the relay in: the firmware says on, the load stays off | works | does not pull it in |
+| Sonoff's steps | right | right | right |
+
+**No one pin is right on all three; Sonoff's steps are**, and they are the only drive a
+real board is known to have had. OpenBeken and ESPHome do not take them here: both hold P26 on alone.
+
+A relay held at less than its rating can be knocked loose, and nothing pulls it in again
+until it is switched off and on: that is how
+[a relay maker describes such a hold](https://www.te.com/en/products/relays-and-contactors/electromechanical-relays/intersection/dc-relay-coil-power-reduction-options.html).
+If the circuit is the likeliest one, it is so on Sonoff's firmware too. No report of it
+was found.
+
+**The published template** has the relay on P26 alone. Its thread has photographs and no
+word of whether a relay was switched with it. They show the board fed from a serial
+adapter at its `3V3` pad, where a 5 V relay does not work. No other account was found of
+anyone running this device on open firmware.
+
+### What would settle it
+
+A look at a real board. **This can be done with a multimeter, and never needs the mains.**
+
+> **Before anything: the device is not connected to the mains, and stays that way for all
+> of this.** Switch the circuit off, unscrew all four wires from its terminals, and take
+> it away from them. Its low-voltage side is not isolated from the mains: with it
+> connected, every pad named here can be at mains voltage. Wait a minute after
+> disconnecting before you open it, and with the meter on DC volts check that the two tall
+> capacitors read under a few volts across their legs before you touch the board. Nothing
+> in steps 1 to 4 needs it powered.
+
+1. **Open it** with the metal piece from its box, and take the board out. Photograph both
+   sides of the main board, straight on and sharp enough to read the small print, and the
+   Wi-Fi board's side with the chip. The photographs alone may settle it.
+2. **Read three markings**: the relay's (expected `W14-1AT DC5V`); the larger resistor
+   beside `Q1` and `Q2` on the solder side, printed `R20` (three or four digits); and
+   `Q1`'s and `Q2`'s own.
+3. **With the meter on resistance**, one probe on each:
+   - the relay's two coil pins (the pair on fine tracks, not the two on the wide copper
+     that carry the load): about 70 ohms says the coil is the 5 V one;
+   - each coil pin and the `5V` test point, then `GND1`: one coil pin is expected to be
+     joined straight to one of them (under an ohm). Call the other coil pin "the switched
+     end";
+   - the switched end and each leg of `Q1`, then of `Q2`: which transistor has a leg at
+     under an ohm, and which reaches it only through `R20` (the reading is then `R20`'s
+     value);
+   - `RELAY1`, then `RELAY2`, and each leg of `Q1` and `Q2`: each line reaches one
+     transistor through a small resistor (some thousands of ohms);
+   - `RELAY1`, then `RELAY2`, and the Wi-Fi board's pads `CR1` and `CR2`.
+4. **Write down** which of `RELAY1` and `RELAY2` reaches the transistor joined straight to
+   the coil, and which the one behind `R20`. A reading taken through anything but copper
+   and a resistor can wander: if one makes no sense, say so, and send the photographs.
+
+That says what each line does. Which line is P26 and which P24 is then read from the Wi-Fi
+board's photograph, or measured on Sonoff's firmware by step 5.
+
+5. **Only if you are used to powering boards on a bench, and still off the mains**: feed
+   5 V from a USB supply to the `5V` and `GND1` test points. Whether the board's supply
+   minds being fed so is not known. Sonoff's firmware starts; its button switches the
+   relay. With the meter on DC volts, measure across the coil's two pins a few seconds
+   after it comes on (about 5 V, or about 2 V), and from `RELAY1` and `RELAY2` to `GND1`,
+   with the relay on and with it off. The line at 3.3 V while it is on is P24's.
+
+A coil at about 2 V while on, with a transistor behind `R20` on P24's line, is the
+likeliest circuit. A coil at 5 V while on is another, on which P26 held on is wrong.

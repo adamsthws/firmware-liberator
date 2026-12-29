@@ -48,11 +48,14 @@ LOAD = Load()
 class Wiring:
     """Which of the chip's GPIOs the relay, the buttons and the meter are on
     (Pn = n), and what one hertz of each meter output measures; no meter
-    pins for a device without one. `low`: inputs the board holds low while
-    nothing presses them, as one that reads high when pressed is."""
+    pins for a device without one. `relay`: the pin that is high while the
+    relay is on. `low`: inputs the board holds low while nothing presses them,
+    as one that reads high when pressed is. `pull_in`: where a second pin works
+    the relay, the one that is high only as it comes on."""
     relay: int
     buttons: tuple[int, ...]
     low: tuple[int, ...] = ()
+    pull_in: int | None = None
     cf: int | None = None
     cf1: int | None = None
     sel: int | None = None
@@ -73,8 +76,9 @@ WIRING = {
     # The Basic 1GS's, as devices/sonoff-basic-1gs/drv_autoflash_sonoff_basic_1gs.c
     # and esphome.yaml have it: no meter. Its second input, P1, reads high when
     # pressed, so the board holds it low; left to its pull-up, OpenBeken took
-    # it for a button held down from the start.
-    "sonoff-basic-1gs": Wiring(relay=26, buttons=(6,), low=(1,)),
+    # it for a button held down from the start. Its relay's two pins are as
+    # Sonoff's own firmware drives them (devices/sonoff-basic-1gs/research.md).
+    "sonoff-basic-1gs": Wiring(relay=24, pull_in=26, buttons=(6,), low=(1,)),
 }
 # The Orb Socket's, as devices/sonoff-ws01tpf-e/drv_autoflash_sonoff_ws01tpf_e.c
 # and esphome.yaml have it: the S61's pins, read from its own firmware

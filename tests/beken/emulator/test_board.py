@@ -49,7 +49,9 @@ class WiringTests(unittest.TestCase):
         gs = board.WIRING["sonoff-basic-1gs"]
         table = (ROOT / "devices/sonoff-basic-1gs/drv_autoflash_sonoff_basic_1gs.c").read_text(encoding="utf-8")
         pins = {role: int(pin) for pin, role in re.findall(r"\{(\d+), IOR_(\w+), \d+\}", table)}
-        self.assertEqual((pins["Relay"], pins["Button"]), (gs.relay, gs.buttons[0]))
+        # Sonoff's firmware pulls the relay in by the pin these two hold it on by.
+        self.assertEqual((pins["Relay"], pins["Button"]), (gs.pull_in, gs.buttons[0]))
+        self.assertNotIn(gs.relay, pins.values())
         self.assertNotIn("BL0937_CF", pins, "no meter")
         self.assertEqual((gs.cf, gs.cf1, gs.sel), (None, None, None))
         self.assertEqual(pins["Button_n"], gs.low[0], "the input that reads high when pressed, held low")
@@ -59,7 +61,12 @@ class WiringTests(unittest.TestCase):
         self.assertEqual(board.inputs("sonoff-basic-1gs"), {"buttons": (6,), "switches": (), "pushed": ()})
         self.assertIsNotNone(re.search(rf"id: button_1\n(?:.*\n){{0,3}}\s+number: P{gs.buttons[0]}\n", config),
                              "button")
-        self.assertIsNotNone(re.search(rf"id: relay\n(?:.*\n){{0,3}}\s+pin: P{gs.relay}\n", config), "relay")
+        self.assertIsNotNone(re.search(rf"id: relay\n(?:.*\n){{0,3}}\s+pin: P{gs.pull_in}\n", config), "relay")
+
+    def test_only_the_basic_1gss_relay_is_driven_by_two_pins(self):
+        # As each one's own Sonoff firmware drives it (devices/sonoff-basic-1gs/research.md).
+        self.assertEqual({kind: (wiring.pull_in, wiring.relay) for kind, wiring in board.WIRING.items() if wiring.pull_in},
+                         {"sonoff-basic-1gs": (26, 24)})
 
     def test_the_orb_sockets_type_e_runs_on_the_type_fs_board(self):
         self.assertIs(board.WIRING["sonoff-ws01tpe-e"], board.WIRING["sonoff-ws01tpf-e"])
@@ -100,7 +107,7 @@ class BoardFileTests(unittest.TestCase):
         self.assertEqual((made["backlog_seconds"], made["backlog_cycles"]), (0.5, 3.0))
 
     def test_a_board_with_no_meter_holds_its_low_inputs_alone(self):
-        self.assertEqual(board.spec("sonoff-basic-1gs"), {"relay": 26, "low": [1]})
+        self.assertEqual(board.spec("sonoff-basic-1gs"), {"relay": 24, "low": [1]})
 
     def test_a_kind_with_no_board_gets_none(self):
         self.assertIsNone(board.spec("sonoff-s60"))

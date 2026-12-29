@@ -34,7 +34,8 @@ for every device the tool converts, so a new one has it by being added.
         its serial line drives switched (light_problem), a dry contact seen
         to follow its relay until it is separated (ContactDevice.problem),
         and a latching relay's coils seen pulsed as it is switched
-        (LatchingDevice.problem). A device whose Sonoff firmware's inching the
+        (LatchingDevice.problem); a Beken device's relay that two pins work
+        is held to Sonoff's steps on them (PullInDevice.problem). A device whose Sonoff firmware's inching the
         tool carries across (Kind.inching) has some set there first, as the
         eWeLink app sets it (taken_in_app), and must have it on every firmware
         after, where its relay must then go off by itself
@@ -87,7 +88,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import SimpleNamespace
 from typing import IO
@@ -511,16 +512,18 @@ SHORT_INCHING, OFF_LATE, SEEN_ON = 2_000, 10.0, 0.5
 # How long after a firmware answers again its relays are watched (s): each puts
 # its relays as it starts them before it answers.
 BACK_SETTLES = 5.0
-# Run inside an emulator, in the checkout argv names first: the params of the
-# device it names next set through the stub, as eWeLink's app sets them. Prints
-# the stub's answer, the device's own error (stub_server.set_params).
+# Run inside an emulator, in the checkout argv names first: each of the params
+# given of the device it names next set through the stub, as eWeLink's app sets
+# them. Prints the stub's answer to each, the device's own error
+# (stub_server.set_params).
 SET_PARAMS = """
 import json, sys
 sys.path.insert(0, sys.argv[1])
 from tools.ewelink.get_device_key import API, api_json, login_session
 region, session = login_session("stub@autoflash-stub.test", "stub", "+44", "eu")
-print(api_json(API[region] + "/v2/device/thing/status", timeout=30, headers={"Authorization": "Bearer " + session["at"]},
-               body=json.dumps({"type": 1, "id": sys.argv[2], "params": json.loads(sys.argv[3])}).encode())["error"])
+for params in sys.argv[3:]:
+    print(api_json(API[region] + "/v2/device/thing/status", timeout=30, headers={"Authorization": "Bearer " + session["at"]},
+                   body=json.dumps({"type": 1, "id": sys.argv[2], "params": json.loads(params)}).encode())["error"])
 """
 
 
@@ -548,26 +551,27 @@ def inching_params(kind: kinds.Kind, width: int) -> dict:
 INTERLOCK_PARAMS = {"lock": 1}
 
 
-def taken_in_app(container: str, checkout: str, env: dict[str, str], deviceid: str, params: dict,
+def taken_in_app(container: str, checkout: str, env: dict[str, str], deviceid: str, params: Sequence[dict],
                  out: IO[str]) -> str | None:
-    """`params` set on Sonoff's firmware as the eWeLink app sets them
-    (SET_PARAMS), in the emulator `container`, with this checkout at `checkout`
-    there and `env` for its stub; what is wrong where the device does not take
-    them within BACK_WITHIN: 504 until it is on eWeLink. Each answer is in `out`."""
-    text, started = json.dumps(params), time.monotonic()
+    """`params`, one after another, set on Sonoff's firmware as the eWeLink app
+    sets them (SET_PARAMS), in the emulator `container`, with this checkout at
+    `checkout` there and `env` for its stub; what is wrong where the device does
+    not take them all within BACK_WITHIN: 504 until it is on eWeLink. Each
+    answer is in `out`."""
+    texts, started = [json.dumps(each) for each in params], time.monotonic()
     while True:
         # As the run's own user: root would leave files in the emulator's
         # folder that nobody else can delete.
         said = subprocess.run(["docker", "exec", "-u", f"{os.getuid()}:{os.getgid()}",
                                *(word for name, value in env.items() for word in ("-e", f"{name}={value}")),
-                               container, "python3", "-c", SET_PARAMS, checkout, deviceid, text],
-                              stdout=subprocess.PIPE, stderr=out, text=True, check=False).stdout.strip()
-        out.write(f"{time.monotonic() - started:7.1f} s  {text}: {said or 'no answer'}\n")
+                               container, "python3", "-c", SET_PARAMS, checkout, deviceid, *texts],
+                              stdout=subprocess.PIPE, stderr=out, text=True, check=False).stdout.split()
+        out.write(f"{time.monotonic() - started:7.1f} s  {', '.join(texts)}: {' '.join(said) or 'no answer'}\n")
         out.flush()
-        if said == "0":
+        if said == ["0"] * len(texts):
             return None
         if time.monotonic() - started > BACK_WITHIN:
-            return f"it was not taken ({said or 'no answer'})"
+            return f"it was not taken ({' '.join(said) or 'no answer'})"
         time.sleep(3)
 
 
@@ -586,7 +590,7 @@ def set_in_app(kind: kinds.Kind, instance: int, dump, log: Path) -> str | None:
                             {"SSL_CERT_FILE": "/run/autoflash-emu/stub-ca-bundle.pem",
                              "OPENSSL_CONF": "/stub-cloud/openssl.cnf",
                              "AUTOFLASH_EWELINK_API_BASE": "https://apia.autoflash-stub.test"},
-                            dump.deviceid, inching_params(kind, GOES_OFF), out)
+                            dump.deviceid, [inching_params(kind, GOES_OFF)], out)
 
 
 def power_cut(instance: int) -> None:
@@ -1469,6 +1473,210 @@ class ContactDevice(LatchingDevice):
         if not found and self.coils and self.firmware == "esphome":
             found = self.fast_problem()
         return found
+
+
+# A relay whose coil two pins drive, one to pull it in and one to hold it, in
+# the steps of Sonoff's outlet driver, 30 ms each: the pull-in pin, the hold pin
+# too, then the hold pin alone (devices/sonoff-basic-1gs/research.md). What its
+# pins may show, in seconds of the device's time: how long the pull-in pin is on
+# (Sonoff's 56 to 70 ms); how short a step is taken to be, so that one looks this
+# far apart do not show was not there; how far apart looks may be, before what a
+# pin did between them is not known; and how soon after a start the first is.
+PULL_IN_LEAST, PULL_IN_MOST = 0.040, 0.120
+STEP_LEAST, LOOKS_APART, FIRST_LOOK = 0.015, 0.030, 0.200
+# How many times PullInDevice does a thing over whose pins were not seen well.
+PULL_IN_TRIES = 6
+
+
+class NotSeen(Exception):
+    """The looks at the pins are too far apart to say what they did."""
+
+
+def pull_in_problem(looks: list[tuple[float, int]], pull_in: int, hold: int, times: tuple[int, int], on: bool,
+                    started: bool = False) -> str | None:
+    """What is wrong with how the pins `pull_in` and `hold` drove a relay over
+    `looks` (device seconds, pins high), one start's; None if nothing: pulled
+    in from the least to the most of `times`, each time whole (above), the
+    pull-in pin on at no other time, the hold pin alone on while the relay is,
+    and the relay `on` or off at the end. `started`: the looks are from the
+    device's start, when neither pin may be on. Raises NotSeen where nothing
+    seen is wrong and what was not seen may be."""
+    if not looks:
+        raise NotSeen("the pins could not be read")
+    if started and looks[0][0] > FIRST_LOOK:
+        raise NotSeen(f"first looked at {looks[0][0]:.2f} s after the start")
+    unseen: list[str] = []
+
+    def hidden(steps: int, gap: float, wrong: str) -> str | None:
+        """`wrong`, where looks `gap` apart would have shown the `steps` skipped."""
+        if gap < steps * STEP_LEAST:
+            return wrong
+        unseen.append(f"{wrong}, by looks {gap * 1000:.0f} ms apart")
+        return None
+
+    def lasted(first: int, last: int, over: bool) -> str | None:
+        """What is wrong with how long the pull-in pin was on, seen so from look
+        `first` to `last`; `over`, off by the next."""
+        least = looks[last][0] - looks[first][0]
+        if least > PULL_IN_MOST:
+            return (f"the pull-in pin (P{pull_in}) was " + (f"on for {least * 1000:.0f} ms" if over else "left on"))
+        if not over:
+            unseen.append("the looks ended as it was pulled in")
+            return None
+        most = looks[last + 1][0] - looks[first - 1][0]
+        if most < PULL_IN_LEAST:
+            return f"the pull-in pin (P{pull_in}) was on for {most * 1000:.0f} ms at most"
+        if least < PULL_IN_LEAST or most > PULL_IN_MOST:
+            unseen.append(f"the pull-in pin was on for {least * 1000:.0f} to {most * 1000:.0f} ms")
+        return None
+
+    def problem() -> str | None:
+        states = [(bool(pins >> pull_in & 1), bool(pins >> hold & 1)) for _, pins in looks]
+        pulling, holding, both, off = (True, False), (False, True), (True, True), (False, False)
+        if states[0][0] or (started and states[0] != off):
+            return "a pin was on before the relay was switched"
+        pulls, since = 0, 0
+        for at in range(1, len(looks)):
+            before, now, gap = states[at - 1], states[at], looks[at][0] - looks[at - 1][0]
+            if gap > LOOKS_APART:
+                unseen.append(f"two looks were {gap * 1000:.0f} ms apart")
+            if now == before:
+                continue
+            wrong = None
+            if now == pulling:
+                pulls, since = pulls + 1, at
+                if before == both:
+                    wrong = "the hold pin went off with the pull-in pin still on"
+            elif now == both:
+                if before == off:
+                    pulls, since = pulls + 1, at
+                    wrong = hidden(1, gap, "the hold pin came on with the pull-in pin")
+                elif before == holding:
+                    pulls, since = pulls + 1, at
+                    wrong = hidden(2, gap, "the pull-in pin came on with the relay held already")
+            elif before[0]:
+                wrong = lasted(since, at - 1, over=True)
+                if before == pulling and not wrong:
+                    wrong = hidden(1, gap, "the hold pin did not come on while the pull-in pin was on")
+            elif now == holding:
+                pulls += 1
+                wrong = hidden(2, gap, "the hold pin came on with no pull-in")
+            if wrong:
+                return f"{wrong} (P{pull_in} pulls in, P{hold} holds), {looks[at][0]:.3f} s after the device started"
+        if states[-1][0]:
+            return lasted(since, len(looks) - 1, over=False)
+        if states[-1][1] is not on:
+            return f"the relay was left {'on' if states[-1][1] else 'off'}, not {'on' if on else 'off'}"
+        if not times[0] <= pulls <= times[1]:
+            return f"the relay was pulled in {pulls} times, not {' to '.join(map(str, sorted(set(times))))}"
+        return None
+
+    found = problem()
+    if found is None and unseen:
+        raise NotSeen(unseen[0])
+    return found
+
+
+class PullInDevice(Device):
+    """A device whose relay two pins drive, on any of its firmwares: each time
+    it is switched, by all that switches it, its pins held to Sonoff's steps
+    (pull_in_problem). `pins`: the pull-in pin and the hold pin. `trace`: the
+    looks at them (pin_trace.Trace). `ask`: switches the relay over the network
+    to each state it is given in turn, as fast as the firmware answers. `relay`:
+    whether the firmware says it is on (Device.relay)."""
+
+    def __init__(self, address: str, firmware: str, note, pins: tuple[int, int], trace,
+                 ask: Callable[..., object] | None = None, relay: Callable[[int], bool | None] | None = None) -> None:
+        super().__init__(address, firmware, note)
+        self.pins, self.trace, self.ask, self.relay = pins, trace, ask or self.switch, relay or self.relay
+
+    def switch(self, *states: bool) -> None:
+        for on in states:
+            if self.firmware == "esphome":
+                esphome.set_switch(self.address, "Relay", on)
+            else:
+                self.tasmota(f"Power1 {'ON' if on else 'OFF'}")
+
+    def level(self) -> bool | None:
+        """Whether the relay is held now; None as it is pulled in, or unread."""
+        look = self.trace.looks[-1] if self.trace.looks else None
+        pull_in, hold = self.pins
+        return None if look is None or look[1] >> pull_in & 1 else bool(look[1] >> hold & 1)
+
+    def says(self, on: bool | None) -> bool:
+        """Whether the firmware says the relay is `on` or off, as its pins do."""
+        return on is not None and self.relay(1) is on
+
+    def settles(self, on: bool, within: float = SHOWS_WITHIN) -> bool:
+        """Whether the relay is held `on`, or let go, in time, and still so
+        PUSH_SETTLES after."""
+        started = time.monotonic()
+        while self.level() is not on:
+            if time.monotonic() - started > within:
+                return False
+            time.sleep(LOOK_EVERY)
+        time.sleep(PUSH_SETTLES)
+        return self.level() is on
+
+    def described(self, looks: list[tuple[float, int]]) -> str:
+        """Each change of the two pins, for the log."""
+        shown = [(at, tuple(pin for pin in self.pins if high >> pin & 1)) for at, high in looks]
+        changes = [each for before, each in zip([(0.0, None), *shown], shown) if each[1] != before[1]]
+        gaps = sorted(after - at for (at, _), (after, _) in zip(looks, looks[1:]))
+        return (", ".join(f"{at:.3f} {' '.join(f'P{pin}' for pin in pins) or 'none'}" for at, pins in changes) +
+                (f"; {len(looks)} looks, half within {gaps[len(gaps) // 2] * 1000:.1f} ms of the last, the longest "
+                 f"{gaps[-1] * 1000:.1f}" if gaps else ""))
+
+    def done(self, what: str, act: Callable[[], object], was: bool, on: bool, times: tuple[int, int],
+             within: float = SHOWS_WITHIN, started: bool = False) -> str | None:
+        """What is wrong with what the pins do as `act` is done with the relay
+        `was` on or off: to end `on` or off, pulled in from the least to the
+        most of `times`; after the device's last start, where `act` has it
+        `started` again. Done over, PULL_IN_TRIES times at most, where the looks
+        do not say, or where the relay ends otherwise and the firmware says so
+        too, as a request may be lost."""
+        why = ""
+        for _ in range(PULL_IN_TRIES):
+            if self.level() is not was and not any((self.ask(was), self.settles(was))[1] for _ in range(PRESSES)):
+                return f"{what}: before it, the relay did not go {'on' if was else 'off'}"
+            mark = self.trace.mark()
+            act()
+            self.settles(on, within)
+            starts = self.trace.since(mark)
+            for looks in starts:
+                self.note(f"{what}: {self.described(looks)}")
+            if started and len(starts) < 2:
+                why = "the device was not seen to start again"
+                continue
+            looks = starts[-1] if starts else []
+            try:
+                found = pull_in_problem(looks, *self.pins, times, on, started)
+                if found and not started and self.level() is not on and self.says(self.level()) \
+                        and not pull_in_problem(looks, *self.pins, (0, times[1]), not on):
+                    # Its steps right: a request lost, or its button unheard.
+                    raise NotSeen(f"it was left {'off' if on else 'on'}, as the firmware says")
+            except NotSeen as exc:
+                why = str(exc)
+                self.note(f"{what}: done over: {why}")
+                continue
+            return found and f"{what}: {found}"
+        return f"{what}: not seen in {PULL_IN_TRIES} tries: {why}"
+
+    def problem(self, press: Callable[[], None], power_cut: Callable[[], object]) -> str | None:
+        """What is wrong with how the pins drive the relay; None if nothing:
+        switched over the network and by its button, told on while on, switched
+        on and off as fast as the firmware answers, and after a power cut with
+        it on, the last, which leaves it on."""
+        once, none = (1, 1), (0, 0)
+        return (self.done("switched on over the network", lambda: self.ask(True), False, True, once)
+                or self.done("told on while on", lambda: self.ask(True), True, True, none)
+                or self.done("switched off over the network", lambda: self.ask(False), True, False, none)
+                or self.done("switched on by its button", press, False, True, once)
+                or self.done("switched off by its button", press, True, False, none)
+                or self.done("switched on, off and on at once", lambda: self.ask(True, False, True), False, True, (1, 2))
+                or self.done("switched off, on and off at once", lambda: self.ask(False, True, False), True, False, (0, 1))
+                or self.done("after a power cut", lambda: (time.sleep(LONG_STOP), power_cut()), True, True, once,
+                             BACK_WITHIN, started=True))
 
 
 class InchingDevice(Device):

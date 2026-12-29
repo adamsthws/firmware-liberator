@@ -172,7 +172,7 @@ import threading
 import time
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Callable
+from typing import IO, Callable
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO))
@@ -3506,7 +3506,8 @@ def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
     fault, judged by its names and its end-of-run checks, or read out
     ("sonoff>readout", readout_way_problems) or turned down
     ("sonoff>refused", refused_way_problems), then started again on what it
-    ended on and its button pressed. `suite` is what the device
+    ended on and its button pressed. A relay two pins work is held to Sonoff's
+    steps on them (pull_in_problem), before the first route too. `suite` is what the device
     is, this module by default, or another emulator's module of the same
     names (suite_of lists them), which a check of a device on bekensim runs
     through this one: its Instance (whose name_problems judges the names by
@@ -3538,6 +3539,17 @@ def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
         problem = set_in_app(instance, suite) if suite.CARRIED else None
         if problem:
             print(f"FAIL  {routes[0]}, its {suite.CARRIED} set in Sonoff's firmware: {problem}", flush=True)
+            return 1
+
+        def two_pins(what: str, log: str) -> bool:
+            """Whether a relay two pins drive is worked as Sonoff's firmware works it, said; so too where none is."""
+            if pull_in_pins(suite.STATS_DEVICE, log.split("-")[-1]) is None:
+                return True
+            problem = pull_in_problem(instance, log)
+            print(f"{'FAIL' if problem else 'PASS'}  {what}, its relay's two pins: {problem or PULLED_IN}", flush=True)
+            return not problem
+        # Sonoff's firmware first, whose steps they are.
+        if not two_pins(f"{routes[0]}, before it", f"{n}-sonoff"):
             return 1
         for route, then in zip(routes, (*routes[1:], "")):
             started = time.time()
@@ -3595,6 +3607,8 @@ def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
                       f"{problem or 'each press switched its relay'}", flush=True)
                 if problem:
                     return 1
+            if not two_pins(route, f"{route.split('>')[0]}-{ends_on}"):
+                return 1
             if suite.CARRIED:
                 problem = carried_problem(instance, route, then, suite)
                 print(f"{'FAIL' if problem else 'PASS'}  {route}, its {suite.CARRIED}: "
@@ -3748,6 +3762,72 @@ class PinLooks(threading.Thread):
         self.join()
 
 
+# The firmwares that work a relay two pins drive in Sonoff's steps, held to them
+# by the check (pull_in_problem): the others drive the pull-in pin alone.
+PULL_IN_FIRMWARES = ("sonoff",)
+PULLED_IN = "pulled in by one and held by the other in Sonoff's steps, each time it came on"
+# The relay as it was before a power cut, as the eWeLink app sets it: what
+# OpenBeken and ESPHome are given here do too.
+KEEPS_ITS_STATE = {"configure": [{"outlet": 0, "startup": "stay", "enableDelay": 0, "width": 35000}]}
+
+
+def pull_in_pins(kind: kinds.Kind, firmware: str) -> tuple[int, int] | None:
+    """The pull-in pin and the hold pin of `kind`'s relay, where two drive it
+    and `firmware` works them in Sonoff's steps; None where not."""
+    from tools.beken.emulator import board
+    wiring = board.WIRING.get(kind.key)
+    return (wiring.pull_in, wiring.relay) if wiring and wiring.pull_in and firmware in PULL_IN_FIRMWARES else None
+
+
+def held_by_the_pull_in_pin(kind: kinds.Kind, firmware: str) -> dict[int, int]:
+    """The pin that is high while `kind`'s relay is on, by the relay's number,
+    where two work it and `firmware` holds the pull-in pin on; {} elsewhere."""
+    from tools.beken.emulator import board
+    wiring = board.WIRING.get(kind.key)
+    return {1: wiring.pull_in} if wiring and wiring.pull_in and firmware not in PULL_IN_FIRMWARES else {}
+
+
+def pull_in_problem(instance: Instance, log: str) -> str | None:
+    """What is wrong with how the firmware on the device, the last word of
+    `log`, works its relay's two pins (emulator_check.PullInDevice); None if
+    nothing. Each change seen is in `log`'s file in OUT. The relay is left on
+    and the device answering, its power cut and back meanwhile."""
+    from tools.beken.emulator import board, pin_trace
+    from tools.repo import emulator_check
+    firmware, address = log.split("-")[-1], instance.lease()
+    if not address:
+        return "the device has no address"
+    with open(OUT / f"check-{log}-pins.log", "w", encoding="utf-8") as out, \
+            pin_trace.Trace(instance.device) as trace:
+        began = time.monotonic()
+
+        def note(text: str) -> None:
+            out.write(f"{time.monotonic() - began:7.1f} s  {text}\n")
+            out.flush()
+
+        def in_app(*states: bool) -> None:
+            params_in_app(instance, THIS, out, *({"switches": [{"switch": "on" if on else "off", "outlet": 0}]}
+                                                  for on in states))
+
+        def cut() -> None:
+            instance.since = len(instance.stub_said())   # online again once it says so after this
+            cut_power(instance, OFF_FOR)
+        sonoff = emulator_check.SonoffDevice(instance.state / "stub-reported.json") if firmware == "sonoff" else None
+        device = emulator_check.PullInDevice(address, firmware, note, pull_in_pins(STATS_DEVICE, firmware), trace,
+                                             *((in_app, sonoff.relay) if sonoff else ()))
+        if sonoff:
+            problem = params_in_app(instance, THIS, out, KEEPS_ITS_STATE)
+            if problem:
+                return f"its power-on state set: {problem}"
+        elif not device.answers(ANSWERS_WITHIN):
+            return "the device did not answer"
+        buttons, button = board.buttons(instance.state), board.inputs(STATS_DEVICE.key)["buttons"][0]
+        problem = device.problem(lambda: device.press(buttons, button), cut)
+    if not problem and not instance.ready(firmware):
+        return "the device did not come back after a power cut"
+    return problem
+
+
 # What carried_problem finds right, by what is CARRIED and whether the device is
 # back on Sonoff's firmware, as the check's line says it.
 CARRIED_DONE = {
@@ -3774,20 +3854,25 @@ def carried_params(suite) -> dict:
             else emulator_check.inching_params(suite.STATS_DEVICE, emulator_check.GOES_OFF))
 
 
-def set_in_app(instance: Instance, suite) -> str | None:
-    """What is CARRIED set on Sonoff's firmware, as the eWeLink app sets it
-    (emulator_check.taken_in_app), at the device's stub, trusted as `suite`'s
-    STUB_TRUST says; what is wrong where it is not taken."""
+def params_in_app(instance: Instance, suite, out: IO[str], *params: dict) -> str | None:
+    """`params`, one after another, set on Sonoff's firmware as the eWeLink app
+    sets them (emulator_check.taken_in_app), at the device's stub, trusted as
+    `suite`'s STUB_TRUST says; what is wrong where one is not taken."""
     from tools.repo import emulator_check
     address = instance.lease()
     if not address:
         return "the device has no address"
+    # Its router's address, where its stub is.
+    return emulator_check.taken_in_app(
+        instance.device, "/work",
+        {**suite.STUB_TRUST, "AUTOFLASH_EWELINK_API_BASE": f"https://{address.rpartition('.')[0]}.1"},
+        instance.deviceid(), params, out)
+
+
+def set_in_app(instance: Instance, suite) -> str | None:
+    """What is CARRIED set on Sonoff's firmware (params_in_app)."""
     with open(suite.OUT / f"check-sonoff-{instance.n}-{suite.CARRIED}.log", "w", encoding="utf-8") as out:
-        # Its router's address, where its stub is.
-        problem = emulator_check.taken_in_app(
-            instance.device, "/work",
-            {**suite.STUB_TRUST, "AUTOFLASH_EWELINK_API_BASE": f"https://{address.rpartition('.')[0]}.1"},
-            instance.deviceid(), carried_params(suite), out)
+        problem = params_in_app(instance, suite, out, carried_params(suite))
     time.sleep(SAVED_AFTER)
     return problem
 
@@ -3837,6 +3922,7 @@ def carried_problem(instance: Instance, route: str, then: str, suite) -> str | N
     if target == "tasmota":
         suite.tasmota_settled(address)
     relays, pins = inching.relays(suite.STATS_DEVICE), suite.relay_pins(suite.STATS_DEVICE)
+    pins = {**pins, **held_by_the_pull_in_pin(suite.STATS_DEVICE, target)}
     with open(suite.OUT / f"check-{source}-{target}-{suite.CARRIED}.log", "w", encoding="utf-8") as out, \
             PinLooks(instance) as looks:
         began = time.monotonic()
@@ -3861,9 +3947,8 @@ def carried_problem(instance: Instance, route: str, then: str, suite) -> str | N
 
 
 def relay_pins(kind: kinds.Kind) -> dict[int, int]:
-    """The GPIO of `kind`'s one relay on its emulated board, by its number, on
-    OpenBeken and ESPHome. The Basic Gen5's Sonoff firmware shows it on another
-    (devices/sonoff-basic-1gs/research.md)."""
+    """The GPIO that is high while `kind`'s one relay is on, on its emulated
+    board, by its number."""
     from tools.beken.emulator import board
     return {1: board.WIRING[kind.key].relay}
 

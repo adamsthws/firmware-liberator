@@ -59,7 +59,9 @@ emulator: they are the S61's
 Three devices stay out for want of one:
 
 - **BASIC-1GSP**: no published pin map. It has a meter, and forum titles mention
-  a pulse-driven latching relay, which a wrong map could harm.
+  a pulse-driven latching relay, which a wrong map could harm. Its firmware works
+  the relay by two pins as the Basic Gen5's does, but the other way round: P24 pulls
+  it in and P26 holds it ([read](../devices/sonoff-basic-1gs/research.md#its-relays-pins-on-sonoffs-firmware)).
 - **S41**: no published pin map.
 - **T6**: one unit's pins only, and its touch panel speaks a UART protocol that
   OpenBeken has no driver for
@@ -481,8 +483,8 @@ backlog alias autoflash_inching addRepeatingEventUID 3 1 9461 setChannel 1 0; ad
   after it went off. The Basic Gen5's and the Orb Socket's OpenBeken did the first
   alike.
 - **Given by the tool** (seen, 29 December 2026): each of the four versions above with
-  3 s set through the stub as the app sets it, converted, did the same on P26, over the
-  network, by its button and after a power cut, the S61 1.1.0's set to come on.
+  3 s set through the stub as the app sets it, converted, did the same on its relay's pin, over
+  the network, by its button and after a power cut, the S61 1.1.0's set to come on.
 - **What each part does** (seen, each left out in turn). Without the `if`, a relay on
   as the power came back stayed on. Without the handler that ends the timer nothing seen
   changed: a new timer takes the place of one with its number, and one that ends with
@@ -2254,7 +2256,9 @@ with `00 00 10 00 80 80 02 29`, then zeros.
 - **The encoding of the `ssid` and `pass` keys** in the app store.
 - **What the versions no file was found of do with [inching](#inching):** the S61's
   1.0.3 and 1.0.8, the Basic Gen5's 1.0.0 and 1.0.2, and any the Type E runs.
-- **What the Basic Gen5's P24 and P26 are wired to**
-  ([what its firmware does](../devices/sonoff-basic-1gs/research.md#its-relays-pins-on-sonoffs-firmware)).
+- **How the Basic Gen5's board uses P26 and P24.** Its firmware pulls the relay in by
+  the first and holds it by the second; the tracks
+  between them and the relay's coil have not been seen
+  ([what is known, and what would settle it](../devices/sonoff-basic-1gs/research.md#its-relay-and-board)).
 - **Whether a paired device's dispatch is plain HTTP,** as the factory
   placeholder's is.

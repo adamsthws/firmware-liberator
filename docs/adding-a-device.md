@@ -561,8 +561,8 @@ the stub.
 
 | Device | Firmware name, stock model | Pins | Added |
 |---|---|---|---|
-| Basic Gen5 `BASIC-1GS` | `FWSW-01-BASICR5-BK7238`, `SN-BK7238-BASICR5-01` | [one person's template](https://www.elektroda.com/rtvforum/topic4167932.html), in OpenBeken's device list | yes |
-| DIN rail `BASIC-1GSP` | `FWSW-01-BASIC1GSP-BK7238`, `SN-BK7238-BASIC1GSP-01` | none published. It has a meter, and forum questions describe a latching relay driven by pulses, which a wrong map could harm | no |
+| Basic Gen5 `BASIC-1GS` | `FWSW-01-BASICR5-BK7238`, `SN-BK7238-BASICR5-01` | [one person's template](https://www.elektroda.com/rtvforum/topic4167932.html), in OpenBeken's device list; Sonoff's works its relay by two pins ([its firmware](../devices/sonoff-basic-1gs/research.md#its-relays-pins-on-sonoffs-firmware)) | yes |
+| DIN rail `BASIC-1GSP` | `FWSW-01-BASIC1GSP-BK7238`, `SN-BK7238-BASIC1GSP-01` | none published. It has a meter, and forum questions describe a latching relay driven by pulses, which a wrong map could harm; its firmware works the relay by two pins, [the Basic Gen5's the other way round](../devices/sonoff-basic-1gs/research.md#its-relays-pins-on-sonoffs-firmware) | no |
 | Orb Socket `WS01TPF-E` | `FWSW-01-WS01-BK7238`, `SN-BK7238-WS01-01` | none published: [read from its own firmware](../devices/sonoff-ws01tpf-e/research.md#its-pins-read-from-sonoffs-firmware) and confirmed in the emulator, the S61's | yes |
 | Orb Socket Type E `WS01TPE-E` | taken to be the Type F's: no file of its own seen | none published: [inferred](../devices/sonoff-ws01tpe-e/README.md#where-it-stops), the Type F's | read out only |
 | `S41STPB` (S41s, US) | `FWSW-01-S41-BK7238`, `SN-BK7238-S41-01` | none published. Built from the S61's source tree (`BK7238_S61_S41`), which does not make its pins the S61's | no |

@@ -654,6 +654,16 @@ the pins as bits. It looks ten times a second (`RELAY_POLL` in the board), and
 on a device with a latching relay a hundred (`COIL_POLL`), as its coils' pulses
 are some tens of milliseconds. What it saw is in `N-FIRMWARE-contact.log`, or
 `N-FIRMWARE-coils.log` for a latching relay with no contact, beside the run's.
+A Beken device's relay that two pins work, one to pull it in and one to hold it
+(`pull_in` in the board's `WIRING`), has both followed on each firmware that takes those
+steps (`PULL_IN_FIRMWARES`), Sonoff's first (`PullInDevice.problem`): switched over the network and by its button, told
+on while on, switched on and off as fast as the firmware answers, and after a power
+cut. Each time the relay comes on, the pull-in pin must come on alone, the hold pin
+join it, and the pull-in pin go off again within `PULL_IN_MOST`; at no other time may
+the pull-in pin be on. The pins are read about every 4 ms of the device's time. Where
+two looks are too far apart to say (`LOOKS_APART`), as on a busy computer, the thing
+is done over, `PULL_IN_TRIES` times at most, and what is still not seen is a failure,
+never a pass (`pull_in_problem`).
 A device whose Sonoff firmware's inching the tool carries across
 (`Kind.inching`) has some set there before its conversion, through the stub as
 the eWeLink app sets it (`set_in_app`): each relay off 3,599.5 s after it comes
@@ -1088,8 +1098,8 @@ The emulator check does so for the Sonoff Basic Gen5
 `AUTOFLASH_BEKEN_EMU_FLASH_DEVICE` (its key), which the runs' emulator stats
 are counted for ([testing](testing.md#emulator-stats)) and whose board the
 device runs on (`board.py`'s `WIRING`; none for a kind without one there):
-the Basic 1GS's button, and no meter. The check holds a device with no meter
-only to its relay switching, not to a meter seeing it. The Orb Socket's
+the Basic 1GS's button and its relay's two pins, and no meter. The check holds a
+device with no meter only to its relay switching, not to a meter seeing it. The Orb Socket's
 update file is not published, so its check takes your copy, named in
 `AUTOFLASH_BEKEN_EMU_OFFICIAL`, and refuses any other
 ([adding a Beken device](adding-a-device.md#the-steps-beken)); its board is

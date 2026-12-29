@@ -2630,7 +2630,9 @@ build must pass ([updating-firmware.md](updating-firmware.md#5-test)).
 `check` runs each final firmware with no faults, installed from Sonoff's
 firmware, then each taken to the other and back to Sonoff's, and holds each way to the
 end-of-run checks too, on each firmware to its button switching the relay
-([how long it is held](../tools/beken/emulator/README.md#the-devices-board-boardpy)), and to
+([how long it is held](../tools/beken/emulator/README.md#the-devices-board-boardpy)), where
+Sonoff's firmware works the relay by two pins to its steps on them (`PULL_IN_FIRMWARES`
+lists the firmwares that take them), and to
 the inching set in Sonoff's firmware as the way began
 ([what is looked for](emulator.md#buttons-and-wall-switches)),
 on the two emulators `--instances` names, else on the first two free on your

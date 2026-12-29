@@ -1834,6 +1834,205 @@ class ContactCheckTests(unittest.TestCase):
         self.assertNotIn(kind.key, keys(None))
 
 
+PULL_IN, HOLD = 26, 24
+P, H = 1 << PULL_IN, 1 << HOLD
+# Sonoff's 1.0.4 as it was seen switched on, let go 0.3 s later, and switched on
+# again (devices/sonoff-basic-1gs/research.md): device seconds, pins high.
+SONOFFS = ((103.0, 0), (103.2782, P), (103.3062, P | H), (103.3341, H), (103.5821, 0), (109.8960, P), (109.9284, P | H),
+           (109.9561, H))
+
+
+def seen(changes, until, every=0.004, gaps=()):
+    """Looks `every` seconds apart at pins that did `changes`, none within any
+    of `gaps` (from, to)."""
+    looks, at = [], changes[0][0]
+    while at <= until:
+        if not any(start < at < end for start, end in gaps):
+            looks.append((at, [pins for since, pins in changes if since <= at][-1]))
+        at += every
+    return looks
+
+
+class PullInJudgeTests(unittest.TestCase):
+    """pull_in_problem, the one judge of a relay's pull-in pin and hold pin."""
+
+    def judged(self, changes, times=(1, 1), on=True, after=1.0, started=False, **how):
+        return check.pull_in_problem(seen(changes, changes[-1][0] + after, **how), PULL_IN, HOLD, times, on, started)
+
+    def test_sonoffs_own_steps_pass(self):
+        self.assertIsNone(self.judged(SONOFFS, (2, 2)))
+        self.assertIsNone(self.judged(SONOFFS[:4]))
+        self.assertIsNone(self.judged(SONOFFS[3:5], (0, 0), False))
+        self.assertIsNone(self.judged(((5.0, H),), (0, 0)))
+        # Off the moment its pull-in is over, and off and on between two looks.
+        self.assertIsNone(self.judged(((1.0, 0), (1.1, P), (1.13, P | H), (1.16, 0)), (0, 1), False))
+        self.assertIsNone(self.judged(((1.0, H), (1.1, P), (1.13, P | H), (1.16, H))))
+        # And from its start, its pins read from the first.
+        self.assertIsNone(self.judged(((0.03, 0), (1.36, P), (1.395, P | H), (1.43, H)), started=True))
+
+    def test_each_other_way_of_driving_them_fails_and_says_which(self):
+        for why, changes, more in (
+                ("the pull-in pin (P26) was left on", ((1.0, 0), (1.1, P)), {}),   # the published template's
+                ("the pull-in pin (P26) was on for 14", ((1.0, 0), (1.1, P), (1.15, P | H), (1.25, H)), {}),
+                ("the pull-in pin (P26) was on for 2", ((1.0, 0), (1.1, P), (1.11, P | H), (1.12, H)), {}),
+                ("the pull-in pin (P26) was left on", ((1.0, 0), (1.1, P), (1.13, P | H)), {}),
+                ("the hold pin came on with no pull-in", ((1.0, 0), (1.1, H)), {}),
+                ("the hold pin came on with no pull-in", ((1.0, 0), (1.1, H), (1.13, P | H), (1.16, P)), {}),   # swapped
+                ("the hold pin came on with the pull-in pin", ((1.0, 0), (1.1, P | H), (1.16, H)), {}),
+                ("the hold pin did not come on while", ((1.0, 0), (1.1, P), (1.16, 0)), {"on": False}),
+                ("the hold pin did not come on while", ((1.0, 0), (1.1, P), (1.16, H)), {}),
+                ("the hold pin went off with the pull-in pin still on", ((1.0, 0), (1.1, P), (1.13, P | H), (1.16, P)), {}),
+                ("the pull-in pin came on with the relay held already", ((1.0, H), (1.1, P | H), (1.16, H)), {"times": (0, 0)}),
+                ("a pin was on before", ((1.0, P | H), (1.03, H)), {}),
+                ("a pin was on before", ((0.03, H), (1.0, H)), {"started": True}),
+                ("the relay was left off, not on", (*SONOFFS[:5],), {}),
+                ("the relay was left on, not off", (*SONOFFS[:4],), {"on": False}),
+                ("the relay was pulled in 2 times, not 1", SONOFFS, {}),
+                ("the relay was pulled in 0 times, not 1 to 2", ((1.0, H),), {"times": (1, 2)})):
+            with self.subTest(why, changes=changes):
+                self.assertIn(why, self.judged(changes, **more) or "nothing wrong")
+
+    def test_what_the_looks_do_not_show_is_no_pass(self):
+        steps = SONOFFS[:4]
+        for name, gaps in (("the whole pull-in", ((103.27, 103.34),)), ("its start", ((103.25, 103.30),)),
+                           ("its end", ((103.32, 103.40),)), ("the hold pin coming on", ((103.28, 103.31),)),
+                           ("long after it", ((103.8, 103.84),))):
+            with self.subTest(name), self.assertRaises(check.NotSeen):
+                self.judged(steps, gaps=gaps)
+        for name, changes, more in (("none", ((1.0, 0),), {"after": -1}),
+                                    ("the end", steps[:3], {"after": 0.01}),
+                                    ("the start's first moments", ((0.5, 0), (1.36, P), (1.39, P | H), (1.42, H)), {"started": True})):
+            with self.subTest(name), self.assertRaises(check.NotSeen):
+                self.judged(changes, **more)
+        # Seen wrong, it is wrong whatever was not seen.
+        self.assertIn("left on", self.judged(((1.0, 0), (1.1, P)), gaps=((1.5, 1.9),)))
+
+    def test_looks_as_far_apart_as_a_busy_computers_are_enough(self):
+        self.assertIsNone(self.judged(SONOFFS[:4], every=0.008))
+
+    def test_no_wrong_drive_passes_however_the_looks_fall(self):
+        # Each fails or is not seen, never a pass, at any spacing and phase.
+        wrong = (((1.0, 0), (1.1, P)), ((1.0, 0), (1.1, H)), ((1.0, 0), (1.1, H), (1.13, P | H), (1.16, P)),
+                 ((1.0, H), (1.5, P | H), (1.56, H)), ((1.0, 0), (1.1, P), (1.13, P | H)),
+                 ((1.0, 0), (1.1, P), (1.13, P | H), (1.3, H)))
+        for changes in wrong:
+            for every in (0.002, 0.004, 0.01, 0.02, 0.03, 0.05, 0.1):
+                for phase in range(10):
+                    looks = seen(((1.0 - phase * every / 10, changes[0][1]), *changes[1:]), 3.0, every)
+                    try:
+                        found = check.pull_in_problem(looks, PULL_IN, HOLD, (0, 9), bool(looks[-1][1] & H))
+                    except check.NotSeen:
+                        continue
+                    self.assertIsNotNone(found, (changes, every, phase))
+
+
+class PulledIn:
+    """A device whose relay two pins drive, as PullInDevice switches it, on a
+    clock of its own: in Sonoff's steps, but for `fault`: "held", the pull-in
+    pin alone and held; "again", pulled in again as it is told on while on;
+    "drops", its pins off a second after; "deaf", its button ignored; "lost", every other request unheard; "blind",
+    the looks 50 ms apart, "at first" until the third thing done; "stays", off
+    after a power cut; "gone", never seen to start again."""
+
+    def __init__(self, fault=""):
+        self.fault, self.now, self.asked, self.on, self.starts = fault, 100.0, 0, False, [[(0.0, 0)]]
+        self.zero, self.said, self.looks = 100.0, [], []
+        self.device = check.PullInDevice("192.0.2.53", "openbeken", self.said.append, (PULL_IN, HOLD), self, self.ask,
+                                         lambda n: self.on)
+
+    def mark(self):
+        return len(self.looks) - 1
+
+    def since(self, mark):
+        from tools.beken.emulator import pin_trace
+        return pin_trace.starts(self.looks[mark:])
+
+    def put(self, on):
+        at = self.now - self.zero
+        if on and self.on and self.fault == "again":
+            self.starts[-1] += [(at, P | H), (at + 0.06, H)]
+        elif on and not self.on:
+            self.starts[-1] += [(at, P)] if self.fault == "held" else [(at, P), (at + 0.03, P | H), (at + 0.06, H)]
+            self.starts[-1] += [(at + 1, 0)] if self.fault == "drops" else []
+        elif not on and self.on:
+            self.starts[-1].append((at, 0))
+        self.on = on
+
+    def ask(self, *states):
+        self.asked += 1
+        for on in states:
+            if not (self.fault == "lost" and self.asked % 2):
+                self.put(on)
+            self.sleep(0.2)
+
+    def press(self):
+        if self.fault != "deaf":
+            self.put(not self.on)
+
+    def cut(self):
+        self.sleep(0.1)
+        if self.fault != "gone":
+            self.looks.append(None)
+            self.zero, on, self.on = self.now, self.on and self.fault != "stays", False
+            self.starts.append([(0.0, 0)])
+            self.sleep(0.5)
+            self.put(on)
+
+    def sleep(self, seconds):
+        apart = 0.05 if self.fault == "blind" or (self.fault == "at first" and self.asked < 3) else 0.004
+        end = self.now + seconds
+        while self.now < end:
+            at = self.now - self.zero
+            self.looks.append((at, [pins for since, pins in self.starts[-1] if since <= at][-1]))
+            self.now += apart
+
+    def problem(self):
+        with mock.patch.object(check.time, "sleep", self.sleep), \
+                mock.patch.object(check.time, "monotonic", lambda: self.now):
+            self.sleep(0.1)
+            return self.device.problem(self.press, self.cut)
+
+
+class PullInDeviceTests(unittest.TestCase):
+    def test_one_in_sonoffs_steps_passes_each_thing_done_once(self):
+        device = PulledIn()
+        self.assertIsNone(device.problem())
+        self.assertTrue(device.on, "left on by the power cut")
+        done = [line.split(":")[0] for line in device.said]
+        self.assertEqual(done, ["switched on over the network", "told on while on", "switched off over the network",
+                                "switched on by its button", "switched off by its button", "switched on, off and on at once",
+                                "switched off, on and off at once", "after a power cut", "after a power cut"])
+        self.assertRegex(device.said[0], r"none, \d+\.\d+ P26, \d+\.\d+ P26 P24, \d+\.\d+ P24; \d+ looks, half within 4\.0 ms")
+
+    def test_one_that_drives_them_otherwise_fails(self):
+        for fault, why in (("held", "switched on over the network: the pull-in pin (P26) was left on"),
+                           ("drops", "switched on over the network: the relay was left off, not on"),
+                           ("again", "told on while on: the pull-in pin came on"),
+                           ("stays", "after a power cut: the relay was left off, not on")):
+            with self.subTest(fault):
+                self.assertIn(why, PulledIn(fault).problem() or "nothing wrong")
+
+    def test_what_is_not_seen_or_lost_is_done_over_and_is_never_a_pass(self):
+        for fault in ("at first", "lost"):
+            with self.subTest(fault):
+                self.assertIsNone(PulledIn(fault).problem())
+        for fault, why in (("blind", "switched on over the network: not seen in 6 tries: "),
+                           ("deaf", "switched on by its button: not seen in 6 tries: it was left off, as the firmware says"),
+                           ("gone", "after a power cut: not seen in 6 tries: the device was not seen to start again")):
+            with self.subTest(fault):
+                self.assertIn(why, PulledIn(fault).problem() or "nothing wrong")
+
+    def test_each_firmware_is_asked_as_its_page_takes_it(self):
+        device = check.PullInDevice("192.0.2.53", "openbeken", lambda text: None, (PULL_IN, HOLD), None)
+        with mock.patch.object(device, "tasmota") as asked:
+            device.ask(True, False)
+        self.assertEqual([call.args for call in asked.call_args_list], [("Power1 ON",), ("Power1 OFF",)])
+        device.firmware = "esphome"
+        with mock.patch.object(check.esphome, "set_switch") as asked:
+            device.ask(True)
+        asked.assert_called_once_with("192.0.2.53", "Relay", True)
+
+
 class GoesOff:
     """A device on `firmware` whose relays go off by themselves, as
     InchingDevice asks and switches it, on a clock of its own: `given` what
