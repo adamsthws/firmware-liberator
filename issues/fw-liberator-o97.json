@@ -46,11 +46,15 @@
     {
       "text": "Steps 2 and 3 under way, on fw-liberator-rdl's fix.",
       "timestamp": "2026-12-29T00:08:57Z"
+    },
+    {
+      "text": "Steps 2 and 3 landed: 6254f5fd6 (to OpenBeken, and the moves) and 2eb360554 (ESPHome's settings, and inching given to them). Seen on the pins on the S61 1.0.2 and 1.1.0, Basic Gen5 and Orb Socket, to each firmware and between the two; an owner's own startup command is left alone. 9213 tests, 28 skipped, exit 0; the three kinds' checks pass. Not proven: a real device, and OpenBeken's time over many hours. Step 4, the standing check, is under way, with the iFan02's stale ESPHome build, which fails the release's inputs check, rebuilt beside it.",
+      "timestamp": "2026-12-29T01:11:52Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Beken devices: whether a conversion drops inching and interlock, and carrying them to OpenBeken and ESPHome",
   "type": "research",
-  "updated_at": "2026-12-29T00:08:57Z"
+  "updated_at": "2026-12-29T01:11:52Z"
 }
