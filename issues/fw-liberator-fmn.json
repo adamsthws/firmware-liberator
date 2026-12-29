@@ -16,11 +16,15 @@
     {
       "text": "2026-12-29: GitHub #45 (https://github.com/adamsthws/firmware-liberator/issues/45) is the same fault: S61STPF, 1.1.0, 3.3.0 on Windows with the portable Python. Close it with #31 when 4.0.0 is released.",
       "timestamp": "2026-12-29T14:36:03Z"
+    },
+    {
+      "text": "2026-12-29, maintainer: GitHub follow-up, so that no issue stays open there once its fix is out. Reply on #31 and #45 and close both once 4.0.0 is released (tracked with the others in fw-liberator-bd1).",
+      "timestamp": "2026-12-29T15:07:33Z"
     }
   ],
   "priority": 0,
   "status": "in_progress",
   "title": "S61 conversions read Sonoff's 1.1.0 RBL whatever liblzma the Python has",
   "type": "bug",
-  "updated_at": "2026-12-29T14:36:03Z"
+  "updated_at": "2026-12-29T15:07:33Z"
 }
