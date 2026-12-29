@@ -23,11 +23,15 @@
     {
       "text": "Follow-ups filed: fw-liberator-gw7 (the load on, on the way to Tasmota: before it wants testers) and fw-liberator-ldg (the relay's sense).",
       "timestamp": "2026-12-29T13:35:22Z"
+    },
+    {
+      "text": "2026-12-29: built and reviewed (no bug found; four points in the documents, fixed). Proven in the emulator: emulator_check.py sonoff-powr3 whole on 1.2.1, exit status 0, and sonoff-powr2 and sonoff-s61, which share the changed step. Each of three changes made on purpose was caught: the relay read the old way round, the kind laid out for 1 MB, and the first version of the S20's. Left: a last review of the documents and the unit suite, then landing.",
+      "timestamp": "2026-12-29T15:11:39Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "POWR3: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-29T13:35:22Z"
+  "updated_at": "2026-12-29T15:11:39Z"
 }
