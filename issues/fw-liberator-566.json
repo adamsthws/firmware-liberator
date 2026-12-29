@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fw-liberator-xq7.51"
+  ],
   "created": "2026-12-29T14:36:00Z",
   "description": "From GitHub #39 (https://github.com/adamsthws/firmware-liberator/issues/39): a readout of a Slampher R2, which eWeLink calls Slampher_RF (PSF-B01-GL 3.8.2), was refused with HTTP 400, both the question whether it is wanted and the readout itself, so nothing was received. MODEL in website/api/index.js (/^[A-Za-z0-9][A-Za-z0-9-]{0,23}$/) allows no underscore, and wanted, readout and offers all hold the product name to it. Read in the code; not yet tried against the API. The model pattern in the report schema allows none either. The refusal is the website's, so released tools are helped once it is deployed.\n\nDone when: the question, the readout and the offer of a device named Slampher_RF are taken, with a test that fails on today's code; openapi.json and the other places that hold the pattern agree; and a name still cannot carry a sentence or a link.",
   "id": "fw-liberator-566",
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "The website takes a readout whose eWeLink product name has an underscore",
   "type": "bug",
-  "updated_at": "2026-12-29T14:36:00Z"
+  "updated_at": "2026-12-29T14:36:02Z"
 }
