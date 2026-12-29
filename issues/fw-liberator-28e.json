@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-28T23:27:07Z",
@@ -10,8 +10,8 @@
     "espressif"
   ],
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Each conversion carries inching and interlock as the device has them now, not as its first backup had them",
   "type": "bug",
-  "updated_at": "2026-12-28T23:27:07Z"
+  "updated_at": "2026-12-29T01:57:59Z"
 }
