@@ -8,11 +8,12 @@
   "labels": [
     "esphome",
     "espressif",
+    "github",
     "tasmota"
   ],
   "priority": 2,
   "status": "open",
   "title": "MINIR4: its wall-switch settings in eWeLink are understood and carried across to Tasmota and ESPHome",
   "type": "feature",
-  "updated_at": "2026-12-29T15:03:00Z"
+  "updated_at": "2026-12-29T15:13:12Z"
 }
