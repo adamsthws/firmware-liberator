@@ -45,11 +45,15 @@
     {
       "text": "Steps 1 to 3 landed: 2b37cae1c, aab144d91, 878d88ab2. The last 43 fault scenarios, at the ESP32's I1 and C3 and the moves between ESPHome and Tasmota: 43 of 43. The suite with 59678a447 on top: 9599 tests, 28 skipped, exit 0. Beside it 59678a447: an S61, Basic Gen5 or Orb Socket read out and then converted to OpenBeken had no pins set, since 3.0.0; now set, on a device an earlier release left so too, by an update; and OpenBeken takes Sonoff's Wi-Fi where that firmware ran last. ESPHome on a Beken still keeps an old Wi-Fi (seen; it puts up its own network). Steps 4 and 5 are under way. Not proven: a real device.",
       "timestamp": "2026-12-29T09:16:09Z"
+    },
+    {
+      "text": "Steps 4 and 5 landed: 3562ccb31 and 7c8e2b98d. Each family's standing check reads a device out, changes the setting and converts it: the firmware must have the new one, and the first backup be as the readout left it; the Dual R3's motor copies likewise. The Beken's goes to OpenBeken too, whose set-up is looked at. The fault suites cut off the read itself, 34 scenarios, all passing; FAIL-OLD-SETTINGS is a conversion that carried the backup's setting, and a tool broken to do so is caught on every family. 9657 tests, 28 skipped, exit 0. Not proven: a real device; the stop after every try fails is held by unit tests and one trial on the S20. Left outside: an interrupted run taken up by another computer just after W1 or I1 is told of no interlock or inching; the Wi-Fi of an earlier backup; an ESP8266's settings form where a backup exists.",
+      "timestamp": "2026-12-29T11:28:25Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Each conversion carries inching and interlock as the device has them now, not as its first backup had them",
   "type": "bug",
-  "updated_at": "2026-12-29T09:16:09Z"
+  "updated_at": "2026-12-29T11:28:25Z"
 }
