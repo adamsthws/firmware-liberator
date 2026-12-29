@@ -128,6 +128,12 @@ devices'. Nothing of Sonoff's or of the donor's is in this repository:
   radio's init data and the SDK's parameters, the S26R2's, and its chip seal made
   for them ([its flash](../../../../devices/sonoff-powr2/research.md#its-flash)).
   `--model PSC-B67-GL` is on it too.
+- **Its flash chip** is as large as its header says, but for a model whose
+  firmware uses more (`CHIPS` in `flash.py`): then the flash is that chip's size,
+  erased above its layout, its chip seal made for a chip that large. bekensim's
+  flash is as large as the file it is given, and answers a chip's id of that size.
+  A readout's copy, its layout's bytes alone, is put on the chip its seal names
+  (`on_its_chip`) before it starts.
 - **The app** in its user1 slot is Sonoff's 3.8.2 for its model
   (`PSF-B01-GL`), from FlashDumps' published update files, the rest of the
   slot erased: the S26R2's own, which `--device sonoff-s26r2` writes too.
@@ -154,7 +160,9 @@ devices'. Nothing of Sonoff's or of the donor's is in this repository:
   the later apps know the word too. The donor's stores, read by its own app,
   give the record its fields (`as_record`): both copies, the first live, the
   factory record erased, and with it what the donor's firmware kept from
-  `0x7C000` to `0x7EFFF`, which each firmware lays out its own way. The record
+  `0x7C000` to `0x7EFFF`, which each firmware lays out its own way. What the
+  new one needs there to run as a real device's does is put in (`RAN`): the
+  POW's two factors for its meter, as its code has them. The record
   names no account, so `--stub-device` gives the instance's made-up one, and
   -1 for its `uiid`.
 
@@ -164,9 +172,9 @@ devices'. Nothing of Sonoff's or of the donor's is in this repository:
   ```
 
   Both came online at the stub with the record's id, key and model, on the
-  Wi-Fi it names. The POW's does not stay up there, but restarts and comes
-  online again: this flash is
-  [too small for it](../../../../devices/sonoff-pow/research.md#its-flash-is-larger-than-its-schematic-says).
+  Wi-Fi it names. The POW's is on a 2 MB chip, and stays up: on a 1 MB one it
+  restarts and comes online again, over and over
+  ([why](../../../../devices/sonoff-pow/research.md#its-flash-is-larger-than-its-schematic-says)).
 - **Its identity is made up** throughout, as `public_dump.py`'s donors' is,
   for its instance: the MAC in the SDK's parameters and the access point's
   name made from it; in the factory record, the device id, key and MACs; in
@@ -188,7 +196,8 @@ devices'. Nothing of Sonoff's or of the donor's is in this repository:
   a chip whose OTP holds that MAC, and only where its flash chip is
   bekensim's, as a copy read in the emulator's is: `flash.py --sealed-for
   COPY` says which chip, and `esp8266-emu.sh run COPY --otp-mac MAC` boots it
-  on that chip ([why](../../../../docs/espressif-research.md#the-chip-seal-esp8266)).
+  on that chip, where COPY is as large as the flash chip, which one laid out
+  for less is made first ([why](../../../../docs/espressif-research.md#the-chip-seal-esp8266)).
 - **Sonoff's firmware in user2** (`flash.py --user2`, `esp8266-emu.sh flash
   --user2`): the flash as after Sonoff's own update from user1 to user2,
   the release's user2 file (`RELEASES`, the device's with `--device`, the
@@ -308,10 +317,10 @@ back online on Sonoff's firmware by itself: its own WebSocket at the stub
 send the installer. With the device then off, the copy that readout kept
 (its `flash.bin`, as the scrub left it) is started as it is
 (`copy_problem`): sealed for the made-up MAC's chip and the emulated flash
-(`flash.sealed_for`), it is booted on that chip on the device's own
-emulator (`run --otp-mac`, `COPY_INSNS` long), and must start Sonoff's app
-in user1 once and put its Wi-Fi up as that MAC; restarting there is the
-scrub's seal gone wrong. Only this family's check has the step: only
+(`flash.sealed_for`, as large a chip as the device's test copy is on), it is
+booted on that chip on the device's own emulator (`run --otp-mac`,
+`COPY_INSNS` long), and must start Sonoff's app in user1 once and put its
+Wi-Fi up as that MAC; restarting there is the scrub's seal gone wrong. Only this family's check has the step: only
 Sonoff's ESP8266 firmware binds its flash to its chip. Then each way (`CHECK_WAYS`)
 converts the device from Sonoff's firmware, then back to Sonoff's, each run
 judged by the names the device asked its router for and the networks it put
@@ -509,7 +518,8 @@ does (`AUTOFLASH_EMU_STUB_OTHERS`, `stub_others` in
   does; `esp8266-emu.sh run` has no such board, so a press there is `gpio 0
   0` then `gpio 0 1`.
 - **Its flash answers one JEDEC id for each size**, a Winbond's
-  (`flash.emulated_flash_id`), so a copy read from a real device, whose chip
+  (`flash.emulated_flash_id`), the size of the file it runs, whatever that
+  flash's header says. So a copy read from a real device, whose chip
   seal holds its own flash chip's, has its seal made again
   (`flash --readout`) before Sonoff's firmware starts on it here.
 - **The donor's own network** (its `sapSsid`) is raised only in pairing

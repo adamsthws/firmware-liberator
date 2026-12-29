@@ -544,8 +544,9 @@ def copy_problem(instance: Instance) -> str | None:
     """What is wrong with the readout's kept copy (fault_suite.kept_readout's
     flash.bin, esp8266_scrub.py's) started as it is, on the chip it is sealed
     for, while the device is off (fault_suite.check_way): the chip it is
-    sealed for must be the made-up MAC's with the emulated flash
-    (flash.sealed_for), and it is booted on that chip on the device's own
+    sealed for must be the made-up MAC's with the emulated flash the device's
+    test copy is on (flash.sealed_for, flash.chip_size), and it is booted on
+    that chip, its flash made as large (flash.on_its_chip), on the device's own
     emulator (esp8266-emu.sh run COPY --otp-mac MAC) and judged by its serial
     output (copy_judged); None if nothing. This family's own: only Sonoff's
     ESP8266 firmware binds its flash to its chip, so only an ESP8266 copy,
@@ -556,16 +557,17 @@ def copy_problem(instance: Instance) -> str | None:
         return "no readout kept to start"
     copy = EMU / f"readout-copy-{instance.n}.bin"   # under this checkout, as esp8266-emu.sh run takes it
     try:
-        copy.write_bytes(fault_verdicts.readout_flash(fault_verdicts.readout_files(kept.read_bytes())))
+        read = fault_verdicts.readout_flash(fault_verdicts.readout_files(kept.read_bytes()))
         try:
-            mac, flash_id = flash.sealed_for(copy.read_bytes())
-            emulated = flash.emulated_flash_id(copy.stat().st_size)
+            mac, flash_id = flash.sealed_for(read)
+            emulated = flash.emulated_flash_id(flash.chip_size(STATS_DEVICE.stock_model, read))
         except ValueError as e:
             return f"the kept copy starts on no chip: {e}"
         made = anonymise.mac_bytes(anonymise.MADE_UP_MAC)
         if (mac, flash_id) != (made, emulated):
             return (f"the kept copy is sealed for {flash.mac_text(mac)} with flash chip 0x{flash_id:06x}, not "
                     f"{anonymise.MADE_UP_MAC} with the emulated one (0x{emulated:06x})")
+        copy.write_bytes(flash.on_its_chip(read))
         try:
             run = subprocess.run(instance.command("run", str(copy), "--otp-mac", anonymise.MADE_UP_MAC),
                                  env={**instance.env, "EMU_MAX_INSNS": str(COPY_INSNS)}, capture_output=True,

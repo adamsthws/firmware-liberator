@@ -71,6 +71,10 @@ def half_read(size: int = 0x200000) -> bytes:
     return bytes(out)
 
 
+# The flash chip the POW's test copy is on, and the emulated one's JEDEC id.
+CHIP, CHIP_ID = flash.CHIPS["PSC-B01-GL"], 0x1540EF
+
+
 def seal_word(out: bytes) -> int:
     return int.from_bytes(bytes(out[esp8266_seal.AT + at] for at in esp8266_seal.OFFSETS), "big")
 
@@ -262,6 +266,8 @@ class BuiltTests(unittest.TestCase):
             flash.built(donor(), b"\xea" + b"\0" * flash.SLOT_LIMIT)
         with self.assertRaisesRegex(SystemExit, "is 524,288 bytes, not the 1,048,576 its header says"):
             flash.built(donor()[:0x80000], APP)
+        with self.assertRaisesRegex(SystemExit, "is 1,572,864 bytes: no flash chip is that large"):
+            flash.built(donor().ljust(0x180000, b"\xff"), APP)
 
 
 class LargerFlashTests(unittest.TestCase):
@@ -311,6 +317,52 @@ class LargerFlashTests(unittest.TestCase):
             flash.sealed_for(out[:ONE_MB.size])
 
 
+class LargerChipTests(unittest.TestCase):
+    """A flash laid out for 1 MB (size map 2) on a 2 MB flash chip."""
+
+    def setUp(self):
+        self.out = flash.built(donor().ljust(CHIP, b"\xff"), app(), flash.made_up(7))
+        self.copy = self.out[:ONE_MB.size]   # as a readout reads it, its layout's megabyte
+
+    def test_it_is_the_1_mb_one_but_for_its_seal_and_erased_above_it(self):
+        one = flash.built(donor(), app(), flash.made_up(7))
+        seal = slice(esp8266_seal.AT, esp8266_seal.AT + stores.SECTOR)
+        self.assertEqual((len(self.out), esp8266_boot.layout(self.out)), (CHIP, ONE_MB))
+        self.assertEqual(self.out[:seal.start] + self.out[seal.stop:], one[:seal.start] + one[seal.stop:].ljust(
+            CHIP - seal.stop, b"\xff"))
+        self.assertEqual(flash.sealed_for(self.out), (flash.made_up_mac(7), CHIP_ID))
+        self.assertEqual(seal_word(self.out), 0xe38e07 ^ CHIP_ID)
+
+    def test_its_layouts_megabyte_is_put_back_on_the_chip_its_seal_names(self):
+        self.assertEqual(flash.sealed_for(self.copy), (flash.made_up_mac(7), CHIP_ID))
+        self.assertEqual(flash.on_its_chip(self.copy), self.out)
+        self.assertEqual(flash.on_its_chip(self.out), self.out, "one on its chip already as it is")
+        again = flash.from_readout(self.copy, flash.made_up(3))
+        self.assertEqual((len(again), flash.sealed_for(again)), (CHIP, (flash.made_up_mac(3), CHIP_ID)))
+        self.assertEqual(flash.from_readout(self.copy, flash.made_up(7)), self.out, "its own instance's again")
+        # A real device's, its flash chip another maker's.
+        real = bytearray(self.copy)
+        real[esp8266_seal.AT:esp8266_seal.AT + stores.SECTOR] = esp8266_seal.with_word(
+            self.copy[esp8266_seal.AT:esp8266_seal.AT + stores.SECTOR], 0xe38e07 ^ 0x164051)
+        again = flash.from_readout(bytes(real), flash.made_up(3))
+        self.assertEqual((len(again), flash.sealed_for(again)[1]), (0x400000, 0x1640EF))
+
+    def test_one_shorter_than_its_layout_or_longer_than_its_chip_or_sealed_for_a_smaller_one_is_refused(self):
+        def sealed(capacity: int) -> bytes:
+            out = bytearray(self.copy)
+            out[esp8266_seal.AT:esp8266_seal.AT + stores.SECTOR] = esp8266_seal.with_word(
+                self.copy[esp8266_seal.AT:esp8266_seal.AT + stores.SECTOR], 0xe38e07 ^ (capacity << 16 | 0x40EF))
+            return bytes(out)
+        for copy, said in ((self.copy[:-1], "1,048,575 bytes, not the 1,048,576 its header says"),
+                           (self.out + b"\xff", "2,097,153 bytes, more than the 2,097,152 of the flash chip its seal names"),
+                           (sealed(19), "its chip seal holds no flash chip's id for its MAC")):
+            for refused in (flash.sealed_for, flash.on_its_chip):
+                with self.subTest(said=said, by=refused.__name__), self.assertRaisesRegex(ValueError, said):
+                    refused(copy)
+            with self.subTest(said=said), self.assertRaisesRegex(SystemExit, "sealed for no chip"):
+                flash.from_readout(copy)
+
+
 # An app that keeps the earlier record: no key, and the record's word in its code.
 RECORD_APP = app(flash.RECORD_WORD + b"\x44" * 28)
 # What `donor`'s stores hold beside SETTINGS, as every public donor's do, that the earlier record has too.
@@ -350,6 +402,27 @@ class EarlierRecordTests(unittest.TestCase):
         for at in (*stores.FACTORY, *flash.RUNNING):
             self.assertEqual(set(out[at:at + stores.SECTOR]), {0xFF}, hex(at))
         self.assertEqual(flash.sealed_for(out), (flash.made_up_mac(7), 0x1440EF))
+
+    def test_the_pows_is_on_a_2_mb_chip_with_its_meters_record(self):
+        fetched = {flash.DONOR.file: readable_donor(), flash.POW_USER1.file: RECORD_APP}
+        with tempfile.TemporaryDirectory() as directory, mock.patch("sys.stdout"), \
+                mock.patch.object(flash.public_dump, "fetched", side_effect=lambda f: fetched[f.file]):
+            path = Path(directory) / "flash.bin"
+            self.assertEqual(flash.main(["--instance", "7", "--model", "PSC-B01-GL", str(path)]), 0)
+            out = path.read_bytes()
+        self.assertEqual((len(out), esp8266_boot.layout(out).size_map), (0x200000, 2))
+        self.assertEqual(set(out[ONE_MB.size:]), {0xFF})
+        self.assertEqual(flash.sealed_for(out), (flash.made_up_mac(7), CHIP_ID))
+        first, second, which = flash.RUNNING
+        factors = struct.unpack_from("<ff", out, first)
+        self.assertEqual((round(factors[0], 4), factors[1]), (11.34, 0))
+        self.assertEqual(set(out[first + 8:first + stores.SECTOR]), {0xFF})
+        self.assertEqual(set(out[second:second + stores.SECTOR]), {0xFF})
+        self.assertEqual(out[which:which + stores.SECTOR], b"\0".ljust(stores.SECTOR, b"\xff"))
+        # A copy of one keeps its own record, whatever is in it.
+        copy = bytearray(out[:ONE_MB.size])
+        copy[first:first + 4] = b"its."
+        self.assertEqual(flash.from_readout(bytes(copy), flash.made_up(3))[first:first + 4], b"its.")
 
     def test_the_stub_knows_it_by_its_record_and_dials_it(self):
         out = flash.built(readable_donor(), RECORD_APP + CA_APP[len(APP):], flash.made_up(7), ca_pem=pem(STUB_DER),
@@ -432,15 +505,17 @@ class EarlierRecordTests(unittest.TestCase):
                 mock.patch.object(flash.public_dump, "fetched", side_effect=lambda f: fetched[f.file]), \
                 mock.patch("sys.stdout"), mock.patch("sys.stderr"):
             out = Path(directory) / "flash.bin"
-            for model, user1 in (("PSC-B01-GL", RECORD_APP), ("PSF-BLB-GL", RECORD_APP + b"B1"), ("PSF-B01-GL", APP)):
+            on_2_mb = fetched[flash.DONOR.file].ljust(CHIP, b"\xff")
+            for model, on, user1 in (("PSC-B01-GL", on_2_mb, RECORD_APP),
+                                     ("PSF-BLB-GL", fetched[flash.DONOR.file], RECORD_APP + b"B1"),
+                                     ("PSF-B01-GL", fetched[flash.DONOR.file], APP)):
                 self.assertEqual(flash.main(["--instance", "3", "--model", model, str(out)]), 0)
                 with self.subTest(model=model):
-                    self.assertEqual(out.read_bytes(),
-                                     flash.built(fetched[flash.DONOR.file], user1, flash.made_up(3), model=model))
+                    self.assertEqual(out.read_bytes(), flash.built(on, user1, flash.made_up(3), model=model))
                     self.assertEqual(flash.stub_device(out.read_bytes())["model"], model)
             self.assertEqual(flash.main(["--model", "PSC-B01-GL", "--user2", str(out)]), 0)
             self.assertEqual(out.read_bytes(), flash.on_user2(
-                flash.built(fetched[flash.DONOR.file], RECORD_APP, model="PSC-B01-GL"), RECORD_APP + b"2"))
+                flash.built(on_2_mb, RECORD_APP, model="PSC-B01-GL"), RECORD_APP + b"2"))
             out.unlink()
             # That of a kind laid out for 4 MB, the POW R2, on its flash, of which its dump holds half.
             fetched |= {flash.POWR2_DONOR.file: half_read(), flash.B67_USER1.file: APP + b"R2"}

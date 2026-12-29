@@ -678,7 +678,7 @@ class CopyTests(unittest.TestCase):
         seen = {}
 
         def run(command, **kwargs):
-            seen.update(command=command, env=kwargs["env"], there=Path(command[-3]).is_file())
+            seen.update(command=command, env=kwargs["env"], ran=Path(command[-3]).read_bytes())
             if status is None:
                 raise subprocess.TimeoutExpired(command, kwargs["timeout"])
             return subprocess.CompletedProcess(command, status, serial, "bekensim said why")
@@ -695,8 +695,29 @@ class CopyTests(unittest.TestCase):
         self.assertIsNone(problem)
         self.assertEqual(seen["command"], [str(check.ESP8266_EMU), "--instance", "4", "run",
                                            str(self.emu / "readout-copy-4.bin"), "--otp-mac", "12:34:56:ab:cd:ef"])
-        self.assertTrue(seen["there"], "the copy is written before it runs")
+        self.assertEqual(seen["ran"], self.copy)
         self.assertEqual(seen["env"]["EMU_MAX_INSNS"], str(check.COPY_INSNS))
+
+    def test_one_read_off_a_chip_larger_than_its_layout_boots_on_one_as_large(self):
+        # The copy is its layout's megabyte: the chip's id in its seal says how much more there is.
+        from tools.espressif import esp8266_seal
+        pow_ = dataclasses.replace(check.STATS_DEVICE, stock_model="PSC-B01-GL")
+        chip = flash.CHIPS[pow_.stock_model]
+        larger = bytearray(self.copy)
+        larger[esp8266_seal.AT:esp8266_seal.AT + 0x1000] = esp8266_seal.with_word(
+            self.copy[esp8266_seal.AT:esp8266_seal.AT + 0x1000],
+            esp8266_seal.chip_id("12:34:56:ab:cd:ef") ^ flash.emulated_flash_id(chip))
+        with mock.patch.object(check, "STATS_DEVICE", pow_):
+            problem, seen, _ = self.started(bytes(larger))
+            self.assertIsNone(problem)
+            self.assertEqual(seen["ran"], bytes(larger).ljust(chip, b"\xff"))
+            # One sealed for a 1 MB chip is not that device's.
+            problem, seen, _ = self.started(self.copy)
+            self.assertIn("with flash chip 0x1440ef, not 12:34:56:ab:cd:ef with the emulated one (0x1540ef)", problem)
+            self.assertEqual(seen, {})
+        problem, seen, _ = self.started(bytes(larger))   # nor is it one of a device on a 1 MB chip
+        self.assertIn("with flash chip 0x1540ef, not", problem)
+        self.assertEqual(seen, {})
 
     def test_firmware_that_keeps_the_earlier_record_may_restart_once_its_wifi_is_up(self):
         # It leaves a network it cannot find so; one that restarts before is its seal's, say.

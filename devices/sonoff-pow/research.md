@@ -100,12 +100,14 @@ found after, are laid out as that record was.)
 
 - It joined the home Wi-Fi the record named, registered at the stub as
   `PSC-B01-GL` 2.6.1, stayed up and reported its power.
-- On a 1 MB test flash, as `esp8266-emu.sh flash --model PSC-B01-GL` builds
-  it, it registered with its record's id, key and model, and again 47 seconds
-  later, as one that [does not stay up](#its-flash-is-larger-than-its-schematic-says).
+- On a 1 MB test flash it registered with its record's id, key and model, and
+  again 47 seconds later, as one that
+  [does not stay up](#its-flash-is-larger-than-its-schematic-says). So
+  `esp8266-emu.sh flash --model PSC-B01-GL` builds it on a 2 MB one, its header
+  still naming 1 MB.
 - With 0x7C000 to 0x7EFFF erased as it started, it wrote its meter's record with
   `A` and `B` still erased bytes, which are no number: it does not put its own
-  11.34 and 0 there. A test of its power needs both written first.
+  11.34 and 0 there. So the test flash is given both.
 - Sonoff's updater took this tool's installer into user2 and started it. The
   installer found no Wi-Fi it could read, and raised its own network. The
   run was stopped there.

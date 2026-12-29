@@ -1344,6 +1344,8 @@ instead, and `--model MODEL` the release `RELEASES` has for a firmware model no
 device of the tool's has yet: the first POW's (`PSC-B01-GL`) and the B1's
 (`PSF-BLB-GL`), which keep their settings in
 [Sonoff's earlier record](espressif-research.md#sonoffs-earlier-record-esp8266).
+The flash chip is as large as the flash is laid out for, but the POW's, whose
+firmware needs more ([which](../tools/espressif/emulator/esp8266/README.md#the-flash-it-boots)).
 The emulator check does both, every device's from published files, the
 S20's too (FlashDumps' S26R1/SV build, byte for byte the app eWeLink offers
 an S20):

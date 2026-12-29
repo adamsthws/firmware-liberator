@@ -19,8 +19,9 @@ user1. Either way the factory record then names the model the device KEY's
 firmware calls itself, where the app names it or names none, else one the
 app names. The flash is as large as the donor's header says it is laid out
 for (its size map, esp8266_boot.SIZE_MAPS): 4 MB on the POW R2's, 1 MB on
-every other kind's. Of a dump that holds less, a 2 MB read of a 4 MB flash, one_flash makes the
-whole.
+every other kind's; or larger, erased above that, for a model whose firmware
+uses more of its flash chip than its header names (CHIPS). Of a dump that holds
+less, a 2 MB read of a 4 MB flash, one_flash makes the whole.
 
 The donor is a stranger's device, so what identifies it is made up before
 the flash is written, as public_dump.py's donors are, and made for emulator
@@ -51,6 +52,7 @@ record naming MODEL. Not with --device, --app or
 --readout. The POW's and the B1's keep the earlier record (esp8266_record.py),
 not the stores, so the donor's stores become one (with_stores): the same
 made-up identity, the emulator's Wi-Fi and the same dispatch address in it.
+The POW's is on a 2 MB flash chip (CHIPS), its meter's record in it (RAN).
 
     python3 tools/espressif/emulator/esp8266/flash.py [--instance N] [--device KEY] [--app USER1] --trust-ca CA [OUT]
 
@@ -65,8 +67,9 @@ device in place of the donor (from_readout): its own Sonoff app kept in
 user1, and its MAC, chip seal and stores made instance N's as the donor's
 are. The copy is sealed for a chip of its own - the made-up MAC's, with the
 device's flash chip - which is not the instance's: Sonoff's firmware starts
-on it only made so. The rest of its flash, its user2 slot and boot choice,
-stays as the copy holds it. --app and --device are not given with it.
+on it only made so. The instance's flash is as large as that chip. The rest of
+its flash, its user2 slot and boot choice, stays as the copy holds it. --app
+and --device are not given with it.
 
     python3 tools/espressif/emulator/esp8266/flash.py [--instance N] [--device KEY|--model MODEL] [--trust-ca CA] --user2 [OUT]
 
@@ -90,7 +93,8 @@ prints the chip a Sonoff flash starts on (sealed_for): first the MAC the
 chip's OTP must hold (esp8266-emu.sh run FLASH --otp-mac MAC), then the
 JEDEC id of the flash chip its seal was made with, which must be the
 emulated flash's (emulated_flash_id) for it to start in the emulator as it
-is: a copy read in the emulator does, one read from a real device starts
+is, FLASH made that large first (on_its_chip) where it is laid out for less: a
+copy read in the emulator does, one read from a real device starts
 only made a device (--readout). It exits 1 for a flash sealed for no chip.
 
     python3 tools/espressif/emulator/esp8266/flash.py --home-wifi
@@ -154,6 +158,11 @@ RECORD_WORD = struct.pack("<I", record.WORD)
 # What a flash's earlier firmware kept beside its settings as it ran, in the same three sectors on either form
 # (docs/espressif-research.md, "Sonoff's earlier record").
 RUNNING = (0x7C000, 0x7D000, 0x7E000)
+# What a model's firmware needs there, in the first copy, to run as on a real
+# device: 2.6.1 on the POW takes its meter's factors from its record there, A
+# watts for each pulse a second and B, and reads erased bytes as no number. These
+# are the ones its own code names (devices/sonoff-pow/research.md).
+RAN = {"PSC-B01-GL": struct.pack("<ff", 11.34, 0.0)}
 # The CA 3.8.2 trusts: its name in 32 bytes, its length (u16), then its DER in
 # a slot that size, in the app; and the firmware's copy of the three, in a
 # sector of its own (docs/espressif-research.md "The stock firmware").
@@ -348,6 +357,20 @@ RELEASES = {"PSA-B01-GL": Release("3.8.2", PSA_USER1, PSA_USER2),
             "PSF-BLB-GL": Release("2.6.0", B1_USER1, B1_USER2)}
 
 
+# The flash chip a model's test copy is on, in bytes, where its firmware uses
+# more than its layout names: 2.6.1 on the POW keeps its energy history from
+# 0x100000 up, under a header that names 1 MB here, and does not stay up on a
+# 1 MB chip (devices/sonoff-pow/research.md). What a real one's flash is, is not
+# known: this says nothing of it.
+CHIPS = {"PSC-B01-GL": 0x200000}
+
+
+def chip_size(model: str | None, flash: bytes) -> int:
+    """How large a flash chip `model`'s test copy is on, laid out as `flash`:
+    its own (CHIPS), else as large as it is laid out for."""
+    return CHIPS.get(model or "") or esp8266_boot.layout(flash).size
+
+
 def release(kind: kinds.Kind) -> Release:
     """`kind`'s release (RELEASES); refused for a kind with none published."""
     if kind.stock_model not in RELEASES:
@@ -445,7 +468,7 @@ def chip_sealed(flash: bytes, old: bytes, mac: bytes) -> bytes:
     is `mac` and bekensim's flash of this size, from the donor's, sealed for
     its chip (MAC `old`) and its flash: the rest of the sector, filler, kept."""
     seal = flash[esp8266_seal.AT:esp8266_seal.AT + stores.SECTOR]
-    if esp8266_seal.flash_id(seal, esp8266_seal.chip_id(old.hex()), len(flash)) is None:
+    if esp8266_seal.flash_id(seal, esp8266_seal.chip_id(old.hex()), esp8266_boot.layout(flash).size) is None:
         raise SystemExit("the donor's chip seal is not where flash.py expects it: not anonymised")
     sealed = esp8266_seal.with_word(seal, esp8266_seal.chip_id(mac.hex()) ^ emulated_flash_id(len(flash)))
     return flash[:esp8266_seal.AT] + sealed + flash[esp8266_seal.AT + stores.SECTOR:]
@@ -483,22 +506,37 @@ def sealed_for(flash: bytes) -> tuple[bytes, int]:
     (docs/espressif-research.md, "The chip seal (ESP8266)"): the MAC its SDK
     parameters hold (params_mac), which the chip's OTP must hold too, and the
     JEDEC id of the flash chip its seal was made with for that MAC
-    (esp8266_seal.flash_id). ValueError where it is sealed for no such chip:
-    Sonoff's firmware on it starts on none."""
+    (esp8266_seal.flash_id). `flash` is as large as its header says, or as a
+    larger chip it is sealed for (on_its_chip), or between. ValueError where it is
+    sealed for no such chip: Sonoff's firmware on it starts on none."""
     try:
         size = esp8266_boot.layout(flash).size
     except ValueError as e:
         raise ValueError(f"no SDK parameters: {e}") from e
-    if len(flash) != size:
+    if len(flash) < size:
         raise ValueError(f"{len(flash):,} bytes, not the {size:,} its header says")
     mac = params_mac(flash)
     if mac is None:
         raise ValueError("its SDK parameters hold no MAC with the access point's name made from it")
     found = esp8266_seal.flash_id(flash[esp8266_seal.AT:esp8266_seal.AT + stores.SECTOR],
-                                  esp8266_seal.chip_id(mac.hex()), len(flash))
+                                  esp8266_seal.chip_id(mac.hex()), size)
     if found is None:
         raise ValueError(f"its chip seal holds no flash chip's id for its MAC, {mac_text(mac)}")
+    if len(flash) > size_of(found):
+        raise ValueError(f"{len(flash):,} bytes, more than the {size_of(found):,} of the flash chip its seal names")
     return mac, found
+
+
+def size_of(flash_id: int) -> int:
+    """How many bytes the flash chip with JEDEC id `flash_id` has, by its
+    capacity byte (esp8266_seal.flash_id)."""
+    return 1 << (flash_id >> 16)
+
+
+def on_its_chip(copy: bytes) -> bytes:
+    """A readout's copy, its layout's bytes alone, on the flash chip its seal
+    names (sealed_for): the rest of that chip erased."""
+    return copy.ljust(size_of(sealed_for(copy)[1]), b"\xff")
 
 
 def mac_text(mac: bytes) -> str:
@@ -691,11 +729,15 @@ def as_record(flash: bytes, fields: dict) -> bytes:
     copies, the first live, no access point's MAC nor the server's address once
     resolved in them, and no factory record beside them. What firmware that
     kept the stores left in RUNNING is erased: it is laid out for that firmware
-    alone."""
+    alone. What the model's own needs there is put in its place (RAN)."""
     sector = record.written({**fields, "staBssid": mac_text(bytes(6)), "staBssidSet": 0, "distorLastIp": 0})
     out = bytearray(flash)
-    for at in () if record.holds(flash) else (*stores.FACTORY, *RUNNING):
-        out[at:at + record.SECTOR] = b"\xff" * record.SECTOR
+    if not record.holds(flash):
+        for at in (*stores.FACTORY, *RUNNING):
+            out[at:at + record.SECTOR] = b"\xff" * record.SECTOR
+        if ran := RAN.get(fields["device_model"]):
+            out[RUNNING[0]:RUNNING[0] + len(ran)] = ran
+            out[RUNNING[2]] = 0   # the first copy is live
     for at in record.COPIES:
         out[at:at + record.SECTOR] = sector
     out[record.FLAG:record.FLAG + record.SECTOR] = b"\0".ljust(record.SECTOR, b"\xff")
@@ -709,14 +751,17 @@ def built(donor: bytes, user1: bytes, identity: Identity | None = None, ca_pem: 
     `ca_pem`, the stub's device, trusting that CA; its factory record naming
     `model` where `user1` names it or none (with_stores). The rest of the flash is
     the donor's: what its user2 slot holds, and which slot its boot
-    parameter starts."""
+    parameter starts. It is on a flash chip as large as `donor` is, which may be
+    more than its header says."""
     identity = identity or made_up()
     dispatch = rewrite_nvs.DISPATCH
     if ca_pem is not None:
         user1, dispatch = trusting(user1, ca_pem), STUB_DISPATCH
-    if len(donor) != esp8266_boot.layout(donor).size:
+    if len(donor) < esp8266_boot.layout(donor).size:
         raise SystemExit(f"the donor is {len(donor):,} bytes, not the {esp8266_boot.layout(donor).size:,} its header "
                          "says")
+    if len(donor) != size_of(emulated_flash_id(len(donor))):
+        raise SystemExit(f"the donor is {len(donor):,} bytes: no flash chip is that large")
     if not user1.startswith(b"\xea") or len(user1) > SLOT_LIMIT:
         raise SystemExit("not an app for user1: an ea image of at most 0x73000 bytes")
     flash = bytearray(donor)
@@ -786,14 +831,14 @@ def from_readout(copy: bytes, identity: Identity | None = None, ca_pem: bytes | 
     its stores made the instance's, on the emulator's Wi-Fi. Its seal names
     the made-up MAC's chip and the device's own flash chip, which the
     emulator's flash is not unless the copy was read in the emulator: so it
-    starts there only made again so. Refused where it is sealed for no chip
-    (sealed_for)."""
+    starts there only made again so. Its flash is as large as the device's own
+    chip (on_its_chip). Refused where it is sealed for no chip (sealed_for)."""
     try:
-        sealed_for(copy)
+        whole = on_its_chip(copy)
     except ValueError as e:
         raise SystemExit(f"the readout's copy is sealed for no chip ({e}): Sonoff's firmware on it starts on none") \
             from e
-    return built(copy, readout_app(copy), identity, ca_pem)
+    return built(whole, readout_app(copy), identity, ca_pem)
 
 
 def options(args: list[str], names: tuple[str, ...],
@@ -884,8 +929,8 @@ def main(argv: list[str] | None = None) -> int:
         model = kind.stock_model if kind else given.get("--model")
         published = release(kind) if kind else RELEASES[model or "PSF-B01-GL"]
         app = Path(given["--app"]).read_bytes() if "--app" in given else public_dump.fetched(published.user1)
-        flash = built(one_flash(public_dump.fetched(donor(kind, model))), app, made_up(instance), ca_pem=ca_pem,
-                      model=model)
+        base = one_flash(public_dump.fetched(donor(kind, model)))
+        flash = built(base.ljust(chip_size(model, base), b"\xff"), app, made_up(instance), ca_pem=ca_pem, model=model)
         if "--user2" in given:
             flash = on_user2(flash, public_dump.fetched(published.user2), ca_pem)
     if "--unprobed" in given:
