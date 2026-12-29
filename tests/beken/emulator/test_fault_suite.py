@@ -1605,12 +1605,15 @@ class CheckTests(unittest.TestCase):
             self.addCleanup(patcher.stop)
 
     def test_each_final_firmware_is_installed_then_the_device_taken_to_the_other_and_back(self):
-        for way in fault_suite.CHECK_WAYS:
+        # One read out first, as a person's is, then converted to the firmware a readout's own is a build of.
+        (readout, *first), second = fault_suite.CHECK_WAYS
+        self.assertEqual((readout, first[0]), ("sonoff>readout", "sonoff>openbeken"))
+        for way in (first, second):
             self.assertEqual((way[0].split(">")[0], way[-1].split(">")[1]), ("sonoff", "sonoff"))
             for before, after in zip(way, way[1:]):
                 self.assertEqual(after.split(">")[0], before.split(">")[1], "each starts from the device the one before made")
             self.assertEqual({route.split(">")[1] for route in way[:-1]}, {"openbeken", "esphome"})
-        self.assertEqual({way[0].split(">")[1] for way in fault_suite.CHECK_WAYS}, {"openbeken", "esphome"})
+        self.assertEqual({way[0].split(">")[1] for way in (first, second)}, {"openbeken", "esphome"})
 
     def test_a_device_only_read_out_is_read_out_and_turned_down(self):
         self.assertIs(fault_suite.CHECK_WAYS, fault_suite.CONVERTED_WAYS)   # the S61's
@@ -1738,6 +1741,7 @@ class CheckTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite, "OUT", Path(tmp)), \
                 mock.patch.object(fault_suite, "Instance", return_value=device), \
                 mock.patch.object(fault_suite, "inputs_problem", return_value=button) as pressed, \
+                mock.patch.object(fault_suite, "set_up_problem", return_value=None), \
                 mock.patch.object(fault_suite, "converted", return_value=True), redirect_stdout(io.StringIO()) as out:
             found = fault_suite.check_way(1, (route,)), out.getvalue()
         if found[0] == 0:
@@ -1746,7 +1750,8 @@ class CheckTests(unittest.TestCase):
 
     def test_a_way_on_a_device_without_a_meter_passes_with_it_unchanged(self):
         self.assertEqual(self.way_with_meter_unchanged("sonoff-basic-1gs"),
-                         (0, "PASS  sonoff>openbeken\nPASS  sonoff>openbeken, its button: each press switched its relay\n"))
+                         (0, "PASS  sonoff>openbeken\nPASS  sonoff>openbeken, its button: each press switched its relay\n"
+                             f"PASS  sonoff>openbeken, set up by its driver: {fault_suite.SET_UP}\n"))
         self.assertEqual(self.way_with_meter_unchanged("sonoff-basic-1gs", route="sonoff>esphome"),
                          (0, "PASS  sonoff>esphome\nPASS  sonoff>esphome, its button: each press switched its relay\n"))
         status, said = self.way_with_meter_unchanged("sonoff-s61")
@@ -1871,17 +1876,21 @@ class CheckTests(unittest.TestCase):
                                       "relays 2, 4 on\n"), said)
         self.assertEqual(device.tool.call_count, 1, "the way stops there")
 
-    def carried_way(self, routes=("sonoff>readout", "sonoff>tasmota", "tasmota>sonoff"), taken=None, looked=lambda on: None):
+    def carried_way(self, routes=("sonoff>readout", "sonoff>tasmota", "tasmota>sonoff"), taken=None, looked=lambda on: None,
+                    anew=None, back=True, backups=None, carried="inching"):
         """The ESP8266 check's way along `routes` on a kind whose inching is
-        carried across: `taken`, what is wrong with setting it, and `looked`,
-        with what the firmware it ends on has."""
+        carried across: `taken`, what is wrong with setting it, `anew`, with
+        setting it again after a readout, and `looked`, with what the firmware
+        it ends on has; `back`: its way back writes the backup's (BACK_AS_BACKED_UP);
+        `backups`, the backup's files each time they are looked at; `carried`:
+        what is, "" for a kind whose Sonoff firmware has nothing to."""
         import types
         from contextlib import redirect_stdout
         from tools.autoflash import kinds
         log = "[10:00:00] === run started ===\n[10:00:02]     Checks passed: True\n"
         device = mock.Mock(stops=never_stopped(), all_runs=list, last_state=dict, name_problems=mock.Mock(return_value=[]),
                            last_log=lambda: log)
-        steps = []
+        steps, backups = [], list(backups or [{"a/flash.bin": "as read out"}])
         device.tool.side_effect = lambda target, *_args, **_named: steps.append(target) or mock.Mock()
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite, "converted", return_value=True), \
                 mock.patch.object(fault_suite, "readout_way_problems", side_effect=lambda *_: steps.append("readout") or []), \
@@ -1890,30 +1899,65 @@ class CheckTests(unittest.TestCase):
                 Instance=mock.Mock(return_value=device), OUT=Path(tmp), STATS_DEVICE=kinds.SONOFF_S20,
                 meter_demand=mock.Mock(return_value=None), identity_problem=mock.Mock(return_value=None),
                 board_inputs=lambda kind: {"buttons": (0,), "switches": ()}, copy_problem=mock.Mock(return_value=None),
-                inputs_problem=mock.Mock(return_value=None), CARRIED="inching")
+                inputs_problem=mock.Mock(return_value=None), CARRIED=carried, BACK_AS_BACKED_UP=back)
 
-            def look(_instance, route, then, _suite):
+            def look(_instance, route, then, _suite, backed_up):
                 on = "sonoff" if route.endswith("readout") else route.split(">")[1]
-                steps.append(f"looked {on}" + f", then {then}" * bool(then))
+                steps.append(f"looked {on}" + " as backed up" * backed_up + f", then {then}" * bool(then))
                 return looked(on)
-            with mock.patch.object(fault_suite, "set_in_app", side_effect=lambda *_: steps.append("set") or taken), \
-                    mock.patch.object(fault_suite, "carried_problem", side_effect=look):
+
+            def given(_instance, _suite, backed_up=False):
+                again = any(step.startswith("set") for step in steps)
+                steps.append("set to be backed up" if backed_up else "set")
+                return anew if again else taken
+            with mock.patch.object(fault_suite, "set_in_app", side_effect=given), \
+                    mock.patch.object(fault_suite, "carried_problem", side_effect=look), \
+                    mock.patch.object(fault_suite.fault_verdicts, "backup_files",
+                                      side_effect=lambda _: backups.pop(0) if len(backups) > 1 else backups[0]):
                 status = fault_suite.check_way(5, routes, suite=suite)
         return status, out.getvalue().splitlines(), steps
 
-    def test_what_is_carried_is_set_before_anything_else_and_looked_for_on_each_firmware_after(self):
-        status, said, steps = self.carried_way()
-        # Before the readout: the conversion after it uses the backup that took.
-        self.assertEqual((status, steps), (0, ["set", "readout", "looked sonoff, then sonoff>tasmota", "tasmota",
-                                               "looked tasmota, then tasmota>sonoff", "sonoff", "looked sonoff"]))
-        for route, back in (("sonoff>readout", True), ("sonoff>tasmota", False), ("tasmota>sonoff", True)):
-            self.assertIn(f"PASS  {route}, its inching: {fault_suite.CARRIED_DONE['inching', back]}", said)
+    def test_a_way_read_out_first_is_given_another_setting_after_which_its_conversion_must_carry(self):
+        for back in (True, False):   # an ESP8266's way back, and a Beken device's
+            status, said, steps = self.carried_way(back=back)
+            self.assertEqual((status, steps), (0, [
+                "set to be backed up", "readout", "looked sonoff as backed up, then sonoff>tasmota", "set", "tasmota",
+                "looked tasmota, then tasmota>sonoff", "sonoff", "looked sonoff" + " as backed up" * back]))
+            for route, on_sonoffs in (("sonoff>readout", True), ("sonoff>tasmota", False), ("tasmota>sonoff", True)):
+                self.assertIn(f"PASS  {route}, its inching: {fault_suite.CARRIED_DONE['inching', on_sonoffs]}", said)
+            self.assertIn("PASS  sonoff>readout, then its inching set anew in Sonoff's firmware", said)
+            self.assertEqual(said[-1], "PASS  sonoff>readout then sonoff>tasmota then tasmota>sonoff: its Sonoff backup is "
+                                       "as the readout left it")
+
+    def test_a_way_with_no_readout_and_a_device_only_read_out_have_the_one_setting(self):
+        status, said, steps = self.carried_way(("sonoff>tasmota", "tasmota>sonoff"))
+        self.assertEqual((status, steps), (0, ["set", "tasmota", "looked tasmota, then tasmota>sonoff", "sonoff",
+                                               "looked sonoff"]))
+        self.assertFalse([line for line in said if "backup" in line])
+        self.assertEqual(self.carried_way(("sonoff>readout",))[2], ["set", "readout", "looked sonoff"])
+
+    def test_a_kind_with_nothing_to_carry_is_read_out_and_asked_nothing_of_it(self):
+        status, said, steps = self.carried_way(carried="", backups=[{}])
+        self.assertEqual((status, steps), (0, ["readout", "tasmota", "sonoff"]))
+        self.assertFalse([line for line in said if "inching" in line or "backup" in line])
+
+    def test_a_backup_changed_after_the_readout_fails_the_way_at_its_end(self):
+        for backups, why in ((({"a/flash.bin": "as read out"}, {"a/flash.bin": "other"}), "is not as it was taken: flash.bin"),
+                             (({},), "")):
+            status, said, _ = self.carried_way(backups=backups)
+            self.assertEqual(status, 1)
+            self.assertEqual(said[-1], "FAIL  sonoff>readout then sonoff>tasmota then tasmota>sonoff: "
+                             + (f"its Sonoff backup {why}" if why else "no Sonoff backup was kept"))
 
     def test_a_way_whose_setting_was_not_taken_or_not_carried_has_failed(self):
         status, said, steps = self.carried_way(taken="it was not taken (400)")
-        self.assertEqual((status, steps), (1, ["set"]))
+        self.assertEqual((status, steps), (1, ["set to be backed up"]))
         self.assertEqual(said[-1], "FAIL  sonoff>readout, its inching set in Sonoff's firmware: it was not taken (400)")
-        for wrong, count in (("tasmota", 5), ("sonoff", 3)):
+        status, said, steps = self.carried_way(anew="it was not taken (400)")
+        self.assertEqual((status, steps[-1]), (1, "set"))
+        self.assertEqual(said[-1], "FAIL  sonoff>readout, then its inching set anew in Sonoff's firmware: it was not "
+                                   "taken (400)")
+        for wrong, count in (("tasmota", 6), ("sonoff", 3)):
             status, said, steps = self.carried_way(looked=lambda on, wrong=wrong: "none" if on == wrong else None)
             self.assertEqual((status, len(steps)), (1, count))
             self.assertEqual(said[-1], f"FAIL  sonoff>{'readout' if wrong == 'sonoff' else wrong}, its inching: none")
@@ -2160,7 +2204,8 @@ class CheckTests(unittest.TestCase):
         for way in fault_suite.CHECK_WAYS:
             for route in way:
                 source, target = route.split(">")
-                self.assertTrue(beken.steps_for(target, source), route)
+                if target != "readout":   # a command of its own
+                    self.assertTrue(beken.steps_for(target, source), route)
 
 
 class CarriedTests(unittest.TestCase):
@@ -2218,6 +2263,25 @@ class CarriedTests(unittest.TestCase):
                 self.assertEqual(fault_suite.carried_problem(self.instance, route, "", fault_suite), problem if problem is None
                                  else f"it reports {json.dumps(problem)}, not {json.dumps(wanted)}")
 
+    def test_as_backed_up_it_is_another_time_or_no_interlock(self):
+        from tools.repo import emulator_check
+        now, backed_up = (fault_suite.carried_params(fault_suite, then) for then in (False, True))
+        self.assertEqual([each["pulses"][0]["width"] for each in (now, backed_up)],
+                         [emulator_check.GOES_OFF, emulator_check.BEFORE_READOUT])
+        self.assertEqual(len({emulator_check.GOES_OFF, emulator_check.BEFORE_READOUT, emulator_check.MOVED_INCHING}), 3)
+        with mock.patch.object(fault_suite, "CARRIED", "interlock"):
+            self.assertEqual([fault_suite.carried_params(fault_suite, then) for then in (False, True)],
+                             [{"lock": 1}, {"lock": 0}])
+        with mock.patch.object(fault_suite, "params_in_app", return_value=None) as given:
+            fault_suite.set_in_app(self.instance, fault_suite, backed_up=True)
+        self.assertEqual(given.call_args.args[3], backed_up)
+        # Sonoff's firmware with the time before the readout, where the one after is wanted, or the other way round.
+        self.instance.stub_said = lambda: b"01:18:30.872 192.0.2.53:62637 ws <- " + json.dumps(
+            {"action": "update", "userAgent": "device", "params": backed_up}).encode() + b"\n"
+        self.assertIsNone(fault_suite.carried_problem(self.instance, "sonoff>readout", "", fault_suite, True))
+        self.assertEqual(fault_suite.carried_problem(self.instance, "esphome>sonoff", "", fault_suite),
+                         f"it reports {json.dumps(backed_up)}, not {json.dumps(now)}")
+
     def looked(self, route, then, answers=True):
         """The device carried_problem judges, and what it is asked."""
         from tools.repo import emulator_check
@@ -2239,6 +2303,8 @@ class CarriedTests(unittest.TestCase):
         for way in fault_suite.CONVERTED_WAYS:
             has = emulator_check.GOES_OFF
             for route, then in zip(way, way[1:]):
+                if route == "sonoff>readout":
+                    continue   # left on Sonoff's firmware (below)
                 with self.subTest(route):
                     left = 0 if then.endswith(">sonoff") else emulator_check.MOVED_INCHING
                     found, device, asked, named = self.looked(route, then)
@@ -2292,6 +2358,53 @@ class CarriedTests(unittest.TestCase):
                          "4 looks at the pins, half of them within 0.15 s of the last, the longest 3.75 s")
 
 
+class SetUpTests(unittest.TestCase):
+    """What OpenBeken's driver set up (set_up_problem), as a readout's build
+    of an earlier release left its settings, which the driver took for good."""
+
+    def found(self, kind, calibration="stock store", start=-1, lease="192.0.2.53"):
+        settings = bytearray(0x1000)
+        at = fault_suite.START_VALUES + 2 * fault_suite.RELAY_CHANNEL
+        settings[at:at + 2] = start.to_bytes(2, "little", signed=True)
+        instance = SimpleNamespace(lease=lambda: lease)
+        with mock.patch.object(fault_suite, "STATS_DEVICE", kind), \
+                mock.patch.object(fault_suite.openbeken, "calibration_state", return_value=calibration), \
+                mock.patch.object(fault_suite.openbeken, "read_flash", return_value=bytes(settings)) as read:
+            problem = fault_suite.set_up_problem(instance)
+            if isinstance(start, int) and not problem:
+                read.assert_called_once_with("192.0.2.53", fault_suite.OPENBEKEN_SETTINGS, 0x1000)
+            read.side_effect = ConnectionResetError("gone")
+            self.assertIsNotNone(fault_suite.set_up_problem(instance))
+        return problem
+
+    def test_the_stock_calibration_and_a_relay_that_comes_back_as_it_was_are_right(self):
+        s61, basic = fault_suite.kinds.SONOFF_S61, fault_suite.kinds.SONOFF_BASIC_1GS
+        self.assertIsNone(self.found(s61))
+        self.assertIsNone(self.found(basic, calibration=None))   # no meter
+        self.assertEqual(self.found(s61, start=0), "its relay starts at 0, not as it was (-1)")
+        for said in ("not the stock store's", "missing", None):
+            self.assertEqual(self.found(s61, calibration=said),
+                             f"its meter's calibration is {said or 'not said'}, not the stock store's")
+        self.assertEqual(self.found(s61, lease=None), "the device has no address")
+
+    def test_a_way_whose_openbeken_was_not_set_up_has_failed(self):
+        device = mock.Mock(stops=never_stopped(), all_runs=list, last_state=dict, name_problems=lambda target: [],
+                           last_log=lambda: "[10:00:00] === run started ===\n[10:00:02]     Checks passed: True\n")
+        for problem in ("wrong", None):
+            with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite, "OUT", Path(tmp)), \
+                    mock.patch.object(fault_suite, "Instance", return_value=device), \
+                    mock.patch.object(fault_suite, "CARRIED", ""), \
+                    mock.patch.object(fault_suite, "inputs_problem", return_value=None), \
+                    mock.patch.object(fault_suite, "meter_demand", return_value=None), \
+                    mock.patch.object(fault_suite, "converted", return_value=True), \
+                    mock.patch.object(fault_suite.emulator_stats, "check_run"), \
+                    mock.patch.object(fault_suite, "set_up_problem", return_value=problem) as looked, \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                status = fault_suite.check_way(4, ("sonoff>openbeken", "openbeken>esphome"))
+            self.assertEqual((status, looked.call_count), (1 if problem else 0, 1))
+            self.assertIn(f"{'FAIL' if problem else 'PASS'}  sonoff>openbeken, set up by its driver", out.getvalue())
+
+
 class TwoPinRelayTests(unittest.TestCase):
     """A relay two pins drive (board.py's pull_in), held to Sonoff's steps on
     its pins."""
@@ -2315,6 +2428,9 @@ class TwoPinRelayTests(unittest.TestCase):
                 mock.patch.object(fault_suite, "converted", return_value=True), \
                 mock.patch.object(fault_suite, "meter_demand", return_value=None), \
                 mock.patch.object(fault_suite, "pull_in_problem", side_effect=look), \
+                mock.patch.object(fault_suite, "set_up_problem", return_value=None), \
+                mock.patch.object(fault_suite, "readout_way_problems", return_value=[]), \
+                mock.patch.object(fault_suite, "copy_problem", return_value=None), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
             status = fault_suite.check_way(4, routes)
         return status, out.getvalue().splitlines(), looked
@@ -2323,7 +2439,7 @@ class TwoPinRelayTests(unittest.TestCase):
         for routes in fault_suite.CONVERTED_WAYS:
             status, said, looked = self.way(self.BASIC, routes)
             self.assertEqual(status, 0, said)
-            self.assertEqual(looked, ["4-sonoff", *(route.replace(">", "-") for route in routes)])
+            self.assertEqual(looked, ["4-sonoff", *(route.replace(">", "-").replace("readout", "sonoff") for route in routes)])
             right = f"its relay's two pins: {fault_suite.PULLED_IN}"
             self.assertEqual([line for line in said if line.endswith(right)],
                              [f"PASS  {what}, {right}" for what in (f"{routes[0]}, before it", *routes)])

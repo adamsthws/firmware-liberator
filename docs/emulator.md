@@ -666,8 +666,12 @@ is done over, `PULL_IN_TRIES` times at most, and what is still not seen is a fai
 never a pass (`pull_in_problem`).
 A device whose Sonoff firmware's inching the tool carries across
 (`Kind.inching`) has some set there before its conversion, through the stub as
-the eWeLink app sets it (`set_in_app`): each relay off 3,599.5 s after it comes
-on, longer than a check takes. Each firmware must then have it, Tasmota as
+the eWeLink app sets it (`params_in_app`): each relay off 3,599.5 s after it comes
+on, longer than a check takes. One of its two ways reads the device out first, with
+another time set (`BEFORE_READOUT`), and sets that one after: the device's Sonoff
+backup has the first from then on, and the conversion must carry the second. At that
+way's end each file of the backup must have the SHA-256 it had after the readout
+(`fault_verdicts.backup_changed`). Each firmware must then have it, Tasmota as
 3,599 s, which an ESPHome after it has too; each way's first firmware after a
 power cut. On each way's last, each relay is then given 2 s and switched on, and
 its pin must go off by itself, up to 10 s late on a busy computer; it is left
@@ -675,17 +679,25 @@ with none for the other looks (`InchingDevice.problem`). What was seen is in
 `N-inching.log` and `N-FIRMWARE-inching.log`. A relay that comes on by itself is
 not looked at: on Tasmota that needs a `PowerOnState` that changes what the
 power cuts show.
+A Dual R3's motor copy (`--motor`) is read out in relay mode on that way, then set to
+drive its motor in the app (`motor_in_app`): its firmware puts a motor's settings back
+to its defaults as it is turned to relays, so each is given again, the travel timed by
+that firmware on [the emulated motor](#a-motor).
 An ESP8266 or a Beken device has it looked for by one piece of code
 (`carried_problem` in
 [fault_suite.py](../tools/beken/emulator/fault_suite.py)), on every firmware a
 way ends on, its pins read over and over on its control port (`PinLooks`);
 Sonoff's firmware, read out or back on the device, must report it as it was set,
-since it started (`reported_problem`). OpenBeken, which has it as its startup
+since it started (`reported_problem`). One is read out first here too, with another time
+before than after; back on Sonoff's firmware from another, an ESP8266 must report the
+backup's, as the way back writes it, and a Beken device the last one set, as no step
+writes its store (`BACK_AS_BACKED_UP`). OpenBeken, which has it as its startup
 command, is restarted each time the check gives it another time. A Beken device
 moves between OpenBeken and ESPHome: the one it leaves is left with another time
 than Sonoff's (`MOVED_INCHING`), and the next must have that one.
 With `--interlock`, for a device whose Sonoff firmware has it (`Kind.interlock`),
-interlock is set there instead, as turning it on clears inching in that firmware.
+interlock is set there instead, as turning it on clears inching in that firmware:
+off as the device is read out, on after.
 Tasmota and ESPHome must then say they have it for every relay; each relay
 switched on in turn is on alone; relay 2, given 2 s, goes off by itself all the
 same; and a power cut with the last on leaves every relay off

@@ -21,7 +21,8 @@ does for the Espressif devices.
                                         the final firmware, with no faults: each installed
                                         from Sonoff's, then each device taken to the other
                                         and back to Sonoff's (one the tool only reads out:
-                                        read out, and a conversion of it turned down), with
+                                        read out, and a conversion of it turned down), one
+                                        read out first, with
                                         inching set in Sonoff's as it begins (CARRIED),
                                         on the two emulators numbered, else on two free ones
                                         (tools/repo/emulator_check.py)
@@ -761,6 +762,10 @@ FAN_FIRMWARES: tuple[str, ...] = ()
 # on every firmware after (carried_problem): inching, which every Beken kind the
 # tool converts has carried across (Kind.inching). None has interlock.
 CARRIED = "inching" if STATS_DEVICE.inching else ""
+# Whether going back to Sonoff's firmware writes the backup's settings with it:
+# not here, where no step writes the device's own data, so it has what was last
+# set there. The ESP8266's does (its check.py).
+BACK_AS_BACKED_UP = False
 # What the stub's clients in the device's container trust it by: its CA.
 STUB_TRUST = {"SSL_CERT_FILE": "/state/ca.crt"}
 # The firmwares the check asks to learn a radio code: none, as no Beken kind
@@ -3504,8 +3509,8 @@ def earlier_on(suite: Path, first: int) -> None:
 
 # The check: two ways, each a final firmware installed, then that device taken to
 # the other, as tools/espressif/emulator/public_devices.py's for the S60, and
-# back to Sonoff's firmware.
-CONVERTED_WAYS = (("sonoff>openbeken", "openbeken>esphome", "esphome>sonoff"),
+# back to Sonoff's firmware. The first is read out before that, as a person's is.
+CONVERTED_WAYS = (("sonoff>readout", "sonoff>openbeken", "openbeken>esphome", "esphome>sonoff"),
                   ("sonoff>esphome", "esphome>openbeken", "openbeken>sonoff"))
 # A device the tool reads out but does not convert (Status.READOUT_WANTED):
 # read out, and a conversion of it turned down.
@@ -3518,7 +3523,8 @@ CHECK_WAYS = CONVERTED_WAYS if STATS_DEVICE.ready else READ_OUT_WAYS
 def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
     """One way of the check (check): on emulator `n`, the device from
     Sonoff's firmware taken along `routes` in turn, each converted with no
-    fault, judged by its names and its end-of-run checks, or read out
+    fault, judged by its names and its end-of-run checks, and on OpenBeken by
+    what its driver set up (set_up_problem), or read out
     ("sonoff>readout", readout_way_problems) or turned down
     ("sonoff>refused", refused_way_problems), then started again on what it
     ended on and its button pressed. A relay two pins work is held to Sonoff's
@@ -3535,13 +3541,18 @@ def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
     code, LIGHT_FIRMWARES and light_problem, which switch a light a chip on its
     serial line drives (Kind.serial_light), CARRIED, what set_in_app sets in
     Sonoff's firmware as the way begins and carried_problem looks for on each
-    firmware after (which say what else they take from it), and copy_problem,
+    firmware after (which say what else they take from it), BACK_AS_BACKED_UP,
+    which says what Sonoff's has once back, and copy_problem,
     which judges the readout's kept copy with the device off. A button is
     pressed for its relay to switch, so on a kind with no relay
     (Kind.has_relay) it is not pressed: started again on Sonoff's firmware,
     such a device is held to coming online alone.
     What a run is given and how it is judged stay this module's, for every
     suite alike: RUN_LIMIT, RECOVERY_RUNS, converted and fault_verdicts.
+    A way that begins with a readout and converts after it has another setting
+    as it is read out, so in its Sonoff backup, than the one set after, which
+    each firmware must have; and that backup must be at the way's end as the
+    readout left it (fault_verdicts.backup_changed).
     The way fails too where the device's emulator stopped by itself at any
     moment of it (emulator_stops), looked for once all of it is stopped."""
     suite = suite or sys.modules[__name__]
@@ -3563,8 +3574,10 @@ def way_checked(n: int, instance: Instance, routes: tuple[str, ...], suite) -> i
         if not instance.start("sonoff"):
             print(f"FAIL  {routes[0]}: the device did not come online", flush=True)
             return 1
-        # Before a readout too, so that the backup it takes has it, which the way back writes.
-        problem = set_in_app(instance, suite) if suite.CARRIED else None
+        # Read out first, it has one setting as it is, which the backup then has, and is given another after.
+        reads_out = bool(suite.CARRIED) and routes[0] == "sonoff>readout" and len(routes) > 1
+        taken: dict[str, str] = {}   # the backup's files, as the readout left them
+        problem = set_in_app(instance, suite, reads_out) if suite.CARRIED else None
         if problem:
             print(f"FAIL  {routes[0]}, its {suite.CARRIED} set in Sonoff's firmware: {problem}", flush=True)
             return 1
@@ -3638,10 +3651,24 @@ def way_checked(n: int, instance: Instance, routes: tuple[str, ...], suite) -> i
                     return 1
             if not two_pins(route, f"{route.split('>')[0]}-{ends_on}"):
                 return 1
+            if ends_on == "openbeken":
+                problem = set_up_problem(instance)
+                print(f"{'FAIL' if problem else 'PASS'}  {route}, set up by its driver: "
+                      f"{problem or SET_UP}", flush=True)
+                if problem:
+                    return 1
             if suite.CARRIED:
-                problem = carried_problem(instance, route, then, suite)
+                backed_up = reads_out and (target == "readout" or target == "sonoff" and suite.BACK_AS_BACKED_UP)
+                problem = carried_problem(instance, route, then, suite, backed_up)
                 print(f"{'FAIL' if problem else 'PASS'}  {route}, its {suite.CARRIED}: "
                       f"{problem or CARRIED_DONE[suite.CARRIED, ends_on == 'sonoff']}", flush=True)
+                if problem:
+                    return 1
+            if reads_out and target == "readout":
+                taken = fault_verdicts.backup_files(instance.records())
+                problem = set_in_app(instance, suite)
+                print(f"{'FAIL' if problem else 'PASS'}  {route}, then its {suite.CARRIED} set anew in Sonoff's firmware"
+                      f"{': ' + problem if problem else ''}", flush=True)
                 if problem:
                     return 1
             if suite.STATS_DEVICE.fan_speeds and ends_on in suite.FAN_FIRMWARES:
@@ -3662,6 +3689,11 @@ def way_checked(n: int, instance: Instance, routes: tuple[str, ...], suite) -> i
                       f"{problem or 'its chip told on its serial line of each switch'}", flush=True)
                 if problem:
                     return 1
+        if reads_out:
+            problem = fault_verdicts.backup_changed(instance.records(), taken)
+            print(f"{'FAIL' if problem else 'PASS'}  {' then '.join(routes)}: "
+                  f"{problem or 'its Sonoff backup is as the readout left it'}", flush=True)
+            return 1 if problem else 0
         return 0
     finally:
         instance.finish()
@@ -3740,6 +3772,37 @@ def inputs_problem(instance: Instance, firmware: str, pins: dict[str, tuple[int,
     if not device.answers(ANSWERS_WITHIN):
         return "the device did not answer"
     return device.inputs_problem(board.buttons(instance.state), pins or board_inputs(STATS_DEVICE))
+
+
+# OpenBeken's settings on the device, and where in them the value each channel
+# starts at is, two bytes each (mainConfig_t.startChannelValues in OpenBeken
+# 1.18.320, seen): the driver has the relay's come back as it was, -1
+# (tools/beken/openbeken/README.md). And that relay's channel, the one it has.
+OPENBEKEN_SETTINGS, START_VALUES, AS_IT_WAS, RELAY_CHANNEL = 0x3E1000, 0x3DE, -1, 1
+# What set_up_problem finds right, as the check's line says it.
+SET_UP = "any meter calibrated as the stock store has it, its relay to come back as it was"
+
+
+def set_up_problem(instance: Instance) -> str | None:
+    """What is wrong with how OpenBeken's driver set the device up, whatever
+    settings an OpenBeken before it, a readout's among them, left: its meter's
+    calibration, on a device with one, and its relay's start value; None if
+    nothing. Its pins are the button's and the relay's looks to judge, its meter
+    reading the end-of-run check's."""
+    address = instance.lease()
+    if not address:
+        return "the device has no address"
+    if STATS_DEVICE.has_meter:
+        calibration = openbeken.calibration_state(address)
+        if calibration != openbeken.CALIBRATION_STATES["stock"]:
+            return f"its meter's calibration is {calibration or 'not said'}, not the stock store's"
+    try:
+        settings = openbeken.read_flash(address, OPENBEKEN_SETTINGS, plans.SECTOR)
+    except openbeken.NO_ANSWER as exc:
+        return f"its settings could not be read: {exc}"
+    at = START_VALUES + 2 * RELAY_CHANNEL
+    start = int.from_bytes(settings[at:at + 2], "little", signed=True)
+    return None if start == AS_IT_WAS else f"its relay starts at {start}, not as it was ({AS_IT_WAS})"
 
 
 def output_levels(instance: Instance) -> int | None:
@@ -3866,11 +3929,15 @@ REPORTS_WITHIN, REPORTS_LOOK = 10.0, 0.25
 OFF_FOR = 3.0   # how long a power cut lasts (s)
 
 
-def carried_params(suite) -> dict:
-    """The params that set what is CARRIED, which the firmware reports so too."""
+def carried_params(suite, backed_up: bool = False) -> dict:
+    """The params that set what is CARRIED, which the firmware reports so too;
+    `backed_up`, those of a device about to be read out, which its Sonoff
+    backup then has and no conversion after may carry."""
     from tools.repo import emulator_check
-    return (emulator_check.INTERLOCK_PARAMS if suite.CARRIED == "interlock"
-            else emulator_check.inching_params(suite.STATS_DEVICE, emulator_check.GOES_OFF))
+    if suite.CARRIED == "interlock":
+        return emulator_check.NO_INTERLOCK_PARAMS if backed_up else emulator_check.INTERLOCK_PARAMS
+    return emulator_check.inching_params(suite.STATS_DEVICE,
+                                         emulator_check.BEFORE_READOUT if backed_up else emulator_check.GOES_OFF)
 
 
 def params_in_app(instance: Instance, suite, out: IO[str], *params: dict) -> str | None:
@@ -3888,10 +3955,12 @@ def params_in_app(instance: Instance, suite, out: IO[str], *params: dict) -> str
         instance.deviceid(), params, out)
 
 
-def set_in_app(instance: Instance, suite) -> str | None:
-    """What is CARRIED set on Sonoff's firmware (params_in_app)."""
-    with open(suite.OUT / f"check-sonoff-{instance.n}-{suite.CARRIED}.log", "w", encoding="utf-8") as out:
-        problem = params_in_app(instance, suite, out, carried_params(suite))
+def set_in_app(instance: Instance, suite, backed_up: bool = False) -> str | None:
+    """What is CARRIED set on Sonoff's firmware (params_in_app); `backed_up`,
+    as it is to be read out (carried_params)."""
+    name = f"check-sonoff-{instance.n}-{suite.CARRIED}{'-before' * backed_up}.log"
+    with open(suite.OUT / name, "w", encoding="utf-8") as out:
+        problem = params_in_app(instance, suite, out, carried_params(suite, backed_up))
     time.sleep(SAVED_AFTER)
     return problem
 
@@ -3910,10 +3979,11 @@ def reported(instance: Instance) -> dict:
     return found
 
 
-def reported_problem(instance: Instance, suite) -> str | None:
+def reported_problem(instance: Instance, suite, backed_up: bool = False) -> str | None:
     """What is wrong with what Sonoff's firmware, back on the device, reports
-    of what was set there; None if nothing."""
-    wanted, deadline = carried_params(suite), time.monotonic() + REPORTS_WITHIN
+    of what was set there, or, `backed_up`, was as the device was read out;
+    None if nothing."""
+    wanted, deadline = carried_params(suite, backed_up), time.monotonic() + REPORTS_WITHIN
     while (found := {name: value for name, value in reported(instance).items() if name in wanted}) != wanted:
         if time.monotonic() > deadline:
             return f"it reports {json.dumps(found)}, not {json.dumps(wanted)}"
@@ -3921,7 +3991,7 @@ def reported_problem(instance: Instance, suite) -> str | None:
     return None
 
 
-def carried_problem(instance: Instance, route: str, then: str, suite) -> str | None:
+def carried_problem(instance: Instance, route: str, then: str, suite, backed_up: bool = False) -> str | None:
     """What is wrong with what the firmware `route` ended on has of what was
     set in Sonoff's (CARRIED); None if nothing: on Sonoff's again by what it
     reports (reported_problem), on any other as emulator_check's InchingDevice
@@ -3929,12 +3999,13 @@ def carried_problem(instance: Instance, route: str, then: str, suite) -> str | N
     `suite`'s relay_pins, a Tasmota once its tasmota_settled has it so. A device
     that came from Sonoff's firmware has the time set there, and one that `then`,
     the way's next route, moves to another is left another (MOVED_INCHING),
-    which that must have: its owner's latest, not the backup's. What was seen is
+    which that must have: its owner's latest, not the backup's. `backed_up`:
+    Sonoff's has what it had as the device was read out. What was seen is
     in the suite's OUT, in the route's log's name with what is CARRIED added."""
     from tools.repo import emulator_check
     source, target = route.split(">")
     if target in ("sonoff", "readout", "refused"):
-        return reported_problem(instance, suite)
+        return reported_problem(instance, suite, backed_up)
     address = instance.lease()
     if not address:
         return "the device has no address"

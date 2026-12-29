@@ -101,6 +101,16 @@ def run(instance: int, source: str | None, firmware: str, save: str | None, log:
     return problem is None, f"{said}, but {problem}" if problem else said
 
 
+def read_out(instance: int, log: Path, extra: tuple[str, ...] = ()) -> str | None:
+    """A readout of the device running on emulator `instance`, kept unsent, the
+    emulator left running for what follows: what is wrong with it, by its exit
+    status; None if nothing. The fault suite's readouts hold what one keeps."""
+    with open(log, "w", encoding="utf-8") as out:
+        code = subprocess.run([str(UNATTENDED), f"--instance={instance}", *extra, "--keep", "--no-api", "--readout"],
+                              stdout=out, stderr=subprocess.STDOUT, check=False).returncode
+    return f"it ended with exit status {code}" if code else None
+
+
 def serial_log(instance: int) -> Path:
     """Emulator `instance`'s serial output, added to across its runs."""
     from tools.espressif.emulator import fault_suite as fs

@@ -1,5 +1,6 @@
 """Which devices a change checks, and what each device's check runs."""
 
+import contextlib
 import dataclasses
 import hashlib
 import io
@@ -19,7 +20,7 @@ from unittest import mock
 from tools.autoflash import kinds
 from tools.autoflash.routes import public_copies
 from tools.repo import emulator_check as check
-from tools.repo import emulator_instances
+from tools.repo import emulator_instances, fault_verdicts
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -206,8 +207,8 @@ class BackTests(unittest.TestCase):
 
 
 class WaysTests(unittest.TestCase):
-    def test_each_final_firmware_then_the_other(self):
-        self.assertEqual(check.ESPRESSIF_WAYS, (("tasmota", "esphome"), ("esphome", "tasmota")))
+    def test_each_final_firmware_then_the_other_one_way_read_out_first(self):
+        self.assertEqual(check.ESPRESSIF_WAYS, ((check.READOUT, "tasmota", "esphome"), ("esphome", "tasmota")))
 
     def test_every_device_has_something_to_run_from_or_is_named_as_having_nothing(self):
         for kind in kinds.READY:
@@ -458,6 +459,18 @@ class RebuiltFlashTests(unittest.TestCase):
             check.rebuilt_flash(kinds.find("sonoff-basic-1gs"))
 
 
+@contextlib.contextmanager
+def read_out_in_relay_mode(kept):
+    """A motor copy's readout, and its motor's settings `kept` once given after."""
+    from tools.espressif.emulator import public_devices
+    with mock.patch.object(check, "on_sonoffs", return_value=None), \
+            mock.patch.object(check, "params_in_app", return_value=None), \
+            mock.patch.object(check, "motor_in_app", return_value=(None, kept)), \
+            mock.patch.object(public_devices, "read_out", return_value=None), \
+            mock.patch.object(fault_verdicts, "backup_files", return_value={"flash.bin": "as read out"}):
+        yield
+
+
 class MotorCheckTests(unittest.TestCase):
     """--motor: the test copy that drives a motor, each firmware then shown to
     drive it, its outputs never on together and off after a power cut."""
@@ -488,8 +501,8 @@ class MotorCheckTests(unittest.TestCase):
         def checked(instance, saved, firmware, stub, log, wanted, then=None, pins=None):
             calls.append((instance, firmware, wanted, then))
             self.assertEqual(pins, {"buttons": (0,), "switches": (32, 33), "pushed": ()})   # pressed too
-        copy = SimpleNamespace(mac="12:34:56:ab:cd:ef", settings='{"deviceMode":2}')
-        with mock.patch.object(public_dump, "make"), mock.patch.object(public_dump, "recipe", return_value=copy), \
+        copy = SimpleNamespace(mac="12:34:56:ab:cd:ef", deviceid="1000000000", settings='{"deviceMode":2}')
+        with read_out_in_relay_mode(json.loads(copy.settings)), mock.patch.object(public_dump, "make"), mock.patch.object(public_dump, "recipe", return_value=copy), \
                 mock.patch.object(public_devices, "run", return_value=(True, "Converted")), \
                 mock.patch.object(public_devices, "side_by_side", lambda jobs: [job() for job in jobs]), \
                 mock.patch.object(check, "emulator_stats"), mock.patch.object(check.subprocess, "run"), \
@@ -533,8 +546,9 @@ class MotorCheckTests(unittest.TestCase):
 
         from tools.espressif.emulator import public_devices, public_dump
         calls = []
-        copy = SimpleNamespace(mac="12:34:56:ab:cd:ef", settings='{"deviceMode":2,"motorSwMode":3}')
-        with mock.patch.object(public_dump, "make"), mock.patch.object(public_dump, "recipe", return_value=copy), \
+        copy = SimpleNamespace(mac="12:34:56:ab:cd:ef", deviceid="1000000000",
+                               settings='{"deviceMode":2,"motorSwMode":3}')
+        with read_out_in_relay_mode(json.loads(copy.settings)), mock.patch.object(public_dump, "make"), mock.patch.object(public_dump, "recipe", return_value=copy), \
                 mock.patch.object(public_devices, "run", return_value=(True, "Converted")), \
                 mock.patch.object(public_devices, "side_by_side", lambda jobs: [job() for job in jobs]), \
                 mock.patch.object(check, "emulator_stats"), mock.patch.object(check.subprocess, "run"), \
@@ -2347,25 +2361,126 @@ class InchingCheckTests(unittest.TestCase):
                     mock.patch.object(check.subprocess, "run", side_effect=run), \
                     mock.patch.object(check.time, "sleep"), \
                     mock.patch.object(check.time, "monotonic", lambda clock=clock: next(clock)):
-                self.assertEqual(check.set_in_app(kinds.SONOFF_S60, 1, dump, Path(tmp) / "x/log"), problem)
+                log = Path(tmp) / "x/log"
+                self.assertIsNone(check.on_sonoffs(1, dump.mac, log))
+                params = check.inching_params(kinds.SONOFF_S60, check.GOES_OFF)
+                self.assertEqual(check.params_in_app(1, dump.deviceid, log, params), problem)
+
+    def test_an_emulator_that_does_not_start_is_said(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(check.subprocess, "run", return_value=SimpleNamespace(returncode=1)):
+            log = Path(tmp) / "log"
+            self.assertEqual(check.on_sonoffs(1, "12:34:56:ab:cd:ef", log), f"its emulator did not start ({log})")
+
+    def test_params_after_one_not_taken_are_not_sent(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(check, "taken_in_app", side_effect=[None, "it was not taken (400)"]) as taken:
+            self.assertEqual(check.params_in_app(1, "1000000000", Path(tmp) / "log", {"a": 1}, {"b": 1}, {"c": 1}),
+                             "it was not taken (400)")
+        self.assertEqual([call.args[4] for call in taken.call_args_list], [[{"a": 1}], [{"b": 1}]])
+
+
+class MotorInAppTests(unittest.TestCase):
+    """A Dual R3 in relay mode set to drive a motor in the app (motor_in_app),
+    its firmware keeping `kept`, one after another as it is looked at."""
+
+    def given(self, copy, *kept, wrong=None):
+        from tools.autoflash import sonoff_kept
+        from tools.espressif.emulator import fault_suite, public_dump
+        asked, looks, clock = [], list(kept), itertools.count(0, 10)
+
+        def params(_instance, _deviceid, _log, *each):
+            asked.extend(each)
+            return "it was not taken (400)" if wrong in each else None
+
+        def on_board(command, **_):
+            asked.append(command[-1])
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite, "EMU", Path(tmp)), \
+                mock.patch.object(check, "params_in_app", side_effect=params), \
+                mock.patch.object(check.subprocess, "run", side_effect=on_board), \
+                mock.patch.object(sonoff_kept, "motor_in",
+                                  side_effect=lambda _: looks.pop(0) if len(looks) > 1 else looks[0]), \
+                mock.patch.object(check.time, "sleep"), mock.patch.object(check.time, "monotonic", lambda: next(clock)):
+            Path(tmp, "state-1").mkdir()
+            Path(tmp, "state-1/flash.bin").write_bytes(b"flash")
+            found = check.motor_in_app(1, public_dump.recipe("sonoff-dualr3", copy), Path(tmp, "log"))
+        return found, asked
+
+    RELAYS = {"deviceMode": 1, "motorCalibrate": False, "motorSwMode": 2}
+    CALIBRATED = {"deviceMode": 2, "motorCalibrate": True, "calibrate_time": 7000, "motorDriverReverse": True,
+                  "motorSwMode": 3, "motorKeyReverse": True, "limitCurrent": 200}
+
+    def test_a_calibrated_ones_travel_is_timed_on_the_emulated_motor_there_for_that_alone(self):
+        found, asked = self.given("calibrated", self.RELAYS, self.CALIBRATED)
+        # A second short, as its firmware times it: what it keeps is what is to be carried.
+        self.assertEqual(found, (None, self.CALIBRATED))
+        self.assertEqual(asked, [{"workMode": 2}, "echo 8 > /run/autoflash-emu/motor", {"calibration": 1},
+                                 "rm -f /run/autoflash-emu/motor", {"outputReverse": 1}, {"motorSwMode": 3},
+                                 {"motorSwReverse": 1}])
+
+    def test_a_calibration_taken_and_not_done_is_told_again(self):
+        # Its clock goes on by 10 s at each look, so these last past the first try's end.
+        looks = [self.RELAYS] * (int(check.CALIBRATES_WITHIN / 10) + 2)
+        found, asked = self.given("calibrated", *looks, self.CALIBRATED)
+        self.assertEqual((found[0], asked.count({"calibration": 1})), (None, 2))
+
+    def test_one_never_calibrated_is_given_the_rest(self):
+        kept = {"deviceMode": 2, "motorSwMode": 1}
+        self.assertEqual(self.given("one-button", self.RELAYS, kept),
+                         ((None, kept), [{"workMode": 2}, {"motorSwMode": 1}]))
+        self.assertEqual(self.given("motor", {"deviceMode": 2})[1], [{"workMode": 2}])
+
+    def test_what_was_not_taken_not_calibrated_or_not_kept_is_a_failure(self):
+        self.assertEqual(self.given("one-button", self.RELAYS, wrong={"motorSwMode": 1})[0],
+                         ("it was not taken (400)", {}))
+        (problem, kept), asked = self.given("calibrated", {**self.CALIBRATED, "motorCalibrate": False})
+        self.assertIn("it did not calibrate its motor", problem)
+        self.assertEqual((kept, asked[-1]), ({}, "rm -f /run/autoflash-emu/motor"))   # taken off all the same
+        self.assertEqual(asked.count({"calibration": 1}), check.CALIBRATION_TRIES)
+        (problem, _), _ = self.given("one-button", self.RELAYS)
+        self.assertEqual(problem, f"it keeps {self.RELAYS}, not {{'deviceMode': 2, 'motorSwMode': 1}}")
+
+    def test_every_motor_copys_settings_have_their_name_in_the_app(self):
+        from tools.espressif.emulator import public_dump
+        for copy in public_dump.MOTOR_COPIES["sonoff-dualr3"].values():
+            self.assertLessEqual(set(json.loads(copy.settings)),
+                                 {"init", "deviceMode", "motorCalibrate", "calibrate_time", *check.MOTOR_NAMES})
 
 
 class PublicDumpInputsTests(unittest.TestCase):
     """A public dump's check presses the inputs of the firmware each way ends
     on, and looks for the inching set in Sonoff's on each firmware first."""
 
-    def check(self, problem, key="sonoff-dualr3", app=None, looked=lambda firmware: None, motor=""):
+    def check(self, problem, key="sonoff-dualr3", app=None, looked=lambda firmware: None, motor="", read_out=None,
+              after=None, backups=None):
         from tools.espressif.emulator import public_devices, public_dump
-        runs = []
+        runs, self.steps, backups = [], [], list(backups or [{"a/flash.bin": "as read out"}])
 
         def run(instance, saved, firmware, keep, log, kind, extra):
             runs.append((instance, firmware, keep, "--keep" in extra, "--fresh" in extra))
+            self.steps.append((instance, firmware))
             return True, "Converted"
+
+        def given(instance, _deviceid, _log, params):
+            first = instance not in [step[0] for step in self.steps]
+            self.steps.append((instance, params))
+            return app if first else after
+
+        def motor_given(instance, *_):
+            self.steps.append((instance, "its motor"))
+            return after, {"deviceMode": 2}
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(check, "LOGS", Path(tmp)), \
                 mock.patch.object(public_dump, "make"), \
-                mock.patch.object(public_dump, "recipe", return_value=SimpleNamespace(mac="12:34:56:ab:cd:ef")), \
+                mock.patch.object(public_dump, "recipe", return_value=SimpleNamespace(
+                    mac="12:34:56:ab:cd:ef", deviceid="1000000000")), \
                 mock.patch.object(public_devices, "run", side_effect=run), \
-                mock.patch.object(check, "set_in_app", return_value=app) as self.set, \
+                mock.patch.object(public_devices, "read_out", side_effect=lambda instance, *_: self.steps.append(
+                    (instance, "readout")) or read_out), \
+                mock.patch.object(fault_verdicts, "backup_files",
+                                  side_effect=lambda _: backups.pop(0) if len(backups) > 1 else backups[0]), \
+                mock.patch.object(check, "on_sonoffs", return_value=None) as self.fresh, \
+                mock.patch.object(check, "params_in_app", side_effect=given) as self.set, \
+                mock.patch.object(check, "motor_in_app", side_effect=motor_given), \
                 mock.patch.object(check, "inching_problem", side_effect=lambda *a: looked(a[2])) as self.looked, \
                 mock.patch.object(check, "motor_problem", return_value=None), \
                 mock.patch.object(check, "owner_rule_problem", return_value=None), \
@@ -2393,7 +2508,7 @@ class PublicDumpInputsTests(unittest.TestCase):
 
     def test_inching_set_in_sonoffs_is_looked_for_on_each_firmware_and_timed_on_each_ways_last(self):
         code, _, _, said = self.check(None)
-        self.assertEqual((code, self.set.call_count), (0, 2))
+        self.assertEqual((code, self.fresh.call_count), (0, 2))
         # What ESPHome has after Tasmota is Tasmota's.
         self.assertEqual(sorted(call.args[1:5] for call in self.looked.call_args_list),
                          [(1, "esphome", 3_599_000, True), (1, "tasmota", 3_599_000, False),
@@ -2408,15 +2523,54 @@ class PublicDumpInputsTests(unittest.TestCase):
         self.assertEqual((code, runs), (2, []))
         self.assertIn("FAIL  sonoff-dualr3 on Sonoff's given inching: it was not taken (504)", said)
 
-    def test_a_device_that_drives_a_motor_or_whose_firmware_keeps_none_is_given_none(self):
+    def way(self, instance=1):
+        """What the way on emulator `instance` did, in order."""
+        return [step for at, step in self.steps if at == instance]
+
+    def test_the_way_read_out_first_has_another_setting_then_than_the_one_its_conversion_must_carry(self):
+        kind = kinds.find("sonoff-dualr3")
+        before, after = (check.inching_params(kind, width) for width in (check.BEFORE_READOUT, check.GOES_OFF))
+        self.assertNotEqual(before, after)
+        code, runs, _, said = self.check(None)
+        self.assertEqual((code, self.way()), (0, [before, "readout", after, "tasmota", "esphome"]))
+        self.assertEqual(self.way(2), [after, "esphome", "tasmota"])
+        self.assertFalse([run for run in runs if run[4]], "a run started the device afresh, its setting gone")
+        for line in ("on Sonoff's read out", "on Sonoff's then given another inching"):
+            self.assertIn(f"PASS  sonoff-dualr3 {line}\n", said)
+        self.assertIn("PASS  sonoff-dualr3: its Sonoff backup is as the readout left it\n", said)
+        # A motor copy is read out as relays, then given its motor.
+        code, _, _, said = self.check(None, motor="motor")
+        self.assertEqual((code, self.way()), (0, [check.RELAYS_PARAMS, "readout", "its motor", "tasmota", "esphome"]))
+        self.assertIn("PASS  sonoff-dualr3 on Sonoff's then given a motor, {'deviceMode': 2}\n", said)
+
+    def test_a_readout_or_a_setting_after_it_that_failed_ends_the_way(self):
+        after = check.inching_params(kinds.find("sonoff-dualr3"), check.GOES_OFF)
+        for wrong, last, line in (
+                ({"read_out": "it ended with exit status 1"}, "readout", "read out: it ended with exit status 1"),
+                ({"backups": ({},)}, "readout", "read out: no Sonoff backup was kept"),
+                ({"after": "it was not taken (400)"}, after, "then given another inching: it was not taken (400)")):
+            with self.subTest(line):
+                code, _, _, said = self.check(None, **wrong)
+                self.assertEqual((code, self.way()[-1]), (1, last))
+                self.assertIn(f"FAIL  sonoff-dualr3 on Sonoff's {line}\n", said)
+
+    def test_a_backup_changed_after_the_readout_fails_the_way_at_its_end(self):
+        code, runs, _, said = self.check(None, backups=({"a/flash.bin": "as read out"}, {"a/flash.bin": "other"}))
+        self.assertEqual((code, len(runs)), (1, 4))
+        self.assertIn("FAIL  sonoff-dualr3: its Sonoff backup is not as it was taken: flash.bin\n", said)
+
+    def test_a_device_that_drives_a_motor_or_whose_firmware_keeps_none_is_given_no_inching(self):
         for key, motor in (("sonoff-dualr3", "motor"), ("sonoff-m5-1c", "")):
             with self.subTest(key):
                 code, runs, _, _ = self.check(None, key, motor=motor)
-                self.assertEqual((code, self.set.call_count, self.looked.call_count), (0, 0, 0))
+                self.assertEqual((code, self.set.call_count, self.looked.call_count), (0, 1 if motor else 0, 0))
+                if not motor:   # nothing to carry, so nothing to read out first for
+                    self.assertEqual((self.way(), self.way(2)), (["tasmota", "esphome"], ["esphome", "tasmota"]))
                 kept = {(1, "tasmota"): f"check-{key}-1-tasmota", (1, "esphome"): f"check-{key}-1-esphome",
                         (2, "tasmota"): f"check-{key}-2-tasmota", (2, "esphome"): f"check-{key}-2-esphome"}
                 self.assertEqual([run[2] for run in runs], [kept[run[:2]] if motor else None for run in runs])
-                self.assertEqual([run[:2] for run in runs if run[4]], [(1, "tasmota"), (2, "esphome")])
+                self.assertEqual([run[:2] for run in runs if run[4]],
+                                 [(2, "esphome")] if motor else [(1, "tasmota"), (2, "esphome")])
 
 
 class SwitchedMotor:

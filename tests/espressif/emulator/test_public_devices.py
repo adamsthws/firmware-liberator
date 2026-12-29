@@ -96,6 +96,14 @@ class PublicDevicesTests(unittest.TestCase):
         self.assertFalse(passed)
         self.assertIn("the emulator stopped by itself: QEMU was killed by SIGSEGV", said)
 
+    def test_a_readout_leaves_the_emulator_running_and_is_judged_by_its_exit_status(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for code, problem in ((0, None), (3, "it ended with exit status 3")):
+                with mock.patch.object(public_devices.subprocess, "run", return_value=mock.Mock(returncode=code)) as ran:
+                    self.assertEqual(public_devices.read_out(5, Path(tmp, "log"), ("--stub-cloud",)), problem)
+                self.assertEqual(ran.call_args.args[0], [str(public_devices.UNATTENDED), "--instance=5", "--stub-cloud",
+                                                         "--keep", "--no-api", "--readout"])
+
     def test_each_way_goes_on_without_waiting_for_the_other(self):
         import argparse
         import io

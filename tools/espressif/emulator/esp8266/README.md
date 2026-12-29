@@ -376,13 +376,17 @@ way begins (`set_in_app` in the Beken suite's
 too): each relay off 3,599.5 s after it comes on, through the
 stub as the app sets it, by the Espressif check's own code
 (`emulator_check.taken_in_app`), and 2 s waited, as a one-relay build saves it in
-two goes. That is before the readout, so the backup a readout takes has it too.
-Tasmota and ESPHome must then have it, and each relay, given 2 s, go off by itself,
-seen on its pin; Sonoff's firmware, read out or once back, must report it as it was
-set (`carried_problem`). With `emulator_check.py DEVICE --interlock` interlock is set in its place
+two goes. The way that reads the device out first has another time as it is read out
+(`BEFORE_READOUT`) and that one after, which the conversion must carry, not the
+backup's; and the backup's files must be at its end as the readout left them.
+Tasmota and ESPHome must have it, and each relay, given 2 s, go off by itself,
+seen on its pin; Sonoff's firmware must report it as it was set, once read out, and once
+back from another firmware as the backup has it, which the way back writes
+(`carried_problem`). With `emulator_check.py DEVICE --interlock` interlock is set in its place
 ([what is looked for](../../../../docs/emulator.md#buttons-and-wall-switches)).
 What was seen is in `check-sonoff-FIRMWARE-inching.log` or `-interlock.log`, the
-stub's answers in `check-sonoff-N-inching.log`, beside the runs'.
+stub's answers in `check-sonoff-N-inching.log` (before a readout,
+`check-sonoff-N-inching-before.log`), beside the runs'.
 
 **Bytes from a second chip** can be put on the ESP8266's serial port by hand, on
 a device started alone (`esp8266-emu.sh run FLASH --hold-clock --control 7000

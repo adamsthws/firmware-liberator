@@ -40,7 +40,10 @@ for every device the tool converts, so a new one has it by being added.
         eWeLink app sets it (taken_in_app), and must have it on every firmware
         after, where its relay must then go off by itself
         (InchingDevice.problem); an ESP8266 or Beken device must report it back
-        on Sonoff's too. A device not ready yet is checked too where
+        on Sonoff's too. One of its ways reads the device out first, with
+        another setting then, which its Sonoff backup has and no conversion
+        may carry (BEFORE_READOUT), and that backup must be at its end as the
+        readout left it. A device not ready yet is checked too where
         it has a check, asked for by its key (CHECKED), though list leaves it
         out until it is ready.
     .venv/bin/python -I tools/repo/emulator_check.py DEVICE --motor [COPY] [--instances N,M]
@@ -139,8 +142,11 @@ REBUILT_FROM = "sonoff-s61"
 # That dump, as upstream BekenEmulator publishes it and beken-emu.sh dump
 # fetches it into folders.FIRMWARES, by its name and SHA-256.
 S61_DUMP = ("Sonoff_S61s_EUPlug_WBBK_01P_V1.3.bin", "0f858068b7b6c4107119e6afdf7a6eb05349234e726028602dbcf63b92ad6df3")
-# An Espressif device's two ways, each a final firmware then the other.
-ESPRESSIF_WAYS = (("tasmota", "esphome"), ("esphome", "tasmota"))
+# An Espressif device's two ways, each a final firmware then the other, the
+# first read out before them, where its Sonoff firmware has a setting the
+# conversion carries (check_public_dump).
+READOUT = "readout"
+ESPRESSIF_WAYS = ((READOUT, "tasmota", "esphome"), ("esphome", "tasmota"))
 
 
 def affected(kind: kinds.Kind, changed: list[str]) -> bool:
@@ -270,8 +276,12 @@ def check_public_dump(kind: kinds.Kind, instances: list[int], motor: str = "") -
     `motor`, that test copy of it that drives a motor, each firmware then put
     to motor_problem; in relay mode, the firmware each way ends on to
     espressif_inputs_problem, and each firmware first, on a kind whose inching
-    is carried across, to inching_problem."""
+    is carried across, to inching_problem. The way that begins with a readout
+    has other settings as it is read out - another time, or relay mode - than
+    those set after it, which the conversion must carry, and its Sonoff backup
+    must be at its end as the readout left it."""
     from tools.espressif.emulator import fault_suite, public_dump, public_devices
+    from tools.repo import fault_verdicts
 
     public_dump.make(kind.key, motor)
     dump = public_dump.recipe(kind.key, motor)
@@ -281,18 +291,48 @@ def check_public_dump(kind: kinds.Kind, instances: list[int], motor: str = "") -
     # What each firmware is to be set to: what the copy's Sonoff settings say.
     carried = motor_setup.sonoff_setup(json.loads(getattr(dump, "settings", None) or "{}")).over(
         motor_setup.DEFAULT)
-    emulator_stats.began(folder, family=kind.family, suite="check", device=kind.key,
-                         total=sum(map(len, ESPRESSIF_WAYS)), planned=sum(map(len, ESPRESSIF_WAYS)), cloud="stub",
-                         workers=len(instances))
+    ways = [way if kind.inching or motor else tuple(firmware for firmware in way if firmware != READOUT)
+            for way in ESPRESSIF_WAYS]
+    emulator_stats.began(folder, family=kind.family, suite="check", device=kind.key, total=sum(map(len, ways)),
+                         planned=sum(map(len, ways)), cloud="stub", workers=len(instances))
+
+    def read_out(instance: int, log: Path) -> tuple[dict[str, str], motor_setup.Setup] | None:
+        """The device read out with the settings it was given, then given those to
+        carry, all said: its backup's files as the readout left them, and what
+        a motor is set to; None where a part of it failed."""
+        began = time.time()
+        problem = public_devices.read_out(instance, folder / f"{instance}-{READOUT}.log", stub)
+        taken = fault_verdicts.backup_files(records_of(instance))
+        problem = problem or (None if taken else "no Sonoff backup was kept")
+        print(f"{'FAIL' if problem else 'PASS'}  {kind.key} on Sonoff's read out{': ' + problem if problem else ''}",
+              flush=True)
+        emulator_stats.check_run(folder, family=kind.family, device=kind.key, route=f"sonoff>{READOUT}",
+                                 passed=not problem, seconds=round(time.time() - began), cloud="stub")
+        if problem:
+            return None
+        problem, kept = (motor_in_app(instance, dump, log) if motor else
+                         (params_in_app(instance, dump.deviceid, log, inching_params(kind, GOES_OFF)), {}))
+        print(f"{'FAIL' if problem else 'PASS'}  {kind.key} on Sonoff's then given "
+              f"{f'a motor, {kept}' if motor else 'another inching'}{': ' + problem if problem else ''}", flush=True)
+        return None if problem else (taken, motor_setup.sonoff_setup(kept).over(motor_setup.DEFAULT))
 
     def way(instance: int, firmwares: tuple[str, ...]) -> int:
-        saved, before, wanted = None, None, carried
+        saved, before, wanted, taken = None, None, carried, None
         goes_off = GOES_OFF if kind.inching and not motor else None
-        if goes_off:
-            problem = set_in_app(kind, instance, dump, folder / f"{instance}-inching.log")
+        reads_out = firmwares[0] == READOUT
+        if goes_off or reads_out:
+            log = folder / f"{instance}-{'motor' if motor else 'inching'}.log"
+            problem = on_sonoffs(instance, dump.mac, log) or params_in_app(
+                instance, dump.deviceid, log, RELAYS_PARAMS if motor else
+                inching_params(kind, BEFORE_READOUT if reads_out else GOES_OFF))
             if problem:
-                print(f"FAIL  {kind.key} on Sonoff's given inching: {problem}", flush=True)
+                print(f"FAIL  {kind.key} on Sonoff's given {'relay mode' if motor else 'inching'}: {problem}", flush=True)
                 return 1
+            if reads_out:
+                found = read_out(instance, log)
+                if found is None:
+                    return 1
+                (taken, wanted), firmwares = found, firmwares[1:]
         for firmware in firmwares:
             # In relay mode a run leaves the device running, to be looked at
             # and for the way's next run; a motor's is kept for that.
@@ -301,7 +341,7 @@ def check_public_dump(kind: kinds.Kind, instances: list[int], motor: str = "") -
             log = folder / f"{instance}-{firmware}.log"
             began = time.time()
             converted, said = public_devices.run(instance, saved, firmware, keep, log, kind=kind,
-                                               extra=(*stub, *(() if before or goes_off else ("--fresh",)),
+                                               extra=(*stub, *(() if before or goes_off or taken else ("--fresh",)),
                                                       *(() if motor else ("--keep",))))
             start = f"on {before}" if before else "from Sonoff's"
             print(f"{'PASS' if converted else 'FAIL'}  {kind.key} {start} to {firmware}: {said}", flush=True)
@@ -356,8 +396,8 @@ def check_public_dump(kind: kinds.Kind, instances: list[int], motor: str = "") -
                     return 1
                 wanted = then or wanted
                 if firmware == "tasmota" and then:
-                    # The tool's rule written over, its wall switches from the
-                    # backup, as they were carried first.
+                    # The tool's rule written over, its wall switches as they
+                    # were carried first.
                     wanted = dataclasses.replace(wanted, switches=carried.switches)
                     problem = owner_rule_problem(instance, keep, stub, folder / f"{instance}-{firmware}-owner.log",
                                                  wanted, board_inputs(kind))
@@ -367,11 +407,16 @@ def check_public_dump(kind: kinds.Kind, instances: list[int], motor: str = "") -
                     if problem:
                         return 1
             saved, before = keep, firmware
+        if taken:
+            problem = fault_verdicts.backup_changed(records_of(instance), taken)
+            print(f"{'FAIL' if problem else 'PASS'}  {kind.key}: "
+                  f"{problem or 'its Sonoff backup is as the readout left it'}", flush=True)
+            return 1 if problem else 0
         return 0
 
     try:
         return sum(public_devices.side_by_side([lambda i=instance, w=firmwares: unstopped(kind, i, lambda: way(i, w))
-                                                for firmwares, instance in zip(ESPRESSIF_WAYS, instances)]))
+                                                for firmwares, instance in zip(ways, instances)]))
     finally:
         for instance in instances:
             subprocess.run(["docker", "stop", fault_suite.name(instance)], capture_output=True, check=False)
@@ -516,9 +561,12 @@ def espressif_inputs_problem(kind: kinds.Kind, instance: int, firmware: str) -> 
 # what the firmware it leaves has.
 GOES_OFF = 3_599_500
 INCHING_LONGEST = {"tasmota": 3_599_000}
+# The time set as a device is read out, before GOES_OFF is (ms): its Sonoff
+# backup has it from then on, and no conversion after may carry it.
+BEFORE_READOUT = 1_800_000
 # The time a Beken's relay is left with on a firmware a move then takes it from
-# (ms), for the next to have: another than GOES_OFF, which its Sonoff backup
-# has, and longer too than the move.
+# (ms), for the next to have: another than those set in Sonoff's, and longer too
+# than the move.
 MOVED_INCHING = 2_700_000
 # The time each relay is then given, to be seen to go off by itself (ms); how
 # much longer it may take, on a computer under load (s); and the least of it
@@ -562,8 +610,22 @@ def inching_params(kind: kinds.Kind, width: int) -> dict:
     return {"pulses": [{"outlet": relay - 1, "pulse": "on", "width": width, **way} for relay in inching.relays(kind)]}
 
 
-# Interlock's params, as the four-channel build takes and reports them.
-INTERLOCK_PARAMS = {"lock": 1}
+# Interlock's params, as the four-channel build takes and reports them; and as
+# it is before it is turned on, which a readout's backup has.
+INTERLOCK_PARAMS, NO_INTERLOCK_PARAMS = {"lock": 1}, {"lock": 0}
+# A Dual R3's work mode, its relays and a motor (docs/espressif-research.md).
+# Turned to its relays, its firmware puts the motor's own settings back to its
+# defaults, so each is given again once it is a motor's (motor_in_app).
+RELAYS_PARAMS, MOTOR_PARAMS = {"workMode": 1}, {"workMode": 2}
+# What eWeLink calls the motor's settings a motor copy has (public_dump.MOTOR_COPIES),
+# but its travel, which the firmware times itself, told to calibrate.
+MOTOR_NAMES = {"motorDriverReverse": "outputReverse", "motorSwMode": "motorSwMode", "motorKeyReverse": "motorSwReverse"}
+# How long that is given (s): the motor run for 2 s, then to one end, to the
+# other and back, at 8 s each way, some 35 s, and as long again and more for a
+# computer under load. And how many times it is told to: told as it had just
+# been turned to a motor, the firmware took it and did nothing (seen once), so
+# it is given MODE_SETTLES first (s).
+CALIBRATES_WITHIN, CALIBRATION_TRIES, MODE_SETTLES = 90.0, 3, 5.0
 
 
 def taken_in_app(container: str, checkout: str, env: dict[str, str], deviceid: str, params: Sequence[dict],
@@ -590,22 +652,75 @@ def taken_in_app(container: str, checkout: str, env: dict[str, str], deviceid: s
         time.sleep(3)
 
 
-def set_in_app(kind: kinds.Kind, instance: int, dump, log: Path) -> str | None:
-    """`kind`'s public `dump` started afresh on Sonoff's firmware in emulator
-    `instance`, and given GOES_OFF as inching in the eWeLink app, for a run to
-    carry on with; what is wrong where it does not take it."""
-    from tools.espressif.emulator import fault_suite
+def on_sonoffs(instance: int, mac: str, log: Path) -> str | None:
+    """The test copy `mac` started afresh on Sonoff's firmware in Espressif
+    emulator `instance`, on the cloud stub, for a run to carry on with; what is
+    wrong where it does not start."""
     log.parent.mkdir(parents=True, exist_ok=True)
     with open(log, "w", encoding="utf-8") as out:
         if subprocess.run([str(ROOT / "tools/espressif/emulator/emu.sh"), "--stub-cloud", "--detach", "--no-api", "--fresh",
-                           f"--device={dump.mac}", f"--instance={instance}"],
+                           f"--device={mac}", f"--instance={instance}"],
                           stdout=out, stderr=subprocess.STDOUT, check=False).returncode:
             return f"its emulator did not start ({log})"
-        return taken_in_app(fault_suite.name(instance), "/state/work",
-                            {"SSL_CERT_FILE": "/run/autoflash-emu/stub-ca-bundle.pem",
-                             "OPENSSL_CONF": "/stub-cloud/openssl.cnf",
-                             "AUTOFLASH_EWELINK_API_BASE": "https://apia.autoflash-stub.test"},
-                            dump.deviceid, [inching_params(kind, GOES_OFF)], out)
+    return None
+
+
+def params_in_app(instance: int, deviceid: str, log: Path, *params: dict) -> str | None:
+    """`params`, one after another, each once the one before is taken, set in
+    the eWeLink app on Sonoff's firmware in Espressif emulator `instance`
+    (taken_in_app); what is wrong where one is not taken. Each answer is
+    added to `log`."""
+    from tools.espressif.emulator import fault_suite
+    with open(log, "a", encoding="utf-8") as out:
+        return next(filter(None, (taken_in_app(fault_suite.name(instance), "/state/work", fault_suite.STUB_ENV, deviceid,
+                                               [each], out) for each in params)), None)
+
+
+def motor_in_app(instance: int, dump, log: Path) -> tuple[str | None, dict]:
+    """A Dual R3 in relay mode on Sonoff's firmware in Espressif emulator
+    `instance` set to drive a motor in the eWeLink app, as its motor copy
+    `dump` does (public_dump.MOTOR_COPIES), its travel timed by that firmware
+    on the emulated motor (board.Motor), which it may find a little short: what
+    is wrong where it then does not keep the copy's other settings, and those
+    it keeps."""
+    from tools.autoflash import sonoff_kept
+    from tools.espressif.emulator import board, fault_suite
+    wanted = json.loads(dump.settings)
+
+    def kept() -> dict:
+        flash = (fault_suite.EMU / f"state-{instance}" / "flash.bin").read_bytes()
+        return sonoff_kept.readable(lambda: sonoff_kept.motor_in(flash)) or {}
+
+    def until(done: Callable[[dict], bool], within: float) -> dict:
+        deadline = time.monotonic() + within
+        while not done(found := kept()) and time.monotonic() < deadline:
+            time.sleep(1)
+        return found
+
+    def on_board(command: str) -> None:
+        subprocess.run(["docker", "exec", fault_suite.name(instance), "sh", "-c", command], capture_output=True, check=True)
+    problem = params_in_app(instance, dump.deviceid, log, MOTOR_PARAMS)
+    if not problem and wanted.get("motorCalibrate"):
+        file = board.RUN / board.Motor.FILE
+        on_board(f"echo {wanted['calibrate_time'] / 1000:g} > {file}")
+        try:
+            time.sleep(MODE_SETTLES)
+            for _ in range(CALIBRATION_TRIES):
+                problem = params_in_app(instance, dump.deviceid, log, {"calibration": 1})
+                if problem or (found := until(lambda has: has.get("motorCalibrate") is True, CALIBRATES_WITHIN)).get(
+                        "motorCalibrate"):
+                    break
+            else:
+                problem = f"it did not calibrate its motor: {found}"
+        finally:
+            on_board(f"rm -f {file}")
+    problem = problem or params_in_app(instance, dump.deviceid, log, *(
+        {name: int(wanted[key])} for key, name in MOTOR_NAMES.items() if key in wanted))
+    if problem:
+        return problem, {}
+    asked = {key: value for key, value in wanted.items() if key in motor_setup.SONOFF_KEYS and key != "calibrate_time"}
+    found = until(lambda has: asked.items() <= has.items(), BACK_WITHIN)
+    return None if asked.items() <= found.items() else f"it keeps {found}, not {asked}", found
 
 
 def power_cut(instance: int) -> None:
@@ -632,6 +747,14 @@ def inching_problem(kind: kinds.Kind, instance: int, firmware: str, width: int, 
         if not device.answers():
             return "the device did not answer"
         return device.problem(inching.relays(kind), width, timed)
+
+
+def records_of(instance: int) -> Path:
+    """The tool's records of the devices it ran on in Espressif emulator
+    `instance` (fault_verdicts.records_under)."""
+    from tools.espressif.emulator import fault_suite
+    from tools.repo import fault_verdicts
+    return fault_verdicts.records_under(fault_suite.EMU / f"state-{instance}" / "work")
 
 
 # What pins_problem looks at (pins_look), and finds right, as the check's line

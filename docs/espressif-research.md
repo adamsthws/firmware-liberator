@@ -125,7 +125,10 @@ keeps as `deviceMode` in its user settings (the JSON in NVS namespace
 relays (it then loads each relay's saved state), 2 is a motor, and 3 is a third
 mode not looked into. Finding no `deviceMode` at start-up, or one outside 1 to
 3, it writes 2 and runs as a motor, refusing every switch from eWeLink with
-error 400. A `workMode` update through eWeLink changes the mode. This was read
+error 400. A `workMode` update through eWeLink changes the mode, and to relays also puts
+the motor's own settings (below) back to its defaults, `calibrate_time` alone kept: turned
+to a motor again, it is an uncalibrated one, not reversed, its wall switches push-buttons
+(seen in the emulator, 29 December 2026). This was read
 in the firmware's start-up and `workMode` handler and seen in the emulator;
 [SonoffLAN](https://github.com/AlexxIT/SonoffLAN) also treats workMode 2 on a
 Dual R3 (uiid 126) as a cover. The firmware resets all its user settings,

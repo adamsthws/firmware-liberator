@@ -1595,6 +1595,24 @@ def open_firewall_rules(records: Path) -> list:
     return found
 
 
+def backup_files(records: Path) -> dict[str, str]:
+    """Each file of every device's Sonoff backup in `records` (records_under),
+    by its SHA-256."""
+    return {str(path.relative_to(records)): hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in sorted(records.glob(f"*/{WHOLE_BACKUP}/**/*")) if path.is_file()}
+
+
+def backup_changed(records: Path, taken: dict[str, str]) -> str | None:
+    """What of the Sonoff backup in `records` is not as it was once `taken`
+    (backup_files): a device's first is its original, never written again.
+    None where nothing; no backup taken is no backup kept."""
+    if not taken:
+        return "no Sonoff backup was kept"
+    now = backup_files(records)
+    changed = sorted({Path(name).name for name in taken.keys() | now.keys() if taken.get(name) != now.get(name)})
+    return f"its Sonoff backup is not as it was taken: {', '.join(changed)}" if changed else None
+
+
 def _first_computers(device: Path) -> list[Path]:
     """What of `device`'s folder the computer that began its run keeps."""
     return [*(device / name for name in ("runs", *DEVICE_FILES)),

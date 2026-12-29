@@ -2327,6 +2327,41 @@ class RestartedVerdictTests(unittest.TestCase):
             self.assertNotIn(ids[-1], line)
 
 
+
+class BackupKeptTests(unittest.TestCase):
+    """A Sonoff backup held to how it was once taken (backup_files, backup_changed)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.records = Path(tmp.name)
+        self.backup = self.records / "12-34-56-ab-cd-ef/sonoff-backup"
+        self.backup.mkdir(parents=True)
+        (self.backup / "flash.bin").write_bytes(bytes(4096))
+        (self.backup / "manifest.json").write_text("{}", encoding="utf-8")
+        (self.backup.parent / "device.json").write_text("{}", encoding="utf-8")
+
+    def test_one_left_as_it_was_is_right_whatever_else_the_device_has_since(self):
+        taken = fault_verdicts.backup_files(self.records)
+        self.assertEqual(sorted(taken), [f"12-34-56-ab-cd-ef/sonoff-backup/{name}" for name in ("flash.bin", "manifest.json")])
+        (self.backup.parent / "device.json").write_text('{"sonoff_motor": 1}', encoding="utf-8")
+        self.assertIsNone(fault_verdicts.backup_changed(self.records, taken))
+
+    def test_one_byte_changed_a_file_gone_or_one_added_is_said_by_the_files_name(self):
+        taken = fault_verdicts.backup_files(self.records)
+        said = "its Sonoff backup is not as it was taken: "
+        with open(self.backup / "flash.bin", "r+b") as flash:
+            flash.seek(2048)
+            flash.write(b"\x01")
+        self.assertEqual(fault_verdicts.backup_changed(self.records, taken), said + "flash.bin")
+        (self.backup / "manifest.json").unlink()
+        (self.backup / "new").write_bytes(b"")
+        self.assertEqual(fault_verdicts.backup_changed(self.records, taken), said + "flash.bin, manifest.json, new")
+
+    def test_none_taken_is_never_taken_for_one_left_alone(self):
+        self.assertEqual(fault_verdicts.backup_changed(self.records / "none", {}), "no Sonoff backup was kept")
+
+
 if __name__ == "__main__":
     unittest.main()
 

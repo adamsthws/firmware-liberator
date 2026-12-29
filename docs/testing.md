@@ -2649,9 +2649,9 @@ build must pass ([updating-firmware.md](updating-firmware.md#5-test)).
 firmware, then each taken to the other and back to Sonoff's, and holds each way to the
 end-of-run checks too, on each firmware to its button switching the relay
 ([how long it is held](../tools/beken/emulator/README.md#the-devices-board-boardpy)), to
-a relay two pins work being worked in Sonoff's steps, and to
-the inching set in Sonoff's firmware as the way began
-([what is looked for](emulator.md#buttons-and-wall-switches)),
+a relay two pins work being worked in Sonoff's steps, on OpenBeken to what its driver
+sets up, and to the inching set in Sonoff's firmware last, after a readout where the way
+begins with one ([what is looked for](emulator.md#buttons-and-wall-switches)),
 on the two emulators `--instances` names, else on the first two free on your
 computer, which it claims while it runs. It is what `tools/repo/emulator_check.py DEVICE` runs for each Beken
 device: the S61 from its public dump, the Basic Gen5 from a flash rebuilt

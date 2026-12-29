@@ -98,6 +98,9 @@ def carried(kind: kinds.Kind) -> str:
 
 
 CARRIED = carried(STATS_DEVICE)
+# Going back to Sonoff's firmware writes the backup's settings with it
+# (routes/esp8266/sonoff.py): what was set after a readout is gone.
+BACK_AS_BACKED_UP = True
 EMU = records.CAPTURES / "emulation/esp8266"
 OUT = Path(os.environ.get("AUTOFLASH_ESP8266_EMU_SUITE_DIR") or EMU / "suite")
 # The device read out first, as a person's is before a conversion, from a

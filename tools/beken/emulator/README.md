@@ -304,11 +304,20 @@ writes from `board.spec` for the device's kind.
   OpenBeken and ESPHome must then have it and, given 2 s, have the relay go off
   by itself, seen on its pin (`beken-emu.sh control outputs`, asked over and over).
   The firmware a move leaves is left with another time, which the next must have;
-  and Sonoff's, back on, must report it as it was set there (`carried_problem`,
+  and Sonoff's, back on, must report it as it was last set there (`carried_problem`,
   [what is looked for](../../../docs/emulator.md#buttons-and-wall-switches)).
   Sonoff's relay itself is not watched. What was seen is in
   `check-FROM-TO-inching.log`, the stub's answers in `check-sonoff-N-inching.log`,
   beside the runs'.
+- **One way reads the device out first**, with another time set (`BEFORE_READOUT`), and
+  sets that one after, which the conversion must carry, not the backup's; the backup's
+  files must be at the way's end as the readout left them. That conversion is to
+  OpenBeken, as the readout's own firmware is one, and release 3.3.0's and earlier left
+  settings with no pins behind: its button and a command must switch the relay, the
+  end-of-run check read the meter.
+- **OpenBeken is set up by its driver** on every way there (`set_up_problem`): the
+  meter's calibration the stock store's, and the relay to come back as it was after a
+  power cut, by the value its channel starts at in OpenBeken's settings.
 - **Not modelled:** the chip's pulse shape and width (only the rate counts),
   or a pulse's timing within a 0.2 ms chunk.
 
