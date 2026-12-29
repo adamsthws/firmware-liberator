@@ -41,6 +41,7 @@ SHARED_ONLY = {
     "relay.yaml": (r"power-on state", r"restore_mode: RESTORE_", r"name: \"?Countdown"),
     "fan.yaml": (r"restore_mode: NO_RESTORE", r"_saved\)\.state"),
     "latching-relay.yaml": (r"_on_coil",),
+    "pull-in-relay.yaml": (r"_pull_in$", r"_hold$"),
     "dry-contact.yaml": (r'name: "Dry contact', r"id: dry_contact"),
     "inching.yaml": (r' inching"', r"_inching_"),
     "inching-store.yaml": (r"id: inching_store$",),
@@ -487,6 +488,43 @@ class LatchingRelayTests(unittest.TestCase):
         self.assertIn("ends, 75 ms after it began", page)
         page = (ROOT / kinds.SONOFF_POW_ELITE_20A.folder / "README.md").read_text(encoding="utf-8")
         self.assertIn("pulses for 75 ms too,", page)
+
+
+class PullInRelayTests(unittest.TestCase):
+    INCLUDE = "  pull_in_relay: !include {{file: ../shared-esphome/pull-in-relay.yaml, " \
+              "vars: {{relay: relay, pull_in_pin: P{pull_in}, hold_pin: P{hold}}}}}\n"
+
+    def test_each_relay_two_pins_drive_is_switched_by_it_on_its_boards_pins_and_by_nothing_else(self):
+        from tools.beken.emulator import board
+        two_pins = {kind: wiring for kind, wiring in board.WIRING.items() if wiring.pull_in}
+        self.assertEqual(set(two_pins), {kinds.SONOFF_BASIC_1GS.key})
+        for device, config in configs().items():
+            wiring = two_pins.get(device)
+            with self.subTest(device=device):
+                self.assertEqual("pull-in-relay.yaml" in config, wiring is not None)
+                if wiring is None:
+                    continue
+                self.assertEqual(config.count(self.INCLUDE.format(pull_in=wiring.pull_in, hold=wiring.relay)), 1)
+                relay = next(text for text in switches(config) if text.startswith("id: relay\n"))
+                # Not an output's switch, which switches itself off as it is set up, before relay.yaml's choice.
+                self.assertIn("    platform: template\n", relay)
+                for way, on in (("on", "true"), ("off", "false")):
+                    self.assertEqual(actions(relay, f"turn_{way}_action"),
+                                     f"      - script.execute: {{id: relay_coil, turn_on: {on}}}\n")
+                self.assertNotRegex(config[config.index("\nswitch:\n"):], rf"(?m)^[^#]*\bP({wiring.pull_in}|{wiring.relay})\b")
+
+    def test_its_steps_are_sonoffs_taken_in_one_call_that_ends_with_the_pull_in_pin_off(self):
+        # With a delay action, an update that came between held the pull-in pin on until it ended.
+        shared = (SHARED / "pull-in-relay.yaml").read_text(encoding="utf-8")
+        code = [line.strip() for line in section(shared, "script").split("- lambda: |-\n")[1].splitlines()
+                if not line.strip().startswith("//")]
+        self.assertEqual(code, ["static bool on = false;", "if (turn_on == on) return;", "on = turn_on;", "if (!turn_on) {",
+                                "id(${relay}_pull_in).turn_off();", "id(${relay}_hold).turn_off();", "return;", "}",
+                                "id(${relay}_pull_in).turn_on();", "delay_microseconds_safe(30000);",
+                                "id(${relay}_hold).turn_on();", "delay_microseconds_safe(30000);",
+                                "id(${relay}_pull_in).turn_off();"])
+        self.assertNotIn("- delay:", shared)
+        self.assertEqual(shared.count("- script.execute"), 0)
 
 
 class RelayTests(unittest.TestCase):

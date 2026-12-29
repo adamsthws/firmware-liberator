@@ -3764,7 +3764,7 @@ class PinLooks(threading.Thread):
 
 # The firmwares that work a relay two pins drive in Sonoff's steps, held to them
 # by the check (pull_in_problem): the others drive the pull-in pin alone.
-PULL_IN_FIRMWARES = ("sonoff",)
+PULL_IN_FIRMWARES = ("sonoff", "esphome")
 PULLED_IN = "pulled in by one and held by the other in Sonoff's steps, each time it came on"
 # The relay as it was before a power cut, as the eWeLink app sets it: what
 # OpenBeken and ESPHome are given here do too.

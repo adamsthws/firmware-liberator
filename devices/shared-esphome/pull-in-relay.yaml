@@ -1,0 +1,50 @@
+# A relay whose coil two pins drive, one that pulls it in and one that holds
+# it: ${relay}_coil, a script, switches it in the steps of Sonoff's own firmware
+# for the Basic Gen5. On: the pull-in pin, the hold pin too a step later, and
+# the pull-in pin off again a step after that; off: both at once. A device's
+# config includes this once for such a relay, whose template switch runs the
+# script as it is turned on and off, naming in vars:
+#
+#   relay        the relay switch's id
+#   pull_in_pin  the pin that is on only as the relay comes on
+#   hold_pin     the pin that stays on while the relay is on
+#
+# The pull-in pin left on could overheat the coil or its supply: how the two are
+# wired is not known (devices/sonoff-basic-1gs/research.md). So the steps are
+# taken in one call, which ESPHome's loop waits for: nothing else of ESPHome's
+# runs meanwhile, neither the next command, which then follows in its turn, nor
+# an update. Only a crash can come between: both pins are put low as the device
+# starts again.
+
+output:
+  - platform: gpio
+    id: ${relay}_pull_in
+    pin: ${pull_in_pin}
+  - platform: gpio
+    id: ${relay}_hold
+    pin: ${hold_pin}
+
+script:
+  - id: ${relay}_coil
+    parameters:
+      turn_on: bool
+    then:
+      - lambda: |-
+          // Told on while on, Sonoff's firmware drives nothing again.
+          static bool on = false;
+          if (turn_on == on) return;
+          on = turn_on;
+          if (!turn_on) {
+            id(${relay}_pull_in).turn_off();
+            id(${relay}_hold).turn_off();
+            return;
+          }
+          // In us: a step of Sonoff's outlet driver, whose timer runs each
+          // 30 ms. Not delay(), which a Beken chip's build of ESPHome 2026.10.0
+          // does not compile in a lambda (research.md, as above). ESPHome's log
+          // may say this took long.
+          id(${relay}_pull_in).turn_on();
+          delay_microseconds_safe(30000);
+          id(${relay}_hold).turn_on();
+          delay_microseconds_safe(30000);
+          id(${relay}_pull_in).turn_off();

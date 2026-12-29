@@ -37,8 +37,8 @@ for 4 MB, and `152085` or `154285` for 2 MB. Stock's serial boot log also prints
 
 **Sonoff's firmware (1.0.4) works the relay by two pins, P26 and P24, in three steps of
 30 ms: P26 on, P24 on too, P26 off.** P24 alone is then on for as long as the relay is,
-and both go off together. OpenBeken and ESPHome are given P26 alone here, held
-on, as the published template has it.
+and both go off together. ESPHome takes the same steps here ([how](#how-esphome-drives-it));
+OpenBeken is given P26 alone, held on, as the published template has it.
 
 **What the two are wired to is not known** ([the board](#its-relay-and-board)): the
 emulator has no relay, so it shows what a firmware does to the pins, never what the board
@@ -121,7 +121,7 @@ no schematic.
 | Sonoff's steps | right | right | right |
 
 **No one pin is right on all three; Sonoff's steps are**, and they are the only drive a
-real board is known to have had. OpenBeken and ESPHome do not take them here: both hold P26 on alone.
+real board is known to have had. ESPHome takes them here; OpenBeken holds P26 on alone.
 
 A relay held at less than its rating can be knocked loose, and nothing pulls it in again
 until it is switched off and on: that is how
@@ -133,6 +133,16 @@ was found.
 word of whether a relay was switched with it. They show the board fed from a serial
 adapter at its `3V3` pad, where a 5 V relay does not work. No other account was found of
 anyone running this device on open firmware.
+
+### How ESPHome drives it
+
+**In Sonoff's three steps, with its times**, by a script that takes them in one call,
+which everything else ESPHome does waits for
+([`pull-in-relay.yaml`](../shared-esphome/pull-in-relay.yaml)). Told on while on it does
+nothing, a pull-in is always finished, and off puts both pins off at once. Its waits are
+`delay_microseconds_safe`: ESPHome 2026.10.0 does not compile `delay()` in a lambda on a
+Beken chip (`'delay' is not a member of 'esphome'`), as LibreTiny's build there renames
+ESPHome's own.
 
 ### What would settle it
 

@@ -282,8 +282,8 @@ writes from `board.spec` for the device's kind.
   The check holds the firmwares that take those steps (`PULL_IN_FIRMWARES`) to them
   (`pull_in_problem`,
   [what is looked for](../../../docs/emulator.md#buttons-and-wall-switches)):
-  Sonoff's before each way's first conversion, then each a way ends on. OpenBeken and ESPHome hold
-  P26 on alone, as the published template has it, and their inching is seen there.
+  Sonoff's before each way's first conversion, then each a way ends on. OpenBeken holds
+  P26 on alone, as the published template has it, and its inching is seen there.
   [`pin_trace.py`](pin_trace.py) follows the pins, about every 4 ms of the device's
   time, and `check-FROM-TO-pins.log` beside the runs' has each change
   (`check-N-sonoff-pins.log` before the first conversion). The board has no relay:

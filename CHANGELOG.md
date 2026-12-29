@@ -620,6 +620,15 @@ check.
   emulator alone so far
   ([inching](docs/what-happens.md#inching),
   [interlock](docs/what-happens.md#interlock)).
+- **On a Sonoff Basic Gen5, ESPHome switches the relay as Sonoff's own firmware does**:
+  one of the chip's pins pulls it in for 60 ms, and another holds it for as long as it is
+  on. Before, it held the first on, from a published template that nobody is known to have
+  switched a relay with. The new steps were seen in the emulator, on the chip's pins, not
+  on a real device ([its relay's pins](devices/sonoff-basic-1gs/research.md#how-esphome-drives-it)).
+  If you have converted one, run the tool on it again and choose ESPHome: it offers the
+  update and keeps your settings. The tool leaves a device you adopted into Home
+  Assistant's ESPHome builder alone: there, change its config's `@v` to 4.0.0 or later and
+  install.
 - **Inching goes with a Beken device (the S61, the Basic Gen5, the Orb Socket) from
   Sonoff's firmware to OpenBeken or ESPHome**, either way: a relay you had switch itself
   off, or back on, after a time still does. OpenBeken has no setting for it, so the tool

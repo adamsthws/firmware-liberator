@@ -58,12 +58,19 @@ packages:
   wifi: !include ../shared-esphome/wifi-bk72xx.yaml
   relay: !include {file: ../shared-esphome/relay.yaml, vars: {relay: relay, name: "Relay", default: "true", countdown: "Countdown"}}
   inching: !include {file: ../shared-esphome/inching.yaml, vars: {relay: relay, name: "Relay", held: "false"}}
+  pull_in_relay: !include {file: ../shared-esphome/pull-in-relay.yaml, vars: {relay: relay, pull_in_pin: P26, hold_pin: P24}}
 
+# Its coil is driven by two pins, as Sonoff's own firmware (1.0.4) drives them
+# (research.md): P26 only as it comes on, P24 while it is on.
 switch:
   - id: relay
-    platform: gpio
+    platform: template
     name: "Relay"
-    pin: P26
+    optimistic: true
+    turn_on_action:
+      - script.execute: {id: relay_coil, turn_on: true}
+    turn_off_action:
+      - script.execute: {id: relay_coil, turn_on: false}
 
 # From the OpenBeken device database's entry: P6 as its Btn, P1 as its Btn_n,
 # each pulled up, the second reading high when pressed.

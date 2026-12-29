@@ -10,7 +10,10 @@ reads your Wi-Fi from the stock store at start-up, as the S61's does.
 
 It is [the S61's config](../sonoff-s61/esphome.md) less the meter, with the pins
 in [this device's page](README.md). It switches the relay, from its two inputs
-and over the network.
+and over the network, by
+[two pins in Sonoff's own steps](research.md#its-relays-pins-on-sonoffs-firmware)
+([`pull-in-relay.yaml`](../shared-esphome/pull-in-relay.yaml)). Its log may say the
+switch took long: each time the relay comes on, the steps take 60 ms.
 
 The relay is on after a first start, and otherwise as it was before a power cut,
 unless you set its power-on state to `On` or `Off`. Its `Countdown` switches it

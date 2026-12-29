@@ -44,12 +44,12 @@ BASIC-1GSP, which runs another firmware and is not converted.
 | Firmware name | `FWSW-01-BASICR5-BK7238` |
 | Flash | 4 MB by the table in its firmware; some published specs say 2 MB, and nobody has read one here ([research](research.md#its-flash-size)) |
 | Stock model | `SN-BK7238-BASICR5-01`, 1.0.4 in the public file |
-| Relay | P26, held on by OpenBeken and ESPHome, from the template; Sonoff's own firmware pulls it in by P26 and holds it by P24 ([what was seen](research.md#its-relays-pins-on-sonoffs-firmware), [what is known of its board](research.md#its-relay-and-board)) |
+| Relay | P26 pulls it in and P24 holds it on ESPHome, as on Sonoff's own firmware; OpenBeken holds P26 on, from the template ([what was seen](research.md#its-relays-pins-on-sonoffs-firmware), [what is known of its board](research.md#its-relay-and-board)) |
 | Inputs | P6 (`Btn`: reads low when pressed), P1 (`Btn_n`: reads high when pressed), each toggling the relay |
 | Wi-Fi LED | P8, lit high |
 
 Pins from [one person's template](https://www.elektroda.com/rtvforum/topic4167932.html),
-now in OpenBeken's device list.
+now in OpenBeken's device list, but the relay's on ESPHome, which are Sonoff's own firmware's.
 Nobody has checked them here, and the emulator cannot. **It switches mains: never touch or connect its pins with it on the mains.**
 
 ## What has been run
@@ -71,7 +71,8 @@ S61 dump's bootloader and settings and this device's official update file:
 - The emulator check (`tools/repo/emulator_check.py sonoff-basic-1gs`) passes
   all four ways: each final firmware from stock, then each taken to the other.
   With no meter, its end-of-run check asks only that the relay switched, not
-  that a meter saw it. On Sonoff's firmware it holds the relay's two pins to
+  that a meter saw it. On Sonoff's firmware and
+  ESPHome it holds the relay's two pins to
   Sonoff's steps, switched over the network, by the button, on and off at once
   and after a power cut. It fetches the public S61 dump and this device's
   official file, rebuilds the flash from them in

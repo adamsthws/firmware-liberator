@@ -49,7 +49,7 @@ class WiringTests(unittest.TestCase):
         gs = board.WIRING["sonoff-basic-1gs"]
         table = (ROOT / "devices/sonoff-basic-1gs/drv_autoflash_sonoff_basic_1gs.c").read_text(encoding="utf-8")
         pins = {role: int(pin) for pin, role in re.findall(r"\{(\d+), IOR_(\w+), \d+\}", table)}
-        # Sonoff's firmware pulls the relay in by the pin these two hold it on by.
+        # Sonoff's firmware pulls the relay in by the pin OpenBeken holds it on by.
         self.assertEqual((pins["Relay"], pins["Button"]), (gs.pull_in, gs.buttons[0]))
         self.assertNotIn(gs.relay, pins.values())
         self.assertNotIn("BL0937_CF", pins, "no meter")
@@ -61,7 +61,7 @@ class WiringTests(unittest.TestCase):
         self.assertEqual(board.inputs("sonoff-basic-1gs"), {"buttons": (6,), "switches": (), "pushed": ()})
         self.assertIsNotNone(re.search(rf"id: button_1\n(?:.*\n){{0,3}}\s+number: P{gs.buttons[0]}\n", config),
                              "button")
-        self.assertIsNotNone(re.search(rf"id: relay\n(?:.*\n){{0,3}}\s+pin: P{gs.pull_in}\n", config), "relay")
+        self.assertIn(f"pull_in_pin: P{gs.pull_in}, hold_pin: P{gs.relay}}}}}\n", config)
 
     def test_only_the_basic_1gss_relay_is_driven_by_two_pins(self):
         # As each one's own Sonoff firmware drives it (devices/sonoff-basic-1gs/research.md).
