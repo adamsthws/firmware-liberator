@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-28T15:38:19Z",
@@ -15,8 +15,8 @@
     }
   ],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "An ESP8266 fault scenario passes though the emulator stopped by itself on the way",
   "type": "bug",
-  "updated_at": "2026-12-28T18:38:04Z"
+  "updated_at": "2026-12-29T04:02:32Z"
 }
