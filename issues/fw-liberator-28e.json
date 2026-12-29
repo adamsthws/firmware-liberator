@@ -2,6 +2,7 @@
   "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-29T11:28:26Z",
   "created": "2026-12-28T23:27:07Z",
   "description": "A Sonoff backup that exists is never taken again (routes/espressif/installer.backup_not_needed, routes/beken/arrived._back_up), and inching.py and interlock.py read what they carry from it. So what is set in the eWeLink app after a readout, or between going back to Sonoff's firmware and a second conversion, is not carried, and nothing says so. Seen in the emulator on the S20 and the 4CH R3: read out, given inching, converted, Tasmota had none (step 6 of fw-liberator-9v4). Interlock is read from the same backup, so an owner who turns it on for a motor after a readout ends with two relays that can be on together (read in the code). To do, on every chip: read those settings from the device at each conversion from Sonoff's firmware, for this use alone; the first backup stays the original, never overwritten. Look at what else is read from the backup and may have changed since. Where the settings cannot be read afresh, say so at the end of the run. Done when: on an ESP32, an ESP8266 and, once it carries inching, a Beken device, a setting changed after a backup is the one the new firmware has, seen in the emulator; the first backup is byte for byte as it was; and the pages say so.",
   "id": "fw-liberator-28e",
@@ -52,8 +53,8 @@
     }
   ],
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Each conversion carries inching and interlock as the device has them now, not as its first backup had them",
   "type": "bug",
-  "updated_at": "2026-12-29T11:28:25Z"
+  "updated_at": "2026-12-29T11:28:26Z"
 }
