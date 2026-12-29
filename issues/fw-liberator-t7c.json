@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T12:17:50Z",
+  "description": "In the ESP32 emulator (QEMU), Sonoff's S60 firmware that finds the Wi-Fi only some 13 s after it started may then take each frame sent to it about nine frames late, until it is restarted. With little sent but the access point's two beacons a second, every answer takes up to 4.5 s. Seen in the fault suite at installer\u003esonoff:R2:outage-15 and tasmota\u003esonoff:R2:outage-15, an outage across the device's restart.\n\nWhat is known: pinged five times a second in that state, it answered five pings together, 0.4 to 1.2 s late, and after two sent later, which it had answered in about 10 ms. No real network gives that order, so the frames wait in the ring the emulated Wi-Fi writes them to (dma_inlink_ptr in hw/misc/esp32c3_wifi.c of the QEMU fork) until later ones go round it. No frame was dropped before it. How the ring gets out of step is not known. In docs/emulator.md, 'Frames held back after a late join'.\n\nEffect today: none on a verdict. The stand-in cloud answers 504 after its 5 s limit and the relay check waits and reads again, so both scenarios pass; but a slow device could upset other timings, and the runs take longer.\n\nNotes: a fix changes the emulator's image, so every machine needs a new one: best made with another change waiting for that, such as fw-liberator-uzy (QEMU's pin). See first whether upstream has changed this code. A fault found in upstream's code is offered there as a pull request, with the maintainer's approval first.\n\nDone when: the cause is known, an S60 that joins late answers in the same time as one that joins at once (pings, and a switch over the stand-in cloud), and both R2:outage-15 scenarios pass with no 504 for it; or it is shown to be the firmware's own doing and docs/emulator.md says so.",
+  "id": "fw-liberator-t7c",
+  "labels": [
+    "emulator",
+    "espressif"
+  ],
+  "priority": 4,
+  "status": "open",
+  "title": "An emulated S60 that joins the Wi-Fi late answers as promptly as one that joins at once",
+  "type": "bug",
+  "updated_at": "2026-12-29T12:17:50Z"
+}
