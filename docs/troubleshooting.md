@@ -608,6 +608,12 @@ more.
   Press its button 6 times quickly: it opens its setup network for 3 minutes
   (such as `tasmota-abcdef`, or `ESP_` and six characters). Join it, browse to
   `http://192.168.4.1` and choose your Wi-Fi.
+- **OpenBeken** keeps trying your Wi-Fi and never opens a network by itself.
+  Switch the device off and on five times, off again some 3 seconds after it came
+  on each time, then leave it on: it takes that for a fault, starts in safe mode
+  with its relay off, and opens its setup network, `openbeken-abcdef` or the name you
+  gave it. Join it, browse to `http://192.168.4.1/cfg_wifi`, give it your Wi-Fi, and
+  switch the device off and on (seen in the emulator, on an S61).
 
 ## A converted device that switches nothing
 
@@ -624,6 +630,13 @@ in the device's web page under **Tools → Console**:
 ```
 Backlog Template {"NAME":"Sonoff-S60","GPIO":[1,1,1,1,224,544,1,3104,1,32,1,0,0,0,0,0,0,0,1,1,1,1],"FLAG":0,"BASE":1}; Module2 0; Module 0
 ```
+
+**OpenBeken** answers, but no relay, button or light works, an S61's meter reads
+nothing, and the run that installed it ended with `Relay: Did not switch`: the device was
+read out before it was converted, and release 3.3.0 or an earlier one of the tool did
+either. The readout left settings with no pins, which OpenBeken kept. Run the tool on the
+device again and choose OpenBeken: it offers its update, which sets the pins and the
+meter's calibration as it starts and leaves the rest of your settings as they are.
 
 ## An ESPHome device with no page and no relay
 

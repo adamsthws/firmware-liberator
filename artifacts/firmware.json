@@ -807,8 +807,8 @@
         "app_commit": "ce1abad8dc931720167a7628840adae30b92afaf",
         "sdk_commit": "f5a64d4cda03bac6d885f4f30c27bbd3435c5e3a",
         "sources": {
-          "tools/beken/openbeken/drv_autoflash.c": "1d0a02642dcb85d4cb3a9ce28c402b84a9888b323f65a3644b48dd36bdc3934d",
-          "tools/beken/openbeken/drv_autoflash.h": "0cfa96088c86eec946cba329b716279ec747f9e6a44b0ea68326e32895f641ec",
+          "tools/beken/openbeken/drv_autoflash.c": "88f130ac6ae2c9d7b206ff128498d317780f7ac95006bd69e43f3f3928eb49d6",
+          "tools/beken/openbeken/drv_autoflash.h": "05e5776a8b334cd449e5ee8d60fa037c39e9457d51da7a4e282b93cd01459b96",
           "tools/beken/openbeken/autoflash_relay.h": "74e1f826ff769b29c84d4660e5ddf5f8a301514d01b25dee46e882bc58e589ff",
           "devices/shared-esphome/ef40.h": "25ab93bbc28595951465b38483c707360ec2ecea178c2d3253d01a436410f5e1",
           "devices/sonoff-s61/drv_autoflash_sonoff_s61.c": "8502c1bd10461e812e07ad63ba532fac9d1613c99d685bc99bd2e831369aaa1c"
@@ -818,8 +818,8 @@
           "beken_freertos_sdk-4m-pack-profile.patch": "9d9e35179e947107b8664da51f1e75c3dbc5a575682f7fe5e59792222e2e7fe8"
         },
         "builder": "ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09 with tools/beken/openbeken/build.Dockerfile 4b04244bb63658a1",
-        "size": 509440,
-        "sha256": "662edb855545bf75ce8be890c0c75650efa8f0bd60c6d0fbf1bb2597440f3e67"
+        "size": 509664,
+        "sha256": "a0437fc1c78b38fa28958581d747e092d0d96a98017d40245bb87e8f37c44355"
       },
       "esphome": {
         "file": "artifacts/esphome-sonoff-s61-2026.10.0-5.rbl",
@@ -849,8 +849,8 @@
         "app_commit": "ce1abad8dc931720167a7628840adae30b92afaf",
         "sdk_commit": "f5a64d4cda03bac6d885f4f30c27bbd3435c5e3a",
         "sources": {
-          "tools/beken/openbeken/drv_autoflash.c": "1d0a02642dcb85d4cb3a9ce28c402b84a9888b323f65a3644b48dd36bdc3934d",
-          "tools/beken/openbeken/drv_autoflash.h": "0cfa96088c86eec946cba329b716279ec747f9e6a44b0ea68326e32895f641ec",
+          "tools/beken/openbeken/drv_autoflash.c": "88f130ac6ae2c9d7b206ff128498d317780f7ac95006bd69e43f3f3928eb49d6",
+          "tools/beken/openbeken/drv_autoflash.h": "05e5776a8b334cd449e5ee8d60fa037c39e9457d51da7a4e282b93cd01459b96",
           "tools/beken/openbeken/autoflash_relay.h": "74e1f826ff769b29c84d4660e5ddf5f8a301514d01b25dee46e882bc58e589ff",
           "devices/shared-esphome/ef40.h": "25ab93bbc28595951465b38483c707360ec2ecea178c2d3253d01a436410f5e1",
           "devices/sonoff-basic-1gs/drv_autoflash_sonoff_basic_1gs.c": "b1bd55d8a362b76699d32094c678b8a2956b4d6d43e6a1d67e8b2ff1283dc076"
@@ -860,8 +860,8 @@
           "beken_freertos_sdk-4m-pack-profile.patch": "9d9e35179e947107b8664da51f1e75c3dbc5a575682f7fe5e59792222e2e7fe8"
         },
         "builder": "ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09 with tools/beken/openbeken/build.Dockerfile 4b04244bb63658a1",
-        "size": 508704,
-        "sha256": "3b8782c2a372b1c63af821e1adc563bc59e0cb12fbbfbc4abc3fad00cf0b32d9"
+        "size": 509056,
+        "sha256": "4fbf336fce8bc145a8ed0674797e53a13d8ba6d63d1a4fb7797db704202d31a7"
       },
       "esphome": {
         "file": "artifacts/esphome-sonoff-basic-1gs-2026.10.0-4.rbl",
@@ -889,19 +889,19 @@
         "app_commit": "ce1abad8dc931720167a7628840adae30b92afaf",
         "sdk_commit": "f5a64d4cda03bac6d885f4f30c27bbd3435c5e3a",
         "sources": {
-          "tools/beken/openbeken/drv_autoflash.c": "1d0a02642dcb85d4cb3a9ce28c402b84a9888b323f65a3644b48dd36bdc3934d",
-          "tools/beken/openbeken/drv_autoflash.h": "0cfa96088c86eec946cba329b716279ec747f9e6a44b0ea68326e32895f641ec",
+          "tools/beken/openbeken/drv_autoflash.c": "88f130ac6ae2c9d7b206ff128498d317780f7ac95006bd69e43f3f3928eb49d6",
+          "tools/beken/openbeken/drv_autoflash.h": "05e5776a8b334cd449e5ee8d60fa037c39e9457d51da7a4e282b93cd01459b96",
           "tools/beken/openbeken/autoflash_relay.h": "74e1f826ff769b29c84d4660e5ddf5f8a301514d01b25dee46e882bc58e589ff",
           "devices/shared-esphome/ef40.h": "25ab93bbc28595951465b38483c707360ec2ecea178c2d3253d01a436410f5e1",
-          "tools/beken/openbeken/drv_autoflash_readout.c": "dda38bd1b43f0988dab574e07b694653566a84771f0e4b1785976ea5360efd9e"
+          "tools/beken/openbeken/drv_autoflash_readout.c": "867b3d7f5728887416a0656765d902f125f65bef2fcdad1b4ac85a50817f7383"
         },
         "patches": {
           "openbk7231t_app-bk7238-4m-flash.patch": "257b02a72a217d1644d35051dc3ba97f8522154fa25b4f67e6c0b44e63aada58",
           "beken_freertos_sdk-4m-pack-profile.patch": "9d9e35179e947107b8664da51f1e75c3dbc5a575682f7fe5e59792222e2e7fe8"
         },
         "builder": "ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09 with tools/beken/openbeken/build.Dockerfile 4b04244bb63658a1",
-        "size": 508672,
-        "sha256": "8e82258c1065906466ad3d504b4429a3277fa130f264d546f1a031825e5cb5fb"
+        "size": 508960,
+        "sha256": "266df73e0270e2a6399a1523e7b458175ad8aea6ef5ad0d9eabf9d846a8b823d"
       }
     },
     "bk7238": {
@@ -923,8 +923,8 @@
         "app_commit": "ce1abad8dc931720167a7628840adae30b92afaf",
         "sdk_commit": "f5a64d4cda03bac6d885f4f30c27bbd3435c5e3a",
         "sources": {
-          "tools/beken/openbeken/drv_autoflash.c": "1d0a02642dcb85d4cb3a9ce28c402b84a9888b323f65a3644b48dd36bdc3934d",
-          "tools/beken/openbeken/drv_autoflash.h": "0cfa96088c86eec946cba329b716279ec747f9e6a44b0ea68326e32895f641ec",
+          "tools/beken/openbeken/drv_autoflash.c": "88f130ac6ae2c9d7b206ff128498d317780f7ac95006bd69e43f3f3928eb49d6",
+          "tools/beken/openbeken/drv_autoflash.h": "05e5776a8b334cd449e5ee8d60fa037c39e9457d51da7a4e282b93cd01459b96",
           "tools/beken/openbeken/autoflash_relay.h": "74e1f826ff769b29c84d4660e5ddf5f8a301514d01b25dee46e882bc58e589ff",
           "devices/shared-esphome/ef40.h": "25ab93bbc28595951465b38483c707360ec2ecea178c2d3253d01a436410f5e1",
           "devices/sonoff-ws01tpf-e/drv_autoflash_sonoff_ws01tpf_e.c": "7dc490eb109d3ca02d7e4ac2db2758cbc3da4a5a68cb26f1b1fdf03153fb7802"
@@ -934,8 +934,8 @@
           "beken_freertos_sdk-4m-pack-profile.patch": "9d9e35179e947107b8664da51f1e75c3dbc5a575682f7fe5e59792222e2e7fe8"
         },
         "builder": "ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09 with tools/beken/openbeken/build.Dockerfile 4b04244bb63658a1",
-        "size": 509440,
-        "sha256": "9b95b781f4c6d2d703ce60c53f8a2bf131ca63fde150df732bc55213d856ac4f"
+        "size": 509664,
+        "sha256": "208342c50279b017d263771957a0a43a0a423a3d5b3f6b9442a6dbad6d3a016e"
       },
       "esphome": {
         "file": "artifacts/esphome-sonoff-ws01tpf-e-2026.10.0-1.rbl",

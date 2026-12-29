@@ -338,14 +338,17 @@ Everything up to the installer goes through eWeLink
    the installer again after a power cut, and the tool carries on, sending
    only what is not there yet; once it is, the bootloader installs the new
    firmware on the next start, and a power cut while it does is recovered by
-   the bootloader itself. The installer then restarts the device, clearing the
-   run's record as it goes.
+   the bootloader itself. The installer then restarts the device, the run's
+   record marked complete first.
 9. **Check the new firmware is running** and has joined your Wi-Fi, which it
    reads, with the calibration, from Sonoff's store every time it starts. On
    OpenBeken, the tool's driver in it reads them on its first start and
    applies the device's wiring ([the driver](../tools/beken/openbeken/README.md));
    the tool asks it whether the calibration is the one in Sonoff's store, and
-   the report says which. ESPHome that cannot join puts up its own network, as
+   the report says which. Settings you made on OpenBeken before the device went
+   back to Sonoff's firmware (MQTT, names, pins, a startup command) are still
+   there and stay as they are, but for the Wi-Fi: it takes the one Sonoff's
+   firmware was on. ESPHome that cannot join puts up its own network, as
    on an Espressif device, and the tool gives it your Wi-Fi through that.
    Should the bootloader refuse the image, the installer starts again, and
    the tool writes it again by itself.

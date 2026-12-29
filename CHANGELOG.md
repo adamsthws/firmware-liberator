@@ -620,6 +620,23 @@ check.
   emulator alone so far
   ([inching](docs/what-happens.md#inching),
   [interlock](docs/what-happens.md#interlock)).
+- **If you read out an S61 or a Basic Gen5 and later converted it to OpenBeken, run the
+  tool on it again and choose OpenBeken.** From 3.0.0 to 3.3.0 such a device came out with
+  none of its pins set: its relay, button and lights did nothing, an S61's meter read
+  nothing, and the end of the run said `Relay: Did not switch`. The readout had left
+  settings on it that OpenBeken took for yours. The update the tool now offers sets the
+  pins and the meter's factory calibration as it starts, and keeps what you have set in
+  OpenBeken since. If you gave it its pins yourself, they stay as you set them, and so
+  does the meter's calibration. A readout now leaves no settings behind and goes by none you
+  made on OpenBeken before. ESPHome was not
+  affected. Seen in the emulator, on both devices and the Orb Socket
+  ([more](docs/troubleshooting.md#a-converted-device-that-switches-nothing)).
+- **A Beken device converted to OpenBeken a second time joins the Wi-Fi Sonoff's firmware
+  was on.** Before, one that had been on OpenBeken, gone back to Sonoff's firmware and been
+  given another Wi-Fi in the eWeLink app kept trying the old one, and could not be reached.
+  Your other OpenBeken settings stay as they were. A device left so can be
+  [given its Wi-Fi by hand](docs/troubleshooting.md#a-converted-device-that-has-lost-your-wi-fi).
+  A second readout after such a change now joins the new Wi-Fi too.
 - **On a Sonoff Basic Gen5, OpenBeken and ESPHome switch the relay as Sonoff's own
   firmware does**: one of the chip's pins pulls it in for 60 ms, and another holds it for
   as long as it is on. Before, both held the first on, from a published template that

@@ -30,6 +30,11 @@ turn, each whole:
 All little-endian. A new record goes into the sector not holding the latest,
 so a power cut as it is written leaves the one before whole: the record is
 the latest valid sector's, or none - never part of one.
+
+OpenBeken's driver goes by a record too (tools/beken/openbeken/drv_autoflash.c):
+one of a run to OpenBeken tells its first start that the device comes from
+Sonoff's firmware, whose Wi-Fi it then takes. It marks the record in the sector's
+last bytes, which are none of the record's, so that no later start takes it again.
 """
 
 from __future__ import annotations

@@ -33,4 +33,5 @@ const autoflash_device_t autoflash_device = {
 	.pins_described = "none: a readout sets no pins",
 	.relay_channel = 0,
 	.apply_calibration = readout_no_calibration,
+	.leaves_no_settings = 1,
 };

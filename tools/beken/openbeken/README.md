@@ -37,7 +37,9 @@ run time, waits for a device that needs it. The tables:
 - [`drv_autoflash_readout.c`](drv_autoflash_readout.c): the readout build's,
   for a device the tool does not convert yet. It has no pins at all, so
   nothing is driven on hardware nobody has mapped
-  ([readouts.md](../../../docs/readouts.md)).
+  ([readouts.md](../../../docs/readouts.md)). It starts on new settings every time and
+  saves none, so it runs on none from an earlier stay on OpenBeken, a pin's among them,
+  and leaves them as they are.
 
 ## Integrating into OpenBeken
 
@@ -64,13 +66,28 @@ Three edits against `openshwprojects/OpenBK7231T_App`, shown here for the S61:
    Autoflash_Init();
    ```
 
-`Autoflash_Init()` registers the driver's four commands and runs the import (a
-no-op once a Wi-Fi SSID is set), so it is safe on every boot.
+`Autoflash_Init()` registers the driver's four commands and sets up what the
+settings lack, which on any start but a first one is nothing.
 
 ## What the driver does on first boot
 
-The driver imports only while OpenBeken has no Wi-Fi SSID yet, so your later
-changes are never touched. It reads the stock EasyFlash store and:
+OpenBeken's settings stay on the device through a stay on Sonoff's firmware or
+ESPHome, so a first start may find some. What the driver sets goes by whose they are:
+
+| The settings | How it tells | What it sets |
+|---|---|---|
+| none yet | no Wi-Fi SSID | all below |
+| a readout's, by release 3.3.0 or earlier | no pin has a role, and channel 0 has the start value -1, which only that build gave it | the calibration and the wiring; the names stay, and the Wi-Fi unless the next row holds too |
+| yours, from an earlier stay, and the device comes from Sonoff's firmware | the installer's record of its run in the download slot | the Wi-Fi alone |
+| yours, and it comes from anywhere else: a restart, an update, a move from ESPHome | no such record | nothing |
+
+The Wi-Fi is then the one Sonoff's firmware was on, as that ran last. The record is
+[the run's own](../../autoflash/run_record.py), which only a run from Sonoff's firmware
+writes. The driver marks it once the settings are saved, so no later start goes by it,
+and a Wi-Fi you change in OpenBeken stays. A power cut before the mark has the next
+start do the same again.
+
+On a device with no settings yet, it reads the stock EasyFlash store and:
 
 1. imports **`wifi-ssid` and `wifi-pass`** through `CFG_SetWiFiSSID()` and
    `CFG_SetWiFiPass()`;
@@ -243,9 +260,10 @@ answers `AutoflashKind` for its kind and gives its release in its build string
 (`make APP_VERSION=`); the tool has it fetch the published image by `ota_http`
 into the download slot, as any OpenBeken update.
 
-Its settings stay: the first-boot import, finding a Wi-Fi SSID set, imports
-nothing again. So what a
-later driver does on first boot reaches only a device converted with it. An
+Its settings stay: the driver finds them there and no record of the installer's. So
+what a later driver does on first boot reaches only a device converted with it, but
+for one a readout's settings left without its pins, which are set as it starts on
+1.18.320-3 (the S61) or 1.18.320-2 (the Basic Gen5). An
 upstream build is for the 2 MB table and has no driver, so it is not an update
 for these devices.
 

@@ -48,7 +48,11 @@ HTTP server over your computer's loopback, its timeouts shortened.
 `tests/repo/test_stock_store_reader.py` does the same for the reader of Sonoff's
 Beken store (`devices/shared-esphome/ef40.h`), which the helper, OpenBeken's
 driver and ESPHome are built with: on stores made up by `tools/beken/ef40.py`,
-it must find what that finds. `tests/repo/test_two_pin_relay.py` runs the steps
+it must find what that finds. `tests/repo/test_openbeken_first_start.py` starts
+OpenBeken's driver, with each device's table, against a stand-in for OpenBeken
+(`tests/repo/openbeken_driver/`): over every combination of the settings, Sonoff's
+store and the installer's record a device may have, and with the power cut at each
+write. `tests/repo/test_two_pin_relay.py` runs the steps
 OpenBeken's driver works a relay two pins drive in
 (`tools/beken/openbeken/autoflash_relay.h`), held to Sonoff's by the emulator check's
 own judge of such pins (`pull_in_problem`). Where there

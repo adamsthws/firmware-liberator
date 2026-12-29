@@ -42,6 +42,11 @@ typedef struct {
 	// from the stock store now, for AutoflashCalibration: 1 it is, 0 it is
 	// not, -1 the store has none. NULL for a device with no meter.
 	int (*calibration_is_stock)(void);
+	// Set for the readout's build alone: every start is on settings made anew,
+	// and those are never saved, so any of an earlier stay on OpenBeken neither
+	// act nor change. Where there are none, OpenBeken itself saves empty ones
+	// before the driver starts, which its next build takes for new.
+	int leaves_no_settings;
 } autoflash_device_t;
 
 // The device this build is for, the one table its device's file defines. To

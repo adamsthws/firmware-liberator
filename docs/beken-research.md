@@ -533,13 +533,52 @@ and a second conversion. So a device arriving on either is given none where the 
 it left had none (`inching.set_up`). Sonoff's firmware, back on the device, had the inching it had
 before it was converted.
 
-**After a readout, OpenBeken has no relay** (seen on the S61, 29 December 2026). The
-readout's firmware is an OpenBeken too, and leaves its settings at `0x3e1000`, with no
-pins set. OpenBeken, installed by a conversion later, found them good and set none
-either (`AutoflashImport: Wi-Fi already set, skipping` on its serial line): the run said
-`Relay: Did not switch`, and neither its button nor a command switched it. One never
-read out, and one converted to ESPHome and taken back first, had theirs. ESPHome after a
-readout had its relay.
+**After a readout, OpenBeken had no pins** (seen, 29 December 2026; put right in 4.0.0). The
+readout's firmware is an OpenBeken too, and up to release 3.3.0 left its settings at
+`0x3e1000`. A conversion's OpenBeken found a Wi-Fi name in them and set nothing up, taking them
+for its owner's:
+
+| | The S61 | The Basic Gen5 |
+|---|---|---|
+| Pins with a role | none | none |
+| Relay, by a command and by the button | neither | a command alone, the driver working its two pins with no role; before 4.0.0, which needed one, neither (read) |
+| Relay's start value | 0, off, where the driver gives it -1, as it was | the same |
+| Meter | no reading; calibration not the store's | none to have |
+| Names, web password | right; none set | right; none set |
+
+One never read out, and one converted to ESPHome and taken back first, had theirs. ESPHome
+after a readout had its relay. Two marks tell such settings from any other: no pin has a
+role, and channel 0's start value is -1, which that build gave it as its table's relay
+channel and no device's table does. The driver now sets up what they lack, however the
+device got there, an update among them. The readout's build saves none of its own now: all
+it can leave is the empty settings OpenBeken writes where it finds none, with no Wi-Fi in
+them.
+
+**After another Wi-Fi, OpenBeken kept the old one** (seen on the S61, 29 December 2026; put
+right in 4.0.0). On OpenBeken, back on Sonoff's firmware, given another Wi-Fi and converted
+again, it went on trying the one in its own settings, and as it has
+[no network of its own](#carrying-wi-fi-across-the-conversion-the-openbeken-config) there
+was no way in over the network. It now takes the store's Wi-Fi where the device comes from
+Sonoff's firmware, which the installer's record of its run says
+([the driver](../tools/beken/openbeken/README.md#what-the-driver-does-on-first-boot)), as
+Sonoff's firmware was online with it just before. That the two differ would not say which is
+right: a Wi-Fi changed in OpenBeken differs from the store's as well. A second readout after
+such a change could not be reached either: its OpenBeken had the first one's settings.
+
+- **ESPHome does the same** (seen on the S61: on ESPHome, back on Sonoff's firmware, given
+  another Wi-Fi and converted to ESPHome again, it tried the old one alone). It saves the
+  Wi-Fi it is on in its preferences, which last too, and what is saved there takes the
+  place of the store's. Unlike OpenBeken it then puts up its own network, through which it
+  can be given the new one. Not put right.
+- **A device that went from there to ESPHome first** and then to OpenBeken still has
+  OpenBeken's old Wi-Fi (read): no installer runs on that move, and nothing on the device
+  says which of the three is right.
+- **A fixed IP address** set in OpenBeken stays too, so on a network with other addresses
+  the device joins and cannot be reached (read).
+- **A power cut as OpenBeken saves its settings** loses them all, as it keeps one copy, and
+  every change and every update it fetches is such a save. Taking the new Wi-Fi is one
+  more: cut there, the device came up set up as a new one, on the store's Wi-Fi, its MQTT
+  host and names gone (seen).
 
 **How it was watched.** Params went through [the cloud stub](cloud-stub.md) as the app
 sends them, the relay's pin was read on bekensim's control port (`outputs`), and its
@@ -1221,7 +1260,8 @@ The new firmware should rejoin your network with nothing typed, as on the
 S60. The credentials are in the stock app store, which the update does not
 touch, and there are two ways to give them to OpenBeken.
 
-**What the tool ships: OpenBeken reads them itself.** The driver
+**What the tool ships: OpenBeken reads them itself**, on its first start and wherever it
+comes from Sonoff's firmware again. The driver
 ([`tools/beken/openbeken/drv_autoflash.c`](../tools/beken/openbeken/drv_autoflash.c),
 with the S61's table for it,
 [`devices/sonoff-s61/drv_autoflash_sonoff_s61.c`](../devices/sonoff-s61/drv_autoflash_sonoff_s61.c);
