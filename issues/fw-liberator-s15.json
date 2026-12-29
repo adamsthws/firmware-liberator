@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T12:03:02Z",
+  "description": "openbeken\u003eesphome:O1@90:crash-1 was NOT-REACHED on both tries on 28-29 December 2026: the tool tells how far the update is every 2 s, and it went from 85% to done, so the moment at 90% never came. Found with fw-liberator-7gw. To do: have the point come by the bytes sent, or be told more finely near the end, and look at the other @90 points of each suite for the same. Done when: O1@90 lands within its step on three runs in a row, on an idle and on a busy computer.",
+  "id": "fw-liberator-s15",
+  "labels": [
+    "beken",
+    "emulator"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "Beken fault suite: a fault at 90% of O1 lands",
+  "type": "bug",
+  "updated_at": "2026-12-29T12:03:02Z"
+}
