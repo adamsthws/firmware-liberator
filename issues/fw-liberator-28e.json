@@ -33,11 +33,15 @@
     {
       "text": "Review, round 2, of the fixes alone: round 1's bugs are all fixed. One bug left, narrower: a move's run that was never told of motor mode, carried on by another computer, gives two relays unsaid. Two to fix: an old conversion's record taken for proof that ESPHome never started, and the record refused where an earlier release's installer was just replaced. Four nits. A small fix round follows.",
       "timestamp": "2026-12-29T07:07:18Z"
+    },
+    {
+      "text": "172 fault scenarios at the steps that write, on b59b73b69: 162 passed, 8 the documented brick windows (a cut within the ESP32's bootloader or partition table sector, or the ESP8266's eboot sector), 2 mistimed, the cuts at I1's and W1's own restart. No failure, and no emulator stop but the planned cuts.",
+      "timestamp": "2026-12-29T08:42:12Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Each conversion carries inching and interlock as the device has them now, not as its first backup had them",
   "type": "bug",
-  "updated_at": "2026-12-29T07:07:18Z"
+  "updated_at": "2026-12-29T08:42:12Z"
 }
