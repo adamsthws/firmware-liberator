@@ -12,11 +12,15 @@
     {
       "text": "Fixed in 365a8def9 (on main, unreleased): rbl.unpack() reads the stream again with its size marked unknown when liblzma refuses it and the header's size is the RBL's; size and hash still checked. Reproduced and proved on the public S61 1.1.0 file under Debian 11's liblzma 5.2.5 (refused before, 1,432,436 bytes after); test_rbl holds it with a stand-in for the old liblzma. Unit suite green on a test VM. Left: answer #31 now, close it and this issue when 4.0.0 is released.",
       "timestamp": "2026-12-08T18:49:07Z"
+    },
+    {
+      "text": "2026-12-29: GitHub #45 (https://github.com/adamsthws/firmware-liberator/issues/45) is the same fault: S61STPF, 1.1.0, 3.3.0 on Windows with the portable Python. Close it with #31 when 4.0.0 is released.",
+      "timestamp": "2026-12-29T14:36:03Z"
     }
   ],
   "priority": 0,
   "status": "in_progress",
   "title": "S61 conversions read Sonoff's 1.1.0 RBL whatever liblzma the Python has",
   "type": "bug",
-  "updated_at": "2026-12-08T18:49:07Z"
+  "updated_at": "2026-12-29T14:36:03Z"
 }
