@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T12:03:02Z",
+  "description": "With ESPHome 2026.10.0 a lambda that calls delay() does not compile on a Beken chip: 'delay' is not a member of 'esphome'. LibreTiny's Beken build defines delay(ms) as delayMilliseconds(ms) on the compiler's command line (builder/family/beken-72xx.py), so ESPHome's own delay in components/libretiny/hal.h is compiled under the other name, while main.cpp's lines turn a lambda's delay into esphome::delay (devices/sonoff-basic-1gs/research.md). This project goes round it with delay_microseconds_safe in devices/shared-esphome/pull-in-relay.yaml. To do: see that it still holds on ESPHome's and LibreTiny's newest; settle in which of the two the fix belongs; prepare a pull request with it, shown to the maintainer before anything is posted. Done when: the pull request is open, is in docs/upstream-contributions.md, and has a check in tools/repo/upstream_integration/ that says when the way round can go.",
+  "id": "fw-liberator-1o1",
+  "labels": [
+    "beken",
+    "esphome",
+    "upstream"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "ESPHome: delay() in a lambda compiles on a Beken chip",
+  "type": "bug",
+  "updated_at": "2026-12-29T12:03:02Z"
+}
