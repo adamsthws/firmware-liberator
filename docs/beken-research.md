@@ -532,8 +532,8 @@ before it was converted.
 
 **How it was watched.** Params went through [the cloud stub](cloud-stub.md) as the app
 sends them, the relay's pin was read on bekensim's control port (`outputs`), and its
-button held low there (`gpio`). The pin is P26, but on the Basic Gen5's own firmware
-and its ESPHome P24 ([why](../devices/sonoff-basic-1gs/research.md#its-relays-pins-on-sonoffs-firmware)).
+button held low there (`gpio`). The pin is P26, but on the Basic Gen5, whose relay two
+pins work, P24 ([why](../devices/sonoff-basic-1gs/research.md#its-relays-pins-on-sonoffs-firmware)).
 For the cuts, bekensim's journal of the flash (`--flash-journal`) gave where a save
 writes, and the control port's `cut-at program:ADDRESS:N` cut the power half way
 through one write of the next.
@@ -2257,7 +2257,7 @@ with `00 00 10 00 80 80 02 29`, then zeros.
 - **What the versions no file was found of do with [inching](#inching):** the S61's
   1.0.3 and 1.0.8, the Basic Gen5's 1.0.0 and 1.0.2, and any the Type E runs.
 - **How the Basic Gen5's board uses P26 and P24.** Its firmware pulls the relay in by
-  the first and holds it by the second, and so does ESPHome here; the tracks
+  the first and holds it by the second, and so do OpenBeken and ESPHome here; the tracks
   between them and the relay's coil have not been seen
   ([what is known, and what would settle it](../devices/sonoff-basic-1gs/research.md#its-relay-and-board)).
 - **Whether a paired device's dispatch is plain HTTP,** as the factory

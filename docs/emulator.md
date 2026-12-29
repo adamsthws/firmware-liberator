@@ -655,8 +655,8 @@ on a device with a latching relay a hundred (`COIL_POLL`), as its coils' pulses
 are some tens of milliseconds. What it saw is in `N-FIRMWARE-contact.log`, or
 `N-FIRMWARE-coils.log` for a latching relay with no contact, beside the run's.
 A Beken device's relay that two pins work, one to pull it in and one to hold it
-(`pull_in` in the board's `WIRING`), has both followed on each firmware that takes those
-steps (`PULL_IN_FIRMWARES`), Sonoff's first (`PullInDevice.problem`): switched over the network and by its button, told
+(`pull_in` in the board's `WIRING`), has both followed on every firmware, Sonoff's
+first (`PullInDevice.problem`): switched over the network and by its button, told
 on while on, switched on and off as fast as the firmware answers, and after a power
 cut. Each time the relay comes on, the pull-in pin must come on alone, the hold pin
 join it, and the pull-in pin go off again within `PULL_IN_MOST`; at no other time may

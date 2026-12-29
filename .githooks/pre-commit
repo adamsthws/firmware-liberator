@@ -34,6 +34,12 @@ if git diff --cached --name-only -- firmware/helper tests/repo/helper_core tests
     staged_tree
     (cd "$work/tree" && "$python" -m unittest -q tests.repo.test_helper_core tests.repo.test_stock_store_reader) || exit 1
 fi
+# So too the steps OpenBeken's driver works a two-pin relay in.
+if git diff --cached --name-only -- tools/beken/openbeken tests/repo/two_pin_relay tests/repo/test_two_pin_relay.py |
+        grep -q .; then
+    staged_tree
+    (cd "$work/tree" && "$python" -m unittest -q tests.repo.test_two_pin_relay) || exit 1
+fi
 # The website's tests (npm test, website/README.md), where the website is
 # staged or what they run or read of the rest: the tool's modules they import
 # (tool-readouts and its like), what writes the report schema, the files they

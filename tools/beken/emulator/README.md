@@ -279,11 +279,9 @@ writes from `board.spec` for the device's kind.
   for as long as the relay is on, and has P26 as its `pull_in`, high for 60 ms as
   it comes on, as Sonoff's own firmware drives them
   ([what was seen](../../../devices/sonoff-basic-1gs/research.md#its-relays-pins-on-sonoffs-firmware)).
-  The check holds the firmwares that take those steps (`PULL_IN_FIRMWARES`) to them
-  (`pull_in_problem`,
+  The check holds each firmware to those steps (`pull_in_problem`,
   [what is looked for](../../../docs/emulator.md#buttons-and-wall-switches)):
-  Sonoff's before each way's first conversion, then each a way ends on. OpenBeken holds
-  P26 on alone, as the published template has it, and its inching is seen there.
+  Sonoff's before each way's first conversion, then every one the way ends on.
   [`pin_trace.py`](pin_trace.py) follows the pins, about every 4 ms of the device's
   time, and `check-FROM-TO-pins.log` beside the runs' has each change
   (`check-N-sonoff-pins.log` before the first conversion). The board has no relay:

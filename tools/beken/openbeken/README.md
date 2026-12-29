@@ -20,7 +20,8 @@ rt_ota bootloader, and names no device itself. What is specific to one device
 it reads from that device's table, an `autoflash_device_t` named
 `autoflash_device`, whose fields [`drv_autoflash.h`](drv_autoflash.h) lists:
 its kind and stock model, where its download slot sits, its wiring, the relay's
-channel, and how its meter's calibration reads. The stock store's place is every
+channel and, where two pins work the relay, which they are, and how its meter's
+calibration reads. The stock store's place is every
 such device's, and is read with the header the device's ESPHome is built with
 too, [`ef40.h`](../../../devices/shared-esphome/ef40.h). A build carries one table, for the device it is built for. An image
 carrying several, which would tell the device by its stock store's model at
@@ -30,7 +31,7 @@ run time, waits for a device that needs it. The tables:
   the S61's, with its BL0937 meter's calibration
   ([how it reads](../../../devices/sonoff-s61/research.md#energy-meter-calibration-the-stock-formula-and-the-openbeken-mapping)).
 - [`devices/sonoff-basic-1gs/drv_autoflash_sonoff_basic_1gs.c`](../../../devices/sonoff-basic-1gs/drv_autoflash_sonoff_basic_1gs.c):
-  the Basic Gen5's, with no meter.
+  the Basic Gen5's, with no meter and [a relay two pins work](#a-relay-two-pins-work).
 - [`devices/sonoff-ws01tpf-e/drv_autoflash_sonoff_ws01tpf_e.c`](../../../devices/sonoff-ws01tpf-e/drv_autoflash_sonoff_ws01tpf_e.c):
   the Orb Socket's, the S61's pins and calibration.
 - [`drv_autoflash_readout.c`](drv_autoflash_readout.c): the readout build's,
@@ -42,8 +43,8 @@ run time, waits for a device that needs it. The tables:
 
 Three edits against `openshwprojects/OpenBK7231T_App`, shown here for the S61:
 
-1. Copy `drv_autoflash.c`, `drv_autoflash.h`, the store's reader (`ef40.h`) and
-   the device's table (`drv_autoflash_sonoff_s61.c`) to `src/driver/`.
+1. Copy `drv_autoflash.c`, `drv_autoflash.h`, `autoflash_relay.h`, the store's
+   reader (`ef40.h`) and the device's table (`drv_autoflash_sonoff_s61.c`) to `src/driver/`.
 2. Add the two `.c` files to the build list in `platforms/obk_main.mk`,
    beside the other drivers:
 
@@ -90,6 +91,29 @@ Inching set in the eWeLink app is not the driver's: the tool gives it to OpenBek
 the network once it has started, as its **startup command**
 ([what it holds](../../../docs/what-happens.md#inching-on-openbeken)). One that is not
 the tool's own text is left alone.
+
+## A relay two pins work
+
+OpenBeken's relay role holds one pin on. Where a table names two pins
+(`two_pin_relay`), one to pull the relay in and one to hold it, the driver works
+both itself, in the steps of Sonoff's own firmware
+([the Basic Gen5's](../../../devices/sonoff-basic-1gs/research.md#its-relays-pins-on-sonoffs-firmware)).
+From every start on, not the first alone:
+
+- **Neither pin has a role.** One is taken off: an earlier build's, which held the
+  pull-in pin on, the published template's, or one you give it, within some 30 ms:
+  OpenBeken would drive the pin beside the driver.
+- **The relay's channel is a toggle**, which OpenBeken's page, its `POWER` command,
+  MQTT and Home Assistant's discovery take for a relay. Its `POWERALL` command and its
+  flag that has MQTT retain a relay's state go by roles, and leave it out.
+- **A timer follows the channel**, however OpenBeken switches it, and takes a step at
+  each call ([`autoflash_relay.h`](autoflash_relay.h)). A pull-in under way is finished
+  first, and a step is never cut short where the timer was held up. Each call puts both
+  pins, whatever was done to them since the last, so the pull-in pin cannot stay on.
+- **In safe mode both pins are off**, as OpenBeken drives no relay there.
+
+The steps are tested on any computer (`tests/repo/test_two_pin_relay.py`), and seen on the
+chip's pins by [the emulator check](../../../docs/emulator.md#buttons-and-wall-switches).
 
 ## The commands
 

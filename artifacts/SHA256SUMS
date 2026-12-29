@@ -1,7 +1,7 @@
 d63f03cb99540407037f36dc8155ec9b02d24425d3b02c52299713233e98f4a5  tasmota-settings-template-15.6.0.0.bin
 3792bb665916d69c410c9fd10f69d1a6968e61f2a9e4969829a1c49f9ea6f433  esphome-sonoff-s60-bootloader-1.2.0.bin
 f63f66bbf23b9e291c7eb5dcf24be820190dacf4bf52af515d9664526a4f4daf  sonoff-s60-partition-table.bin
-1fa7ad40352b8d18ab44dc1ec7dd8e750081fb4a633fc359953c36e969451290  openbeken-sonoff-s61-1.18.320-3.rbl
+662edb855545bf75ce8be890c0c75650efa8f0bd60c6d0fbf1bb2597440f3e67  openbeken-sonoff-s61-1.18.320-3.rbl
 f4029177bb6bcba75ebe6ea37afe1b971b37cb41cd549d5a493b9e709130ee8f  esphome-sonoff-s60-imprintable-2026.10.0-5.bin
 0466a235eefe460df4076325267fbc1578fe4ba60e5589d93715ccdd139bd4de  esphome-sonoff-s61-2026.10.0-5.rbl
 69217311390e8a694d2eae195c4adf45c09f94386db43217b034c26c01b50114  esphome-sonoff-pow-elite-imprintable-2026.10.0-5.bin
@@ -11,9 +11,9 @@ f4029177bb6bcba75ebe6ea37afe1b971b37cb41cd549d5a493b9e709130ee8f  esphome-sonoff
 9c97fe1b30b534a2e598ca94832f3ffb25a67e7c67e841422880286e733c41e7  esphome-sonoff-powct-imprintable-2026.10.0-6.bin
 5248a00bf7849348936acbe749b0853f37a66a49399794d973686cfe551ec9ca  esphome-sonoff-th-elite-imprintable-2026.10.0-5.bin
 5df729d2c4fdf2c23ac2865ef9d506377940de9249edd5314ffeff4e7338a26d  esphome-sonoff-dualr3-imprintable-2026.10.0-5.bin
-c2e1f202ab369935b8ae9f9b097eb6f3813ad7b6f82ea73b5270d7c5f44b6a7b  openbeken-sonoff-basic-1gs-1.18.320-2.rbl
+3b8782c2a372b1c63af821e1adc563bc59e0cb12fbbfbc4abc3fad00cf0b32d9  openbeken-sonoff-basic-1gs-1.18.320-2.rbl
 079cd7a67ec65dcf3c6c1e4b6db9bff653d932731b8c32769253c9640cb8569f  esphome-sonoff-basic-1gs-2026.10.0-4.rbl
-20c5133f88a525bfaa574ae226da0ee6c1d52a314005a0c1868fcaed0828029e  openbeken-readout-1.18.320-2.rbl
+8e82258c1065906466ad3d504b4429a3277fa130f264d546f1a031825e5cb5fb  openbeken-readout-1.18.320-2.rbl
 b52ccf9f4602c83db673d44e84d391c44fed6d24329d4fefb9fc0d72a95a0d4f  esphome-esp32-bootloader-1.2.0.bin
 593d4740a004a9b94bec05219ed21be07f78d618f06b4ff255b6f4b9f266e2e6  autoflash-bridge-esp32c3-5.0.0.ota
 06789d9442eb78d13390bae113fc95f4a9d0b900a233f1b6476581558cbb2091  autoflash-bridge-esp32-5.0.0.bin
@@ -32,7 +32,7 @@ ba99a796db6e7d72fd665e32bc3d71865edabfd3912f8ec1465a411df3872744  esphome-sonoff
 7237ef18e24c606cf22058b9847d3368fa9f0c72b9c55ba0feacbe60bb736495  esphome-sonoff-th-elite-16a-imprintable-2026.10.0-1.bin
 5c9294e369818b7160adab1bf6f824dd40069c5488ee0b32e41c96a07104f567  esphome-sonoff-s26-imprintable-2026.10.0-1.bin
 3af5b49cce7ba9c59013bf92e1bacf6210906aa597419a6aa3fda60f6566720f  esphome-sonoff-sv-imprintable-2026.10.0-1.bin
-0248a8ddaa33a1731635527733558168d76f748bd76d3719d2608fe2addb208d  openbeken-sonoff-ws01tpf-e-1.18.320-1.rbl
+9b95b781f4c6d2d703ce60c53f8a2bf131ca63fde150df732bc55213d856ac4f  openbeken-sonoff-ws01tpf-e-1.18.320-1.rbl
 1fd055691a1d832be8b53bfdb33eecacb2a2119419ccfe7cecf08fe309a5f009  esphome-sonoff-ws01tpf-e-2026.10.0-1.rbl
 41b9d9a4923b18aaf1329329f575f6f1520adb3e35dab0d3cb08b4208e60b444  esphome-sonoff-powr316-imprintable-2026.10.0-1.bin
 306447c2394059185fba410226e759768aad4a1f8002c95f49bd9fee7d4ade92  esphome-sonoff-s26r2-imprintable-2026.10.0-1.bin

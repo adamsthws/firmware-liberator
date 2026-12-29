@@ -37,8 +37,8 @@ for 4 MB, and `152085` or `154285` for 2 MB. Stock's serial boot log also prints
 
 **Sonoff's firmware (1.0.4) works the relay by two pins, P26 and P24, in three steps of
 30 ms: P26 on, P24 on too, P26 off.** P24 alone is then on for as long as the relay is,
-and both go off together. ESPHome takes the same steps here ([how](#how-esphome-drives-it));
-OpenBeken is given P26 alone, held on, as the published template has it.
+and both go off together. OpenBeken and ESPHome take the same steps here
+([how](#how-openbeken-and-esphome-drive-it)); the published template holds P26 on alone.
 
 **What the two are wired to is not known** ([the board](#its-relay-and-board)): the
 emulator has no relay, so it shows what a firmware does to the pins, never what the board
@@ -121,7 +121,7 @@ no schematic.
 | Sonoff's steps | right | right | right |
 
 **No one pin is right on all three; Sonoff's steps are**, and they are the only drive a
-real board is known to have had. ESPHome takes them here; OpenBeken holds P26 on alone.
+real board is known to have had. So OpenBeken and ESPHome take them here.
 
 A relay held at less than its rating can be knocked loose, and nothing pulls it in again
 until it is switched off and on: that is how
@@ -134,15 +134,43 @@ word of whether a relay was switched with it. They show the board fed from a ser
 adapter at its `3V3` pad, where a 5 V relay does not work. No other account was found of
 anyone running this device on open firmware.
 
-### How ESPHome drives it
+### How OpenBeken and ESPHome drive it
 
-**In Sonoff's three steps, with its times**, by a script that takes them in one call,
-which everything else ESPHome does waits for
-([`pull-in-relay.yaml`](../shared-esphome/pull-in-relay.yaml)). Told on while on it does
-nothing, a pull-in is always finished, and off puts both pins off at once. Its waits are
-`delay_microseconds_safe`: ESPHome 2026.10.0 does not compile `delay()` in a lambda on a
-Beken chip (`'delay' is not a member of 'esphome'`), as LibreTiny's build there renames
-ESPHome's own.
+**Both take Sonoff's three steps, with its times.** Told on while on they do nothing, a
+pull-in is always finished, and off puts both pins off at once.
+
+- **ESPHome** switches it by a script that takes the steps in one call, which everything
+  else ESPHome does waits for
+  ([`pull-in-relay.yaml`](../shared-esphome/pull-in-relay.yaml)). Its waits are
+  `delay_microseconds_safe`: ESPHome 2026.10.0 does not compile `delay()` in a lambda on a
+  Beken chip (`'delay' is not a member of 'esphome'`), as LibreTiny's build there renames
+  ESPHome's own.
+- **OpenBeken** has no pin role that works a relay so. The tool's driver in it drives both
+  pins from a timer, every 30 ms, following the relay's channel: its timers go on beside
+  everything else it does, as Sonoff's do
+  ([`autoflash_relay.h`](../../tools/beken/openbeken/autoflash_relay.h)). Neither pin has
+  a role, and a role given to one is taken off at the timer's next call.
+
+**Seen** in the Beken emulator on 29 December 2026, on the images here, every output read
+about every 4 ms of the device's time:
+
+| Done | ESPHome | OpenBeken |
+|---|---|---|
+| on, over the network, by its button, by its countdown (ESPHome), over MQTT (OpenBeken) | P26 on for 56 to 64 ms; P24 on 28 to 32 ms after it, and stays | the same |
+| off | both off | both off |
+| ten commands, on and off in turn, as fast as it answers | five whole pull-ins | five whole pull-ins |
+| on and off in one command, or 20 ms apart | - | taken as one, or a whole pull-in: none cut short |
+| inching, 0.5 s, each way | a whole pull-in, then off; or off, then a whole pull-in | the same |
+| the power back, the relay to come on | P26 on 0.34 s after the chip starts, a whole pull-in of some 70 to 80 ms | 0.57 to 0.66 s, some 60 ms |
+| the power back, the relay to stay off | neither on | neither on |
+| its own update sent, the relay switched every 0.3 s all the while | not switched while it is written, P24 on; then off from the restart until it has started | switched on through the writing, each pull-in whole; the same |
+| in safe mode | neither on | neither on; a whole pull-in as it is left |
+| 3.3.0's image updated to this by the tool | the relay as it was left, off or on | the published role taken off, the relay as it was left |
+| a role given to P26 or P24, the relay on and off with it | - | taken off at once: P26 on for up to 30 ms with the relay off |
+
+A crash in the 60 ms P26 is on would leave it on until the watchdog restarts the chip, as
+on Sonoff's firmware (read). What a real chip's pins do in a reset and its bootloader is
+not known, on any firmware.
 
 ### What would settle it
 

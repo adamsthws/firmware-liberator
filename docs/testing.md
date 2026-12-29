@@ -48,7 +48,10 @@ HTTP server over your computer's loopback, its timeouts shortened.
 `tests/repo/test_stock_store_reader.py` does the same for the reader of Sonoff's
 Beken store (`devices/shared-esphome/ef40.h`), which the helper, OpenBeken's
 driver and ESPHome are built with: on stores made up by `tools/beken/ef40.py`,
-it must find what that finds. Where there
+it must find what that finds. `tests/repo/test_two_pin_relay.py` runs the steps
+OpenBeken's driver works a relay two pins drive in
+(`tools/beken/openbeken/autoflash_relay.h`), held to Sonoff's by the emulator check's
+own judge of such pins (`pull_in_problem`). Where there
 is no compiler they are skipped; on GitHub's runners, which have one, a missing
 compiler fails. Two runs at once from two checkouts were seen to hang their
 zig builds, zig waiting in a futex for hours; the cause is not proven. What
@@ -2630,9 +2633,8 @@ build must pass ([updating-firmware.md](updating-firmware.md#5-test)).
 `check` runs each final firmware with no faults, installed from Sonoff's
 firmware, then each taken to the other and back to Sonoff's, and holds each way to the
 end-of-run checks too, on each firmware to its button switching the relay
-([how long it is held](../tools/beken/emulator/README.md#the-devices-board-boardpy)), where
-Sonoff's firmware works the relay by two pins to its steps on them (`PULL_IN_FIRMWARES`
-lists the firmwares that take them), and to
+([how long it is held](../tools/beken/emulator/README.md#the-devices-board-boardpy)), to
+a relay two pins work being worked in Sonoff's steps, and to
 the inching set in Sonoff's firmware as the way began
 ([what is looked for](emulator.md#buttons-and-wall-switches)),
 on the two emulators `--instances` names, else on the first two free on your

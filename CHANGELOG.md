@@ -620,12 +620,14 @@ check.
   emulator alone so far
   ([inching](docs/what-happens.md#inching),
   [interlock](docs/what-happens.md#interlock)).
-- **On a Sonoff Basic Gen5, ESPHome switches the relay as Sonoff's own firmware does**:
-  one of the chip's pins pulls it in for 60 ms, and another holds it for as long as it is
-  on. Before, it held the first on, from a published template that nobody is known to have
-  switched a relay with. The new steps were seen in the emulator, on the chip's pins, not
-  on a real device ([its relay's pins](devices/sonoff-basic-1gs/research.md#how-esphome-drives-it)).
-  If you have converted one, run the tool on it again and choose ESPHome: it offers the
+- **On a Sonoff Basic Gen5, OpenBeken and ESPHome switch the relay as Sonoff's own
+  firmware does**: one of the chip's pins pulls it in for 60 ms, and another holds it for
+  as long as it is on. Before, both held the first on, from a published template that
+  nobody is known to have switched a relay with. What that does to a real one is not
+  known: its coil may have run hotter than the board was built for, or the relay not have
+  stayed on. The new steps were seen in the emulator, on the chip's pins, not on a real
+  device ([its relay](devices/sonoff-basic-1gs/README.md#its-relay)). If you have
+  converted one, run the tool on it again and choose the firmware it has: it offers the
   update and keeps your settings. The tool leaves a device you adopted into Home
   Assistant's ESPHome builder alone: there, change its config's `@v` to 4.0.0 or later and
   install.

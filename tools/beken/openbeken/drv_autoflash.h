@@ -13,6 +13,13 @@ typedef struct {
 	int channel;
 } autoflash_pin_t;
 
+// The two pins of a relay whose coil two drive (autoflash_relay.h), both high
+// when on.
+typedef struct {
+	int pull_in;
+	int hold;
+} autoflash_two_pin_relay_t;
+
 typedef struct {
 	const char *kind;          // the tool's key for it (tools/autoflash/kinds.py), for AutoflashKind
 	const char *stock_model;   // what its stock firmware calls itself, as kinds.py's stock_model has it
@@ -24,6 +31,10 @@ typedef struct {
 	int pin_count;
 	const char *pins_described;
 	int relay_channel;
+	// The relay's two pins, where two drive its coil: the driver drives both
+	// itself, so neither is in `pins`. NULL where one pin with the relay's role
+	// does.
+	const autoflash_two_pin_relay_t *two_pin_relay;
 	// Its meter's factory calibration, from the stock store into OpenBeken's
 	// config (first boot only): 1 when applied.
 	int (*apply_calibration)(void);

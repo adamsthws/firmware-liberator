@@ -186,8 +186,8 @@ OPENBEKEN_PATCHES = {
     # Until NonPIayerCharacter/beken_freertos_sdk#13 is in the pinned beken_freertos_sdk: tools/repo/upstream_integration/beken_freertos_sdk_13_4m_pack.py
     "beken_freertos_sdk-4m-pack-profile.patch": "sdk/beken_freertos_sdk",
 }
-# The driver's source and its header, the first the one with its start-up and commands.
-OPENBEKEN_DRIVER = ("drv_autoflash.c", "drv_autoflash.h")
+# The driver's source and its headers, the first the one with its start-up and commands.
+OPENBEKEN_DRIVER = ("drv_autoflash.c", "drv_autoflash.h", "autoflash_relay.h")
 # The stock store's reader, which the driver, a Beken device's ESPHome and the
 # BK7238's bridge are each built with.
 STOCK_STORE_READER = "devices/shared-esphome/ef40.h"

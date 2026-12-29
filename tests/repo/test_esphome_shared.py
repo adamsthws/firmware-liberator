@@ -526,6 +526,11 @@ class PullInRelayTests(unittest.TestCase):
         self.assertNotIn("- delay:", shared)
         self.assertEqual(shared.count("- script.execute"), 0)
 
+    def test_its_step_is_openbekens(self):
+        header = (ROOT / "tools/beken/openbeken/autoflash_relay.h").read_text(encoding="utf-8")
+        step = int(re.search(r"#define AUTOFLASH_RELAY_STEP_MS (\d+)\n", header).group(1))
+        self.assertIn(f"delay_microseconds_safe({step * 1000});", (SHARED / "pull-in-relay.yaml").read_text(encoding="utf-8"))
+
 
 class RelayTests(unittest.TestCase):
     def test_every_relay_has_its_own_settings(self):

@@ -49,9 +49,11 @@ class WiringTests(unittest.TestCase):
         gs = board.WIRING["sonoff-basic-1gs"]
         table = (ROOT / "devices/sonoff-basic-1gs/drv_autoflash_sonoff_basic_1gs.c").read_text(encoding="utf-8")
         pins = {role: int(pin) for pin, role in re.findall(r"\{(\d+), IOR_(\w+), \d+\}", table)}
-        # Sonoff's firmware pulls the relay in by the pin OpenBeken holds it on by.
-        self.assertEqual((pins["Relay"], pins["Button"]), (gs.pull_in, gs.buttons[0]))
-        self.assertNotIn(gs.relay, pins.values())
+        self.assertEqual(pins["Button"], gs.buttons[0])
+        # Its relay's two pins are the driver's, and have no role.
+        self.assertIn(f"{{.pull_in = {gs.pull_in}, .hold = {gs.relay}}};", table)
+        self.assertNotIn("Relay", pins)
+        self.assertFalse({gs.pull_in, gs.relay} & set(pins.values()))
         self.assertNotIn("BL0937_CF", pins, "no meter")
         self.assertEqual((gs.cf, gs.cf1, gs.sel), (None, None, None))
         self.assertEqual(pins["Button_n"], gs.low[0], "the input that reads high when pressed, held low")
@@ -64,9 +66,14 @@ class WiringTests(unittest.TestCase):
         self.assertIn(f"pull_in_pin: P{gs.pull_in}, hold_pin: P{gs.relay}}}}}\n", config)
 
     def test_only_the_basic_1gss_relay_is_driven_by_two_pins(self):
-        # As each one's own Sonoff firmware drives it (devices/sonoff-basic-1gs/research.md).
+        # As each one's own Sonoff firmware drives it (devices/sonoff-basic-1gs/research.md),
+        # and its OpenBeken, whose table names no pins of a relay one drives.
         self.assertEqual({kind: (wiring.pull_in, wiring.relay) for kind, wiring in board.WIRING.items() if wiring.pull_in},
                          {"sonoff-basic-1gs": (26, 24)})
+        for table in ROOT.glob("devices/*/drv_autoflash_*.c"):
+            text = table.read_text(encoding="utf-8")
+            self.assertEqual(".two_pin_relay = " in text, bool(board.WIRING[table.parent.name].pull_in), table.name)
+            self.assertNotEqual(".two_pin_relay = " in text, "IOR_Relay," in text, table.name)
 
     def test_the_orb_sockets_type_e_runs_on_the_type_fs_board(self):
         self.assertIs(board.WIRING["sonoff-ws01tpe-e"], board.WIRING["sonoff-ws01tpf-e"])

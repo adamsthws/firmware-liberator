@@ -31,7 +31,10 @@
 #include "../cmnds/cmd_public.h"
 #include "../hal/hal_ota.h"
 #include "../hal/hal_wifi.h"
+#include "../../beken378/driver/gpio/gpio.h"
+#include "../../beken378/driver/include/arm_arch.h"
 #include "BkDriverFlash.h"
+#include "autoflash_relay.h"
 #include "drv_autoflash.h"
 #include "ef40.h"
 
@@ -93,6 +96,66 @@ static void autoflash_set_names(void) {
 	snprintf(name, sizeof(name), "openbeken-%02x%02x%02x", mac[3], mac[4], mac[5]);
 	CFG_SetShortDeviceName(name);
 	CFG_SetDeviceName(name);
+}
+
+// The pins of a relay two pins drive kept from OpenBeken: neither has a role,
+// and the relay's channel is a toggle, which OpenBeken's page, its POWER
+// command and Home Assistant's discovery take for a relay where no pin has the
+// role. An earlier build gave the pull-in pin the relay's role, held on, as the
+// published template does, and its owner may give either one again: OpenBeken
+// would then drive the pin beside the driver, a Wi-Fi LED's at every quick tick.
+static void autoflash_keep_pins(void) {
+	const int pins[] = {device->two_pin_relay->pull_in, device->two_pin_relay->hold};
+	int changed = 0;
+	for (int i = 0; i < 2; i++) {
+		if (g_cfg.pins.roles[pins[i]] != IOR_None) {
+			PIN_SetPinRoleForPinIndex(pins[i], IOR_None);
+			changed = 1;
+		}
+	}
+	if (CHANNEL_GetType(device->relay_channel) != ChType_Toggle) {
+		CHANNEL_SetType(device->relay_channel, ChType_Toggle);
+		changed = 1;
+	}
+	if (changed) {
+		CFG_Save_SetupTimer();
+		ADDLOG_INFO(LOG_FEATURE_CFG, "AutoflashRelay: P%d and P%d are the driver's, channel %d a toggle",
+					pins[0], pins[1], device->relay_channel);
+	}
+}
+
+// `pin` made a plain output, high or low, by the one write of its register:
+// whatever a role had made of it (a PWM's output, an input), it is again what
+// the driver has it, with no other level between.
+static void autoflash_put_pin(int pin, int high) {
+	REG_WRITE(REG_GPIO_CFG_BASE_ADDR + pin * 4, high ? GCFG_OUTPUT_BIT : 0);
+}
+
+// One call of the relay's timer (autoflash_relay.h). The relay follows its
+// channel, however OpenBeken switches that: its page, its button, MQTT, its
+// startup command, the state it restores as it starts. Both pins are kept and
+// put at every call, not only as a step changes, so that nothing done to them
+// since the last can leave the pull-in pin on. In safe mode, where OpenBeken
+// drives no relay, both are low, until it is left.
+static void autoflash_work_relay(void *arg) {
+	static autoflash_relay_t relay;
+	const int wanted = !bSafeMode && CHANNEL_Get(device->relay_channel) > 0;
+	const autoflash_relay_pins_t put = autoflash_relay_step(&relay, wanted, rtos_get_time());
+	autoflash_keep_pins();
+	autoflash_put_pin(device->two_pin_relay->pull_in, put.pull_in);
+	autoflash_put_pin(device->two_pin_relay->hold, put.hold);
+}
+
+// A relay two pins drive taken from OpenBeken before it sets its pins up, and
+// worked from then on: at every start, not the first alone.
+static void autoflash_start_relay(void) {
+	static beken_timer_t timer;
+	if (device->two_pin_relay == NULL)
+		return;
+	autoflash_keep_pins();
+	if (rtos_init_timer(&timer, AUTOFLASH_RELAY_STEP_MS, autoflash_work_relay, NULL) != kNoErr
+		|| rtos_start_timer(&timer) != kNoErr)
+		ADDLOG_ERROR(LOG_FEATURE_CFG, "AutoflashRelay: no timer, so the relay stays off");
 }
 
 // The device's wiring, from its table. Applied on first boot so the converted
@@ -226,4 +289,5 @@ void Autoflash_Init(void) {
 	//cmddetail:"fn":"Cmd_AutoflashCalibration","file":"driver/drv_autoflash.c","requires":""}
 	CMD_RegisterCommand("AutoflashCalibration", Cmd_AutoflashCalibration, NULL);
 	Autoflash_FirstBoot();
+	autoflash_start_relay();
 }

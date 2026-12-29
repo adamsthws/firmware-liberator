@@ -2244,26 +2244,26 @@ class TwoPinRelayTests(unittest.TestCase):
             status = fault_suite.check_way(4, routes)
         return status, out.getvalue().splitlines(), looked
 
-    def test_sonoffs_firmware_is_looked_at_before_the_first_conversion_and_each_that_takes_its_steps_after(self):
+    def test_sonoffs_firmware_is_looked_at_before_the_first_conversion_and_every_firmware_after(self):
         for routes in fault_suite.CONVERTED_WAYS:
             status, said, looked = self.way(self.BASIC, routes)
             self.assertEqual(status, 0, said)
-            self.assertEqual(looked, ["4-sonoff", *(route.replace(">", "-") for route in routes
-                                                    if route.split(">")[1] in fault_suite.PULL_IN_FIRMWARES)])
+            self.assertEqual(looked, ["4-sonoff", *(route.replace(">", "-") for route in routes)])
             right = f"its relay's two pins: {fault_suite.PULLED_IN}"
-            self.assertEqual(said[0], f"PASS  {routes[0]}, before it, {right}")
-            self.assertEqual(said[-1], f"PASS  {routes[-1]}, {right}")
+            self.assertEqual([line for line in said if line.endswith(right)],
+                             [f"PASS  {what}, {right}" for what in (f"{routes[0]}, before it", *routes)])
 
     def test_a_way_whose_firmware_drives_them_otherwise_has_failed(self):
         status, said, looked = self.way(self.BASIC, ("sonoff>openbeken",), found="sonoff")
         self.assertEqual((status, said, looked),
                          (1, ["FAIL  sonoff>openbeken, before it, its relay's two pins: wrong"], ["4-sonoff"]))
+        status, said, looked = self.way(self.BASIC, ("sonoff>openbeken", "openbeken>esphome"), found="openbeken")
+        self.assertEqual((status, said[-1], looked), (1, "FAIL  sonoff>openbeken, its relay's two pins: wrong",
+                                                      ["4-sonoff", "sonoff-openbeken"]))
 
     def test_a_relay_one_pin_drives_is_not_looked_at(self):
         for kind in fault_suite.kinds.EVERY:
-            two = kind is self.BASIC
-            self.assertEqual(fault_suite.pull_in_pins(kind, "sonoff"), (26, 24) if two else None, kind.key)
-            self.assertEqual(fault_suite.held_by_the_pull_in_pin(kind, "openbeken"), {1: 26} if two else {}, kind.key)
+            self.assertEqual(fault_suite.pull_in_pins(kind), (26, 24) if kind is self.BASIC else None, kind.key)
         self.assertEqual(self.way(fault_suite.kinds.SONOFF_S61, ("sonoff>openbeken",))[2], [])
         self.assertEqual(fault_suite.relay_pins(self.BASIC), {1: 24}, "the pin that shows it")
         self.assertEqual(fault_suite.relay_pins(fault_suite.kinds.SONOFF_S61), {1: 26})
@@ -2291,7 +2291,6 @@ class TwoPinRelayTests(unittest.TestCase):
                 '{"1000abcdef": {"params": {"switches": [{"outlet": 0, "switch": "on"}]}}}', encoding="utf-8")
             with mock.patch.object(fault_suite, "OUT", Path(tmp)), \
                     mock.patch.object(fault_suite, "STATS_DEVICE", self.BASIC), \
-                    mock.patch.object(fault_suite, "PULL_IN_FIRMWARES", (firmware,)), \
                     mock.patch.object(pin_trace, "Trace") as trace, \
                     mock.patch.object(fault_suite, "cut_power") as cut, \
                     mock.patch.object(instance, "ready", return_value=back), \

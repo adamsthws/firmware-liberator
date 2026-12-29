@@ -11,6 +11,14 @@ dump of a real one is published ([what was run](#what-has-been-run)).
 
 **Worth checking:** what model it reports, whether the run's backup found the
 flash matching the table, and whether the relay, both inputs and the LED work.
+For [its relay](#its-relay), switch a small load first and stay with it. Look for
+whether it clicks once each time it is switched and never by itself, whether the
+load stays on for as long as the firmware says it is, and whether the case gets
+no warmer than it did on Sonoff's firmware. If the relay lets go or clicks by
+itself, or the case gets hot, stop using it and go back to Sonoff's firmware (the
+tool does that). Photographs of both sides of the main board would help as much as
+a conversion: open one only off the mains, [as its page says](research.md#what-would-settle-it).
+Either way, [say what you saw](../../CONTRIBUTING.md#reporting).
 
 **What real ones have reported so far** (to release 3.3.0, from the
 [reports runs send](../../docs/what-the-tool-sends.md)): two BASIC-1GS, none
@@ -44,13 +52,34 @@ BASIC-1GSP, which runs another firmware and is not converted.
 | Firmware name | `FWSW-01-BASICR5-BK7238` |
 | Flash | 4 MB by the table in its firmware; some published specs say 2 MB, and nobody has read one here ([research](research.md#its-flash-size)) |
 | Stock model | `SN-BK7238-BASICR5-01`, 1.0.4 in the public file |
-| Relay | P26 pulls it in and P24 holds it on ESPHome, as on Sonoff's own firmware; OpenBeken holds P26 on, from the template ([what was seen](research.md#its-relays-pins-on-sonoffs-firmware), [what is known of its board](research.md#its-relay-and-board)) |
+| Relay | P26 pulls it in, P24 holds it ([how](#its-relay)) |
 | Inputs | P6 (`Btn`: reads low when pressed), P1 (`Btn_n`: reads high when pressed), each toggling the relay |
 | Wi-Fi LED | P8, lit high |
 
 Pins from [one person's template](https://www.elektroda.com/rtvforum/topic4167932.html),
-now in OpenBeken's device list, but the relay's on ESPHome, which are Sonoff's own firmware's.
+now in OpenBeken's device list, but the relay's, which are Sonoff's own firmware's.
 Nobody has checked them here, and the emulator cannot. **It switches mains: never touch or connect its pins with it on the mains.**
+
+## Its relay
+
+Two of the chip's pins work the relay. As it comes on, P26 is on for 60 ms, and P24
+comes on 30 ms after it and stays on for as long as the relay does. That is what
+Sonoff's firmware does, and **OpenBeken and ESPHome both take the same steps**, seen in
+the emulator on the chip's pins.
+
+**How the board uses the two pins is not known**: nobody has traced one. Photographs
+show an ordinary 5 V relay with two transistors and a resistor beside it, which is how a
+relay is pulled in at full power and then held at less. Sonoff's steps are right on every
+circuit that fits, and P26 held on alone is right on none for certain
+([why](research.md#its-relay-and-board)).
+
+- **On OpenBeken**, neither pin has a role on its `Configure Module` page: the tool's
+  driver in it drives both, and shows the relay as a toggle on channel 1. Leave both pins
+  without a role: one you give them, the driver takes off again at once. Its page, its `POWER` command, MQTT and
+  Home Assistant's discovery have the relay as before. What goes by a pin's role does
+  not: its `POWERALL` command, and its flag that has MQTT retain a relay's state.
+- **The published template, on an OpenBeken of your own**, holds P26 on instead. The
+  tool's OpenBeken takes that off when it is installed over it.
 
 ## What has been run
 
@@ -71,8 +100,7 @@ S61 dump's bootloader and settings and this device's official update file:
 - The emulator check (`tools/repo/emulator_check.py sonoff-basic-1gs`) passes
   all four ways: each final firmware from stock, then each taken to the other.
   With no meter, its end-of-run check asks only that the relay switched, not
-  that a meter saw it. On Sonoff's firmware and
-  ESPHome it holds the relay's two pins to
+  that a meter saw it. On every firmware it holds the relay's two pins to
   Sonoff's steps, switched over the network, by the button, on and off at once
   and after a power cut. It fetches the public S61 dump and this device's
   official file, rebuilds the flash from them in
