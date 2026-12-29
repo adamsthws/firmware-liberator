@@ -2722,7 +2722,7 @@ for the installer, above), and none of these applies:
 | FAIL-UNEXPECTED | as on the Espressif suite: a run stopped by an error the tool did not see coming, even if the next run converts the device, and whatever else the scenario came to, an EXPECTED-BRICK too: only BRICK is said before it - by its words, or by the run's own outcome classing its stop a crash (`tools/repo/fault_verdicts.py`, both suites') |
 | NOT-REACHED, NOT-FIRED | as on the Espressif suite |
 | EMULATOR-RESTARTED, EMULATOR-LOST-AGAIN, EMULATOR-STOPPED | as on the Espressif suite, bekensim in place of QEMU |
-| MISTIMED | the fault took hold only once its step was done (`bring`: the device seen off, the router or computer off, the signal given), or a packet was found changed only then; or in safe mode, ESPHome started as itself again before the run came (it lasts five minutes) |
+| MISTIMED | the fault took hold only once its step was done (`bring`: the device seen off, the router or computer off, the signal given; not an ESP8266's cut [after a commit](#the-esp8266-fault-suite) that came before the new firmware started), or a packet was found changed only then; or in safe mode, ESPHome started as itself again before the run came (it lasts five minutes) |
 | NOT-READY | the emulated device could not be started for the scenario |
 
 #### What it cannot show (Beken)
@@ -2963,7 +2963,12 @@ with their verdicts, their spans, and the cuts beside them
 (`window_report`).
 
 **After each commit**, the new firmware about to start: the power cut as its
-restart begins (`AFTER_COMMIT`, `...:L1@high-restart:deviceoff-5`).
+restart begins (`AFTER_COMMIT`, `...:L1@high-restart:deviceoff-5`). W1 and I1
+are over a moment after that restart is asked for, sooner than a cut takes
+hold, so one that came after its step is judged by the device
+(`after_commit_scenario`): it counts where the serial output shows the
+installer restarting, then the power lost, and nothing started between, not even
+eboot handing over to it (`~ld`); else it is MISTIMED.
 
 **The revive**: the staged uploads at L2 and W2 cut and kept off
 (`deviceoff-600`) until the run asks for the device to be switched off and
@@ -3186,6 +3191,13 @@ December 2026), before the whole list ran (11 December 2026).
   a half minutes more, after the first run's own wait) and converts it, and a
   run killed there and carried on converts in its second run, where it took
   four.
+- **Cuts after W1's and I1's commits, MISTIMED most times** (11 to 29
+  December 2026: `sonoff>tasmota:W1@tasmota-restart:deviceoff-5` and
+  `sonoff>esphome:I1@esphome-restart:deviceoff-5`): the step ended 0.12 to
+  0.14 s after its restart was asked for, before the power was off, yet in
+  every such run kept, but two whose cut was delayed on purpose, the installer
+  had said it was restarting and nothing had started: the cut had come where it
+  was meant to. Judged by the device now (`after_commit_scenario`).
 
 #### Still open (ESP8266)
 

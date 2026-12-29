@@ -378,6 +378,79 @@ class OwnUpdateGivenUpTests(unittest.TestCase):
                 serving.wait()
 
 
+class AfterCommitTests(unittest.TestCase):
+    """A power cut after a commit, its step over as it came: judged by the
+    device's serial output (after_commit_scenario). The lines are as the
+    emulator showed them (December 2026)."""
+
+    RESTARTS = (b"I (18843) autoflash_bridge: Wi-Fi details cleared at 0xf7000\n"
+                b"I (18843) autoflash_bridge: Restarting on the new partition table.\n\n")
+    OFF = b"[POWER] off\n[device] switched off; its flash is kept\n"
+    EBOOT = b"v3969889e\n~ld\n[ROM] PHY table slot 43 called, returns 0\n"
+    ESPHOME = b"SDK ver: 2.2.2-dev(38a443e) compiled @ Jul  3 2019 15:53:05\n"
+    TASMOTA = b"00:00:00.028 Project tasmota - Tasmota Version 16.0.0(release-tasmota)-2.7.8(2026-10-16T07:29:08)\n"
+    CUTS = ("sonoff>esphome:I1@esphome-restart:deviceoff-5", "sonoff>tasmota:W1@tasmota-restart:deviceoff-5")
+
+    def outcome(self, serial, i=CUTS[0], verdict="MISTIMED", **notes):
+        """What the scenario `i` comes to, step_scenario having come to `verdict`, and its notes; its serial
+        output that of the start before it, then `serial`."""
+        sc = next(sc for sc in suite.scenarios() if sc["id"] == i)
+        before = self.RESTARTS + self.OFF
+        notes = {**({"mistimed": "late"} if verdict == "MISTIMED" else {}), **notes}
+        came_to = {"verdict": verdict, "runs": 1, "route": sc["route"]}
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(runner, "step_scenario", return_value=dict(came_to)) as ran:
+            Path(tmp, "serial.log").write_bytes(before + serial)
+            instance = mock.Mock(state=Path(tmp), serial_from=len(before))
+            target = sc["route"].split(">")[1]
+            outcome = suite.OWN_SCENARIOS[sc["fault"]](instance, sc, target, Path(tmp, "tool.log"), notes)
+        ran.assert_called_once_with(instance, sc, target, Path(tmp, "tool.log"), notes)
+        self.assertEqual({**outcome, "verdict": verdict}, came_to)
+        return outcome["verdict"], notes
+
+    def test_a_cut_before_the_new_firmware_started_counts(self):
+        started = b"2nd boot version : 1.7(5d6f877)\nI (28) autoflash_bridge: started by a software restart\n"
+        for i in self.CUTS:
+            for serial in (self.RESTARTS + self.OFF + self.EBOOT + self.ESPHOME,
+                           self.RESTARTS + self.OFF + self.EBOOT + self.TASMOTA,
+                           # An earlier restart of the installer's, into its own link, whose start is not the new firmware's.
+                           b"I (31445) autoflash_bridge: Restarting into this helper at 0x000ac000.\n" + started
+                           + self.RESTARTS + self.OFF):
+                with self.subTest(i=i, serial=serial):
+                    verdict, notes = self.outcome(serial, i)
+                    self.assertEqual(verdict, "PASS")
+                    self.assertNotIn("mistimed", notes)
+                    self.assertIn("before what the installer restarted into had started", notes["landed"])
+
+    def test_one_the_serial_output_does_not_show_so_stays_mistimed(self):
+        for why, serial in (("eboot had handed over", self.RESTARTS + b"v3969889e\n~ld\n" + self.OFF),
+                            ("an app had started, not named yet", self.RESTARTS + self.EBOOT + self.OFF),
+                            ("ESPHome had started", self.RESTARTS + self.EBOOT + self.ESPHOME + self.OFF),
+                            ("Tasmota had started", self.RESTARTS + self.EBOOT + self.TASMOTA + self.OFF),
+                            # As at L1 and R1, by way of Sonoff's loader, which prints no `~ld`.
+                            ("Sonoff's loader had started", self.RESTARTS + b"2nd boot version : 1.7(5d6f877)\n" + self.OFF),
+                            ("no restart", self.OFF + self.EBOOT),
+                            ("a restart only after the cut", self.OFF + self.RESTARTS + self.OFF),
+                            ("power never lost", self.RESTARTS + self.EBOOT),
+                            ("nothing at all", b"")):
+            with self.subTest(why):
+                self.assertEqual(self.outcome(serial), ("MISTIMED", {"mistimed": "late"}))
+
+    def test_any_other_verdict_is_left_as_it_was(self):
+        for verdict in ("PASS", "FAIL", "NOT-REACHED", "NOT-FIRED"):
+            with self.subTest(verdict):
+                self.assertEqual(self.outcome(self.RESTARTS + self.OFF, verdict=verdict), (verdict, {}))
+
+    def test_a_cut_that_counts_still_proves_nothing_where_the_fault_was_not_applied_whole(self):
+        verdict, _ = self.outcome(self.RESTARTS + self.OFF, not_applied=["the device switched off"])
+        self.assertEqual(verdict, "NOT-FIRED")
+
+    def test_a_cut_not_after_a_commit_stays_mistimed(self):
+        for i in ("sonoff>esphome:I1:deviceoff-1", "sonoff>tasmota:W1@90:deviceoff-1"):
+            with self.subTest(i):
+                self.assertEqual(self.outcome(self.RESTARTS + self.OFF, i), ("MISTIMED", {"mistimed": "late"}))
+
+
 class NotYetTests(unittest.TestCase):
 
     def test_the_scenarios_that_cannot_pass_yet_are_left_out_each_naming_its_issue(self):

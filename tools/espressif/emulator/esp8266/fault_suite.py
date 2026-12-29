@@ -65,7 +65,8 @@ first bytes, and eboot's copy of a staged update) a device that cannot start
 staged uploads at L2 and W2 are cut kept off too (deviceoff-600), the run to
 ask for the device to be switched off and on (the revive). After each commit,
 the new firmware about to start, the power is cut as the restart begins
-(AFTER_COMMIT).
+(AFTER_COMMIT), judged by the device where the step is over by then
+(after_commit_scenario).
 
 A start whose premise is the route's (the via-lite route from `unprobed`,
 Sonoff's firmware in user2) is held to it once the runs are done
@@ -723,7 +724,8 @@ def writes() -> tuple[dict, ...]:
 # Tasmota's alone), at L2 and W2.
 REVIVE_STEPS = {"L2", "W2"}
 # After each commit, the new firmware about to start: a power cut as its
-# restart begins (the restart's own event), as any timed cut.
+# restart begins (the restart's own event), as any timed cut, but judged by the
+# device where its step was over by then (after_commit_scenario).
 AFTER_COMMIT = {"sonoff>tasmota": {"L1": ("user1-restart", "high-restart"), "W1": ("tasmota-restart",)},
                 "sonoff>esphome": {"I1": ("esphome-restart",)},
                 "tasmota>sonoff": {"R1": ("user2-restart", "sonoff-restart")},
@@ -1839,8 +1841,46 @@ def own_update_scenario(instance, sc: dict, target: str, log: Path, notes: dict)
     return dict(verdict="PASS" if runner.converted(log) else "FAIL", runs=runs)
 
 
+# -- a power cut after a commit ---------------------------------------------------
+# The installer restarting into what was just written, in its serial output
+# (helper_core.c's restart_handler).
+INSTALLER_RESTARTS = re.compile(rb"autoflash_bridge: Restarting (?:on|into) ")
+
+
+def cut_before_start(serial: bytes) -> bool:
+    """Whether the device first lost its power in `serial` once the installer
+    had said it was restarting (the last time before it, whatever into) and
+    before anything started: STARTED, or eboot's `~ld`, said as it hands over
+    to an app, which says other lines before its name. (Where an app cannot
+    start eboot says it too, so to `bricked` it is no start.)"""
+    lost = POWER_LOST.search(serial)
+    restarts = list(INSTALLER_RESTARTS.finditer(serial, 0, lost.start())) if lost else []
+    if not restarts:
+        return False
+    between = serial[restarts[-1].end():lost.start()]
+    return b"~ld" not in between and not STARTED.search(between)
+
+
+def after_commit_scenario(instance, sc: dict, target: str, log: Path, notes: dict) -> dict:
+    """A deviceoff, as the runner tries any (step_scenario), but for a cut
+    after a commit (AFTER_COMMIT) come once its step was over: W1 and I1 are
+    done some 0.13 s after the restart's event, sooner than a power cut takes
+    hold, while the installer takes 1.5 s to restart. What the cut is for is
+    the new firmware not started yet, which the device's serial output tells:
+    where it shows so (cut_before_start), the cut counts, and the notes say it
+    (`landed`). Else it stays MISTIMED. A cut that came within its step is
+    judged by the step alone."""
+    outcome = runner.step_scenario(instance, sc, target, log, notes)
+    if (outcome["verdict"] != "MISTIMED" or sc["at"] not in AFTER_COMMIT.get(sc["route"], {}).get(sc["step"], ())
+            or not cut_before_start(serial_since(instance, instance.serial_from))):
+        return outcome
+    del notes["mistimed"]
+    notes["landed"] = "after its step's end, but before what the installer restarted into had started"
+    return dict(outcome, verdict=runner.untried(instance, sc, notes, outcome["runs"]) or "PASS")
+
+
 # The scenarios of this suite's own, by fault (the runner's run_scenario).
-OWN_SCENARIOS = {OWN_UPDATE: own_update_scenario}
+OWN_SCENARIOS = {OWN_UPDATE: own_update_scenario, "deviceoff": after_commit_scenario}
 
 
 # -- what a converted device must end on ------------------------------------------
