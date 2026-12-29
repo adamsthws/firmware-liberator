@@ -31,11 +31,15 @@
     {
       "text": "Planned against main fd94903d5, attached (b1-plan.md). A prototype of the kind passed the whole emulator check on 2.6.0: read out, to Tasmota and to ESPHome and back from each. Three commits: relay.answers asks a device that reports no LED setting to keep its light's state as reported; the ESP8266 check switches a light on driver chips at its own pins and looks at those pins; the kind with its ESPHome and pages. Correction to the comment of 24 December: on main the readout takes the device for back by its LAN port, and it is the way back (R2) that stops without the new question. No new emulator image: the check sees the driver's two pins move, not what a frame says, so the channels' order rests on its sources. Taken as the plan recommends: a relay's switch is not asked; on as the power returns, as Sonoff's firmware; the light's state written at most each minute, as the L1; the pad on GPIO0 left out of the template; the bulb comes on after a readout, said on its page. Being built on branch sonoff-b1.",
       "timestamp": "2026-12-29T13:29:16Z"
+    },
+    {
+      "text": "Follow-ups filed: fw-liberator-q73 (colour carried: before it wants testers), fw-liberator-1zx (flash wear) and fw-liberator-gnw (the LED driver in the emulator).",
+      "timestamp": "2026-12-29T13:35:23Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "B1: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-29T13:29:16Z"
+  "updated_at": "2026-12-29T13:35:23Z"
 }
