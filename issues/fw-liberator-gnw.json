@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T13:35:21Z",
+  "description": "bekensim has no LED driver chip, so the Sonoff B1's check sees that its driver's data and clock pins move at a switch, not what a frame says: the order of the channels, a level, or data and clock the wrong way round would not be caught (its plan, on fw-liberator-xq7.41). To do: a board model for the B1's two chained MY9231s, clocked from GPIO12 and GPIO14, its six duties answered on the control port. It changes bekensim's patches, so a new emulator image: to be joined with the power meters of fw-liberator-l5i. Done when: the B1's check sets each channel on Sonoff's firmware, Tasmota and ESPHome and reads it at the driver, and fails with two channels or the two pins changed over.",
+  "id": "fw-liberator-gnw",
+  "labels": [
+    "emulator"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "The ESP8266 emulator has the MY9231 LED driver, so the B1's check reads its colours",
+  "type": "feature",
+  "updated_at": "2026-12-29T13:35:21Z"
+}
