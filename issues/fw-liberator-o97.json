@@ -42,11 +42,15 @@
     {
       "text": "Step 1 landed: adefd64fe (9123 tests, 28 skipped, exit 0). The two faults in the readers of Sonoff's Beken store (they stop at 0x3ec000, and take the last copy by place) are being fixed on their own branch, before steps 2 and 3, which rebuild the same ESPHome images.",
       "timestamp": "2026-12-28T22:11:51Z"
+    },
+    {
+      "text": "Steps 2 and 3 under way, on fw-liberator-rdl's fix.",
+      "timestamp": "2026-12-29T00:08:57Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Beken devices: whether a conversion drops inching and interlock, and carrying them to OpenBeken and ESPHome",
   "type": "research",
-  "updated_at": "2026-12-28T23:27:08Z"
+  "updated_at": "2026-12-29T00:08:57Z"
 }
