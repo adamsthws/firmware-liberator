@@ -580,11 +580,11 @@
         "esphome": "2026.10.0",
         "arduino": "3.1.2-esphome.3",
         "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
-        "inputs_sha256": "ea65119818d1eab969311b3af2aad3356a35bfe305a23b3447674158aff42e7c",
-        "built": "2026-12-10 01:12:28 +0000",
+        "inputs_sha256": "f7a4da339def50955517ee9cde94d2c1022d5bf744ed23ede485d4cbc72c633f",
+        "built": "2026-12-29 01:15:05 +0000",
         "earlier_builds": [],
         "size": 466240,
-        "sha256": "6612625b86e92a104e4a02e71c6c98d970785889b1356ff83c7caa305204be89"
+        "sha256": "2c09d17a1721d6e41cfebfd30e0ccd6c508e75adb7fb6662c68e5cf4e9c7f57e"
       }
     },
     "sonoff-4chpror2": {

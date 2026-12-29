@@ -48,7 +48,7 @@ is rebuilt and named. Earlier files are in `git log --all -- artifacts/`.
 | `esphome-sonoff-s55r1-imprintable-2026.10.0-1.bin` | ESPHome for the S55, the same way | `c8b9f1ab4db6e2b9e8b586cd732dfb30965827744f91d244c1d49134a654c624` |
 | `esphome-sonoff-tx2c-imprintable-2026.10.0-1.bin` | ESPHome for the TX 2-gang, the same way | `2c1f955313a87cd04115ab4bf391b8beace485d9e78cf86749a1265224d0012a` |
 | `esphome-sonoff-4chpror3-imprintable-2026.10.0-1.bin` | ESPHome for the 4CH Pro R3, the same way | `7d9d29310c629f3895a29f4d5ca4fd33dc9115637901ecf570dba1d856352022` |
-| `esphome-sonoff-ifan02-imprintable-2026.10.0-1.bin` | ESPHome for the iFan02, the same way | `6612625b86e92a104e4a02e71c6c98d970785889b1356ff83c7caa305204be89` |
+| `esphome-sonoff-ifan02-imprintable-2026.10.0-1.bin` | ESPHome for the iFan02, the same way | `2c09d17a1721d6e41cfebfd30e0ccd6c508e75adb7fb6662c68e5cf4e9c7f57e` |
 | `esphome-sonoff-4chpror2-imprintable-2026.10.0-1.bin` | ESPHome for the 4CH Pro R2, the same way | `2da139f943fe755c1592bdecd873befaa334852907c8cb85786a5242f64674b6` |
 | `esphome-sonoff-mini-imprintable-2026.10.0-1.bin` | ESPHome for the MINI, the same way | `b5eaf400fe128ced029a3b155f047ef5255532ce433d9bd051e2bd68267183ec` |
 | `esphome-sonoff-th16r2-imprintable-2026.10.0-1.bin` | ESPHome for the TH16 R2, the same way | `0f7b204b2382fbc834756ecd97cd4d315d976f8d8ced2139d7d3e7dd9c50ea2f` |
