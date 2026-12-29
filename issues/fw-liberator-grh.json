@@ -403,11 +403,15 @@
     {
       "text": "29 Dec 2026: the fault point at the read of Sonoff's settings is on main (7c8e2b98d) in all three suites, with the verdict FAIL-OLD-SETTINGS. No other change to the suites is known to be coming, so the whole run need wait only for what this issue lists itself. The ESP8266 list has grown: take its count from list.",
       "timestamp": "2026-12-29T11:28:58Z"
+    },
+    {
+      "text": "The ESP32 emulator's slow answers after a late join, found in this issue's landing proof, have an issue of their own: fw-liberator-t7c.",
+      "timestamp": "2026-12-29T12:17:51Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-29T11:28:58Z"
+  "updated_at": "2026-12-29T12:17:51Z"
 }
