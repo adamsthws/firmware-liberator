@@ -9,9 +9,15 @@
     "beken",
     "emulator"
   ],
+  "comments": [
+    {
+      "text": "29 Dec 2026: openbeken\u003eesphome:O1@90:deviceoff-1, one of the gate's small list, is now NOT-REACHED every time: 4 of 4, on an idle machine, on both bekensim images. The shares are told every 2 s in steps of 5: 80%, 85%, done. With this project's ESPHome as it was built until 28 December they were 80%, 90%, done, so the point came by luck; the build since is a little larger. So on main the Beken gate's small list cannot pass whole until this is fixed.",
+      "timestamp": "2026-12-29T19:04:52Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "Beken fault suite: a fault at 90% of O1 lands",
   "type": "bug",
-  "updated_at": "2026-12-29T12:03:02Z"
+  "updated_at": "2026-12-29T19:04:52Z"
 }
