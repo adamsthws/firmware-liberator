@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T12:03:02Z",
+  "description": "bekensim has no meter for an ESP8266 device, so no check sees a load measured: the POW's HLW8012 was given its pulses by hand through the control port, the POW R2's CSE7766 its frames on the serial line, each once (their research pages). To do: a board model for both, the HLW8012's CF and CF1 by its SEL and the CSE7766's frames, their readings following the relay; and the checks to judge the power, the energy and ESPHome's overload, as an S61's do. It changes bekensim's patches, so a new emulator image: join it to another change that needs one (tests/repo/test_emulator_images.py says what goes with it). Done when: the checks of both devices see the power rise and fall with the relay on each firmware, and fail with the meter's pins changed over.",
+  "id": "fw-liberator-l5i",
+  "labels": [
+    "emulator"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "The ESP8266 emulator has a power meter, so the checks see the POW's and the POW R2's",
+  "type": "feature",
+  "updated_at": "2026-12-29T12:03:02Z"
+}
