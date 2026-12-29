@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T13:35:21Z",
+  "description": "Nothing in the emulator check compares the pin's level with the switch state Sonoff's firmware reports. With the wrong sense in both a kind's Tasmota template and its ESPHome config, every result would still pass, as the check reads the pin by the same template. The POW R3, whose relay is on while its pin is low, was looked at by hand (its plan, on fw-liberator-xq7.43). Each Sonoff build reports its relays its own way: switch, switches, a light, a fan. Every ESP8266 kind's check has to run once with it. Done when: on Sonoff's firmware the check compares each relay's reported state with its pin's level as the template has it, passes for every ESP8266 kind with a relay, and fails for a kind whose template and ESPHome both have the sense the wrong way round.",
+  "id": "fw-liberator-ldg",
+  "labels": [
+    "emulator"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "The ESP8266 check holds each relay's sense to what Sonoff's firmware reports",
+  "type": "feature",
+  "updated_at": "2026-12-29T13:35:21Z"
+}
