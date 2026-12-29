@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [
     "fw-liberator-xq7.39"
   ],
@@ -18,8 +18,8 @@
     }
   ],
   "priority": 3,
-  "status": "open",
+  "status": "in_progress",
   "title": "POWR3: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-28T18:05:42Z"
+  "updated_at": "2026-12-29T12:08:08Z"
 }
