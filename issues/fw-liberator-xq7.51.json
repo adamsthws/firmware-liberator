@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T14:36:00Z",
+  "description": "Asked for in GitHub #39 (https://github.com/adamsthws/firmware-liberator/issues/39), whose owner offers to help. eWeLink names it Slampher_RF; it reports PSF-B01-GL 3.8.2, the firmware model of the S26R2 and BASICR2, which are Readout wanted. eWeLink offered it no update file (0 OTA records). It is a lamp holder with a 433 MHz receiver, so a second chip may press its button line, as on the RF; its board and pins are not yet looked up. It has no entry in devices/listed.json.\n\nDone when: it has its page and status, with sources for its pins or saying they are inferred, and its readout is shown in the emulator, or its page says why not; #39 is answered.",
+  "id": "fw-liberator-xq7.51",
+  "labels": [
+    "espressif"
+  ],
+  "parent": "fw-liberator-xq7",
+  "priority": 3,
+  "status": "open",
+  "title": "Slampher R2 (Slampher_RF): listed, then Readout wanted, its readout proven in the emulator",
+  "type": "feature",
+  "updated_at": "2026-12-29T14:36:00Z"
+}
