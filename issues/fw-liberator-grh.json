@@ -391,11 +391,15 @@
     {
       "text": "29 Dec 2026: fw-liberator-7gw is on main (827a6e38a): a scenario whose emulator stopped by itself is EMULATOR-STOPPED, no longer a pass, and a batch runs it again. Held to that, one pass of the ESP32 landing proof falls: S60 sonoff\u003etasmota:S1id@during:deviceoff-1, whose QEMU was killed by SIGSEGV on the way. Its crash-1 stands. Run it again before relying on it: it is one of the scenarios that stand in for the @during cuts of esphome\u003etasmota:S1id, which are no longer planned. Older ESP8266 passes fall too, mostly crashes at L2 and W2 made before Tasmota fetched its images itself; the whole run this issue ends with replaces them all. The two late cuts (1 in the status above) are now to be judged beside that new verdict, in fault_verdicts.",
       "timestamp": "2026-12-29T07:18:42Z"
+    },
+    {
+      "text": "29 Dec 2026: by the same rule, all 1,487 kept logs of the two proofs were judged again. Beside the S60 scenario above, one more falls: the Beken readout sonoff\u003ereadout-all:start:none-alike in fw-liberator-0cj's proof, its emulator lost on the way. Run both again. Neither is of the checked update at L2 and W2 or of a carried-on run.",
+      "timestamp": "2026-12-29T07:19:12Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-29T07:18:42Z"
+  "updated_at": "2026-12-29T07:19:12Z"
 }
