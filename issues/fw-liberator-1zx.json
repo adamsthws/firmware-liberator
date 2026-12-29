@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T13:35:20Z",
+  "description": "On an ESP8266, ESPHome saves a light's state at most once a minute (the shared base's flash_write_interval), into the one sector that also holds the kept Sonoff identity. An automation that changes the colour of a B1 or L1 every minute would erase that sector up to 1,440 times a day, about ten weeks at 100,000 erases (worked out for the POW R2's energy totals, which are written each hour instead). A bulb is switched off at the wall, so a longer interval loses the last colour more often. Done when: the erases are counted in the emulator for a colour changed every minute, and the interval of both lights is decided from it, their pages saying what it means.",
+  "id": "fw-liberator-1zx",
+  "labels": [
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "Know what a light's saved state costs the flash sector it shares with the Sonoff identity",
+  "type": "research",
+  "updated_at": "2026-12-29T13:35:20Z"
+}
