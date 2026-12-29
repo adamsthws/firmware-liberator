@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T15:07:32Z",
+  "description": "Asked for in GitHub #9 (https://github.com/adamsthws/firmware-liberator/issues/9), where the maintainer said it is planned, with no date, and a volunteer offered to test the first build. They pointed to https://github.com/SUPLA and the generic builder at https://gui-generic-builder-new.supla.io/, and later said a Supla build of their own started, offered to save its server details, then restarted in a loop.\n\nDone when: it is known whether a Supla build fits the devices' layouts and can be given the Wi-Fi, checked and taken back from as the others are; the maintainer has decided on it; and #9 (https://github.com/adamsthws/firmware-liberator/issues/9) is followed up: a reply with the decision, and closed once support is released, or if it is turned down. Draft the reply for the maintainer to approve before it is posted or the issue closed.",
+  "id": "fw-liberator-18j",
+  "labels": [
+    "espressif"
+  ],
+  "priority": 4,
+  "status": "open",
+  "title": "Supla: whether the tool can offer it as a firmware, and on which devices first",
+  "type": "research",
+  "updated_at": "2026-12-29T15:07:32Z"
+}
