@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T15:15:01Z",
+  "description": "In the ESP8266 emulator, the firmware may never be told that a Wi-Fi send has ended, and the queue it was on then stops. Found by reading in fw-liberator-f41's review, and shown on bekensim's MAC model alone; no emulator run is known to have met it. It is older than that issue's patches, and upstream's code has it too.\n\nHow: finish() in src/esp8266/esp8266_wifi_dma.cpp takes an interrupt mask of 0 as \"nobody wants the event\" and starts the next queue's send at once. But the SDK's interrupt handler holds the mask at 0 while it runs. If a send ends inside the handler, and another queue's send starts before the handler returns, the status register (0x3ff20c84) names the second queue: the first one's end is lost, and nothing is logged. In the model, \"queue 0, sent\" was read where queue 2 had timed out. It takes a handler running for more than about 0.13 ms at that moment.\n\nWhat it would look like: an emulated ESP8266 that stops sending data or never joins again, with no \"[WIFI] the MAC refused a send\" line in its serial output.\n\nA fix is a bekensim patch, so a new emulator image: best made with others waiting for one.\n\nDone when: a send that ends while the mask is 0 is told to the firmware once the mask is back, before the next send's status takes its place, and a unit test in bekensim's suite holds it.",
+  "id": "fw-liberator-7fk",
+  "labels": [
+    "emulator"
+  ],
+  "priority": 4,
+  "status": "open",
+  "title": "bekensim: an ESP8266 send that ends while the interrupt mask is 0 is still told to the firmware",
+  "type": "bug",
+  "updated_at": "2026-12-29T15:15:01Z"
+}
