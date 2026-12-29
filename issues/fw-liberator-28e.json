@@ -9,9 +9,15 @@
     "beken",
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "Planned, attached (fresh-settings-plan.md), against main 9a18bbd08. At the backup step the installer reads only the sectors that hold these settings (12 to 260 KB), parses them in memory and keeps the few that are carried; no file, and the first backup is only ever read. A Dual R3's motor mode goes the same stale way and is in scope: the worst of them, as a motor could be given two free relays. Tried on the S20: today's tool gave the backup's time, a prototype the new one. Decided, as the plan recommends: a read that fails is tried again, then stops the run before anything is written over; an earlier backup stands in only where the device no longer holds Sonoff's settings, and that is said, reported and counted; --no-backup carries them too; the motor's mode is remembered over an older backup. Stale Wi-Fi from an earlier backup, and an ESP8266's settings form not checked where a backup exists, stay outside. Steps 1 to 3 are being built.",
+      "timestamp": "2026-12-29T02:28:02Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Each conversion carries inching and interlock as the device has them now, not as its first backup had them",
   "type": "bug",
-  "updated_at": "2026-12-29T01:57:59Z"
+  "updated_at": "2026-12-29T02:28:02Z"
 }
