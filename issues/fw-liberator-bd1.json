@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T15:07:31Z",
+  "description": "These have their fix on main but stay open on GitHub until people can get it. Once 4.0.0 is released, reply on each, naming the release, and close it:\n- #31 (https://github.com/adamsthws/firmware-liberator/issues/31) and #45 (https://github.com/adamsthws/firmware-liberator/issues/45): the S61's 1.1.0 update file read by an older LZMA library (fw-liberator-fmn, closed with them).\n- #29 (https://github.com/adamsthws/firmware-liberator/issues/29): the S60's readings sent far less often, and adjustable.\n- #36 (https://github.com/adamsthws/firmware-liberator/issues/36): the BASICR4 joins the Wi-Fi by itself, no Tasmota part way, and the run's log says to unplug it if its relay does not switch. Its setup-network naming is fw-liberator-ld0: close #36 only once that is released too, or say in the reply that it is still to come.\n- #35 (https://github.com/adamsthws/firmware-liberator/issues/35): the clearer message for an address on another network. The reporter was asked for a log and has not answered (as of 2026-12-29): say what changed and ask whether it works now; close only if it is settled, or as the maintainer decides.\nDraft the reply for the maintainer to approve before it is posted or the issue closed.\nIssues with work still to do carry their own note: #38 fw-liberator-0jd, #39 fw-liberator-566 and fw-liberator-xq7.51, #44 fw-liberator-3y8, #46 fw-liberator-yxv and fw-liberator-yg8.\n\nDone when: each of the five is closed, or has a reply saying why it stays open.",
+  "id": "fw-liberator-bd1",
+  "labels": [
+    "repo"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "GitHub issues fixed in 4.0.0 are answered and closed once it is released",
+  "type": "task",
+  "updated_at": "2026-12-29T15:07:31Z"
+}
