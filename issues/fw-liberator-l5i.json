@@ -8,9 +8,15 @@
   "labels": [
     "emulator"
   ],
+  "comments": [
+    {
+      "text": "2026-12-29: the POW R3 (fw-liberator-xq7.43) has a CSE7766 as the POW R2 does, so it is a third device for this. The B1's LED driver is fw-liberator-gnw: one new image should serve both.",
+      "timestamp": "2026-12-29T13:35:22Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "The ESP8266 emulator has a power meter, so the checks see the POW's and the POW R2's",
   "type": "feature",
-  "updated_at": "2026-12-29T12:03:02Z"
+  "updated_at": "2026-12-29T13:35:22Z"
 }
