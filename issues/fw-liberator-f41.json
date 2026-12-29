@@ -34,11 +34,15 @@
     {
       "text": "29 Dec 2026: the image is no longer held: neither the Sonoff B1 (fw-liberator-xq7.41) nor the POW R3 (fw-liberator-xq7.43) needs a change to it. When a new one lands, both are proven on it, so its tag is to be passed on.",
       "timestamp": "2026-12-29T13:29:22Z"
+    },
+    {
+      "text": "29 Dec 2026: cause found, plan attached (f41-plan.md). Still there on the present image. Once a data frame has gone unacknowledged three times, as when the access point goes off, Espressif's SDK asks for it to be sent behind an RTS (bit 27 of the send's control word). bekensim's ESP8266 MAC refuses that send and says nothing, so the firmware waits for its end for ever and its data queue stops, on Sonoff's firmware, Tasmota and ESPHome alike. Upstream's newest commit has the same fault. A sketch that models the RTS has all five scenarios pass in one run each, no switch off and on.\nDecided: a patch 0043 on the present pin (fw-liberator-jn7 takes it along later); a refused send is said once for each reason in the emulator's log; end:deviceoff-30 stays; at B2, where the tool rightly asks for a switch when Sonoff's firmware gives up its fetch, the fix is judged by the device joining again, not by no switch. A pull request to bekensim is prepared but waits for the maintainer's word.",
+      "timestamp": "2026-12-29T13:49:49Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "bekensim: a joined ESP8266 station joins the Wi-Fi again after the access point was off",
   "type": "bug",
-  "updated_at": "2026-12-29T13:29:22Z"
+  "updated_at": "2026-12-29T13:49:49Z"
 }
