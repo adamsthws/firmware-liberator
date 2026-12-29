@@ -37,11 +37,15 @@
     {
       "text": "172 fault scenarios at the steps that write, on b59b73b69: 162 passed, 8 the documented brick windows (a cut within the ESP32's bootloader or partition table sector, or the ESP8266's eboot sector), 2 mistimed, the cuts at I1's and W1's own restart. No failure, and no emulator stop but the planned cuts.",
       "timestamp": "2026-12-29T08:42:12Z"
+    },
+    {
+      "text": "Fix round 2 done and read: 2b37cae1c, aab144d91, 878d88ab2 on main 827a6e38a; all seven findings fixed, 9590 tests, 28 skipped, exit 0. 43 fault scenarios it could touch are running (ESP32 I1 and C3, and the moves between ESPHome and Tasmota); it lands on them. Steps 4 and 5, the standing checks and the fault suites' own point, are under way on top. A comment in the ESP32 helper's source (platform_espidf.c) on what ESPHome's update erases is out of date: corrected with the helper's next build.",
+      "timestamp": "2026-12-29T08:52:51Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Each conversion carries inching and interlock as the device has them now, not as its first backup had them",
   "type": "bug",
-  "updated_at": "2026-12-29T08:42:12Z"
+  "updated_at": "2026-12-29T08:52:51Z"
 }
