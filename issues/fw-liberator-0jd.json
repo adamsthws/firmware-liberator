@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T14:35:59Z",
+  "description": "From GitHub #38 (https://github.com/adamsthws/firmware-liberator/issues/38): two real Dual R3 v2 units, converted with 3.3.0, showed no voltage or power. Their Sonoff 1.6.1 backups hold strings for CSE7761 and BL0939 (cse7761Process, bl0939Process), not BL0930, which our page and both ESPHome configs name. ESPHome's bl0939 component read them on the same pins: TX GPIO25, RX GPIO26, 4800 baud, no parity, 2 stop bits. At its default scaling voltage read about 175.6 V for about 220 V; the reporter multiplied voltage, power and energy by 1.2525 to come within 1%, on two units only. The same units drove real shutters in motor mode: direction, push-buttons and carried travel times (35 s and 34 s) were right; LED and on-board button not checked.\n\nNot known: how to tell which meter a unit has before or after conversion, whether Tasmota can read it on this device, and where the scaling comes from.\n\nDone when: a Dual R3 with either meter reports right readings on ESPHome, relay and motor builds, and on Tasmota or its page says why not; the choice of meter needs nothing from the owner or the page says what to do; BL0930 is corrected to what is shown; and the page records the real motor results of #38.",
+  "id": "fw-liberator-0jd",
+  "labels": [
+    "esphome",
+    "espressif",
+    "tasmota"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "Dual R3 with a BL0939 meter reports its readings on ESPHome and Tasmota",
+  "type": "feature",
+  "updated_at": "2026-12-29T14:35:59Z"
+}
