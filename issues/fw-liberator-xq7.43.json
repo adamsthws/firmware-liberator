@@ -32,11 +32,15 @@
     {
       "text": "Landed: fd77b51a1 (the check reads a relay that is on while its pin is low) and 97011b1e4 (the kind: Readout wanted), with 95c7be5dd, a wrong changelog line of the first POW's. 9672 tests, 28 skipped, exit 0; website 475. Not proven: a real POW R3, its flash's size and layout, 1.0.0, what its relay does while the device restarts, a real meter. Before it wants testers: fw-liberator-gw7.",
       "timestamp": "2026-12-29T15:24:18Z"
+    },
+    {
+      "text": "2026-12-29: its emulator check ran whole again on the bekensim image to come (52308300beac4e0c, branch f41-rts at 1ee67ac2a), exit status 0, every result passing.",
+      "timestamp": "2026-12-29T18:13:28Z"
     }
   ],
   "priority": 3,
   "status": "closed",
   "title": "POWR3: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-29T15:24:19Z"
+  "updated_at": "2026-12-29T18:13:28Z"
 }
