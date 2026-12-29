@@ -407,11 +407,15 @@
     {
       "text": "The ESP32 emulator's slow answers after a late join, found in this issue's landing proof, have an issue of their own: fw-liberator-t7c.",
       "timestamp": "2026-12-29T12:17:51Z"
+    },
+    {
+      "text": "29 Dec 2026: taken over by a new session. Confirmed from the logs, for the two late cuts: in all 21 kept runs of them the installer's restart is the last thing in the serial output before the power goes, nothing of the new firmware having started. So they are to count, by a rule in the ESP8266 suite alone, the shared runner untouched. Plan for that and for the saved starts' recipe attached (grh-late-cuts-plan.md). Started side by side: that build; fw-liberator-f41's symptom tried again on the present emulator; and the two proof scenarios whose emulator had stopped by itself, run again.",
+      "timestamp": "2026-12-29T12:25:46Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-29T12:17:51Z"
+  "updated_at": "2026-12-29T12:25:46Z"
 }
