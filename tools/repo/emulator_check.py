@@ -10,7 +10,7 @@ for every device the tool converts, so a new one has it by being added.
         Sonoff firmware has interlock once more with it set (--interlock)
     .venv/bin/python -I tools/repo/emulator_check.py DEVICE [--instances N,M]
         its check: each final firmware installed, then each device taken to the
-        other, two ways side by side (a way goes on as soon as its own run is
+        other (a Beken one then back to Sonoff's), two ways side by side (a way goes on as soon as its own run is
         done), on the two emulators numbered, else on the first two free here,
         claimed while it runs (emulator_cap.chosen), so checks started
         at once on one computer never share one; they need the cores for them
@@ -34,12 +34,12 @@ for every device the tool converts, so a new one has it by being added.
         its serial line drives switched (light_problem), a dry contact seen
         to follow its relay until it is separated (ContactDevice.problem),
         and a latching relay's coils seen pulsed as it is switched
-        (LatchingDevice.problem). An ESP device whose Sonoff firmware's inching the
+        (LatchingDevice.problem). A device whose Sonoff firmware's inching the
         tool carries across (Kind.inching) has some set there first, as the
-        eWeLink app sets it (set_in_app), and must have it on every firmware
+        eWeLink app sets it (taken_in_app), and must have it on every firmware
         after, where its relay must then go off by itself
-        (InchingDevice.problem); an ESP8266 device must report it back on
-        Sonoff's too. A device not ready yet is checked too where
+        (InchingDevice.problem); an ESP8266 or Beken device must report it back
+        on Sonoff's too. A device not ready yet is checked too where
         it has a check, asked for by its key (CHECKED), though list leaves it
         out until it is ready.
     .venv/bin/python -I tools/repo/emulator_check.py DEVICE --motor [COPY] [--instances N,M]
@@ -73,6 +73,7 @@ for every device the tool converts, so a new one has it by being added.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import dataclasses
 import itertools
 import json
@@ -95,7 +96,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from tools.autoflash import (dry_contact, esphome, inching, interlock, kinds, motor as motor_setup,  # noqa: E402
-                             tasmota_rules)
+                             openbeken, restart, tasmota_rules)
 from tools.espressif import layouts  # noqa: E402
 from tools.repo import cpu_load, emulator_buttons, emulator_cap, emulator_stats  # noqa: E402
 
@@ -499,6 +500,10 @@ def espressif_inputs_problem(kind: kinds.Kind, instance: int, firmware: str) -> 
 # what the firmware it leaves has.
 GOES_OFF = 3_599_500
 INCHING_LONGEST = {"tasmota": 3_599_000}
+# The time a Beken's relay is left with on a firmware a move then takes it from
+# (ms), for the next to have: another than GOES_OFF, which its Sonoff backup
+# has, and longer too than the move.
+MOVED_INCHING = 2_700_000
 # The time each relay is then given, to be seen to go off by itself (ms); how
 # much longer it may take, on a computer under load (s); and the least of it
 # it must be seen on, as its coming on may be seen late (of 1).
@@ -1467,12 +1472,12 @@ class ContactDevice(LatchingDevice):
 
 
 class InchingDevice(Device):
-    """A device on Tasmota or ESPHome whose relays go off by themselves a time
-    after they come on (tools/autoflash/inching.py): the time each is set to,
-    and when `changes` says its pin was driven, `pins` saying which is which
-    (board.output_changes and relay_pins, or an ESP8266's PinLooks.seen and
-    relay_pins in its check.py). `way`: whether its ESPHome has each one's way
-    beside its time (inching.has_way)."""
+    """A device on Tasmota, OpenBeken or ESPHome whose relays go off by
+    themselves a time after they come on (tools/autoflash/inching.py): the time
+    each is set to, and when `changes` says its pin was driven, `pins` saying
+    which is which (board.output_changes and relay_pins, or on bekensim the
+    Beken fault suite's PinLooks.seen and its suite's relay_pins). `way`: whether
+    its ESPHome has each one's way beside its time (inching.has_way)."""
 
     def __init__(self, address: str, firmware: str, note, pins: dict[str, int],
                  changes: Callable[[], list[tuple[float, int]]], way: bool = True) -> None:
@@ -1483,6 +1488,8 @@ class InchingDevice(Device):
         """What the firmware says `relay` is set to; None where it does not."""
         if self.firmware == "esphome":
             return inching.esphome_inching(self.address, relay, self.way)
+        if self.firmware == "openbeken":
+            return inching.openbeken_running(SimpleNamespace(state=SimpleNamespace(input=lambda _: self.address)), relay)
         return inching.tasmota_running(SimpleNamespace(device=SimpleNamespace(command=self.tasmota)), relay)
 
     def carried(self, relay: int, width: int) -> inching.Inching | None:
@@ -1493,8 +1500,15 @@ class InchingDevice(Device):
         return found[-1]
 
     def give(self, relay: int, width: int) -> None:
+        """`relay` given a time of `width` ms, none at 0: an OpenBeken as its
+        startup command, which it runs only as it starts, so it is restarted."""
         if self.firmware == "esphome":
             esphome.set_number(self.address, inching.esphome_names(relay)[0], width / 1000)
+        elif self.firmware == "openbeken":
+            text = inching.openbeken_text(inching.Inching(width) if width else None)
+            with contextlib.suppress(openbeken.CommandError, *openbeken.NO_ANSWER):   # read back all the same (takes)
+                openbeken.command(self.address, f'StartupCommand "{text}"')
+            restart.restart_openbeken(self.address)
         else:
             self.tasmota(f"PulseTime{relay} {inching.pulse_time(width)}")
 
@@ -1535,10 +1549,10 @@ class InchingDevice(Device):
             return None
         return f"relay {relay} did not take {width / 1000:g} s"
 
-    def goes_off_problem(self, relay: int) -> str | None:
+    def goes_off_problem(self, relay: int, left: int = 0) -> str | None:
         """What is wrong with how `relay` goes off by itself, given
-        SHORT_INCHING and switched on; None if nothing. It is left with no
-        time set."""
+        SHORT_INCHING and switched on; None if nothing. It is left with a time
+        of `left` ms, or none set."""
         if not self.told(lambda: self.switch(relay, False), lambda: self.relay(relay) is False):
             return f"relay {relay} could not be switched off"
         problem = self.takes(relay, SHORT_INCHING)
@@ -1558,12 +1572,12 @@ class InchingDevice(Device):
             return f"relay {relay}, set to go off after {time_set:g} s, was still on {OFF_LATE:g} s after that"
         if went_off - came_on < time_set * SEEN_ON:
             return f"relay {relay}, set to go off after {time_set:g} s, did after {went_off - came_on:.2f} s"
-        return self.takes(relay, 0)
+        return self.takes(relay, left)
 
-    def problem(self, relays: list[int], width: int, timed: bool) -> str | None:
+    def problem(self, relays: list[int], width: int, timed: bool, left: int = 0) -> str | None:
         """What is wrong with the inching of `relays`, each to go off `width`
         ms after it comes on; None if nothing. With `timed`, each is then
-        seen to go off by itself, and left with none."""
+        seen to go off by itself, and left with a time of `left` ms, or none."""
         for relay in relays:
             found = self.carried(relay, width)
             self.note(f"relay {relay} has {found}")
@@ -1571,7 +1585,7 @@ class InchingDevice(Device):
                 return f"relay {relay} is to go off after {width / 1000:g} s, and " + (
                     "the firmware did not say what it has" if found is None else "has no time set" if not found.width
                     else f"goes {'on' if found.on else 'off'} after {found.width / 1000:g} s")
-        return next(filter(None, map(self.goes_off_problem, relays)), None) if timed else None
+        return next(filter(None, (self.goes_off_problem(relay, left) for relay in relays)), None) if timed else None
 
 
 class InterlockDevice(InchingDevice):

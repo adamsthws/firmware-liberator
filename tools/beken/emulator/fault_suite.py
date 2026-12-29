@@ -20,8 +20,9 @@ does for the Espressif devices.
     fault_suite.py check [--instances N,M]
                                         the final firmware, with no faults: each installed
                                         from Sonoff's, then each device taken to the other
-                                        (one the tool only reads out: read out, and a
-                                        conversion of it turned down),
+                                        and back to Sonoff's (one the tool only reads out:
+                                        read out, and a conversion of it turned down), with
+                                        inching set in Sonoff's as it begins (CARRIED),
                                         on the two emulators numbered, else on two free ones
                                         (tools/repo/emulator_check.py)
     fault_suite.py list                 every scenario
@@ -177,7 +178,7 @@ REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO))
 from tools.autoflash import account, output  # noqa: E402
 from tools.autoflash.output import CTRL_C_LOGGED  # noqa: E402
-from tools.autoflash import esphome, esphome_ota, helper_protocol, kinds, openbeken, plans, records  # noqa: E402
+from tools.autoflash import esphome, esphome_ota, helper_protocol, inching, kinds, openbeken, plans, records  # noqa: E402
 from tools.autoflash import run_record  # noqa: E402
 from tools.autoflash.routes.helper_steps import facts  # noqa: E402
 from tools.autoflash.routes import beken  # noqa: E402
@@ -753,11 +754,12 @@ def identity_problem(state: dict, firmware: str) -> str | None:
 # none, as no Beken kind has a fan (Kind.fan_speeds), so this suite has no
 # fan_problem. The ESP8266's check has its own (check.py).
 FAN_FIRMWARES: tuple[str, ...] = ()
-# What the check sets in Sonoff's firmware as a way begins, to be on every
-# firmware after: nothing, so this suite has no set_in_app nor carried_problem,
-# and no check sees whether a Beken kind's inching (Kind.inching) was carried
-# across. The ESP8266's check has its own of both.
-CARRIED = ""
+# What the check sets in Sonoff's firmware as a way begins (set_in_app), to be
+# on every firmware after (carried_problem): inching, which every Beken kind the
+# tool converts has carried across (Kind.inching). None has interlock.
+CARRIED = "inching" if STATS_DEVICE.inching else ""
+# What the stub's clients in the device's container trust it by: its CA.
+STUB_TRUST = {"SSL_CERT_FILE": "/state/ca.crt"}
 # The firmwares the check asks to learn a radio code: none, as no Beken kind
 # has a radio chip on its serial line (Kind.serial_radio), so this suite has
 # no radio_problem. The ESP8266's check has its own too.
@@ -860,6 +862,11 @@ class Instance:
             except (OSError, ValueError):
                 return None
         return self._mac
+
+    def deviceid(self) -> str:
+        """The device's id, as it told its stub (cloud_stub.remember)."""
+        (deviceid,) = json.loads((self.state / "stub-reported.json").read_text(encoding="utf-8"))
+        return deviceid
 
     def dhcp_names(self) -> list[str]:
         """The names the device asked its router's DHCP for, in order, repeats
@@ -3476,8 +3483,10 @@ def earlier_on(suite: Path, first: int) -> None:
 
 
 # The check: two ways, each a final firmware installed, then that device taken to
-# the other, as tools/espressif/emulator/public_devices.py's for the S60.
-CONVERTED_WAYS = (("sonoff>openbeken", "openbeken>esphome"), ("sonoff>esphome", "esphome>openbeken"))
+# the other, as tools/espressif/emulator/public_devices.py's for the S60, and
+# back to Sonoff's firmware.
+CONVERTED_WAYS = (("sonoff>openbeken", "openbeken>esphome", "esphome>sonoff"),
+                  ("sonoff>esphome", "esphome>openbeken", "openbeken>sonoff"))
 # A device the tool reads out but does not convert (Status.READOUT_WANTED):
 # read out, and a conversion of it turned down.
 READ_OUT_WAYS = (("sonoff>readout",), ("sonoff>refused",))
@@ -3505,10 +3514,11 @@ def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
     code, LIGHT_FIRMWARES and light_problem, which switch a light a chip on its
     serial line drives (Kind.serial_light), CARRIED, what set_in_app sets in
     Sonoff's firmware as the way begins and carried_problem looks for on each
-    firmware after, as CARRIED_DONE says, and copy_problem, which judges the readout's kept copy with the
-    device off. A button is pressed for its relay to switch, so on a kind with
-    no relay (Kind.has_relay) it is not pressed: started again on Sonoff's
-    firmware, such a device is held to coming online alone.
+    firmware after (which say what else they take from it), and copy_problem,
+    which judges the readout's kept copy with the device off. A button is
+    pressed for its relay to switch, so on a kind with no relay
+    (Kind.has_relay) it is not pressed: started again on Sonoff's firmware,
+    such a device is held to coming online alone.
     What a run is given and how it is judged stay this module's, for every
     suite alike: RUN_LIMIT, RECOVERY_RUNS, converted and fault_verdicts."""
     suite = suite or sys.modules[__name__]
@@ -3520,11 +3530,11 @@ def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
             print(f"FAIL  {routes[0]}: the device did not come online", flush=True)
             return 1
         # Before a readout too: a conversion after it uses the backup that took.
-        problem = suite.set_in_app(instance) if suite.CARRIED else None
+        problem = set_in_app(instance, suite) if suite.CARRIED else None
         if problem:
             print(f"FAIL  {routes[0]}, its {suite.CARRIED} set in Sonoff's firmware: {problem}", flush=True)
             return 1
-        for route in routes:
+        for route, then in zip(routes, (*routes[1:], "")):
             started = time.time()
             target = route.split(">")[1]
             log = suite.OUT / f"check-{route.replace('>', '-')}.log"
@@ -3581,9 +3591,9 @@ def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
                 if problem:
                     return 1
             if suite.CARRIED:
-                problem = suite.carried_problem(instance, ends_on)
+                problem = carried_problem(instance, route, then, suite)
                 print(f"{'FAIL' if problem else 'PASS'}  {route}, its {suite.CARRIED}: "
-                      f"{problem or suite.CARRIED_DONE[suite.CARRIED, ends_on == 'sonoff']}", flush=True)
+                      f"{problem or CARRIED_DONE[suite.CARRIED, ends_on == 'sonoff']}", flush=True)
                 if problem:
                     return 1
             if suite.STATS_DEVICE.fan_speeds and ends_on in suite.FAN_FIRMWARES:
@@ -3661,6 +3671,10 @@ def refused_way_problems(instance: Instance, log: Path) -> list[str]:
     return problems
 
 
+# How long a device started again is given to answer its check (s).
+ANSWERS_WITHIN = 60
+
+
 def inputs_problem(instance: Instance, firmware: str, pins: dict[str, tuple[int, ...]] | None = None) -> str | None:
     """What is wrong with how the device, running `firmware`, follows its
     button as its board presses it (emulator_check.Device.inputs_problem),
@@ -3675,9 +3689,178 @@ def inputs_problem(instance: Instance, firmware: str, pins: dict[str, tuple[int,
         return "the device has no address"
     device = (emulator_check.SonoffDevice(instance.state / "stub-reported.json") if firmware == "sonoff"
               else emulator_check.Device(address, firmware))
-    if not device.answers(60):
+    if not device.answers(ANSWERS_WITHIN):
         return "the device did not answer"
     return device.inputs_problem(board.buttons(instance.state), pins or board_inputs(STATS_DEVICE))
+
+
+def output_levels(instance: Instance) -> int | None:
+    """Which of the device's output pins are high, a bit for each GPIO, read
+    on bekensim's control port (outputs); None where it cannot be read."""
+    said = instance.sh("control", "outputs", timeout=60).stdout.split()
+    high = next((word.split("=", 1)[1] for word in said if word.startswith("high=")), None)
+    return None if high is None else int(high, 16)
+
+
+class PinLooks(threading.Thread):
+    """The device's output pins, looked at over and over while it is entered:
+    `seen`, each look that could be made (output_levels), with when it began
+    (s, monotonic). A look takes about 0.15 s, more on a busy computer, and
+    what a pin does between two is not seen."""
+
+    def __init__(self, instance: Instance) -> None:
+        super().__init__(daemon=True)
+        self.instance, self.ended = instance, threading.Event()
+        self.looks: list[tuple[float, int]] = []
+
+    def run(self) -> None:
+        while not self.ended.is_set():
+            at = time.monotonic()
+            try:
+                levels = output_levels(self.instance)
+            except subprocess.TimeoutExpired:
+                continue
+            if levels is not None:
+                self.looks.append((at, levels))
+
+    def seen(self) -> list[tuple[float, int]]:
+        return list(self.looks)
+
+    def apart(self) -> str:
+        """How far apart the looks began, for the log: over a power cut or a
+        restart, as long as it lasted."""
+        gaps = sorted(after - at for (at, _), (after, _) in zip(self.looks, self.looks[1:]))
+        return f"{len(self.looks)} looks at the pins, " + (
+            f"half of them within {gaps[len(gaps) // 2]:.2f} s of the last, the longest {gaps[-1]:.2f} s" if gaps else
+            "none after another")
+
+    def __enter__(self) -> PinLooks:
+        self.start()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.ended.set()
+        self.join()
+
+
+# What carried_problem finds right, by what is CARRIED and whether the device is
+# back on Sonoff's firmware, as the check's line says it.
+CARRIED_DONE = {
+    ("inching", False): "each relay's time as the firmware before had it, and given a short one, off by itself, seen on "
+                        "its pin",
+    ("interlock", False): "no two relays seen on together on their pins, one with a time set off by itself, and every "
+                          "one off after a power cut",
+    ("inching", True): "reported as it was set there",
+    ("interlock", True): "reported as it was set there",
+}
+# How long after its params are taken Sonoff's firmware has saved them (s): an
+# ESP8266's one-relay build saves inching and its time one after the other.
+SAVED_AFTER = 2.0
+# How long Sonoff's firmware is given to report its settings (s), and how often
+# it is looked at: it does as it starts, a second or so after it is online.
+REPORTS_WITHIN, REPORTS_LOOK = 10.0, 0.25
+OFF_FOR = 3.0   # how long a power cut lasts (s)
+
+
+def carried_params(suite) -> dict:
+    """The params that set what is CARRIED, which the firmware reports so too."""
+    from tools.repo import emulator_check
+    return (emulator_check.INTERLOCK_PARAMS if suite.CARRIED == "interlock"
+            else emulator_check.inching_params(suite.STATS_DEVICE, emulator_check.GOES_OFF))
+
+
+def set_in_app(instance: Instance, suite) -> str | None:
+    """What is CARRIED set on Sonoff's firmware, as the eWeLink app sets it
+    (emulator_check.taken_in_app), at the device's stub, trusted as `suite`'s
+    STUB_TRUST says; what is wrong where it is not taken."""
+    from tools.repo import emulator_check
+    address = instance.lease()
+    if not address:
+        return "the device has no address"
+    with open(suite.OUT / f"check-sonoff-{instance.n}-{suite.CARRIED}.log", "w", encoding="utf-8") as out:
+        # Its router's address, where its stub is.
+        problem = emulator_check.taken_in_app(
+            instance.device, "/work",
+            {**suite.STUB_TRUST, "AUTOFLASH_EWELINK_API_BASE": f"https://{address.rpartition('.')[0]}.1"},
+            instance.deviceid(), carried_params(suite), out)
+    time.sleep(SAVED_AFTER)
+    return problem
+
+
+def reported(instance: Instance) -> dict:
+    """The params Sonoff's firmware has told its stub since the device last
+    started, each as it last did: not what the stub keeps from before."""
+    found: dict = {}
+    for line in instance.stub_said()[instance.since:].decode(errors="replace").splitlines():
+        try:
+            message = json.loads(line.partition(" ws <- ")[2])
+        except ValueError:
+            continue
+        if isinstance(message, dict) and message.get("userAgent") == "device" and message.get("action") == "update":
+            found.update(message.get("params") or {})
+    return found
+
+
+def reported_problem(instance: Instance, suite) -> str | None:
+    """What is wrong with what Sonoff's firmware, back on the device, reports
+    of what was set there; None if nothing."""
+    wanted, deadline = carried_params(suite), time.monotonic() + REPORTS_WITHIN
+    while (found := {name: value for name, value in reported(instance).items() if name in wanted}) != wanted:
+        if time.monotonic() > deadline:
+            return f"it reports {json.dumps(found)}, not {json.dumps(wanted)}"
+        time.sleep(REPORTS_LOOK)
+    return None
+
+
+def carried_problem(instance: Instance, route: str, then: str, suite) -> str | None:
+    """What is wrong with what the firmware `route` ended on has of what was
+    set in Sonoff's (CARRIED); None if nothing: on Sonoff's again by what it
+    reports (reported_problem), on any other as emulator_check's InchingDevice
+    or InterlockDevice judges it, its relays read at their pins (PinLooks) by
+    `suite`'s relay_pins, a Tasmota once its tasmota_settled has it so. A device
+    that came from Sonoff's firmware has the time set there, and one that `then`,
+    the way's next route, moves to another is left another (MOVED_INCHING),
+    which that must have: its owner's latest, not the backup's. What was seen is
+    in the suite's OUT, in the route's log's name with what is CARRIED added."""
+    from tools.repo import emulator_check
+    source, target = route.split(">")
+    if target in ("sonoff", "readout", "refused"):
+        return reported_problem(instance, suite)
+    address = instance.lease()
+    if not address:
+        return "the device has no address"
+    if target == "tasmota":
+        suite.tasmota_settled(address)
+    relays, pins = inching.relays(suite.STATS_DEVICE), suite.relay_pins(suite.STATS_DEVICE)
+    with open(suite.OUT / f"check-{source}-{target}-{suite.CARRIED}.log", "w", encoding="utf-8") as out, \
+            PinLooks(instance) as looks:
+        began = time.monotonic()
+
+        def note(text: str) -> None:
+            out.write(f"{time.monotonic() - began:7.1f} s  {text}\n")
+            out.flush()
+        device = (emulator_check.InterlockDevice if suite.CARRIED == "interlock" else emulator_check.InchingDevice)(
+            address, target, note, {str(relay): pins[relay] for relay in relays}, looks.seen,
+            inching.has_way(suite.STATS_DEVICE))
+        if not device.answers(ANSWERS_WITHIN):
+            return "the device did not answer"
+        if isinstance(device, emulator_check.InterlockDevice):
+            problem = device.interlock_problem(relays, lambda: cut_power(instance, OFF_FOR))
+        else:
+            width = emulator_check.GOES_OFF if source == "sonoff" else emulator_check.MOVED_INCHING
+            moves = then and then.split(">")[1] != "sonoff"
+            problem = device.problem(relays, min(width, emulator_check.INCHING_LONGEST.get(target, width)), timed=True,
+                                     left=emulator_check.MOVED_INCHING if moves else 0)
+        note(looks.apart())
+        return problem
+
+
+def relay_pins(kind: kinds.Kind) -> dict[int, int]:
+    """The GPIO of `kind`'s one relay on its emulated board, by its number, on
+    OpenBeken and ESPHome. The Basic Gen5's Sonoff firmware shows it on another
+    (devices/sonoff-basic-1gs/research.md)."""
+    from tools.beken.emulator import board
+    return {1: board.WIRING[kind.key].relay}
 
 
 def board_inputs(kind: kinds.Kind) -> dict[str, tuple[int, ...]]:

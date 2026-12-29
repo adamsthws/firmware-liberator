@@ -290,6 +290,16 @@ writes from `board.spec` for the device's kind.
   relay, one held 50 ms did not, so the check holds a press longer there than
   a quick one (`HELD`, [emulator_check.py](../../repo/emulator_check.py)).
   Sonoff's firmware times a long press by `bk_timer`, at its own 1 ms.
+- **Inching is set as each way of the check begins** (`CARRIED`, `set_in_app`):
+  the relay off 3,599.5 s after it comes on, through the stub as the app sets it.
+  OpenBeken and ESPHome must then have it and, given 2 s, have the relay go off
+  by itself, seen on P26 (`beken-emu.sh control outputs`, asked over and over).
+  The firmware a move leaves is left with another time, which the next must have;
+  and Sonoff's, back on, must report it as it was set there (`carried_problem`,
+  [what is looked for](../../../docs/emulator.md#buttons-and-wall-switches)).
+  Sonoff's relay itself is not watched. What was seen is in
+  `check-FROM-TO-inching.log`, the stub's answers in `check-sonoff-N-inching.log`,
+  beside the runs'.
 - **Not modelled:** the chip's pulse shape and width (only the rate counts),
   or a pulse's timing within a 0.2 ms chunk.
 

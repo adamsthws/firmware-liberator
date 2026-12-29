@@ -2628,9 +2628,11 @@ made side by side, within `EARLIER_PREP_LIMIT`, its log in
 emulator too. `list openbeken` gives the four scenarios a new OpenBeken
 build must pass ([updating-firmware.md](updating-firmware.md#5-test)).
 `check` runs each final firmware with no faults, installed from Sonoff's
-firmware and then each taken to the other, and holds each way to the
-end-of-run checks too, and, on the S61's ESPHome, to its button toggling the
-relay ([why not on OpenBeken](../tools/beken/emulator/README.md#the-devices-board-boardpy)),
+firmware, then each taken to the other and back to Sonoff's, and holds each way to the
+end-of-run checks too, on each firmware to its button switching the relay
+([how long it is held](../tools/beken/emulator/README.md#the-devices-board-boardpy)), and to
+the inching set in Sonoff's firmware as the way began
+([what is looked for](emulator.md#buttons-and-wall-switches)),
 on the two emulators `--instances` names, else on the first two free on your
 computer, which it claims while it runs. It is what `tools/repo/emulator_check.py DEVICE` runs for each Beken
 device: the S61 from its public dump, the Basic Gen5 from a flash rebuilt

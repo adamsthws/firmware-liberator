@@ -1882,10 +1882,10 @@ class GoesOff:
     def changes(self):
         return list(self.history)
 
-    def problem(self, width=check.GOES_OFF, timed=True):
+    def problem(self, width=check.GOES_OFF, timed=True, left=0):
         with mock.patch.object(check.time, "sleep", self.sleep), \
                 mock.patch.object(check.time, "monotonic", lambda: self.now):
-            return self.device.problem(list(self.given), width, timed)
+            return self.device.problem(list(self.given), width, timed, left)
 
 
 class Interlocked(GoesOff):
@@ -1990,6 +1990,12 @@ class InchingCheckTests(unittest.TestCase):
                 self.assertIsNone(device.problem())
                 self.assertEqual(set(device.given.values()), {0})
 
+    def test_it_is_left_with_the_time_a_move_is_to_take(self):
+        device = GoesOff("openbeken", *self.BOARDS[0])
+        self.assertIsNone(device.problem(left=check.MOVED_INCHING))
+        self.assertEqual(device.given, {1: check.MOVED_INCHING})
+        self.assertLess(check.SHORT_INCHING, check.MOVED_INCHING)
+
     def test_only_its_time_is_read_where_another_run_follows(self):
         device = GoesOff("esphome", *self.BOARDS[0], fault="stays")
         self.assertIsNone(device.problem(timed=False))
@@ -2031,6 +2037,30 @@ class InchingCheckTests(unittest.TestCase):
         self.assertEqual([call.args[1] for call in asked.call_args_list],
                          ["/number/Relay%202%20inching/set?value=2", "/switch/Relay/turn_on",
                           "/switch/Relay%202/turn_off"])
+
+    def test_openbeken_is_told_in_its_startup_command_and_restarted_to_run_it(self):
+        startcmd, sent = [""], []
+        device = check.InchingDevice("192.0.2.53", "openbeken", lambda text: None, {}, list)
+        device.tasmota = lambda command: sent.append(command) or {}
+
+        def command(host, text):
+            sent.append((host, text))
+            startcmd[0] = text.partition('"')[2][:-1]
+            raise check.openbeken.CommandError("no answer") if len(sent) == 1 else TimeoutError   # taken all the same
+        with mock.patch.object(check.openbeken, "command", side_effect=command), \
+                mock.patch.object(check.openbeken, "info", side_effect=lambda host: {"startcmd": startcmd[0]}) as asked, \
+                mock.patch.object(check.restart, "restart_openbeken", side_effect=lambda host: sent.append(host)):
+            for width in (check.SHORT_INCHING, check.GOES_OFF, 0):
+                device.give(1, width)
+                self.assertEqual(device.has(1), check.inching.Inching(width))
+                self.assertEqual(sent, [(device.address, f'StartupCommand "{startcmd[0]}"'), device.address])
+                self.assertEqual(bool(startcmd[0]), bool(width))
+                del sent[:]
+            startcmd[0] = "backlog led_enableAll 1"   # none of the tool's: not taken for one, nor for none
+            self.assertIsNone(device.has(1))
+        asked.assert_called_with(device.address)
+        device.switch(1, True)
+        self.assertEqual(sent, ["Power1 ON"])
 
     def test_an_esphome_with_no_way_is_asked_its_time_alone(self):
         for way, wanted in ((True, None), (False, check.inching.Inching(2000))):

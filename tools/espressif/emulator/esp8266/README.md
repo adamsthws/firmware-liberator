@@ -360,7 +360,9 @@ Between Tasmota and ESPHome no
 move is built on the ESP8266, so no way takes one.
 
 One whose inching the tool carries across (`Kind.inching`) has some set as each
-way begins (`set_in_app`): each relay off 3,599.5 s after it comes on, through the
+way begins (`set_in_app` in the Beken suite's
+[`fault_suite.py`](../../../beken/emulator/fault_suite.py), whose check runs it
+too): each relay off 3,599.5 s after it comes on, through the
 stub as the app sets it, by the Espressif check's own code
 (`emulator_check.taken_in_app`), and 2 s waited, as a one-relay build saves it in
 two goes. That is before the readout, as a conversion uses the backup a readout

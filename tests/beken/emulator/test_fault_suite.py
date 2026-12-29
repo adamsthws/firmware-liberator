@@ -1555,14 +1555,18 @@ def mock_sleep(then):
 class CheckTests(unittest.TestCase):
     def setUp(self):
         # No other run's emulators here, whatever this computer runs.
-        patcher = mock.patch.object(fault_suite.emulator_instances, "running", return_value=set())
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        # What is carried across is not looked for but where a test asks for it (carried_way).
+        for patcher in (mock.patch.object(fault_suite.emulator_instances, "running", return_value=set()),
+                        mock.patch.object(fault_suite, "CARRIED", "")):
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
-    def test_each_final_firmware_is_installed_then_the_device_taken_to_the_other(self):
+    def test_each_final_firmware_is_installed_then_the_device_taken_to_the_other_and_back(self):
         for way in fault_suite.CHECK_WAYS:
-            self.assertEqual(way[0].split(">")[0], "sonoff")
-            self.assertEqual(way[1].split(">")[0], way[0].split(">")[1], "each starts from the device the one before made")
+            self.assertEqual((way[0].split(">")[0], way[-1].split(">")[1]), ("sonoff", "sonoff"))
+            for before, after in zip(way, way[1:]):
+                self.assertEqual(after.split(">")[0], before.split(">")[1], "each starts from the device the one before made")
+            self.assertEqual({route.split(">")[1] for route in way[:-1]}, {"openbeken", "esphome"})
         self.assertEqual({way[0].split(">")[1] for way in fault_suite.CHECK_WAYS}, {"openbeken", "esphome"})
 
     def test_a_device_only_read_out_is_read_out_and_turned_down(self):
@@ -1811,20 +1815,24 @@ class CheckTests(unittest.TestCase):
                 Instance=mock.Mock(return_value=device), OUT=Path(tmp), STATS_DEVICE=kinds.SONOFF_S20,
                 meter_demand=mock.Mock(return_value=None), identity_problem=mock.Mock(return_value=None),
                 board_inputs=lambda kind: {"buttons": (0,), "switches": ()}, copy_problem=mock.Mock(return_value=None),
-                inputs_problem=mock.Mock(return_value=None), CARRIED="inching",
-                CARRIED_DONE={("inching", False): "as set", ("inching", True): "reported"},
-                set_in_app=lambda instance: steps.append("set") or taken,
-                carried_problem=lambda instance, on: steps.append(f"looked {on}") or looked(on))
-            status = fault_suite.check_way(5, routes, suite=suite)
+                inputs_problem=mock.Mock(return_value=None), CARRIED="inching")
+
+            def look(_instance, route, then, _suite):
+                on = "sonoff" if route.endswith("readout") else route.split(">")[1]
+                steps.append(f"looked {on}" + f", then {then}" * bool(then))
+                return looked(on)
+            with mock.patch.object(fault_suite, "set_in_app", side_effect=lambda *_: steps.append("set") or taken), \
+                    mock.patch.object(fault_suite, "carried_problem", side_effect=look):
+                status = fault_suite.check_way(5, routes, suite=suite)
         return status, out.getvalue().splitlines(), steps
 
     def test_what_is_carried_is_set_before_anything_else_and_looked_for_on_each_firmware_after(self):
         status, said, steps = self.carried_way()
         # Before the readout: the conversion after it uses the backup that took.
-        self.assertEqual((status, steps), (0, ["set", "readout", "looked sonoff", "tasmota", "looked tasmota", "sonoff",
-                                               "looked sonoff"]))
-        self.assertIn("PASS  sonoff>tasmota, its inching: as set", said)
-        self.assertIn("PASS  tasmota>sonoff, its inching: reported", said)
+        self.assertEqual((status, steps), (0, ["set", "readout", "looked sonoff, then sonoff>tasmota", "tasmota",
+                                               "looked tasmota, then tasmota>sonoff", "sonoff", "looked sonoff"]))
+        for route, back in (("sonoff>readout", True), ("sonoff>tasmota", False), ("tasmota>sonoff", True)):
+            self.assertIn(f"PASS  {route}, its inching: {fault_suite.CARRIED_DONE['inching', back]}", said)
 
     def test_a_way_whose_setting_was_not_taken_or_not_carried_has_failed(self):
         status, said, steps = self.carried_way(taken="it was not taken (400)")
@@ -1834,11 +1842,6 @@ class CheckTests(unittest.TestCase):
             status, said, steps = self.carried_way(looked=lambda on, wrong=wrong: "none" if on == wrong else None)
             self.assertEqual((status, len(steps)), (1, count))
             self.assertEqual(said[-1], f"FAIL  sonoff>{'readout' if wrong == 'sonoff' else wrong}, its inching: none")
-
-    def test_the_check_sets_no_inching_nor_interlock_which_no_beken_kind_has(self):
-        from tools.autoflash import kinds
-        self.assertEqual(fault_suite.CARRIED, "")
-        self.assertFalse([kind.key for kind in kinds.EVERY if kind.family == "beken" and kind.interlock])
 
     def test_no_beken_kind_has_a_fan_to_set(self):
         from tools.autoflash import kinds
@@ -2083,6 +2086,135 @@ class CheckTests(unittest.TestCase):
             for route in way:
                 source, target = route.split(">")
                 self.assertTrue(beken.steps_for(target, source), route)
+
+
+class CarriedTests(unittest.TestCase):
+    """Inching set in Sonoff's firmware and looked for on each firmware after:
+    what the ESP8266's check has of its own is tested with it."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.instance = fault_suite.Instance(4)
+        self.instance.state = Path(tmp.name)
+        self.instance.lease = lambda: "192.0.2.53"
+        self.instance.sh = mock.Mock(return_value=mock.Mock(stdout="ok high=0x4000000 enabled=0x4000000"))
+        for patch in (mock.patch.object(fault_suite, "OUT", Path(tmp.name)), mock.patch.object(fault_suite, "SAVED_AFTER", 0.0),
+                      mock.patch.object(fault_suite, "REPORTS_WITHIN", 0.0)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_every_kind_whose_inching_is_carried_has_it_set(self):
+        self.assertEqual(fault_suite.CARRIED, "inching")   # the S61's
+        code = "from tools.beken.emulator import fault_suite as s; print(s.STATS_DEVICE.key, s.CARRIED)"
+        for kind in fault_suite.kinds.EVERY:
+            if kind.family == "beken":
+                done = subprocess.run([sys.executable, "-c", code], cwd=fault_suite.REPO, capture_output=True, text=True,
+                                      check=True, env={**os.environ, "AUTOFLASH_BEKEN_EMU_FLASH_DEVICE": kind.key})
+                self.assertEqual(done.stdout.split(), [kind.key, *(["inching"] if kind.inching else [])])
+                # Interlock's no Beken kind's, so this check has no way to ask for it.
+                self.assertFalse(kind.interlock, kind.key)
+
+    def test_it_is_set_at_the_stub_on_the_devices_own_router(self):
+        from tools.repo import emulator_check
+        (self.instance.state / "stub-reported.json").write_text('{"1000abcdef": {"params": {}}}', encoding="utf-8")
+        for said in (None, "it was not taken (400)"):
+            with mock.patch.object(emulator_check, "taken_in_app", return_value=said) as taken:
+                self.assertEqual(fault_suite.set_in_app(self.instance, fault_suite), said)
+            container, checkout, env, deviceid, params, _ = taken.call_args.args
+            self.assertEqual((container, checkout, deviceid), (self.instance.device, "/work", "1000abcdef"))
+            self.assertEqual(env, {"SSL_CERT_FILE": "/state/ca.crt", "AUTOFLASH_EWELINK_API_BASE": "https://192.0.2.1"})
+            self.assertEqual(params, {"pulses": [{"outlet": 0, "pulse": "on", "switch": "off",
+                                                  "width": emulator_check.GOES_OFF}]})
+        self.instance.lease = lambda: None
+        self.assertEqual(fault_suite.set_in_app(self.instance, fault_suite), "the device has no address")
+
+    def test_back_on_sonoffs_firmware_it_must_report_it_as_it_was_set(self):
+        wanted = fault_suite.carried_params(fault_suite)
+        said = {"action": "update", "userAgent": "device", "params": {"offBrightness": 50}}
+
+        def told(pulses):
+            return f"01:18:30.872 192.0.2.53:62637 ws <- {json.dumps({**said, 'params': {**said['params'], **pulses}})}\n".encode()
+        other = {"pulses": [{**wanted["pulses"][0], "width": 500}]}
+        self.instance.since = len(told(wanted))
+        for since, problem in ((wanted, None), (other, other), ({}, {})):
+            self.instance.stub_said = lambda since=since: told(wanted) + told(since)
+            for route in ("openbeken>sonoff", "sonoff>readout", "sonoff>refused"):
+                self.assertEqual(fault_suite.carried_problem(self.instance, route, "", fault_suite), problem if problem is None
+                                 else f"it reports {json.dumps(problem)}, not {json.dumps(wanted)}")
+
+    def looked(self, route, then, answers=True):
+        """The device carried_problem judges, and what it is asked."""
+        from tools.repo import emulator_check
+        judged = []
+
+        def look(device, *asked, **named):
+            self.look_at(device.changes, 1)
+            judged.append((device, asked, named))
+            return "what it finds"
+        with mock.patch.object(emulator_check.Device, "answers", return_value=answers), \
+                mock.patch.object(emulator_check.InchingDevice, "problem", look):
+            found = fault_suite.carried_problem(self.instance, route, then, fault_suite)
+        return found, *(judged[0] if judged else ())
+
+    def test_each_firmware_must_have_what_the_one_before_it_was_left_with(self):
+        # A move's: another time than the backup's, which must not be taken for it.
+        from tools.repo import emulator_check
+        self.assertNotEqual(emulator_check.GOES_OFF, emulator_check.MOVED_INCHING)
+        for way in fault_suite.CONVERTED_WAYS:
+            has = emulator_check.GOES_OFF
+            for route, then in zip(way, way[1:]):
+                with self.subTest(route):
+                    left = 0 if then.endswith(">sonoff") else emulator_check.MOVED_INCHING
+                    found, device, asked, named = self.looked(route, then)
+                    self.assertEqual((found, asked, named), ("what it finds", ([1], has), {"timed": True, "left": left}))
+                    self.assertEqual((device.address, device.firmware, device.pins, device.way),
+                                     ("192.0.2.53", route.split(">")[1], {"1": 26}, True))
+                    self.assertEqual({pins for _, pins in device.changes()}, {1 << 26})
+                    log = fault_suite.OUT / f"check-{route.replace('>', '-')}-inching.log"
+                    self.assertIn("looks at the pins", log.read_text(encoding="utf-8"))
+                    has = left
+        self.assertFalse([thread for thread in threading.enumerate() if isinstance(thread, fault_suite.PinLooks)])
+
+    def test_a_device_with_no_address_or_no_answer_fails(self):
+        self.assertEqual(self.looked("sonoff>openbeken", "", answers=False), ("the device did not answer",))
+        self.instance.lease = lambda: None
+        self.assertEqual(self.looked("sonoff>openbeken", ""), ("the device has no address",))
+
+    def look_at(self, changes, count):
+        """Until `changes` has `count` looks, a few milliseconds' work here."""
+        deadline = time.monotonic() + 30
+        while len(changes()) < count:
+            self.assertLess(time.monotonic(), deadline, "the pins are no longer looked at")
+            time.sleep(0.01)
+
+    def test_the_output_pins_are_read_on_the_control_port(self):
+        instance = fault_suite.Instance(4)
+        for said, levels in (("ok high=0x8030 enabled=0x9030", 0x8030), ("no answer", None)):
+            with self.subTest(said):
+                instance.sh = mock.Mock(return_value=mock.Mock(stdout=said))
+                self.assertEqual(fault_suite.output_levels(instance), levels)
+        instance.sh.assert_called_with("control", "outputs", timeout=60)
+
+    def test_a_look_that_reads_nothing_or_too_late_is_none(self):
+        said = iter([None, subprocess.TimeoutExpired("control", 60), 0x20])
+
+        def levels(_instance):
+            found = next(said, 0x20)
+            if isinstance(found, Exception):
+                raise found
+            return found
+        with mock.patch.object(fault_suite, "output_levels", side_effect=levels), \
+                fault_suite.PinLooks(self.instance) as looks:
+            self.look_at(looks.seen, 2)
+        self.assertEqual({pins for _, pins in looks.seen()}, {0x20})
+
+    def test_how_far_apart_the_looks_were_is_said(self):
+        looks = fault_suite.PinLooks(self.instance)
+        self.assertEqual(looks.apart(), "0 looks at the pins, none after another")
+        looks.looks = [(10.0, 0), (10.1, 0), (10.25, 0), (14.0, 0)]
+        self.assertEqual(looks.apart(),
+                         "4 looks at the pins, half of them within 0.15 s of the last, the longest 3.75 s")
 
 
 class BadImageScenarioTests(unittest.TestCase):

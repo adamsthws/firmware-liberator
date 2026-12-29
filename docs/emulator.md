@@ -662,15 +662,18 @@ on, longer than a check takes. Each firmware must then have it, Tasmota as
 power cut. On each way's last, each relay is then given 2 s and switched on, and
 its pin must go off by itself, up to 10 s late on a busy computer; it is left
 with none for the other looks (`InchingDevice.problem`). What was seen is in
-`N-inching.log` and `N-FIRMWARE-inching.log`. A Beken device's is not looked for: its
-check sets none. A relay that comes on by itself is
+`N-inching.log` and `N-FIRMWARE-inching.log`. A relay that comes on by itself is
 not looked at: on Tasmota that needs a `PowerOnState` that changes what the
 power cuts show.
-An ESP8266 device has it looked for the same way, on Tasmota and ESPHome, its
-pins read over and over on its control port (`PinLooks` in
-[check.py](../tools/espressif/emulator/esp8266/check.py)); read out, and taken
-back, Sonoff's firmware must report it as it was set, since it started
-(`reported_problem`).
+An ESP8266 or a Beken device has it looked for by one piece of code
+(`carried_problem` in
+[fault_suite.py](../tools/beken/emulator/fault_suite.py)), on every firmware a
+way ends on, its pins read over and over on its control port (`PinLooks`);
+Sonoff's firmware, read out or back on the device, must report it as it was set,
+since it started (`reported_problem`). OpenBeken, which has it as its startup
+command, is restarted each time the check gives it another time. A Beken device
+moves between OpenBeken and ESPHome: the one it leaves is left with another time
+than Sonoff's (`MOVED_INCHING`), and the next must have that one.
 With `--interlock`, for a device whose Sonoff firmware has it (`Kind.interlock`),
 interlock is set there instead, as turning it on clears inching in that firmware.
 Tasmota and ESPHome must then say they have it for every relay; each relay

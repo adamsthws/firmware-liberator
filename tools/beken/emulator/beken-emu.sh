@@ -38,6 +38,9 @@
 #                             (why, in ui_proxy.py)
 #   tools/beken/emulator/beken-emu.sh power off|on|cycle
 #                             the device's power switch: its flash kept, as a device unplugged
+#   tools/beken/emulator/beken-emu.sh control COMMAND...
+#                             a command on the running device's control port (bekensim's --control:
+#                             outputs, status, gpio PIN 0|1|-), and its answer: as esp8266-emu.sh's
 #   tools/beken/emulator/beken-emu.sh router off|on [PASSWORD]
 #                             the home Wi-Fi's access point switched off, or on again - with
 #                             PASSWORD, its password changed, as a router's: the device's
@@ -74,7 +77,7 @@
 #                             repository, and the image, never hold Sonoff's firmware
 #
 #   --instance N              another emulated device beside the first (N = 1-99), for
-#                             device, ui, power, router, computer and stop (refused
+#                             device, ui, power, control, router, computer and stop (refused
 #                             with test, which has no device of its own): its own container
 #                             (autoflash-beken-emu-N), network (autoflash-beken-emu-N), state
 #                             (captures/emulation/beken/state-N/) and web page
@@ -283,6 +286,16 @@ case "${1:-}" in
         exec python3 -I "$HERE/ui_proxy.py" --device "$lease" --firmware "$firmware" --listen "127.0.0.1:${2:-$UI_PORT}" ;;
     power|router)
         device_switch "$DEVICE_STATE" "$@" ;;
+    control)
+        shift; [ $# -gt 0 ] || usage
+        # The port its state names for this boot (fault_points.control).
+        docker exec -i "$DEVICE" python3 -I -c '
+import sys
+sys.path.insert(0, "/work")
+from tools.repo import fault_points
+answer = fault_points.control(" ".join(sys.argv[1:]))
+print(answer)
+sys.exit(0 if answer.startswith("ok") else 1)' "$@" ;;
     computer)
         shift; ensure; home_network
         [ -f "$DEVICE_STATE/ca.crt" ] || { echo "No device yet: start it first (beken-emu.sh device)" >&2; exit 1; }

@@ -33,7 +33,7 @@ for you, what a run tells you, and what to do when it does not boot.
   to build a device's firmware, or if its chip has no Tasmota that follows.
 - **Give it a run in CI.** A device the tool converts has its own run of the
   `emulator-check` workflow, from its public dump: each final firmware, then
-  each device taken to the other
+  each device taken to the other, a Beken one then back to Sonoff's firmware
   ([emulator_check.py](../tools/repo/emulator_check.py)); one with a motor mode
   has a run for each of its motor copies beside it
   ([a motor](emulator.md#a-motor)). A Beken device with
