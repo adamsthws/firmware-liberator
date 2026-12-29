@@ -32,11 +32,15 @@
     {
       "text": "2026-12-28: the installer's side is done (fw-liberator-xq7.50, steps A to G): the layouts for size maps 2, 3 and 4, and Sonoff's earlier clear record read, scrubbed, kept and written back. Left for the POW: steps I and J of inst-plan.md and pow-plan.md here - a 2 MB chip under a map 2 header and the meter's pulses in the emulator, then its kind (sonoff_keeps='record'), ESPHome, pages and check. From the POW R2: energy written each hour, as each write erases the one sector that holds it and the identity; the POW has room for all four totals. Its 2.6.1's inching has not been looked at.",
       "timestamp": "2026-12-28T18:05:42Z"
+    },
+    {
+      "text": "Planned again against main 59678a447, attached (pow-plan-2026-12-29.md), in place of pow-plan.md. The installer, its layouts and the earlier record's scrub are in main; left are a test copy on a flash larger than its layout, in the emulator's Python alone, and the kind with its ESPHome. A prototype of the kind was read out, converted to Tasmota and taken back in the emulator, its checks passing. 2.6.1 has no inching (seen, and no such word in its file). Decided, as the plan recommends: three energy totals, as the POW R2, so that a Sonoff identity as long as any seen still fits; the status LED lit when high; the meter's pulses tried by hand and not in the check; no new emulator image. Being built.",
+      "timestamp": "2026-12-29T09:40:56Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "POW: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-29T09:02:21Z"
+  "updated_at": "2026-12-29T09:40:56Z"
 }
