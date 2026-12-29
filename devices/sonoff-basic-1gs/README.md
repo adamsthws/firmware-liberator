@@ -96,10 +96,10 @@ Beken one has no fallback by switching it off and on.
 
 Inching set in the eWeLink app - the relay switches itself off a set time after it
 comes on, or on after it goes off - is carried across **from Sonoff's firmware to
-OpenBeken**, as OpenBeken's startup command, and the end of the run says so. It is not
-carried to ESPHome, whose build for this device has no setting for it.
-[What happens to your device](../../docs/what-happens.md#inching-on-openbeken) says how
-to change it, and what is different after a power cut.
+OpenBeken or ESPHome, and between those two**, and the end of the run says so. On
+OpenBeken it is a startup command, on ESPHome two settings.
+[What happens to your device](../../docs/what-happens.md#inching) says how to change it
+on each, and what is different after a power cut.
 
 ## Files
 

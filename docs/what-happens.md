@@ -484,7 +484,8 @@ change either again if you run it once more on the device.
 - **A time Tasmota has no value for becomes the one just below it**, never a
   longer one: 11.5 seconds becomes 11.1, and 30.5 becomes 30. Tasmota's longest is
   18 hours and 10 minutes. The end of the run gives both.
-  ESPHome takes every time the app does, exactly.
+  ESPHome takes every time the app does, exactly; one you gave OpenBeken yourself
+  becomes the tenth of a second just below it.
 - **After a power cut, on Tasmota and on ESPHome,** a relay with inching that was on
   comes back on, and goes off once the whole time has passed again. **Sonoff's
   firmware for an ESP8266 device leaves it off instead**, whatever its power-on
@@ -506,7 +507,7 @@ change either again if you run it once more on the device.
   switch it, so it always does.
 - **An ESPHome of your own** (`--esphome`) may have no such settings: the end of the
   run says so, and the relay stays as it is switched. So may an earlier one of this
-  project's, and a Beken device's has none.
+  project's.
 - **Converted by 3.3.0 or earlier**, it was not carried across, and the tool does
   not add it now: set it as above.
 - **With a very short time**, such as half a second, the relay can have switched
@@ -542,16 +543,17 @@ OpenBeken once to have it run a new one.
   yours too: a move to ESPHome then carries no inching, and the end of the run says
   OpenBeken did not say.
 - **After a power cut** the relay comes back as it was, and its whole time then starts.
-  The power-on state you set in the app is not carried across on a Beken device. So a
-  relay that comes on by itself, and was off as the power went, stays off for its whole
-  time first, even if in the app you had it come on at once.
+  The power-on state you set in the app is not carried across on a Beken device, to
+  OpenBeken or to ESPHome. So a relay that comes on by itself, and was off as the power
+  went, stays off for its whole time first, even if in the app you had it come on at
+  once. On ESPHome, set its `Relay power-on state` to `On` for that.
 - **Told to come on while it is on already**, the relay does not start its time again, as
   it did on Sonoff's firmware.
 - **A time of many hours** may run a few percent long.
 
 #### Inching on ESPHome
 
-On ESPHome, the ESP32 and ESP8266 devices the tool converts whose Sonoff firmware
+On ESPHome, the ESP32, ESP8266 and Beken devices the tool converts whose Sonoff firmware
 has inching have settings for each relay, in Home Assistant and on the device's own
 page:
 
@@ -559,7 +561,7 @@ page:
   to 86,399.5, just under a day; `0` turns it off. An ESP8266 device takes up to
   16,335.5 seconds, four and a half hours, and above 12 seconds only whole and half
   ones: a time between is kept as the one before.
-- **`Relay inching direction`**, on an ESP32 device: `Turn off`, the relay goes off
+- **`Relay inching direction`**, on an ESP32 or Beken device: `Turn off`, the relay goes off
   that long after it comes on, or `Turn on`, it comes on that long after it goes
   off. On an ESP8266 device a relay only goes off, as on Sonoff's firmware for it.
 

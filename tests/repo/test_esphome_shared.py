@@ -223,9 +223,9 @@ class InchingTests(unittest.TestCase):
 
     @staticmethod
     def has_it(kind):
-        return bool(kind.inching) and kind.family == "espressif"
+        return bool(kind.inching) and kind.family in ("espressif", "beken")
 
-    def test_each_relay_of_an_esp32_kind_whose_sonoff_firmware_keeps_inching_includes_it_and_no_other_does(self):
+    def test_each_relay_of_an_esp32_or_beken_kind_whose_sonoff_firmware_keeps_inching_includes_it_and_no_other_does(self):
         # The others have none of it: the tool cannot read theirs, or, on an
         # ESP8266, four words a relay do not fit beside its identity with three.
         with_it = set()
@@ -236,7 +236,8 @@ class InchingTests(unittest.TestCase):
                                  relays(config) if keeps else {})
                 self.assertEqual(config.count("inching.yaml"), len(relays(config)) if keeps else 0)
             with_it |= {device} if keeps else set()
-        self.assertEqual(with_it, {kind.key for kind in kinds.EVERY if self.has_it(kind)})
+        # The Orb Socket's Type E, read out only, has no build.
+        self.assertEqual(with_it, {kind.key for kind in kinds.EVERY if self.has_it(kind) and kind is not kinds.SONOFF_WS01_TYPE_E})
 
     def test_a_motors_outputs_have_none(self):
         # Neither may be switched on its own.
@@ -259,6 +260,7 @@ class InchingTests(unittest.TestCase):
         self.assertEqual(value["max_value"] * 1000, max(form.longest for form in inching.FORMS.values()))
         self.assertEqual((value["min_value"], value["initial_value"]), (0, 0))
         self.assertEqual(inching.STEP % (value["step"] * 1000), 0)
+        self.assertEqual((inching.ESPHOME_STEP, inching.ESPHOME_LONGEST), (value["step"] * 1000, value["max_value"] * 1000))
         self.assertIn('    unit_of_measurement: "s"\n', number)
 
     def test_its_names_and_ways_stay_as_released(self):

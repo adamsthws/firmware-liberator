@@ -32,8 +32,8 @@ what it had there, asked as the run begins (note_running), its owner's latest:
 none where it had none, whatever the Sonoff backup says. Each relay is given
 what it had, none too: a firmware the device was on before may have kept its
 settings from then. A time Tasmota has no value for is given as the longest it
-has that is not longer, as is one an ESP8266's ESPHome has none for, and the
-run's end says both.
+has that is not longer, as is one an ESPHome has none for, and the run's end
+says both.
 
 A relay is left without, and the run's end says so and what to set, where its
 setting is not one Sonoff's firmware keeps, which is never guessed, where it is
@@ -133,6 +133,9 @@ TAKES, LOOK = 30.0, 1.0
 # first alone.
 ESPHOME_TIME, ESPHOME_WAY = "{} inching", "{} inching direction"
 ESPHOME_WAYS = {False: "Turn off", True: "Turn on"}
+# The times inching.yaml takes (ms): whole steps, up to the longest. It refuses
+# a longer one, which an owner may have given OpenBeken.
+ESPHOME_STEP, ESPHOME_LONGEST = 100, 86_399_500
 # The times inching-packed.yaml keeps (ms): tenths of a second up to PACKED_TENTHS,
 # then half seconds, up to PACKED_LONGEST.
 PACKED_TENTHS, PACKED_LONGEST = 12_000, 16_335_500
@@ -387,6 +390,11 @@ def give_tasmota(ctx: Context, given: dict[int, Inching | None]) -> Given:
     return Given(set(given), set())
 
 
+def tenths(width: int) -> int:
+    """The longest time inching.yaml takes that is not longer than `width` (ms)."""
+    return min(width, ESPHOME_LONGEST) // ESPHOME_STEP * ESPHOME_STEP
+
+
 def packed(width: int) -> int:
     """The longest time an ESP8266's ESPHome keeps that is not longer than
     `width` (ms), which is what it makes of it."""
@@ -438,14 +446,17 @@ def as_given(found: Inching | None, inching: Inching | None) -> bool:
     return found == Inching(inching.width, inching.on)
 
 
-def give_esphome(ctx: Context, given: dict[int, Inching | None], way: bool = True) -> Given:
-    """ESPHome given each relay's inching, none where None, read back, as its
-    page answers alike whether it takes a value or not. Any change of either
+def give_esphome(ctx: Context, given: dict[int, Inching | None], way: bool = True,
+                 kept: Callable[[int], int] = tenths) -> Given:
+    """ESPHome given each relay's inching, none where None, its time as it is
+    `kept` there, and read back, as its page answers alike whether it takes a
+    value or not. Any change of either
     setting starts the time, so a way, where it has one (has_way), is changed
     only with no time set, and the time goes last: a relay that is on, to come
     on by itself, would else go off once."""
     host, has, lacking = ctx.state.input("device_ip"), set(), set()
     for relay, inching in given.items():
+        inching = inching and inching._replace(width=kept(inching.width))
         time_name, way_name = esphome_names(relay)
         for attempt in range(TRIES):
             time.sleep(PAUSE if attempt else 0)
@@ -473,9 +484,8 @@ def give_esphome(ctx: Context, given: dict[int, Inching | None], way: bool = Tru
 
 
 def give_esphome_packed(ctx: Context, given: dict[int, Inching | None]) -> Given:
-    """give_esphome on an ESP8266, each time as it keeps it, which it then says."""
-    return give_esphome(ctx, {relay: inching and inching._replace(width=packed(inching.width))
-                              for relay, inching in given.items()}, way=False)
+    """give_esphome on an ESP8266."""
+    return give_esphome(ctx, given, way=False, kept=packed)
 
 
 def openbeken_text(inching: Inching | None, commands: str = OPENBEKEN_TEXT) -> str:
@@ -620,8 +630,8 @@ class Firmware:
 
 
 # A relay is not to come on by itself where Sonoff's auto mode, which would
-# turn it off, was on. A time under Tasmota's shortest, as ESPHome may have
-# been given by hand, would be none there.
+# turn it off, was on. A time under Tasmota's shortest, or ESPHome's, as either
+# or OpenBeken may have been given by hand, would be none there.
 TASMOTA = Firmware(
     "tasmota", lambda kind, inching: bool(pulse_time(inching.width)) and (
         not inching.on or comes_on(kind) and not inching.auto), give_tasmota,
@@ -630,9 +640,9 @@ TASMOTA = Firmware(
                             if inching.width else [f"PulseTime{relay}"]),
     "in Tasmota's console", ", and after a power cut")
 ESPHOME = Firmware(
-    "esphome", lambda kind, inching: not (inching.on and inching.auto), give_esphome, lambda width: width,
+    "esphome", lambda kind, inching: bool(tenths(inching.width)) and not (inching.on and inching.auto), give_esphome, tenths,
     lambda relay, inching: ([*([f"{esphome_names(relay)[1]} to {ESPHOME_WAYS[True]}"] if inching.on else []),
-                             f"{esphome_names(relay)[0]} to {inching.width / 1000:g}"]
+                             f"{esphome_names(relay)[0]} to {tenths(inching.width) / 1000:g}"]
                             if inching.width else [esphome_names(relay)[0]]),
     "on the device's page")
 # Its relays only go off (has_way), and a time under a tenth of a second would

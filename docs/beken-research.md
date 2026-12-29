@@ -501,10 +501,31 @@ backlog alias autoflash_inching addRepeatingEventUID 3 1 9461 setChannel 1 0; ad
 - **A time of many hours may run a few percent long** (inferred: the time left is a
   `float`, which from 65,536 s up cannot hold a step of 25 ms exactly).
 
+**ESPHome does it with the ESP32's file**,
+[`inching.yaml`](../devices/shared-esphome/inching.yaml) as it is. Its preferences have
+32 KB of their own at `0x3ee000`, so the ESP8266's packed store is not needed, and the
+S61's image grew by 1,568 bytes. Seen on the S61:
+
+- **Its times**: 0.3, 0.5, 11.5, 3,599.5 and 86,399.5 s were read back as given, 86,400
+  and -1 refused.
+- **To go off**: 0.5, 3 and 11.5 s each ran as set, over the network, and 3 s by its
+  button too. Told to come on while on, its time does not start again. After a power cut,
+  20 s ran whole from the start.
+- **To come on**: 3 s after it went off; 10 s ended 10.5 s after the start that followed a
+  power cut.
+- **Its settings are kept**, even with the power cut 0.4 s after one was given.
+- **A relay its overload turned off** stayed off with 3 s to come on set, for the half
+  minute and more it was watched.
+- **An update ends a time that is running**: with 300 s to go off set, the relay went off
+  6 s after it came on, as the tool began to send OpenBeken.
+- **Given by the tool** (29 December 2026): the four versions above, set as for OpenBeken
+  and converted, did as set over the network, by the button and after a power cut.
+
 **What stays through a move** (seen). Neither open firmware writes the other's
 settings: ESPHome's are at `0x3ee000`, OpenBeken's at `0x3e1000`. OpenBeken's startup
 command was still there after a stay on ESPHome, and after one on Sonoff's firmware
-and a second conversion. Sonoff's firmware, back on the device, had the inching it had
+and a second conversion. So a device arriving on either is given none where the firmware
+it left had none (`inching.set_up`). Sonoff's firmware, back on the device, had the inching it had
 before it was converted.
 
 **How it was watched.** Params went through [the cloud stub](cloud-stub.md) as the app

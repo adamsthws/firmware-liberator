@@ -12,7 +12,7 @@ a device added later gets all of it by including the same files.
 | [`wifi-esp32.yaml`](wifi-esp32.yaml) | The network to start on, from the placeholders the conversion tool writes into the image | by every Espressif device |
 | [`wifi-bk72xx.yaml`](wifi-bk72xx.yaml) | The network to start on, from the stock firmware's store, read with [`ef40.h`](ef40.h) | by every Beken device |
 | [`relay.yaml`](relay.yaml) | A relay's power-on state (`Off`, `On`, `Last state`), its state written to flash as it switches, and its countdown | once for each relay |
-| [`inching.yaml`](inching.yaml) | A relay's inching: the time after which it switches itself back, and which way (`Turn off` or `Turn on`) | once for each relay of an ESP32 device whose Sonoff firmware is known to keep it (`inching` in `tools/autoflash/kinds.py`) |
+| [`inching.yaml`](inching.yaml) | A relay's inching: the time after which it switches itself back, and which way (`Turn off` or `Turn on`) | once for each relay of an ESP32 or Beken device whose Sonoff firmware is known to keep it (`inching` in `tools/autoflash/kinds.py`) |
 | [`inching-store.yaml`](inching-store.yaml) | One saved value for every relay's inching and the interlock, as an ESP8266 has room for no more beside the device's Sonoff identity | once by each ESP8266 device whose Sonoff firmware is known to keep inching |
 | [`inching-packed.yaml`](inching-packed.yaml) | A relay's inching kept there: the time after which it switches itself off | once for each relay of such a device |
 | [`interlock.yaml`](interlock.yaml) | `Interlock`, only one relay on at a time, kept there too | once by each device whose Sonoff firmware has it (`interlock` in `tools/autoflash/kinds.py`) |

@@ -17,7 +17,9 @@ switched its relay and the emulated meter confirmed it
 
 The relay is on after a first start, and otherwise as it was before a power cut,
 unless you set its power-on state to `On` or `Off`. Its `Countdown` switches it
-over after the seconds you set.
+over after the seconds you set. `Relay inching` has the relay switch itself back that
+many seconds after it is switched, and `Relay inching direction` says which way
+([more](../../docs/what-happens.md#inching-on-esphome)).
 
 ## Adopted into Home Assistant
 

@@ -695,7 +695,7 @@ class SetUpTests(unittest.TestCase):
         self.assertEqual(re.findall(r'(?m)^      - "(.+)"$', shared), list(inching.ESPHOME_WAYS.values()))
         for kind in kinds.EVERY:
             config = Path(__file__).resolve().parents[2] / kind.folder / "esphome.yaml"
-            if kind.inching and kind.family == "espressif":
+            if kind.inching and inching.has_way(kind) and config.is_file():
                 included = re.findall(r'inching\.yaml, vars: \{relay: \w+, name: "([^"]+)"', config.read_text(encoding="utf-8"))
                 self.assertEqual([(f"{name} inching", f"{name} inching direction") for name in included],
                                  [inching.esphome_names(n) for n in range(1, len(included) + 1)], kind.key)
@@ -851,8 +851,9 @@ class Esp8266Tests(unittest.TestCase):
 
     def test_the_esphome_with_a_way_is_the_one_whose_config_has_it(self):
         for kind in kinds.EVERY:
-            if kind.inching and kind.family in ("espressif", "esp8266"):
-                config = (Path(__file__).resolve().parents[2] / kind.folder / "esphome.yaml").read_text(encoding="utf-8")
+            config = Path(__file__).resolve().parents[2] / kind.folder / "esphome.yaml"
+            if kind.inching and config.is_file():
+                config = config.read_text(encoding="utf-8")
                 self.assertEqual((inching.has_way(kind), not inching.has_way(kind)),
                                  ("/inching.yaml" in config, "/inching-packed.yaml" in config), kind.key)
 
@@ -1041,6 +1042,15 @@ class BekenTests(unittest.TestCase):
             self.assertEqual(re.findall(r"\.relay_channel = (\d+)", table.read_text(encoding="utf-8")),
                              [str(inching.OPENBEKEN_CHANNEL)], table.name)
 
+    def test_each_way_is_given_to_esphome_and_said(self):
+        for switch, way, said in (("off", "Turn off", "relay 1 goes off after 3 s"),
+                                  ("on", "Turn on", "relay 1 comes on 3 s after it goes off")):
+            for kind in (kinds.SONOFF_S61, kinds.SONOFF_BASIC_1GS, kinds.SONOFF_WS01):
+                device = FakeEsphome((1,))
+                self.assertEqual(self.arrive(device, inches(switch=switch), kind=kind), {"inching": "carried"})
+                self.assertEqual((device.time["Relay inching"], device.way["Relay inching direction"]), (3.0, way))
+                self.assertEqual(inching.left_to_say(self.ctx), [f"Inching carried across: {said}."])
+
     def test_esphome_without_the_settings_is_said(self):
         self.assertEqual(self.arrive(FakeEsphome(()), inches()), {"inching": "not all carried"})
         self.assertEqual(inching.left_to_say(self.ctx), ["Inching not carried across: relay 1's 3 s." + inching.NO_SETTING])
@@ -1159,6 +1169,16 @@ class MoveTests(unittest.TestCase):
             left.time["Relay inching"] = had
             self.move(left, "esphome", arrived, s61)
             self.assertEqual((arrived.runs, arrived.restarted), (text, 1))
+
+    def test_a_time_openbeken_was_given_by_hand_that_esphome_has_none_for_is_the_longest_not_longer(self):
+        for ms, seconds, outcome, said in (
+                (2250, 2.2, "carried", "Inching carried across: relay 1 goes off after 2.2 s (2.25 s on OpenBeken)."),
+                (90_000_000, 86399.5, "carried", "Inching carried across: relay 1 goes off after 86399.5 s (90000 s on OpenBeken)."),
+                (50, 0.0, "not all carried", "Inching not carried across: relay 1's 0.05 s.")):
+            arrived = FakeEsphome((1,))
+            self.assertEqual(self.move(FakeOpenBeken(inching.openbeken_text(Inching(ms))), "openbeken", arrived, kinds.SONOFF_S61),
+                             ({"inching": outcome}, [said]))
+            self.assertEqual(arrived.time["Relay inching"], seconds)
 
     def test_an_openbeken_with_a_startup_command_of_its_owners_does_not_say(self):
         arrived = FakeEsphome((1,))
