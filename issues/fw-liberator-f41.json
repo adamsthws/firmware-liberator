@@ -50,11 +50,15 @@
     {
       "text": "29 Dec 2026: on the new image (52308300beac4e0c), f41-rts 1ee67ac2a, two more ESP8266 devices pass their whole emulator check: the POW R3 and the Sonoff B1, exit status 0 each. All ESP8266 scenarios of the proof have passed; its Beken part is still running. The whole ESP8266 list (fw-liberator-grh) has been started on the same commit and image.",
       "timestamp": "2026-12-29T18:13:58Z"
+    },
+    {
+      "text": "LANDED on main, 1ee67ac2a (29 Dec 2026, 2 commits, not pushed): patches 0043 and 0044, image 52308300beac4e0c, and the five scenarios back on the list. Proof on that image: the five pass 3 of 3 each, in one run, the device joining again by itself, never switched off or restarted. The 31 that once passed only by a switch all pass; 28 join again by themselves. The other three (sonoff\u003etasmota:W1:outage-120, unprobed\u003etasmota:W1:outage-180, tasmota\u003esonoff:R1:outage-180) are the installer's, not this bug: 45 s without its home network it raises its own, and stays there while a computer is on it. The same runs and switches were seen on the older image. B2's cancel, crash, hangup, power cut and sleep: 28 of 28. No refused send and no emulator stopped anywhere. The POW R3 and the Sonoff B1 pass their whole checks on it. Beken on the new image: both devices' emulator checks pass, and 61 of the gate's 62 small scenarios; openbeken\u003eesphome:O1@90:deviceoff-1 is NOT-REACHED, on main with the older image too: ESPHome's image there was rebuilt a little larger, and the shares told every 2 s now go from 85% to done, past the 90% the scenario waits for.",
+      "timestamp": "2026-12-29T19:04:18Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "bekensim: a joined ESP8266 station joins the Wi-Fi again after the access point was off",
   "type": "bug",
-  "updated_at": "2026-12-29T18:13:58Z"
+  "updated_at": "2026-12-29T19:04:18Z"
 }
