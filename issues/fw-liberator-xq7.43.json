@@ -27,11 +27,15 @@
     {
       "text": "2026-12-29: built and reviewed (no bug found; four points in the documents, fixed). Proven in the emulator: emulator_check.py sonoff-powr3 whole on 1.2.1, exit status 0, and sonoff-powr2 and sonoff-s61, which share the changed step. Each of three changes made on purpose was caught: the relay read the old way round, the kind laid out for 1 MB, and the first version of the S20's. Left: a last review of the documents and the unit suite, then landing.",
       "timestamp": "2026-12-29T15:11:39Z"
+    },
+    {
+      "text": "Landed: fd77b51a1 (the check reads a relay that is on while its pin is low) and 97011b1e4 (the kind: Readout wanted), with 95c7be5dd, a wrong changelog line of the first POW's. 9672 tests, 28 skipped, exit 0; website 475. Not proven: a real POW R3, its flash's size and layout, 1.0.0, what its relay does while the device restarts, a real meter. Before it wants testers: fw-liberator-gw7.",
+      "timestamp": "2026-12-29T15:24:18Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "POWR3: Readout wanted, its readout proven in the emulator",
   "type": "task",
-  "updated_at": "2026-12-29T15:11:39Z"
+  "updated_at": "2026-12-29T15:24:18Z"
 }
