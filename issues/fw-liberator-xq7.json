@@ -52,11 +52,15 @@
     {
       "text": "2026-12-28: the POW R2 is Readout wanted (21b9fd664), and the new ESP8266 installer is finished (fw-liberator-xq7.50). Left: the POWR3 (.43), the first POW (.15) and the B1 (.41), and the research issues .25, .27 (a real gateway: ask the maintainer first), .29 and .48. The maintainer's order puts inching and interlock first: ESP8266 (fw-liberator-9v4, steps 4 to 6), then Beken (fw-liberator-o97).",
       "timestamp": "2026-12-28T18:38:04Z"
+    },
+    {
+      "text": "2026-12-29: the POW R3 (.43), the first POW (.15) and the B1 (.41) are Readout wanted. Left: the research issues .25 (NSPanel), .27 (a real ZBBridge-P: ask the maintainer first), .29 (the pins in Sonoff's PSF-B01-GL app), .48 (ZBBridge) and fw-liberator-1y7 (M5).",
+      "timestamp": "2026-12-29T17:22:46Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "Every reachable listed device is Readout wanted, one device at a time",
   "type": "epic",
-  "updated_at": "2026-12-28T18:38:04Z"
+  "updated_at": "2026-12-29T17:22:46Z"
 }
