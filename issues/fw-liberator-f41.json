@@ -46,11 +46,15 @@
     {
       "text": "29 Dec 2026: decided by the maintainer: no issue or pull request is opened in bekensim's own project for this fix; patches 0043 and 0044 stay ours. The send whose end may go untold, found in the review, has an issue of its own (P4).",
       "timestamp": "2026-12-29T15:15:01Z"
+    },
+    {
+      "text": "29 Dec 2026: on the new image (52308300beac4e0c), f41-rts 1ee67ac2a, two more ESP8266 devices pass their whole emulator check: the POW R3 and the Sonoff B1, exit status 0 each. All ESP8266 scenarios of the proof have passed; its Beken part is still running. The whole ESP8266 list (fw-liberator-grh) has been started on the same commit and image.",
+      "timestamp": "2026-12-29T18:13:58Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "bekensim: a joined ESP8266 station joins the Wi-Fi again after the access point was off",
   "type": "bug",
-  "updated_at": "2026-12-29T15:15:01Z"
+  "updated_at": "2026-12-29T18:13:58Z"
 }
