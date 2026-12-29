@@ -15,11 +15,15 @@
     {
       "text": "2026-12-29, maintainer: once the fix is live on the website (deployed, not only landed), reply again on GitHub #39 (https://github.com/adamsthws/firmware-liberator/issues/39) to ask its owner for a readout of their Slampher R2, which will then not be refused. The readout.tar their run kept can be sent with the tool's readout --send. Check first that the live API takes the name Slampher_RF. Also done when: that reply is posted. This issue stays open until then.",
       "timestamp": "2026-12-29T14:48:52Z"
+    },
+    {
+      "text": "2026-12-29: the reply asking for the readout does not close #39: fw-liberator-xq7.51 says when that is.",
+      "timestamp": "2026-12-29T15:07:34Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The website takes a readout whose eWeLink product name has an underscore",
   "type": "bug",
-  "updated_at": "2026-12-29T14:48:52Z"
+  "updated_at": "2026-12-29T15:07:34Z"
 }
