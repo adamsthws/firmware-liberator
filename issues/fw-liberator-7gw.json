@@ -12,11 +12,15 @@
     {
       "text": "2026-12-28: the two scenarios named here pass 3 of 3 each on the fixed emulator (a0c5db4ef), with no '[!]' line. The fault in the suite is still there: until it is fixed, look through serial.log for '[!]' by hand.",
       "timestamp": "2026-12-28T18:38:04Z"
+    },
+    {
+      "text": "Landed: 895d4c513 and 827a6e38a. One judge, tools/repo/emulator_stops.py, asked by the three fault suites, the emulator check, the helper checks, the attended suite and the Home Assistant check: a scenario whose emulator stopped by itself is EMULATOR-STOPPED, never a pass and never done. QEMU had the same hole (two kept passes hid a SIGSEGV) and has the same rule. No crash scenario is excused: 'crash' kills the tool, and Tasmota's old crash at a cut-off upload is gone since it fetches its images itself. Shown with stops put in on purpose on each family, and 227 clean scenarios with none. The admin view counts emulator failures as inconclusive once deployed, so its pass rates will shift a little. 9441 tests, 28 skipped, exit 0. Seen besides: openbeken\u003eesphome:O1@90:crash-1 is never reached, as the share told goes from 85% to done.",
+      "timestamp": "2026-12-29T07:17:43Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "An ESP8266 fault scenario passes though the emulator stopped by itself on the way",
   "type": "bug",
-  "updated_at": "2026-12-29T04:02:32Z"
+  "updated_at": "2026-12-29T07:17:43Z"
 }
