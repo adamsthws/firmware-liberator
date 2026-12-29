@@ -8,9 +8,15 @@
   "labels": [
     "beken"
   ],
+  "comments": [
+    {
+      "text": "Planned, attached (basic-gen5-relay-plan.md). The board has one 5 V relay, not latching, with two transistors and a resistor beside it, and its test points are named RELAY1 and RELAY2 (from the template's own photographs). Likeliest: P26 pulls it in at full power and P24 holds it at less; the tracks were not seen. Sonoff's own steps (P26; P24 30 ms later; P26 off 30 ms after that; both off at once) are right on every circuit that fits, and P26 alone is not, so both open firmwares take them. No sign that the template's author switched a real relay with it. Both designs prototyped and seen on the pins. Decided: the plan's recommendations, but for step 0's warning, which the fix itself makes needless, as nothing is pushed; OpenBeken's list is left alone until a board is looked at.",
+      "timestamp": "2026-12-29T02:02:42Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "The Basic Gen5's relay is driven as its board needs, by P26 and P24 or shown to work by P26 alone",
   "type": "bug",
-  "updated_at": "2026-12-29T01:11:53Z"
+  "updated_at": "2026-12-29T02:02:42Z"
 }
