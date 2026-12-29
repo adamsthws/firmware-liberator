@@ -22,11 +22,15 @@
     {
       "text": "2026-12-24: one more to run again: tasmota\u003esonoff:R1:outage-30. The whole list, taken by script from every kept result, is in docs/testing.md with grh-review12. At B2, cancel, crash, hangup, power-cut and sleep scenarios also passed only by a switch, so the need for one there is not only the outage's.",
       "timestamp": "2026-12-24T16:37:03Z"
+    },
+    {
+      "text": "29 Dec 2026: before debugging, try the symptom again. The ESP8266 emulator's image has changed since it was seen: bekensim patches 0041 (a non-maskable interrupt in a loader returns) and 0042 (a restart fills the ROM's own RAM and sets UART0), on main since 28 Dec. Not tried since. Any further change to the image is best made together with others waiting for one, as each means a new image everywhere. Once fixed: the five leave NOT_YET, and the outages listed above and in docs/testing.md are run again.",
+      "timestamp": "2026-12-29T02:15:39Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "bekensim: a joined ESP8266 station joins the Wi-Fi again after the access point was off",
   "type": "bug",
-  "updated_at": "2026-12-24T16:37:03Z"
+  "updated_at": "2026-12-29T02:15:39Z"
 }
