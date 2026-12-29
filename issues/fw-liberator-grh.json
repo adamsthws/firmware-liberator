@@ -383,11 +383,15 @@
     {
       "text": "LANDED on main, 267e1bf7e (28 Dec 2026, 11 commits, not pushed): the ESP32 suite's scenarios pass only where the fault took hold in its step, the end relay check's two faults are fixed, and writes a route never makes are not planned. Short proof at that very tip: 15 of 15 scenario runs and a fault-free conversion pass, R2:outage-15 3 of 3 and the POW Elite's R1sel 3 of 3 each meeting the closed or slow connection that used to fail them. Whole proof of the branch before it: above.\nLeft for this issue, in order: 1. fw-liberator-0cj (its emulator proof is running). 2. The two ESP8266 cuts at esphome-restart and tasmota-restart, judged by the device's start (decision above). 3. fw-liberator-f41. 4. The whole ESP8266 list in one run at the final code.",
       "timestamp": "2026-12-28T21:35:39Z"
+    },
+    {
+      "text": "STATUS, 29 Dec 2026. Both pieces under way are on main (9a18bbd08, not pushed): the ESP32 suite's landing check (267e1bf7e) and fw-liberator-0cj. The ESP8266 list has 774 scenarios; five more are left out (NOT_YET), all for fw-liberator-f41.\nLeft before this can close, in order:\n1. sonoff\u003eesphome:I1@esphome-restart:deviceoff-5 and sonoff\u003etasmota:W1@tasmota-restart:deviceoff-5 are MISTIMED every time. Decided: judge them by the device, the cut counting where the new firmware has not finished starting; confirm from the logs first that it has not at 0.27 to 0.69 s after the event. The shared Beken runner stays as it is.\n2. Saved ESP8266 starts do not notice an image rebuilt under the same version: recipe_of (tools/espressif/emulator/esp8266/fault_suite.py) holds version strings only, and the S20's ESPHome was rebuilt so on 28 Dec. Put the SHA-256 of the installer's links and of the ESPHome image in it, as the Beken suite does for its installer; until then make starts with prep --again.\n3. fw-liberator-f41, then its five scenarios back on the list and the outages named there run again.\n4. The whole list in one run at the final code. Two small gates have passed since the landing check, but for the two in 1.\nNot proven and not planned here: the firewall prompt at L2 on Windows (the Windows set-up drives the ESP32 emulator only), and a device recovered at W2 through Tasmota's own setup network, which the emulated Tasmota never raises.",
+      "timestamp": "2026-12-29T02:15:38Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-28T21:35:39Z"
+  "updated_at": "2026-12-29T02:15:38Z"
 }
