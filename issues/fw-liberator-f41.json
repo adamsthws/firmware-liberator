@@ -38,11 +38,15 @@
     {
       "text": "29 Dec 2026: cause found, plan attached (f41-plan.md). Still there on the present image. Once a data frame has gone unacknowledged three times, as when the access point goes off, Espressif's SDK asks for it to be sent behind an RTS (bit 27 of the send's control word). bekensim's ESP8266 MAC refuses that send and says nothing, so the firmware waits for its end for ever and its data queue stops, on Sonoff's firmware, Tasmota and ESPHome alike. Upstream's newest commit has the same fault. A sketch that models the RTS has all five scenarios pass in one run each, no switch off and on.\nDecided: a patch 0043 on the present pin (fw-liberator-jn7 takes it along later); a refused send is said once for each reason in the emulator's log; end:deviceoff-30 stays; at B2, where the tool rightly asks for a switch when Sonoff's firmware gives up its fetch, the fix is judged by the device joining again, not by no switch. A pull request to bekensim is prepared but waits for the maintainer's word.",
       "timestamp": "2026-12-29T13:49:49Z"
+    },
+    {
+      "text": "29 Dec 2026: built on branch f41-rts (890d86331, 2 signed commits, not landed): patch 0043 (the RTS) and 0044 (a refused send is said), and the five scenarios back on the list. Image tag 52308300beac4e0c. bekensim's own suite: 40,846 checks, none failed; unit suite exit 0 on both commits. Reviewed: no bugs; two should-fixes and two nits were wording, and are answered. The proof runs now: the five, the 31 that once passed only by a switch, B2's other faults, and the Beken emulator check and small list on the new image.\nLeft open by the review, older than this and upstream's too: if a send ends while the SDK's interrupt handler holds its mask at 0, and another queue's send starts before it returns, the first one's end is never told (shown on the MAC model alone, met by no run known).",
+      "timestamp": "2026-12-29T15:00:09Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "bekensim: a joined ESP8266 station joins the Wi-Fi again after the access point was off",
   "type": "bug",
-  "updated_at": "2026-12-29T13:49:49Z"
+  "updated_at": "2026-12-29T15:00:09Z"
 }
