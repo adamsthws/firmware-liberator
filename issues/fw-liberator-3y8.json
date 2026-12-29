@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T14:36:01Z",
+  "description": "From GitHub #44 (https://github.com/adamsthws/firmware-liberator/issues/44), a MINIR4 on 3.3.0. The MINIR4 now has a published image, but the two faults behind the report are still in the code (read, not tried):\n- The image is first loaded and checked at I1 (images.esphome_image, called from helper.step_esphome_install), after C2 has replaced Sonoff's firmware. A5 (bundle.step_check) does not look at it. So a wrong --esphome file, or a kind with no published image, stops the run past the point of no return.\n- runner.bring_up_to_date calls published_version outside its try. espressif.published_version raises ImageError for a kind with no pinned ESPHome, even when --esphome gave the build, so a finished conversion ends as crashed. Today that is only kinds taken with AUTOFLASH_NOT_READY_YET.\n\nDone when: a bad or missing ESPHome image stops the run before the installer is sent; a run with the person's own build on a kind with no published image ends normally; both have tests that fail on today's code; and the ESP8266 and Beken routes are checked for the same.",
+  "id": "fw-liberator-3y8",
+  "labels": [
+    "esphome",
+    "espressif"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "The ESPHome image is checked before anything is sent to an ESP32, and a kind with none published does not crash the run's end",
+  "type": "bug",
+  "updated_at": "2026-12-29T14:36:01Z"
+}
