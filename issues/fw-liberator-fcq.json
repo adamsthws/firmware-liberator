@@ -17,11 +17,15 @@
     {
       "text": "2026-12-24: again, 137 not 143, twice, under two suites at once on a loaded machine; passed in every clean run.",
       "timestamp": "2026-12-24T17:11:36Z"
+    },
+    {
+      "text": "FLAKE 2026-12-29 | repo.test_remote_tree.BackupTests.test_stop_ends_a_batch_and_the_runs_it_started_as_process_groups_of_their_own | a 4-core test machine, two emulators beside a -j 2 suite | esp8266-late-cuts acfd080d0 (its own diff touches nothing here) | exit 137 where 143 is wanted; passed alone, and in the whole suite run again",
+      "timestamp": "2026-12-29T13:30:37Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "test_remote_tree's stop test sometimes sees 137 where 143 is wanted",
   "type": "bug",
-  "updated_at": "2026-12-28T16:34:55Z"
+  "updated_at": "2026-12-29T13:30:37Z"
 }
