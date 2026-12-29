@@ -42,11 +42,15 @@
     {
       "text": "29 Dec 2026: built on branch f41-rts (890d86331, 2 signed commits, not landed): patch 0043 (the RTS) and 0044 (a refused send is said), and the five scenarios back on the list. Image tag 52308300beac4e0c. bekensim's own suite: 40,846 checks, none failed; unit suite exit 0 on both commits. Reviewed: no bugs; two should-fixes and two nits were wording, and are answered. The proof runs now: the five, the 31 that once passed only by a switch, B2's other faults, and the Beken emulator check and small list on the new image.\nLeft open by the review, older than this and upstream's too: if a send ends while the SDK's interrupt handler holds its mask at 0, and another queue's send starts before it returns, the first one's end is never told (shown on the MAC model alone, met by no run known).",
       "timestamp": "2026-12-29T15:00:09Z"
+    },
+    {
+      "text": "29 Dec 2026: decided by the maintainer: no issue or pull request is opened in bekensim's own project for this fix; patches 0043 and 0044 stay ours. The send whose end may go untold, found in the review, has an issue of its own (P4).",
+      "timestamp": "2026-12-29T15:15:01Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "bekensim: a joined ESP8266 station joins the Wi-Fi again after the access point was off",
   "type": "bug",
-  "updated_at": "2026-12-29T15:00:09Z"
+  "updated_at": "2026-12-29T15:15:01Z"
 }
