@@ -419,11 +419,15 @@
     {
       "text": "29 Dec 2026: the whole ESP8266 list waits, besides fw-liberator-f41, for shared code on its way to main from the POW R3 and the Sonoff B1 (fw-liberator-xq7.43, fw-liberator-xq7.41): the inching check, relay.answers, the stub's switches and check_way. The late cuts' build is reviewed once (no bugs, one should-fix) and in its fix round.",
       "timestamp": "2026-12-29T13:29:22Z"
+    },
+    {
+      "text": "LANDED on main, e99f84ada (29 Dec 2026, 2 commits, not pushed): steps 1 and 2 of the status of 29 December. A power cut after a commit that the step's clock calls late counts where the serial output shows the power went before anything had started (after_commit_scenario; the shared runner untouched): I1@esphome-restart and W1@tasmota-restart deviceoff-5 pass 3 of 3 each, and are MISTIMED with the cut brought 10 s late. A saved start's recipe has the SHA-256 of the installer's links and of the ESPHome image, so every saved ESP8266 start is made again once. Two reviews, no bugs. Unit suite exit 0 (9,663 tests).\nLeft: fw-liberator-f41 (cause being looked into); then fresh starts, and the whole list in one run, once the shared code of fw-liberator-xq7.43 and fw-liberator-xq7.41 is on main.",
+      "timestamp": "2026-12-29T13:47:26Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-29T13:29:22Z"
+  "updated_at": "2026-12-29T13:47:26Z"
 }
