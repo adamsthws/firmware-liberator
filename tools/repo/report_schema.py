@@ -34,7 +34,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from tools.autoflash import (failures, inching, interlock, join, kinds, offers, readout, readout_beken,  # noqa: E402
-                             records, report, report_data, report_upload, routes)
+                             records, report, report_data, report_upload, routes, sonoff_kept)
 from tools.autoflash.routes import arrival  # noqa: E402
 from tools.autoflash.routes.esp8266 import esphome as esp8266_esphome  # noqa: E402
 from tools.autoflash.routes.esp8266 import helper as esp8266_helper, own_update as esp8266_own_update  # noqa: E402
@@ -276,6 +276,10 @@ def schema() -> dict[str, Any]:
             "too_old": too_old,
             "flash_size_map": size_map,
             "settings_kept": settings_kept,
+            # Where a run had what it carries across of Sonoff's settings from
+            # (report_data.settings_read): sent from 4.0.0, null where it
+            # carries none.
+            "settings_read": nullable(words(*sonoff_kept.REPORTED)),
             # How carrying a device's inching and interlock across went
             # (report_data.carried): sent from 4.0.0, null where it had none.
             "inching": nullable(words(*inching.OUTCOMES)),
@@ -284,8 +288,8 @@ def schema() -> dict[str, Any]:
             "identity_check": identity,
         }, optional=("offers", "table_refused", "home_wifi", "esp8266_boot", "esp8266_tasmota", "esp8266_esphome",
                     "esp8266_update",
-                    "too_old", "flash_size_map", "settings_kept", "inching", "interlock", "stock_check",
-                    "identity_check")),
+                    "too_old", "flash_size_map", "settings_kept", "settings_read", "inching", "interlock",
+                    "stock_check", "identity_check")),
     }
 
 

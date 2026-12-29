@@ -18,7 +18,7 @@ import re
 from typing import Any, TYPE_CHECKING
 
 from tools.autoflash import __version__, failures, hostsys, inching, interlock, interrupt, kinds, openbeken, records
-from tools.autoflash import helper_protocol, prompts, report, routes, runs, wifi_security
+from tools.autoflash import helper_protocol, motor, prompts, report, routes, runs, sonoff_kept, wifi_security
 from tools.autoflash.routes import arrival
 from tools.espressif import esp8266_record, identity_check, layouts as espressif_layouts
 from tools.ewelink.firmware_name import A_NAME
@@ -349,6 +349,21 @@ def settings_kept(found: Any) -> str | None:
     return found if found in SETTINGS_FORMS else None
 
 
+def settings_read(ctx: Context) -> str | None:
+    """Where the run had what it carries across of Sonoff's settings from, one
+    of sonoff_kept.REPORTED, whatever the chip: None for one that carries none,
+    a move among them, or did not get so far. What it had a Dual R3's motor mode
+    from, where the device did not tell it (motor.doubt), a move's too. Never a
+    setting."""
+    found, kind = sonoff_kept.source(ctx), kinds.recorded(ctx.state)
+    if sonoff_kept.now(ctx) is not None:
+        if kind and kind.motor_mode and not motor.found_now(ctx):
+            found = sonoff_kept.NOT_UNDERSTOOD
+    elif doubt := ctx.state.input(motor.DOUBT):
+        found = doubt[1]
+    return found if found in sonoff_kept.REPORTED else None
+
+
 def carried(found: Any, outcomes: tuple[str, ...]) -> str | None:
     """How carrying inching or interlock across went, one of its `outcomes`
     (inching.OUTCOMES, interlock.OUTCOMES), whatever the chip: None for a device
@@ -477,6 +492,7 @@ def payload(ctx: Context, report_id: str, seconds: float, resumed: bool, ending:
         "too_old": too_old(state.input(kinds.TOO_OLD)),
         "flash_size_map": flash_size_map(state.input(kinds.FLASH_SIZE_MAP)),
         "settings_kept": settings_kept(state.input(kinds.SETTINGS_KEPT)),
+        "settings_read": settings_read(ctx),
         "inching": carried(state.input(inching.OUTCOME), inching.OUTCOMES),
         "interlock": carried(state.input(interlock.OUTCOME), interlock.OUTCOMES),
         "stock_check": stock_check(state.input(arrival.STOCK_CHECK)),

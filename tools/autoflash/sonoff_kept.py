@@ -61,6 +61,10 @@ KEPT = "sonoff_settings"
 # just taken itself; the device's record of an earlier run, which read them; an
 # earlier backup, or what this computer remembers of a motor's; or nowhere.
 DEVICE, BACKUP, RECORD, EARLIER, NONE = SOURCES = ("device", "backup", "record", "earlier backup", "none")
+# What a run's report says besides (report_data.settings_read): read off the
+# device, and a motor's in it not understood, so that older ones were gone by, or none.
+NOT_UNDERSTOOD = "not understood"
+REPORTED = (*SOURCES, NOT_UNDERSTOOD)
 # What the log calls each.
 WHERE = {DEVICE: "read off the device", BACKUP: "in the backup just taken", RECORD: "in the device's record of its run",
          EARLIER: "in its earlier Sonoff backup", NONE: "not known"}

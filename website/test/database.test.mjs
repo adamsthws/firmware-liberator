@@ -18,7 +18,7 @@ const WRITTEN = {
   "0004_report_details_as_columns.sql": "feb5a113fa27832bc8dcc06cf51688f568d92aec7a846a072a30e65df231f570",
   "0005_released_reports.sql": "c66629f23b60d8876128ac038d45262ac1fadf6ebd03fb5b3a8b68ba11b76b9a",
   "0006_identity_checks.sql": "b4bfd6076c75e32df4885abe56de10c7abeb3d5a922268b3fa70005f6ae26a89",
-  "0007_reports_of_4_0_0.sql": "d685a231572258d11a71ce481860eab96efb3efb7f9455e77e5b2f3b2403f4d1",
+  "0007_reports_of_4_0_0.sql": "e4252afff8c62ac504e69d5af43048c17939ca70b7cad868aec30c038114af00",
 };
 
 test("the migrations are numbered one after another, from 0001", () => {
@@ -135,7 +135,7 @@ test("migration 0007 keeps every report, a run's and a readout's, with none of i
     reports: ["home_wifi_security", "home_wifi_chip", "home_wifi_refused", "esp8266_boot_version", "esp8266_boot_sha256",
       "esp8266_boot_plan", "esp8266_boot_reason", "esp8266_tasmota_route", "esp8266_tasmota_reason",
       "esp8266_tasmota_room", "esp8266_esphome_route", "esp8266_esphome_room", "too_old",
-      "flash_size_map", "settings_kept", "inching", "interlock",
+      "flash_size_map", "settings_kept", "inching", "interlock", "settings_read",
       "esp8266_update_step", "esp8266_update_refused", "esp8266_update_never_fetched"],
     readout_reports: ["put_back_source", "put_back_outcome", "too_old", "flash_size_map", "settings_kept"],
   };

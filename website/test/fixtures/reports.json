@@ -215,7 +215,7 @@
       "ewelink_region": "eu", "ctrl_c_carried_on": 0, "launcher": "start.sh", "install": "download",
       "firmware_name": null, "firmware_name_expected": null, "begun_on": null, "back_after_power_cycle": null,
       "home_wifi": null, "stock_check": null, "identity_check": null,
-      "too_old": null, "flash_size_map": null, "settings_kept": null,
+      "too_old": null, "flash_size_map": null, "settings_kept": null, "settings_read": "earlier backup",
       "inching": "not all carried", "interlock": "not carried"
     }
   ],
@@ -291,6 +291,9 @@
     {"why": "a flash's size map as text", "set": {"flash_size_map": "4"}},
     {"why": "settings kept in what no word names", "set": {"settings_kept": "home-wifi"}},
     {"why": "settings kept as true or false", "set": {"settings_kept": true}},
+    {"why": "where settings were read from in a word no run gives", "set": {"settings_read": "installer"}},
+    {"why": "where settings were read from as true or false", "set": {"settings_read": true}},
+    {"why": "an earlier backup's date, not that it was one", "set": {"settings_read": "2026-12-01"}},
     {"why": "how carrying inching went in a word no run gives", "set": {"inching": "disagrees"}},
     {"why": "how carrying inching went in interlock's word", "set": {"inching": "not carried"}},
     {"why": "a relay's inching, not how carrying it went", "set": {"inching": "relay 1 goes off after 3 s"}},

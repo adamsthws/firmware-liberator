@@ -140,8 +140,8 @@ ALTER TABLE readout_reports ADD COLUMN settings_kept TEXT;
 -- report, on any chip, each NULL for a device that had none to carry or a run
 -- that did not get so far, or from a tool that sends no such field:
 -- - `inching` (tools/autoflash/inching.py OUTCOMES): 'carried', 'not all
---   carried' (a relay or more left without), 'not read' (the device's Sonoff
---   backup, or the firmware it left, did not say) or 'not understood' (its
+--   carried' (a relay or more left without), 'not read' (Sonoff's settings, or
+--   the firmware it left, did not say) or 'not understood' (its
 --   record, or one relay's setting in it, is there and is not as the tool
 --   knows it, whatever was carried of the others). The last two speak for
 --   interlock too, which one record holds with it. The nightly job emails the
@@ -150,6 +150,21 @@ ALTER TABLE readout_reports ADD COLUMN settings_kept TEXT;
 --   carried'.
 ALTER TABLE reports ADD COLUMN inching TEXT;
 ALTER TABLE reports ADD COLUMN interlock TEXT;
+
+-- Where a run had what it carries across of Sonoff's settings - inching,
+-- interlock and a motor's setup - from (a run's report's "settings_read",
+-- tools/autoflash/report_data.py settings_read; sonoff_kept.py REPORTED), as a
+-- column of the report, on any chip: 'device' (read off it), 'backup' (the one
+-- the run had just taken), 'record' (the device's record of the run that read
+-- them), 'earlier backup' (one from before, or what an earlier run on that
+-- computer found of a motor, as they could no longer be read), 'none' (nor was
+-- there one) or 'not understood' (read off the device, and a motor's among them
+-- not understood, so older ones gone by or none). NULL for a run that carries
+-- none, a move among them but one of a device with a motor mode that nothing
+-- told, or that did not get so far, or from a tool that sends no such field. The
+-- nightly job emails the maintainer the day before's of the last three
+-- (alerts.js).
+ALTER TABLE reports ADD COLUMN settings_read TEXT;
 
 -- How the update an ESP8266 run had Tasmota fetch from the computer went (a
 -- run's report's "esp8266_update", tools/autoflash/report_data.py

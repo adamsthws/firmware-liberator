@@ -1754,6 +1754,21 @@
         null
       ]
     },
+    "settings_read": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "device",
+        "backup",
+        "record",
+        "earlier backup",
+        "none",
+        "not understood",
+        null
+      ]
+    },
     "inching": {
       "type": [
         "string",

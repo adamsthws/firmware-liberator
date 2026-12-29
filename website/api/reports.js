@@ -159,6 +159,8 @@ const COLUMNS = (report, hash, day, held) => {
     flash_size_map: report.flash_size_map ?? null,
     // What an ESP8266's Sonoff firmware keeps its settings in, turned down as not its kind's (alerts.js tells of it).
     settings_kept: report.settings_kept ?? null,
+    // Where what a run carries across of Sonoff's settings was read from (alerts.js counts those not the device's own).
+    settings_read: report.settings_read ?? null,
     // How carrying inching and interlock across went (alerts.js tells the maintainer of inching's not read).
     inching: report.inching ?? null, interlock: report.interlock ?? null,
     quarantined: Number(held !== null),

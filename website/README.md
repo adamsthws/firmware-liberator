@@ -495,8 +495,8 @@ to, on every chip whose kinds have it (`tools/autoflash/inching.py`,
 `interlock.py`). A run's report says how that went (`inching` and `interlock`,
 in `reports`' columns of those names; `OUTCOMES` in each of the two files says
 the words); nothing for a device with none to carry or a run that stopped
-before, nor from 3.3.1 or before. Where the backup could not be read, or was not
-understood, `inching` speaks for both; one relay's own setting not understood,
+before, nor from 3.3.1 or before. Where Sonoff's settings could not be read, or were
+not understood, `inching` speaks for both; one relay's own setting not understood,
 as an ESP32's can be, counts as that too, though the others were carried. The
 nightly email counts the day before's of those two, by device and Sonoff version
 (`api/alerts.js`): a version may keep them another way than the tool reads. It
@@ -509,6 +509,22 @@ They are here, by the firmware the device went to:
 python3 tools/repo/database.py "SELECT device, stock_version, source, firmware, inching, interlock, count(*) AS runs
   FROM reports WHERE (inching IS NOT NULL OR interlock IS NOT NULL) AND tag = 'user'
   GROUP BY 1, 2, 3, 4, 5, 6 ORDER BY runs DESC"
+```
+
+Both, and a Dual R3's motor setup, are read off the device at each conversion from
+Sonoff's firmware (`tools/autoflash/sonoff_kept.py`), and the report says where a run
+had them from (`settings_read`, in the column of that name; `REPORTED` there says the
+words). Once a run has written over them, the device's own record of it still has them
+(`record`). Where that is not there either, a run had only an earlier backup of them
+(`earlier backup`) or nothing (`none`), and where a motor's were read and not understood
+(`not understood`), either: what it carried may then not be what the owner had set. The
+nightly email counts the day before's of those three, by device (`api/alerts.js`). A few
+are to be expected; many may mean the tool takes settings still there for written over.
+By source:
+
+```sh
+python3 tools/repo/database.py "SELECT device, source, settings_read, result, count(*) AS runs
+  FROM reports WHERE settings_read IS NOT NULL AND tag = 'user' GROUP BY 1, 2, 3, 4 ORDER BY runs DESC"
 ```
 
 ### A product model with no page

@@ -9,7 +9,7 @@ from unittest import mock
 
 from tests.autoflash.routes.espressif.test_espressif import RouteTestCase
 from tests.autoflash import test_inching, test_interlock
-from tools.autoflash import errors, inching, interlock, join, kinds, output, report_data, sonoff_kept
+from tools.autoflash import errors, inching, interlock, join, kinds, motor, output, report_data, sonoff_kept
 from tools.autoflash.routes.espressif import tasmota
 from tools.autoflash.state import RunState
 from tools.espressif import esp8266_settings
@@ -90,6 +90,36 @@ class CarriedTests(ReportTestCase):
         # None left out: a word the tool can say and no run here gives.
         self.assertEqual([{case[3][at] for case in cases} for at in (0, 1)],
                          [{None, *inching.OUTCOMES}, {None, *interlock.OUTCOMES}])
+
+    def test_where_the_settings_were_read_from_is_sent(self):
+        for number, (source, wanted) in enumerate((
+                *((each, each) for each in sonoff_kept.SOURCES), (None, None),   # None: none carried, or not got so far
+                *((spoilt, None) for spoilt in ("kitchen", MAC, 3000, True, ["device"], "2026-12-01", "Device")))):
+            with self.subTest(source=source):
+                ctx = self.ctx(run=f"read-{number}", firmware="tasmota", device_kind="sonoff-dualr3", source="sonoff")
+                if source is not None:
+                    ctx.state.set_input(sonoff_kept.KEPT, {"from": source, "boot": "feedfacecafe", "found": {
+                        "relays": self.INCHES, "motor": {"deviceMode": 1, "calibrate_time": 98760}}})
+                data = self.payload(ctx)
+                self.assertEqual(data["settings_read"], wanted)
+                for private in ("feedfacecafe", "98760", "deviceMode", "pulse0"):
+                    self.assertNotIn(private, json.dumps(data))
+
+    def test_what_a_motors_mode_was_gone_by_is_sent_where_the_device_did_not_tell_it(self):
+        found = {"relays": self.INCHES, "motor": None}
+        for number, (kept, doubt, wanted) in enumerate((
+                # Read, and a motor's not understood, whatever older ones say.
+                ({"from": sonoff_kept.DEVICE, "found": found}, ["said", sonoff_kept.EARLIER], sonoff_kept.NOT_UNDERSTOOD),
+                ({"from": sonoff_kept.BACKUP, "found": found}, None, sonoff_kept.NOT_UNDERSTOOD),
+                ({"from": sonoff_kept.NONE}, ["said", sonoff_kept.EARLIER], sonoff_kept.EARLIER),   # remembered here
+                ({"from": sonoff_kept.EARLIER}, ["said", sonoff_kept.RECORD], sonoff_kept.RECORD),
+                (None, ["said", sonoff_kept.NONE], sonoff_kept.NONE))):   # a move's, off Tasmota's safeboot
+            for kind, sent in (("sonoff-dualr3", wanted), ("sonoff-s60", kept and kept["from"])):
+                ctx = self.ctx(run=f"motor-{number}-{kind}", firmware="tasmota", device_kind=kind, source="sonoff")
+                ctx.state.set_input(sonoff_kept.KEPT, kept)
+                ctx.state.set_input(motor.DOUBT, doubt if kind == "sonoff-dualr3" else None)
+                with self.subTest(kept=kept, doubt=doubt, kind=kind):
+                    self.assertEqual(self.payload(ctx)["settings_read"], sent)
 
     def test_the_step_done_again_sends_what_it_did_last(self):
         ctx = self.ctx(firmware="tasmota", device_kind="sonoff-4chr3", source="sonoff")

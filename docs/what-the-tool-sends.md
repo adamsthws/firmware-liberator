@@ -89,6 +89,11 @@ stages people choose to stop at, and which devices people want supported next: s
   `carried`, `not all carried` or `not read`. Never which relay, nor the time
   you had set. It tells the project which Sonoff firmware keeps them where the
   tool cannot read them.
+- **Where the tool had those settings, and a Dual R3's motor setup, from**, as a
+  word: `device` (read off it), `backup` (the one the run had just taken),
+  `record` (what an earlier run had written on the device of them), `earlier
+  backup` (from before, as they could no longer be read), `none` (nor was there
+  one) or `not understood` (a motor's, read off the device). Never a setting.
 - **Whether the device's eWeLink identity could be rebuilt from your
   account** ([below](#the-identity-check)): for each of a fixed list of
   fields, yes, no, missing or unknown. Never the identity itself.

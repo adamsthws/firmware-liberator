@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { alert, alertLines, BOOT_LEFT, INCHING_UNREAD, isKnownProduct, OWN_UPDATE, PRODUCTS_NAMED, PUT_BACK_ENDED,
+import { alert, alertLines, BOOT_LEFT, INCHING_UNREAD, isKnownProduct, OLDER_SETTINGS, OWN_UPDATE, PRODUCTS_NAMED, PUT_BACK_ENDED,
   PUT_BACK_FROM, STORE_WARN, SETTINGS_KEPT, TOO_OLD, VIA_LITE } from "../api/alerts.js";
 import { DOWNLOADS_STALE_NIGHTS, TOKEN_FIX } from "../api/downloads.js";
 import { LIST_JUMP, LIST_STALE_DAYS } from "../api/networks.js";
@@ -596,6 +596,40 @@ test("inching and interlock that could not be told are told the night after, by 
   const words = schema.properties.inching.enum.filter((word) => word !== null);
   assert.deepEqual(words.filter((word) => !(word in INCHING_UNREAD)), ["carried", "not all carried"]);
   assert.ok(Object.keys(INCHING_UNREAD).every((word) => words.includes(word)));
+});
+
+test("runs that had not a device's settings as they were are told the night after, by device and why", async () => {
+  const bindings = env();
+  const day = "2026-11-09";
+  const reported = (on, settings, changes = {}) => tooOldReported(bindings, on, null, { sample: REFUSED,
+    device: "sonoff-4chr3", inching: "carried", settings_read: settings, ...changes });
+  const said = (runs, from) => `${runs} on 2026-11-09 did not have Sonoff's settings as they were, to carry inching, `
+    + `interlock or a motor's setup across: ${from}. Expected now and then, of a device an earlier release left part way, `
+    + "or one found on Tasmota's safeboot; many may mean that the tool takes settings still there for written over "
+    + "(tools/autoflash/sonoff_kept.py, hold), and one not understood that a version keeps a motor's another way "
+    + "(tools/autoflash/motor.py, sonoff_settings).";
+  await reported(day, "earlier backup");
+  assert.deepEqual(await alertLines(bindings.DB, TODAY, LIMITS), [
+    said("1 run", `1 on the ${schema.deviceNames["sonoff-4chr3"]} (an earlier backup's)`)]);
+  await reported(day, "earlier backup");
+  await reported(day, "none", { family: "espressif", device: "sonoff-dualr3" });
+  await reported(day, "not understood", { family: "espressif", device: "sonoff-dualr3" });
+  await reported(day, "earlier backup", { device: null });
+  // As the device had them: read off it, in the backup just taken, or in its record; none to carry; or an earlier tool's.
+  const others = schema.properties.settings_read.enum.filter((word) => !(word in OLDER_SETTINGS));
+  assert.deepEqual(others, ["device", "backup", "record", null]);
+  for (const other of [...others, undefined]) {
+    await reported(day, other);
+  }
+  await reported("2026-11-08", "none");   // told the night before
+  await reported(TODAY, "none");   // to be told the night after
+  await reported(day, "none", { tag: "dev" });
+  await reported(day, "none", { held: "words no report would hold" });
+  assert.deepEqual(await alertLines(bindings.DB, TODAY, LIMITS), [
+    said("5 runs", `2 on the ${schema.deviceNames["sonoff-4chr3"]} (an earlier backup's); 1 on the device of a kind not `
+      + `known (an earlier backup's); 1 on the ${schema.deviceNames["sonoff-dualr3"]} (none); `
+      + `1 on the ${schema.deviceNames["sonoff-dualr3"]} (a motor's read and not understood)`)]);
+  assert.ok(Object.keys(OLDER_SETTINGS).every((word) => schema.properties.settings_read.enum.includes(word)));
 });
 
 let sightings = 0;

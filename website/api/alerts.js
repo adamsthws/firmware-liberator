@@ -37,7 +37,8 @@
 // settings in and turned down for, not being its kind's, first reported
 // yesterday. And yesterday's runs that could not read, or did not understand,
 // the inching and interlock to carry across, by device and Sonoff version. And
-// each product
+// yesterday's runs that had only older ones to carry, or none, by device and
+// why. And each product
 // model the project has no page for (report-schema.json's knownProducts),
 // first counted as seen yesterday in readouts, reports, addresses' devices or
 // devices asked of: it wants listing.
@@ -157,6 +158,7 @@ export async function alertLines(db, today, limits) {
   lines.push(...await flashSizeMapLines(db, yesterday));
   lines.push(...await settingsKeptLines(db, yesterday));
   lines.push(...await inchingUnreadLines(db, yesterday));
+  lines.push(...await olderSettingsLines(db, yesterday));
   lines.push(...await unlistedProductLines(db, yesterday));
   return lines;
 }
@@ -348,6 +350,36 @@ async function inchingUnreadLines(db, yesterday) {
       + `Sonoff's firmware ${row.version ?? "of a version not known"} (${INCHING_UNREAD[row.inching]})`).join("; ")}. `
     + "A version that keeps coming up may keep them another way than the tool reads (tools/autoflash/inching.py, FORMS); "
     + "one not read may also be a move between Tasmota and ESPHome, where the one it left did not say."];
+}
+
+// Each word of a report's settings_read that says a run did not have a device's
+// settings as they were when it was converted (tools/autoflash/sonoff_kept.py
+// REPORTED), as the nightly email words it; a test holds it to the report's schema.
+export const OLDER_SETTINGS = {
+  "earlier backup": "an earlier backup's",
+  "none": "none",
+  "not understood": "a motor's read and not understood",
+};
+
+// Yesterday's runs of those words (a report's settings_read, reports.js), by
+// people's runs alone, as one line counting them by device and word: what they
+// carried may not be what the owner had set, who was told so.
+async function olderSettingsLines(db, yesterday) {
+  const words = Object.keys(OLDER_SETTINGS);
+  const { results } = await db.prepare(`SELECT device, settings_read AS had, count(*) AS n FROM reports
+    WHERE day = ? AND settings_read IN (${words.map(() => "?").join(", ")}) AND tag = 'user' AND quarantined = 0
+    GROUP BY device, settings_read ORDER BY n DESC, device, settings_read`).bind(yesterday, ...words).all();
+  if (!results.length) {
+    return [];
+  }
+  const runs = results.reduce((sum, row) => sum + row.n, 0);
+  return [`${runs} ${runs === 1 ? "run" : "runs"} on ${yesterday} did not have Sonoff's settings as they were, to carry `
+    + "inching, interlock or a motor's setup across: "
+    + `${results.map((row) => `${row.n} on the ${schema.deviceNames[row.device] ?? "device of a kind not known"} `
+      + `(${OLDER_SETTINGS[row.had]})`).join("; ")}. `
+    + "Expected now and then, of a device an earlier release left part way, or one found on Tasmota's safeboot; many may "
+    + "mean that the tool takes settings still there for written over (tools/autoflash/sonoff_kept.py, hold), and one not "
+    + "understood that a version keeps a motor's another way (tools/autoflash/motor.py, sonoff_settings)."];
 }
 
 // Each reason an ESP8266 run took official Tasmota through lite

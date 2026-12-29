@@ -656,8 +656,9 @@ check.
   and what to do. The first backup itself is left as it is
   ([more](docs/what-happens.md#inching)).
 - A run's report says whether inching and interlock went with the device, in a few
-  fixed words for each: never which relay, nor the time you had set
-  ([what the tool sends](docs/what-the-tool-sends.md#what-a-report-holds)).
+  fixed words for each: never which relay, nor the time you had set. It says too
+  whether the tool had them, and a Dual R3's motor setup, off the device, or only from
+  its backup, or not at all ([what the tool sends](docs/what-the-tool-sends.md#what-a-report-holds)).
 - A run's report on an ESP8266 device converted to Tasmota (so far only the
   S20's, in the emulator) says which way Tasmota went on - written whole, or
   by way of Tasmota lite - why, and how much room the full Tasmota left in
