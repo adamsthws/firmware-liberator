@@ -13,11 +13,15 @@
     {
       "text": "Planned, attached (fresh-settings-plan.md), against main 9a18bbd08. At the backup step the installer reads only the sectors that hold these settings (12 to 260 KB), parses them in memory and keeps the few that are carried; no file, and the first backup is only ever read. A Dual R3's motor mode goes the same stale way and is in scope: the worst of them, as a motor could be given two free relays. Tried on the S20: today's tool gave the backup's time, a prototype the new one. Decided, as the plan recommends: a read that fails is tried again, then stops the run before anything is written over; an earlier backup stands in only where the device no longer holds Sonoff's settings, and that is said, reported and counted; --no-backup carries them too; the motor's mode is remembered over an older backup. Stale Wi-Fi from an earlier backup, and an ESP8266's settings form not checked where a backup exists, stay outside. Steps 1 to 3 are being built.",
       "timestamp": "2026-12-29T02:28:02Z"
+    },
+    {
+      "text": "Steps 1 to 3 built: 9e11b44ab, af6ea4faf, cfd6222cd on fresh-settings, on main 0c37ea1e0; 9485 tests, 28 skipped, exit 0. Changed from the plan, rightly: the settings are read again at each step that writes over Sonoff's firmware where the installer has started again since, as a power cut brings that firmware back and its owner can change them; and on an ESP32 S1 and I1 write the device's record first, as D5 did. Not landed: an independent review, and the ESP32 fault suite's scenarios at those steps, come first. Found on the way: an S61 read out and then converted to OpenBeken has no working relay, as the readout's OpenBeken leaves its settings, with no pins, for it to find (docs/beken-research.md on that branch).",
+      "timestamp": "2026-12-29T04:44:42Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Each conversion carries inching and interlock as the device has them now, not as its first backup had them",
   "type": "bug",
-  "updated_at": "2026-12-29T02:28:02Z"
+  "updated_at": "2026-12-29T04:44:42Z"
 }
