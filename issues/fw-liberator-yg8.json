@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T14:36:02Z",
+  "description": "From GitHub #46 (https://github.com/adamsthws/firmware-liberator/issues/46), one real MINIR4 (chip revision 3.1) with an LED ceiling light as load, switched through Home Assistant's API about every 0.25 s: it sometimes restarts as the relay turns on, back within seconds.\n- Published image 2026.10.0-1: 2 resets in runs of 8 and 12 toggles; none in 15 through the web server's REST API.\n- The reporter's own build (ESPHome 2026.12.2, no web server, output_power 13dB, debug component): 2 resets in 40 toggles. Reset reason 'other watchdogs' both times, not 'brownout'.\n- 5 toggles 3 s apart: none.\n\nCause not known; the emulator has no load or mains, so it may not show it.\n\nDone when: the cause is found and fixed or reported upstream, or the page says what is known and that it was not reproduced.",
+  "id": "fw-liberator-yg8",
+  "labels": [
+    "esphome",
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "MINIR4 on ESPHome: why rapid switching can reset it",
+  "type": "research",
+  "updated_at": "2026-12-29T14:36:02Z"
+}
