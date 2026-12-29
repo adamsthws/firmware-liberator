@@ -9,9 +9,15 @@
     "emulator",
     "repo"
   ],
+  "comments": [
+    {
+      "text": "2026-12-29: seen on emulator_check.py too, once: after remote_tree.py stop on a detached check of an ESP8266 device, one of its two emulators was still up 5 s later (its computer's container had gone) and was stopped by name. Whether it would have ended by itself later was not waited for.",
+      "timestamp": "2026-12-29T15:11:38Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Stopping an attended run on a test machine stops its emulators",
   "type": "bug",
-  "updated_at": "2026-12-08T17:36:51Z"
+  "updated_at": "2026-12-29T15:11:38Z"
 }
