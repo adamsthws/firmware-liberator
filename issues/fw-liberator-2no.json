@@ -9,9 +9,15 @@
     "espressif",
     "tasmota"
   ],
+  "comments": [
+    {
+      "text": "29 Dec 2026: since fw-liberator-0cj (9a18bbd08) nothing is uploaded to Tasmota at L2: Tasmota fetches the installer itself. Whether it is held in the same way when the computer drops off during that fetch is what this issue now has to show; the upload it describes is no longer made there.",
+      "timestamp": "2026-12-29T02:15:40Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "An ESP8266 Tasmota is not held when the computer drops off mid-upload at L2",
   "type": "bug",
-  "updated_at": "2026-12-10T12:34:17Z"
+  "updated_at": "2026-12-29T02:15:40Z"
 }
