@@ -9,9 +9,15 @@
     "beken",
     "esphome"
   ],
+  "comments": [
+    {
+      "text": "2026-12-30: a second case to try here, found by reading while building fw-liberator-jve, not run. A Beken device on this project's ESPHome is given another Wi-Fi on ESPHome itself, then updated by the tool to a release with another ESPHome version. wifi-bk72xx.yaml gives the new build a network at start-up (the Sonoff store's), so ESPHome looks for its saved Wi-Fi under a hash of its config and version, which the update changed. What the old build saved is then not found, and the device would start on the Sonoff store's older network. base.yaml's second copy, under the fixed key, is only read by a build with no network at start-up. routes/beken step_esphome_update writes no Wi-Fi in and its docstring says the new one reads it as the old one did, which holds for the Sonoff store's network only. On the ESP32 and ESP8266 the tool writes the current network into the image (wifi.esphomes_now, from jve); a Beken image has no placeholder for one.",
+      "timestamp": "2026-12-30T17:01:36Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "ESPHome on a Beken device joins the Wi-Fi Sonoff's firmware was last on",
   "type": "bug",
-  "updated_at": "2026-12-29T12:03:01Z"
+  "updated_at": "2026-12-30T17:01:36Z"
 }
