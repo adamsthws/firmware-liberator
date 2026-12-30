@@ -29,11 +29,15 @@
     {
       "text": "Review 2 of 0e76a9c40 and 46a7f9ae6 (2026-12-30): no serious faults, could land. Fix round 2 under way first: the new MAC check could refuse a right device behind some repeaters, with a message that did not say how to get on; plus two test gaps, a narrow safeboot race in F2 and one docs sentence.",
       "timestamp": "2026-12-30T18:30:14Z"
+    },
+    {
+      "text": "2026-12-30: the code is done and on main: a4d4dda0d (not pushed). Three reviews, the last on the final commit, found no serious faults; unit suite exit 0 on a test VM; emulator scenarios pass on both chip families (the ESP8266's on the build before the last fix round). Not tested: a real device, a real repeater. What is left waits on the 4.0.0 release (fw-liberator-nb8, which blocks this) and is on the list of replies to post then, fw-liberator-bd1. Once 4.0.0 is out: the maintainer approves and posts the reply below on GitHub #36, then this issue is closed. It goes with whatever fw-liberator-bd1 says there on the relay and the Wi-Fi.\n\nDraft reply:\n\nReleased in 4.0.0. A correction to what I said about the network names: converting to ESPHome no longer has that stage, but the same wrong names could still come up when converting to Tasmota. A Tasmota that has no Wi-Fi details raises its setup network under the name the tool gave it, which is why you saw `autoflash-recovery-29F0` and none of the names in the prompt. The prompt now lists that name too, and the tool looks for it. Thanks for pointing it out!",
+      "timestamp": "2026-12-30T18:59:33Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Setup-network prompts and searches name autoflash-recovery-XXXX, the network a device without Wi-Fi details raises",
   "type": "bug",
-  "updated_at": "2026-12-30T18:30:14Z"
+  "updated_at": "2026-12-30T18:59:33Z"
 }
