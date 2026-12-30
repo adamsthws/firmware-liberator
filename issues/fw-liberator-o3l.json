@@ -14,11 +14,15 @@
     {
       "text": "2026-12-30: started. No plan stage, at the maintainer's direction: build, then review and fix rounds until nothing serious is left. Decided: no 90 MB download of Tasmota's prebuilt libraries. The entries rest on what the published binaries say (ESP-IDF's version, the NONOS SDK's version), and a person reads the sdkconfig's WPA3 line again when ESP-IDF's version changes. A WPA3 answer gone stale only refuses a network the device could join; the PMF answer, which could leave a device off its network, rests on ESP-IDF, which the binary names itself.",
       "timestamp": "2026-12-30T16:53:18Z"
+    },
+    {
+      "text": "2026-12-30, review round 1: no bugs, two should-fix. A correction to the decision above: the PMF answer does not rest on ESP-IDF alone. ESP-IDF 5.5.5 has a runtime call, esp_wifi_disable_pmf_config(), which Tasmota or its Arduino core could start making on the same ESP-IDF; the update would not notice, and a device could then be left off a PMF-required network. No call was found in support_wifi.ino, WiFiHelper or the core's STA.cpp for 16.0.0 or 16.1.0. Kept as a stated limit in the docs and the comment above JOINS, not checked per release. The other: tests that name '5.5.6' or '6.0' as the unread ESP-IDF would fail once a person records that version; they take theirs from the entry instead.",
+      "timestamp": "2026-12-30T18:06:24Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "A Tasmota release that leaves its Wi-Fi code alone passes the Wi-Fi table's check without a person",
   "type": "task",
-  "updated_at": "2026-12-30T16:53:18Z"
+  "updated_at": "2026-12-30T18:06:24Z"
 }
