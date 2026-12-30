@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [
     "fw-liberator-c4f.4"
@@ -22,8 +22,8 @@
     }
   ],
   "priority": 0,
-  "status": "open",
+  "status": "in_progress",
   "title": "OpenBeken moves to 1.18.323 and its two 4 MB patches go",
   "type": "task",
-  "updated_at": "2026-12-08T17:02:33Z"
+  "updated_at": "2026-12-30T11:06:23Z"
 }
