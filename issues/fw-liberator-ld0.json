@@ -36,7 +36,7 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "open",
   "title": "Setup-network prompts and searches name autoflash-recovery-XXXX, the network a device without Wi-Fi details raises",
   "type": "bug",
   "updated_at": "2026-12-30T18:59:33Z"
