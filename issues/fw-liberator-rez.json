@@ -14,11 +14,15 @@
     {
       "text": "Planned with fw-liberator-2tt: the plan is attached there (part 2 is this issue).",
       "timestamp": "2026-12-30T13:50:03Z"
+    },
+    {
+      "text": "Landed on main (not pushed) with fw-liberator-2tt: 58110fbd2. An entry of the Wi-Fi table now names what it rests on, and each build's pin records what it had: for the BK7238, files by SHA-256 and the SDK's options; for ESPHome on ESP32 and ESP32-C3, the ESP-IDF release, WPA3 in the build's sdkconfig and ESPHome's own lines; for the ESP8266, the Arduino core. The update never adds to the table. OpenBeken 1.18.330 and ESPHome 2026.11.3 pass with no edit to it. Still a person's: each Tasmota release, a new ESP-IDF or Arduino core, and a change to a listed file.",
+      "timestamp": "2026-12-30T16:40:51Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "An OpenBeken move that leaves the BK7238 Wi-Fi code alone passes the Wi-Fi table's check without a person",
   "type": "task",
-  "updated_at": "2026-12-30T13:50:03Z"
+  "updated_at": "2026-12-30T16:40:51Z"
 }
