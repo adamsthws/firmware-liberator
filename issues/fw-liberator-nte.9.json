@@ -17,11 +17,15 @@
     {
       "text": "FLAKE 2026-12-30 | autoflash.test_detect: two EsphomeLoginTests and OpenBekenTests.test_openbeken_named_as_the_s61s_is_found_with_its_kind | s60vm3, probably beside the run noted above | fw-liberator-dpp/current-wifi (no detect code touched) | the stand-in device was not found; the module then passed 3 times there, the whole suite on s60vm2",
       "timestamp": "2026-12-30T12:51:22Z"
+    },
+    {
+      "text": "FLAKE 2026-12-30 | autoflash.test_openbeken test_a_command_answers_through_the_envelope | s60vm3 | d0103e51c (fw-liberator-3y8, no OpenBeken code touched) | URLError, the request to the test's own server timed out; the whole suite then passed there",
+      "timestamp": "2026-12-30T14:11:03Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flake: unit tests over their time on a loaded test machine",
   "type": "bug",
-  "updated_at": "2026-12-30T12:51:22Z"
+  "updated_at": "2026-12-30T14:11:03Z"
 }
