@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-08T21:07:46Z",
@@ -11,8 +11,8 @@
   ],
   "parent": "fw-liberator-jhc",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "A run's report says which end-of-run check failed, not only that one did",
   "type": "feature",
-  "updated_at": "2026-12-08T21:07:46Z"
+  "updated_at": "2026-12-30T13:20:47Z"
 }
