@@ -26,11 +26,15 @@
     {
       "text": "2026-12-30: landed on main, not deployed: 26f68d5a1 (openapi.json's compatibility check takes a pattern that only lets in more characters), 541f5b5f9 (the fix), efb977458 (an unrelated website test that failed by chance 1 time in 256). The question, readout, offer and sign-up take Slampher_RF, as do the tool's report and its schema; readouts.py review and offers match a product exactly, not with LIKE. Each of space, | . : / is refused in a name by a case of its own. Two review rounds; the second found nothing. Website suite, full Python suite and lint pass on the landed tree. No emulator run: the conversion itself is unchanged. No migration. The API must be deployed before a tool with this change is released, as the old API refuses a report naming such a device. Left: deploy, check that the live API takes Slampher_RF, then the reply on GitHub #39. This issue stays open until then.",
       "timestamp": "2026-12-30T12:16:47Z"
+    },
+    {
+      "text": "2026-12-30: the steps left (the check of the live API, the reply on GitHub #39) are fw-liberator-nb8.1, a child of the release issue fw-liberator-nb8. Close this issue once they are done.",
+      "timestamp": "2026-12-30T12:56:14Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The website takes a readout whose eWeLink product name has an underscore",
   "type": "bug",
-  "updated_at": "2026-12-30T12:56:13Z"
+  "updated_at": "2026-12-30T12:56:14Z"
 }
