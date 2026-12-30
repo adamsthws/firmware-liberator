@@ -9,9 +9,15 @@
     "website"
   ],
   "parent": "fw-liberator-nte",
+  "comments": [
+    {
+      "text": "2026-12-30: the cause was as thought: under a random id, work done for another report checks out for one id in 256 at the tests' setting. Seen again while building fw-liberator-566. Fixed in efb977458: the id is fixed, and its work is known to fall short.",
+      "timestamp": "2026-12-30T12:17:05Z"
+    }
+  ],
   "priority": 4,
   "status": "open",
   "title": "Flake: website test 'each report is held to the schema and its own work' takes another's proof of work",
   "type": "bug",
-  "updated_at": "2026-12-28T16:34:50Z"
+  "updated_at": "2026-12-30T12:17:05Z"
 }
