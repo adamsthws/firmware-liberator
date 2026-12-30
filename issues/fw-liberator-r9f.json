@@ -35,11 +35,15 @@
     {
       "text": "2026-12-30: started, on main b26f763a5. No plan stage: build, then review and fix rounds, then the emulator proof.",
       "timestamp": "2026-12-30T21:04:25Z"
+    },
+    {
+      "text": "2026-12-30: built, tip b6ff14f7d on main d55bdb1ef (b93e802ff, b6ff14f7d). All three cases failed in the emulator on the builds before and pass now. The order of networks is written once, at the top of base.yaml: given to this build, written in, in the YAML, last on, Sonoff's store; where Sonoff's firmware ran last, by the installer's record, its network comes first, once. saved-wifi.yaml lost its password step and the two round base.yaml's last. 44 ESPHome and 4 OpenBeken images built again, each under its own unreleased version. Builder's results: unit suite OK on both commits; the update checks pass on the S60, MINIR4, S61, S20 and TX2C, on the S61 from 3.3.0's published build too. Found, not fixed: a Beken device given another Wi-Fi on ESPHome and then moved to OpenBeken goes to the Sonoff store's older network and raises none of its own (docs/beken-research.md). Review round 1 next.",
+      "timestamp": "2026-12-30T23:40:06Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "ESPHome on a Beken device joins the Wi-Fi Sonoff's firmware was last on",
   "type": "bug",
-  "updated_at": "2026-12-30T21:04:25Z"
+  "updated_at": "2026-12-30T23:40:06Z"
 }
