@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [
     "fw-liberator-xq7.51"
@@ -23,8 +23,8 @@
     }
   ],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "The website takes a readout whose eWeLink product name has an underscore",
   "type": "bug",
-  "updated_at": "2026-12-29T15:13:08Z"
+  "updated_at": "2026-12-30T11:04:51Z"
 }
