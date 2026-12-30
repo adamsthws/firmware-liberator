@@ -26,11 +26,15 @@
     {
       "text": "2026-12-30: review round 1. Serious: wifi.esphomes_now can loop without end on an ESP32 and ask for the API key again and again on an ESP8266, as details read off ESPHome late are refused. Also: official Tasmota 9.1.0 to 13.4.0 answers without 'release-' in its version, so is never offered the update, and the refusal of older ones is never reached; the reason given for the 9.1.0 floor is wrong; a spoilt or cut transfer at U7 is read as Tasmota asking for its minimal build; the settings verdict compares the Sonoff identity only. Fix round 1 started, with a wider settings check. Seen on main's live database: migrations 0001 to 0006 applied, 0007 not.",
       "timestamp": "2026-12-30T18:41:07Z"
+    },
+    {
+      "text": "2026-12-30: maintainer's decision: an ESP8266 update does not ask for PROCEED first, as on the other families.",
+      "timestamp": "2026-12-30T18:56:10Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "An ESP8266 already on our firmware can be updated to the pinned release",
   "type": "feature",
-  "updated_at": "2026-12-30T18:41:07Z"
+  "updated_at": "2026-12-30T18:56:10Z"
 }
