@@ -31,8 +31,8 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "open",
   "title": "The ESPHome image is checked before anything is sent to an ESP32, and a kind with none published does not crash the run's end",
   "type": "bug",
-  "updated_at": "2026-12-30T14:36:28Z"
+  "updated_at": "2026-12-30T14:36:29Z"
 }
