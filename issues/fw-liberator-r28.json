@@ -8,9 +8,15 @@
   "labels": [
     "repo"
   ],
+  "comments": [
+    {
+      "text": "Landed on main as c1e5f1dc0 (what a run says of a slip), 104ce33e8 (the leak scan) and 9bd8e2072 (the proof of a public device refuses where a slip in .env may hide the account's email). Two review rounds, nothing serious left; the whole unit suite passed at 9bd8e2072. No emulator run: nothing on a device's side changed. Left open by the last review, all minor: the first line of a UTF-16 leak-scan.local is not looked for (the file is said not to be UTF-8); with EWELINK_EMAIL twice in .env the proof looks for the last only; local_identities passes over a settings.json or device.json that is not valid JSON without a word; no test holds that credentials.read keeps no values; the leak scan's docstring says the Stop hook leaves the notice out, though a blocked sync's outcome may show it.",
+      "timestamp": "2026-12-30T13:50:28Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "A slip in .env shows none of its values and leaves none out of the leak scan",
   "type": "bug",
-  "updated_at": "2026-12-30T12:44:10Z"
+  "updated_at": "2026-12-30T13:50:28Z"
 }
