@@ -45,11 +45,15 @@
     {
       "text": "FLAKE 2026-12-30 | test_settings_after_a_cut, an EspressifCuts case | s60vm3, other sessions' suites running | fw-liberator-o3l's first round (43ce9edfc or d58c14a7b, before its fixes) | over its 60 s; the whole suite passed on s60vm2",
       "timestamp": "2026-12-30T18:26:28Z"
+    },
+    {
+      "text": "FLAKE 2026-12-30 | test_beadwork_sync.SyncTests.test_the_scan_is_told_the_checkout_as_well_as_its_git_dir | s60vm3, other sessions' suites running | d58c14a7b | its test process was killed by SIGKILL, which ended the run after 270 tests; memory (4 GB, no swap) is suspected, not shown. The whole suite passed on s60vm2",
+      "timestamp": "2026-12-30T18:26:29Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flake: unit tests over their time on a loaded test machine",
   "type": "bug",
-  "updated_at": "2026-12-30T18:26:28Z"
+  "updated_at": "2026-12-30T18:26:29Z"
 }
