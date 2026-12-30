@@ -10,6 +10,12 @@
     "repo",
     "tasmota"
   ],
+  "comments": [
+    {
+      "text": "2026-12-30: started. No plan stage, at the maintainer's direction: build, then review and fix rounds until nothing serious is left. Decided: no 90 MB download of Tasmota's prebuilt libraries. The entries rest on what the published binaries say (ESP-IDF's version, the NONOS SDK's version), and a person reads the sdkconfig's WPA3 line again when ESP-IDF's version changes. A WPA3 answer gone stale only refuses a network the device could join; the PMF answer, which could leave a device off its network, rests on ESP-IDF, which the binary names itself.",
+      "timestamp": "2026-12-30T16:53:18Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "A Tasmota release that leaves its Wi-Fi code alone passes the Wi-Fi table's check without a person",
