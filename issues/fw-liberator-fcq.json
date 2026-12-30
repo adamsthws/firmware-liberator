@@ -25,11 +25,15 @@
     {
       "text": "FLAKE 2026-12-29 | repo.test_remote_tree.BackupTests.test_stop_ends_a_batch_and_the_runs_it_started_as_process_groups_of_their_own | a 4-core test machine, shared | sonoff-b1 06a57363c (its diff gives process_group.Group a stdin argument, the default as before) | exit 137 where 143 is wanted; passed in the whole suite run again",
       "timestamp": "2026-12-29T16:00:35Z"
+    },
+    {
+      "text": "FLAKE 2026-12-30 | repo.test_remote_tree BackupTests.test_stop_ends_a_batch_and_the_runs_it_started_as_process_groups_of_their_own | s60vm | fw-liberator-ld0 branch, a build before 8f2fa3439 | 137 where 143 is wanted; passed 3 times alone on another machine",
+      "timestamp": "2026-12-30T17:37:53Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "test_remote_tree's stop test sometimes sees 137 where 143 is wanted",
   "type": "bug",
-  "updated_at": "2026-12-29T16:00:35Z"
+  "updated_at": "2026-12-30T17:37:53Z"
 }
