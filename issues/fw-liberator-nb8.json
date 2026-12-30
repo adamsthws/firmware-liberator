@@ -6,6 +6,7 @@
   "blocks": [
     "fw-liberator-3y8",
     "fw-liberator-bd1",
+    "fw-liberator-ld0",
     "fw-liberator-yxv"
   ],
   "created": "2026-12-08T00:05:50Z",
@@ -50,5 +51,5 @@
   "status": "open",
   "title": "Main is ready to push as 4.0.0: stale builds rebuilt, fixups folded, the API deployed first",
   "type": "task",
-  "updated_at": "2026-12-30T14:54:40Z"
+  "updated_at": "2026-12-30T18:59:33Z"
 }
