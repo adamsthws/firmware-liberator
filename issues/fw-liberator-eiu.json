@@ -27,11 +27,15 @@
     {
       "text": "2026-12-30: fix round 1 done, tip 4890489ff on main 3a4f4fab9. Redesigned: Wi-Fi's own place is the only one on an ESP8266, read whatever key it was saved under; base.yaml's second copy is refused there. The overwritten Sonoff identity was real: seen in the emulator on the TX2C, whose identity was lost when a build with an API key started; by the source it happens on main's configs too, on every ESP8266 kind that saves more than 10 words. Now the worst case ends at word 54 of the 71 before the longest identity, held by a test. The keyed case is a stage of update_check, now emulator_check.py --update. Builder's results: unit suite OK on both commits; S20, TX2C and 4CH R3 pass. Review round 2 next.",
       "timestamp": "2026-12-30T19:51:31Z"
+    },
+    {
+      "text": "2026-12-30: review round 2: nothing serious; no order of events found that loses the network, the API key or the identity (12,000 random ones on the host test's program among them). To put right: by the source, the new emulator check cannot pass on the RF Bridge 433 (it has its own api: block) nor on the iFan02 and iFan04 (a fan in place of relays 2 to 4), and one comment is untrue. Fix round 2 started.",
+      "timestamp": "2026-12-30T19:58:23Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "An ESP8266 sent an ESPHome build with no Wi-Fi in it comes back on the network it was on",
   "type": "bug",
-  "updated_at": "2026-12-30T19:51:31Z"
+  "updated_at": "2026-12-30T19:58:23Z"
 }
