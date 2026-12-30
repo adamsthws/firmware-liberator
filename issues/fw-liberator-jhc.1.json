@@ -2,6 +2,7 @@
   "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-30T14:04:37Z",
   "created": "2026-12-08T21:07:46Z",
   "description": "Reports carry checks = passed/failed/not-run (report_data.checks_word): six real S61 runs to OpenBeken reported 'failed' and nothing says which check or why (fw-liberator-jhc). Add a field per check, enumerated as its line is (Relay: switches / meter confirms / switches through eWeLink / did not switch / could not be checked / ...; Release: as installed / other; Sensor: in range / out of range / no reading), to report_data.py, report-schema.json and a D1 migration, as other report fields are added; the nightly alerts and docs/what-the-tool-sends.md say it. Done when: a report names each check's outcome, with tests on every firmware's check.",
   "id": "fw-liberator-jhc.1",
@@ -17,7 +18,7 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "A run's report says which end-of-run check failed, not only that one did",
   "type": "feature",
   "updated_at": "2026-12-30T14:04:37Z"
