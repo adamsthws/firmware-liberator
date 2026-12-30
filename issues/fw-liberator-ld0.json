@@ -25,11 +25,15 @@
     {
       "text": "Fix round 1 done: 0e76a9c40 (ld0) and 46a7f9ae6 (hr2), on main 9665d5a08. Added: another device's MAC on the shared network stops the run before the Wi-Fi details are sent. Unit suite exit 0 on a test VM, 8 emulator scenarios pass. In review 2.",
       "timestamp": "2026-12-30T18:23:47Z"
+    },
+    {
+      "text": "Review 2 of 0e76a9c40 and 46a7f9ae6 (2026-12-30): no serious faults, could land. Fix round 2 under way first: the new MAC check could refuse a right device behind some repeaters, with a message that did not say how to get on; plus two test gaps, a narrow safeboot race in F2 and one docs sentence.",
+      "timestamp": "2026-12-30T18:30:14Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Setup-network prompts and searches name autoflash-recovery-XXXX, the network a device without Wi-Fi details raises",
   "type": "bug",
-  "updated_at": "2026-12-30T18:23:47Z"
+  "updated_at": "2026-12-30T18:30:14Z"
 }
