@@ -23,11 +23,15 @@
     {
       "text": "2026-12-30: review round 1: one bug. With an API encryption key in the config, ESPHome's API makes its own flash record between Wi-Fi's and base.yaml's copy, so saved-wifi.yaml and the key's record overwrite each other: a build with no Wi-Fi can lose the network for good, and a key given by Home Assistant can be lost. The published builds, which have no key, were found sound by the source and the unit tests. Also found, older than the branch and by arithmetic only: such a key may reach the Sonoff identity on kinds with many saved words. Shown in a host simulation, not yet in the emulator. Fix round 1 started; the identity's room with a key is checked in it.",
       "timestamp": "2026-12-30T18:28:08Z"
+    },
+    {
+      "text": "2026-12-30: fix round 1 done, tip 4890489ff on main 3a4f4fab9. Redesigned: Wi-Fi's own place is the only one on an ESP8266, read whatever key it was saved under; base.yaml's second copy is refused there. The overwritten Sonoff identity was real: seen in the emulator on the TX2C, whose identity was lost when a build with an API key started; by the source it happens on main's configs too, on every ESP8266 kind that saves more than 10 words. Now the worst case ends at word 54 of the 71 before the longest identity, held by a test. The keyed case is a stage of update_check, now emulator_check.py --update. Builder's results: unit suite OK on both commits; S20, TX2C and 4CH R3 pass. Review round 2 next.",
+      "timestamp": "2026-12-30T19:51:31Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "An ESP8266 sent an ESPHome build with no Wi-Fi in it comes back on the network it was on",
   "type": "bug",
-  "updated_at": "2026-12-30T18:28:08Z"
+  "updated_at": "2026-12-30T19:51:31Z"
 }
