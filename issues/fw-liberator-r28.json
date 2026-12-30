@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T12:44:10Z",
+  "description": "Found by the reviews of fw-liberator-e5r; all are older than it.\n\n1. The run (tools/autoflash/credentials.py, load) shows an unknown name found in .env. A value pasted on a line of its own that ends in = is taken for a name and shown whole: about one in five ESPHome API keys look like one. bbeb1b08a stopped this only for a line whose name is not a plain one.\n2. The leak scan (tools/repo/leak_scan.py, own_values) passes over a whole .env, .env.infra or credentials file without a word when one line has no =, or when the file cannot be decoded, so none of its values are looked for. And it names a finding by the key it read, which on a line such as NAME: a=b holds part of the value.\n3. A .env that starts with a byte order mark, as some Windows editors write it, is refused with \"line 1 is not KEY=VALUE\" though it looks right; one that is not UTF-8 is refused with a decode error that does not name the file and shows a byte of it.\n\nDone when: no text from .env that is not a known setting name reaches the screen, whatever the slip, and the message still says which line to mend; the leak scan looks for every value in a file with a slip in it, says so when it could not read something, and shows no part of a value; a .env with a byte order mark loads, and one that is not UTF-8 is refused with its path and what to do; tests hold each.",
+  "id": "fw-liberator-r28",
+  "labels": [
+    "repo"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "A slip in .env shows none of its values and leaves none out of the leak scan",
+  "type": "bug",
+  "updated_at": "2026-12-30T12:44:10Z"
+}
