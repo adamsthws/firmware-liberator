@@ -2,6 +2,7 @@
   "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-30T14:52:21Z",
   "created": "2026-12-29T12:03:00Z",
   "description": "Tasmota and ESPHome are given the Wi-Fi from the device's Sonoff backup (wifi.wifi_the_installer_joined, routes/esp8266/helper.kept_wifi; wifi.wifi_from_backup on a move from ESPHome), which is the first one ever taken. An owner who changed router or password since, went back to Sonoff's firmware and converts again has the old details written: the new firmware cannot join, raises its own network and the tool asks. Read in the code, not tried. sonoff_kept.py already reads inching, interlock and a motor's setup off the device at each conversion; it keeps nothing private, so the Wi-Fi needs a way of its own that leaves none in the run's record or log. To do: use what the installer itself joined with. Done when: on an ESP32 and an ESP8266 a device given another Wi-Fi after its first backup joins that one once converted, seen in the emulator; no Wi-Fi detail is left in a state file, log or report; and the first backup is unchanged.",
   "id": "fw-liberator-dpp",
@@ -27,8 +28,8 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "A conversion gives the new firmware the Wi-Fi the device is on now, not its first backup's",
   "type": "bug",
-  "updated_at": "2026-12-30T14:52:20Z"
+  "updated_at": "2026-12-30T14:52:21Z"
 }
