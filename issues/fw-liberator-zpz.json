@@ -13,11 +13,15 @@
     {
       "text": "Seen again 2026-12-09 on the laptop, a full-suite run in a detached worktree at 7fd825f53 (docs-only change): 'espressif emulator instance 84 already has a slot'; the rerun passed.",
       "timestamp": "2026-12-09T17:39:38Z"
+    },
+    {
+      "text": "FLAKE 2026-12-30 | tests: test_emulator_cap test_threads_at_once_never_take_more_than_the_limit | s60vm, an ESP8266 fault batch running beside it | fix/s15-late-points before landing (fw-liberator-s15) | 'instance 81 already has a slot'; passed in the full runs before and after",
+      "timestamp": "2026-12-30T12:48:38Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "repo.test_emulator_cap's thread-limit test passes every time",
   "type": "bug",
-  "updated_at": "2026-12-28T16:34:54Z"
+  "updated_at": "2026-12-30T12:48:38Z"
 }
