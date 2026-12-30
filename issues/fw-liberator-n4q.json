@@ -31,11 +31,15 @@
     {
       "text": "CORRECTION and status, 29 Dec 2026: fw-liberator-grh landed on 24 Dec without meeting its done-when and was reopened; what is left is in its last comment. On main since, for phases B and C to take into the shared core: fault_points.Landing, one judge of whether a fault took hold in its step, used by all three suites; verdicts given only once the device and its runs are judged (BRICK, then FAIL-UNEXPECTED, first); a fault's first moment made inside the emulator; saved starts spread over machines, in one place. fw-liberator-g6f, a read-only survey for questions answered by more than one rule, is worth doing before phase C: it may name what the core should merge. Phases B and C are not started.",
       "timestamp": "2026-12-29T02:15:39Z"
+    },
+    {
+      "text": "30 Dec 2026: fw-liberator-grh is closed: the ESP8266 has its fault suite on the shared machinery, and all three suites hold a fault to its step by one judge (fault_points.Landing). Phases B and C have not started.",
+      "timestamp": "2026-12-30T01:34:00Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "One test harness drives both emulator engines",
   "type": "epic",
-  "updated_at": "2026-12-29T02:15:39Z"
+  "updated_at": "2026-12-30T01:34:00Z"
 }
