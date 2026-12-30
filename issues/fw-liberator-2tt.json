@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T12:46:57Z",
+  "description": "The weekly firmware-update workflow stops at the ESPHome move, so no Tasmota, ESPHome or OpenBeken update due that week goes out. fw-liberator-wcv removes the OpenBeken patches that stopped it at git apply; this is the next stop, found 2026-12-30 by running the workflow's ESPHome 2026.11.3 and OpenBeken 1.18.329 updates on wcv's branch.\n\nESPHOME_INTERNALS in tools/repo/update_firmware.py wants `ESP8266_FLASH_STORAGE_SIZE = 128;` in ESPHome's components/esp8266/preferences.cpp. In 2026.11.3 the line reads `= ESP8266_PREFERENCES_FLASH_WORDS`, a value ESPHome's code generation sets, which a comment there says is 128 or 64 words. The Sonoff identity is kept past the words an ESP8266's ESPHome saves (tools/espressif/esp8266_identity.py, tests/repo/test_esp8266_identity_room.py), so the guard stopped as it should: do not only change the text it looks for.\n\nTo do:\n- Read which builds get 64 words and which 128, and work out the room again for every ESP8266 device's build, with devices already converted in mind: what an older build saved must still be found after the update.\n- Make the guard and the room's test hold the value each build really gets.\n- Run the update again to its end. By reading only, not run: 2026.11.3 brings LibreTiny 1.14.0, while test_each_chips_helper_is_on_the_libretiny_esphome_is (tests/repo/test_firmware_pins.py) holds the helper to ESPHome's LibreTiny, 1.13.0 now; and ESPHome's entries in the Wi-Fi table (JOINS in tools/autoflash/wifi_security.py) want checking again when its pins move.\n\nDone when: update_firmware.py builds ESPHome 2026.11.3 (or the latest then) for every device, the ESP8266 identity's room is checked against the value each build gets, the repo tests pass, and the firmware-update workflow's steps run to their end on that tree.",
+  "id": "fw-liberator-2tt",
+  "labels": [
+    "esphome",
+    "espressif",
+    "repo"
+  ],
+  "priority": 0,
+  "status": "open",
+  "title": "The weekly firmware update takes ESPHome 2026.11.3 with the Sonoff identity's room on the ESP8266 checked",
+  "type": "bug",
+  "updated_at": "2026-12-30T12:46:57Z"
+}
