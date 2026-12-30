@@ -31,11 +31,15 @@
     {
       "text": "2026-12-30: review round 2: nothing serious; no order of events found that loses the network, the API key or the identity (12,000 random ones on the host test's program among them). To put right: by the source, the new emulator check cannot pass on the RF Bridge 433 (it has its own api: block) nor on the iFan02 and iFan04 (a fan in place of relays 2 to 4), and one comment is untrue. Fix round 2 started.",
       "timestamp": "2026-12-30T19:58:23Z"
+    },
+    {
+      "text": "2026-12-30: fix round 2 done, tip 5cfaa021f. All of round 2's findings fixed; the ESP8266 images built again, as a shared file's comment changed. Builder's results on the tip: emulator_check.py --update passes on the S20, B1, L1, iFan02, iFan04 and RF Bridge 433; unit suite OK on both commits; ESPHome takes all 29 configs with a key. Review round 3, of this round's changes only, next.",
+      "timestamp": "2026-12-30T20:58:44Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "An ESP8266 sent an ESPHome build with no Wi-Fi in it comes back on the network it was on",
   "type": "bug",
-  "updated_at": "2026-12-30T19:58:23Z"
+  "updated_at": "2026-12-30T20:58:44Z"
 }
