@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T11:13:53Z",
+  "description": ".env and the environment still take three settings under the names they had before the AUTOFLASH_ prefix: S60_SUDO_PASSWORD, S60_WIFI_SSID and S60_WIFI_PASSWORD. The run reads each and asks for it to be renamed. Taking them out removes an option, which the changelog's rule keeps for a major release, so it goes in 4.0.0 or waits for the next major.\n\nTo do:\n- tools/autoflash/credentials.py: the old names are no longer read as settings, from .env or the environment. What only served that goes (RENAMED as an alias, _OLD_NAME, renamed), with the notice in cli.py (about line 870).\n- An old name found in .env or in the environment stops the run before anything is done, naming the new name to use. Without this, one in .env gives only 'unknown name', and one in the environment is ignored without a word.\n- The message never shows the value: two of the three are passwords.\n- docs/unattended.md (line 30) and .env.example say what is true.\n- CHANGELOG.md, 4.0.0: a line for people who still use an old name.\n- Tests: tests/autoflash/test_credentials.py, and tests/repo/test_cloudflare_settings.py, which reads RENAMED.\n\nStays: AUTOFLASH_TASMOTA_PASSWORD, the earlier name of AUTOFLASH_WEB_PASSWORD, which 4.0.0's changelog says still works.\n\nDone when: each old name, in .env and in the environment, stops the run with its new name and no value shown, held by tests; no code reads a setting by an old name; the docs and changelog say so.",
+  "id": "fw-liberator-e5r",
+  "labels": [
+    "repo"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "The old S60_ names in .env are no longer read, and the run says the new name",
+  "type": "task",
+  "updated_at": "2026-12-30T11:13:53Z"
+}
