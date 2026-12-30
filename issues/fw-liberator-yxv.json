@@ -17,11 +17,15 @@
     {
       "text": "2026-12-30: why the emulator missed it: unattended-test.sh and the ESP8266 check gave every run the Wi-Fi (AUTOFLASH_WIFI_SSID), which the tool took quietly when it could read none. Now given only with --give-wifi; each device's check goes without. Built with fw-liberator-dpp, see there.",
       "timestamp": "2026-12-30T12:51:23Z"
+    },
+    {
+      "text": "2026-12-30: landed on main with fw-liberator-dpp: be84afc65, 9ec41a9a8 (not pushed). MINIR4 1.2.0 and 1.0.1 and BASICR4, their Wi-Fi in the pair record alone, convert to ESPHome unattended in the emulator with none given; main before it stops the BASICR4 at 'Installing ESPHome', as in #46. Left open for the reply on GitHub #46, once released.",
+      "timestamp": "2026-12-30T14:52:20Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "MINIR4 and BASICR4 to ESPHome: the Wi-Fi is read from the ais pair record, not asked for",
   "type": "bug",
-  "updated_at": "2026-12-30T12:51:23Z"
+  "updated_at": "2026-12-30T14:52:20Z"
 }
