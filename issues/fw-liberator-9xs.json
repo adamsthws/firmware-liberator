@@ -8,9 +8,15 @@
   "labels": [
     "esphome"
   ],
+  "comments": [
+    {
+      "text": "Landed on main: bdb3db2ed (the state a relay came back in is saved a second after the start), 3e169f8fb (the emulator check that holds it), images in d55bdb1ef. Shown in the emulator on ESP32 (S60, Dual R3, MINIR4), ESP8266 (4CH R3, POW R2) and Beken (S61); the check fails on main's S60 image from before. No more flash writes at an ordinary start on the 4CH R3 and S61; a MINIR4's NVS once wrote one row more than any start before the fix, not decoded, taken for its housekeeping.",
+      "timestamp": "2026-12-30T22:15:21Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "ESPHome: a relay with power-on state Off that was on at a power cut keeps 'on' as its saved state",
   "type": "bug",
-  "updated_at": "2026-12-30T15:08:30Z"
+  "updated_at": "2026-12-30T22:15:21Z"
 }
