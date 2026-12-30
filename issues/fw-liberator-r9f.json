@@ -27,11 +27,15 @@
     {
       "text": "2026-12-30: maintainer's decision: the third case, the forgotten password, is fixed here for the ESP32 and Beken too, in base.yaml, though every published ESPHome image then has to be built again. Done when, besides the above: on an ESP32 and a Beken device in the emulator, a new password given on the device's own page for the network it was converted with lasts a restart; first shown to fail on today's build. Where base.yaml then does what eiu's saved-wifi.yaml does for the ESP8266, it is done once, there.",
       "timestamp": "2026-12-30T18:56:11Z"
+    },
+    {
+      "text": "2026-12-30: once base.yaml changes here, eiu's saved-wifi.yaml can drop its steps at -99 and -101, which only keep base.yaml's second copy out on an ESP8266, and its password step.",
+      "timestamp": "2026-12-30T19:51:32Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "ESPHome on a Beken device joins the Wi-Fi Sonoff's firmware was last on",
   "type": "bug",
-  "updated_at": "2026-12-30T18:56:11Z"
+  "updated_at": "2026-12-30T19:51:32Z"
 }
