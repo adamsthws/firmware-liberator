@@ -10,9 +10,15 @@
     "website"
   ],
   "parent": "fw-liberator-jhc",
+  "comments": [
+    {
+      "text": "Landed on main as 787a3a81f. A run's report names each end-of-run check's outcome: check_relay, check_release, check_sensor, each a word from report.py CHECK_LINES, null where there is no such check, 'other' for a line the table lacks. Columns are in the pending migration 0007 (not applied live yet); the nightly email counts the day before's failed runs by device, firmware and what each check found. Tests drive the checks on Tasmota, ESPHome, OpenBeken and Sonoff's firmware, the devices' answers faked; no emulator run. Three reviews, no bug found. Left as it is: report_schema.py failedChecks does not keep a word later retired, as the enum does, so the email would say of an older tool's report with that word that it does not say which; nothing today is affected.",
+      "timestamp": "2026-12-30T14:04:37Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "A run's report says which end-of-run check failed, not only that one did",
   "type": "feature",
-  "updated_at": "2026-12-30T13:20:47Z"
+  "updated_at": "2026-12-30T14:04:37Z"
 }
