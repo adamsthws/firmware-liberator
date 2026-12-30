@@ -5,7 +5,8 @@
   ],
   "blocks": [
     "fw-liberator-3y8",
-    "fw-liberator-bd1"
+    "fw-liberator-bd1",
+    "fw-liberator-yxv"
   ],
   "created": "2026-12-08T00:05:50Z",
   "description": "Before the push:\n  - rebuild what `update_firmware.py inputs` reports stale (10 builds today);\n  - fold the 26 `fixup!`/`amend!` commits;\n  - apply pending migrations, and deploy the API before the tool.\n\n  After it: run website.yml on the open bot PRs, then `github_settings.py apply`. The user schedules the release itself. Done when: pushed with none of these left.\nMoved from the maintainers' notes (sweep of 2026-12-07).",
@@ -45,5 +46,5 @@
   "status": "open",
   "title": "Main is ready to push as 4.0.0: stale builds rebuilt, fixups folded, the API deployed first",
   "type": "task",
-  "updated_at": "2026-12-30T14:36:28Z"
+  "updated_at": "2026-12-30T14:54:38Z"
 }

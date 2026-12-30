@@ -1,6 +1,8 @@
 {
   "assignee": "Adam Matthews",
-  "blocked_by": [],
+  "blocked_by": [
+    "fw-liberator-nb8"
+  ],
   "blocks": [],
   "created": "2026-12-29T14:36:01Z",
   "description": "From GitHub #46 (https://github.com/adamsthws/firmware-liberator/issues/46): a real MINIR4 on 1.2.0, converted with dev at aabd9ddc. The installer joined the home network by itself, but installing ESPHome then stopped for the Wi-Fi details, and an --unattended run ended there. Given the details, it finished and passed every check.\n\nStill so on main (read in the code): wifi.wifi_the_installer_joined uses station_wifi, which reads only nvs.net80211, and sonoff_backup_wifi reads only frame_params. These devices keep the Wi-Fi in the ais SDK's pair record, which the installer reads and ais_records.pair_fields already parses. The BASICR4 keeps it the same way, so it is taken to be affected too.\n\nfw-liberator-dpp would take the details from what the installer joined with; done that way it may settle this as well. To see: why the emulator's MINIR4 runs did not show it.\n\nDone when: a MINIR4 (1.2.0 and 1.0.1) and a BASICR4 whose Wi-Fi is only in the pair record convert to ESPHome unattended in the emulator with no Wi-Fi given, with a test that fails on today's code, and no Wi-Fi detail reaches a state file, log or report.",
@@ -27,5 +29,5 @@
   "status": "in_progress",
   "title": "MINIR4 and BASICR4 to ESPHome: the Wi-Fi is read from the ais pair record, not asked for",
   "type": "bug",
-  "updated_at": "2026-12-30T14:52:20Z"
+  "updated_at": "2026-12-30T14:54:38Z"
 }
