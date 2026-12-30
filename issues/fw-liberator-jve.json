@@ -34,11 +34,15 @@
     {
       "text": "2026-12-30: fix round 1 done, tip 14c18b5ba on main 3a4f4fab9. esphomes_now is bounded by construction (6 reads, 1 ask for the key, 3 for the details). Official Tasmota says 'release-' in its version only from 14.0.0; an older one cannot be told from anyone's own build, so is left as it is, and the refusal is gone. U7 tells a spoilt transfer from a real lack of room. One settings check (tools/repo/kept_settings.py) is used by both updates. Found besides: U7's refusals were lost from the report once U5 began; the next Tasmota release would have been refused by update_firmware.py: both fixed. The update fits beside a build with an API key on every published kind (147,811 bytes to spare at the tightest). Builder's results: unit suite OK on both commits; the round's emulator runs pass but one, minimal back to Sonoff's with no backup, which stops at the cloud stub's certificate (fw-liberator-5aj). Review round 2 next, then the proof.",
       "timestamp": "2026-12-30T20:14:53Z"
+    },
+    {
+      "text": "2026-12-30: review round 2. Round 1's findings are settled. Serious, and older than the branch: esphome.py's pattern for ESPHome's SSID line misses the escape codes ESPHome puts round the name, so the tool never reads which network a published ESPHome is on (shown with the published image's format string, not yet on a running device), and it cuts a name at an apostrophe. The new rule in esphomes_now rests on that name: details for another network could be written in, and an unattended run with the right ones stops. Fix round 2 started, with that bug in a commit of its own.",
+      "timestamp": "2026-12-30T20:24:02Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "An ESP8266 already on our firmware can be updated to the pinned release",
   "type": "feature",
-  "updated_at": "2026-12-30T20:14:53Z"
+  "updated_at": "2026-12-30T20:24:02Z"
 }
