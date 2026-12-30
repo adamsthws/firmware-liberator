@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fw-liberator-e5r"
+  ],
   "blocks": [
     "fw-liberator-bd1"
   ],
@@ -42,5 +44,5 @@
   "status": "open",
   "title": "Main is ready to push as 4.0.0: stale builds rebuilt, fixups folded, the API deployed first",
   "type": "task",
-  "updated_at": "2026-12-29T15:07:32Z"
+  "updated_at": "2026-12-30T11:13:54Z"
 }
