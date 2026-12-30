@@ -38,11 +38,15 @@
     {
       "text": "2026-12-30: review round 2. Round 1's findings are settled. Serious, and older than the branch: esphome.py's pattern for ESPHome's SSID line misses the escape codes ESPHome puts round the name, so the tool never reads which network a published ESPHome is on (shown with the published image's format string, not yet on a running device), and it cuts a name at an apostrophe. The new rule in esphomes_now rests on that name: details for another network could be written in, and an unattended run with the right ones stops. Fix round 2 started, with that bug in a commit of its own.",
       "timestamp": "2026-12-30T20:24:02Z"
+    },
+    {
+      "text": "2026-12-30: fix round 2 done, tip 8e1b79d99 on main b26f763a5. The network ESPHome names is read now, in a commit of its own (3efe06a6b): with the escape codes ESPHome puts round it, and whole. Shown in the emulator on the S20 and the S60: with ESPHome's own details not given, an unattended update goes on with the right network's details and stops with another's, nothing sent. Builder's results: unit suite OK on all three commits; outdated\u003eesphome and the attended updates pass. Open for the review: a Sonoff backup's Wi-Fi is now used unasked where the network's name matches, though its password may be an older one. Review round 3 next.",
+      "timestamp": "2026-12-30T21:24:56Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "An ESP8266 already on our firmware can be updated to the pinned release",
   "type": "feature",
-  "updated_at": "2026-12-30T20:24:02Z"
+  "updated_at": "2026-12-30T21:24:56Z"
 }
