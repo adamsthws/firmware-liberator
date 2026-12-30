@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T14:35:00Z",
+  "description": "An app of someone's own (--esphome) is checked for being whole, for the device's chip and for fitting its slot (routes/espressif/images.check_app, usable_image), never for being an ESPHome. So any intact ESP32 app is taken, this tool's own installer or a Tasmota image among them, and written as ESPHome; the run finds out only when no ESPHome answers after I1. It has always been so, and was left out of fw-liberator-3y8, which moved the check to A3 (routes.check_esphome).\n\nTo look at first: what every ESPHome image says of itself on each supported release, whoever built it and by either framework (its app description, or a string it always holds), without refusing a real build. The ESP8266 has no ESP-IDF app description (check_eboot_then_app), and Beken takes an rt_ota image (routes/beken/images.image): whether they need the same is part of this. If nothing reliable tells them apart, a warning that is no refusal, or closing this, is a fine outcome.\n\nDone when: an intact image that is not an ESPHome, given as --esphome, stops the run at A3 with a message saying so, on each family where it can be told, and every ESPHome this project publishes, and one built by hand with its own name and Wi-Fi, is still taken; or it is recorded here why it cannot be told reliably.",
+  "id": "fw-liberator-34o",
+  "labels": [
+    "esphome",
+    "espressif"
+  ],
+  "priority": 4,
+  "status": "open",
+  "title": "An --esphome file that is not an ESPHome is refused before anything is sent",
+  "type": "feature",
+  "updated_at": "2026-12-30T14:35:00Z"
+}
