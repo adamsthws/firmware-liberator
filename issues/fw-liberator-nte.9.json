@@ -37,6 +37,10 @@
     {
       "text": "FLAKE 2026-12-30 | test_sonoff.HalfConvertedNoBackupTests.test_the_parameter_is_the_devices_own_set_to_user1_and_sector_0_is_never_written | s60vm3, other sessions' suites running | fw-liberator-o3l's first round (43ce9edfc or d58c14a7b, before its fixes) | over its 60 s; the whole suite passed on s60vm2",
       "timestamp": "2026-12-30T18:26:27Z"
+    },
+    {
+      "text": "FLAKE 2026-12-30 | test_settings_after_a_cut, an Esp8266Cuts case | s60vm3, other sessions' suites running | fw-liberator-o3l's first round (43ce9edfc or d58c14a7b, before its fixes) | over its 60 s; the whole suite passed on s60vm2",
+      "timestamp": "2026-12-30T18:26:27Z"
     }
   ],
   "priority": 3,
