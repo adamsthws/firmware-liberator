@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T18:59:34Z",
+  "description": "From the last review of fw-liberator-ld0 (a4d4dda0d). join.this_devices_net (tools/autoflash/join.py) catches DeviceError and OSError only. A device that closes the connection part way through its Status 5 reply raises http.client.IncompleteRead, which is neither, so it leaves this_devices_net and configure_device_wifi's send loop instead of going on to the send. Seen by running the function with that exception; what the runner then does with it was not traced (errors.NETWORK_ERRORS has HTTPException, so it may be tried again).\nAlso: no test holds the malformed-MAC guard there (records.MAC_RE): with it removed, all pass.\n\nDone when: HTTPException is caught there as Device.at_next_save does; test_one_that_says_no_mac_does_not_stop_the_run has a case for it and one for a malformed MAC (zz, with a neutral Hostname), each failing without its code.",
+  "id": "fw-liberator-vlp",
+  "labels": [
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "A Status 5 reply cut off part way counts as no answer, and does not stop Wi-Fi being sent",
+  "type": "bug",
+  "updated_at": "2026-12-30T18:59:34Z"
+}
