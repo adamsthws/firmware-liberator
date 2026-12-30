@@ -13,11 +13,15 @@
     {
       "text": "2026-12-29, maintainer: GitHub follow-up, so that no issue stays open there once its fix is out. Once released, say so on #36 (https://github.com/adamsthws/firmware-liberator/issues/36), and close it if fw-liberator-bd1 left it open for this. Draft the reply for the maintainer to approve before it is posted or the issue closed. Also done when: that is done.",
       "timestamp": "2026-12-29T15:07:36Z"
+    },
+    {
+      "text": "Finding while building (2026-12-30, builder's reading of the source plus emulator probes): a mistyped password does not make the pinned Tasmota 16.0.0 raise a setup network, because our settings hold WifiConfig 4 (retry). It raises autoflash-recovery-CDEF when it holds no Wi-Fi name (what happened in #36 on 3.3.0), when told to (WifiConfig 2, or six button presses), or when left on WifiConfig 2 and unable to join. The reply on #36 should say that. The wrong-password case was read in the source, not run. Built at 8f2fa3439, in review.",
+      "timestamp": "2026-12-30T17:14:03Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Setup-network prompts and searches name autoflash-recovery-XXXX, the network a device without Wi-Fi details raises",
   "type": "bug",
-  "updated_at": "2026-12-30T15:10:18Z"
+  "updated_at": "2026-12-30T17:14:03Z"
 }
