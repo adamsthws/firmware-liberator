@@ -10,9 +10,15 @@
     "espressif",
     "repo"
   ],
+  "comments": [
+    {
+      "text": "Landed on main (not pushed): cb4fc7c41, 58110fbd2, 0caa7663f, 5839aa0c6, 9665d5a08.\n\nThe guard takes both forms of the store's size line, and each ESP8266 build's own defines.h must say 128 words; a test holds every ESP8266 config to restore_from_flash. A converted device's values and identity stay where they were. The BK7238 helper stays on LibreTiny 1.13.0, no longer tied to ESPHome's (1.14.0 with 2026.11.3): an update may not change the helper, so the tie stopped any ESPHome with a new LibreTiny.\n\nTwo stops found on the way, both fixed: interlock.yaml did not build on ESPHome 2026.11 (seven ESP8266 devices; their 2026.10.0 images are rebuilt), and the POWCT's clamp test failed on any ESPHome from 2026.11.0: its new option is now a follow-up issue the workflow opens, not a failed test.\n\nProof, the workflow's own steps in order on one tree, no hand edit: ESPHome 2026.11.3 and OpenBeken 1.18.330 for every device it covers, leak scan, publishable, 9,831 unit tests, OpenBeken's 4 scenarios: all pass, in 52 minutes. All 29 ESP8266 devices build on 2026.11.3 too (a dry run: the weekly update leaves them out until they are ready). Emulator besides: interlock on a TX2C on both releases, a TX2C and an S61 moved from 2026.10.0 to 2026.11.3, emulator_check.py for the S61 and the S60. No real device was used.\n\nMain's pins are not moved: the weekly workflow does that, once main is pushed. Left: platformio.ini's comment in firmware/helper/libretiny still says the two move together, as changing it makes the published helper stale; and at that rebuild on LibreTiny 1.14, bk7238_bridge's Bluetooth check must look in the generated header's new folder (libretiny-include/).",
+      "timestamp": "2026-12-30T16:40:49Z"
+    }
+  ],
   "priority": 0,
   "status": "in_progress",
   "title": "The weekly firmware update takes ESPHome 2026.11.3 with the Sonoff identity's room on the ESP8266 checked",
   "type": "bug",
-  "updated_at": "2026-12-30T13:45:27Z"
+  "updated_at": "2026-12-30T16:40:49Z"
 }
