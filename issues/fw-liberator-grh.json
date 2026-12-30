@@ -435,11 +435,15 @@
     {
       "text": "LANDED on main, b09d497c6 (29 Dec 2026, 1 commit, not pushed): whether R1 writes the second half of Sonoff's app is worked out (rest_untouched: where S1's writes end, against where that half begins), no longer by naming devices. installer\u003esonoff:R1rest@during (crash and power cut) leaves the lists of the TH Elite, TH Elite 16A, THR316, Dual R3 and NSPanel; nothing else leaves or joins any list. It agrees with the installer's own lines on all 17 device copies that can be run; the NSPanel's and the M5's are worked out alone. Two reviews, no bugs. Unit suite exit 0 (9,707 tests).",
       "timestamp": "2026-12-29T17:46:39Z"
+    },
+    {
+      "text": "DONE, 30 Dec 2026: the whole ESP8266 list passes in one run. All 791 scenarios at one commit (1ee67ac2a, on main), on one image (52308300beac4e0c), from starts made anew: 758 PASS and 33 EXPECTED-BRICK (cuts in the brick windows), each in its first try, no emulator stopped by itself, none short of memory; checked against list by script, none missing or twice. The run is in docs/testing.md (main, 63d641e30, not pushed). Each new kind of check was shown to fail when broken as it was built (comments above), and the suite declares itself to the gate.\nSeen in it, still open: 25 of the 26 outages of 120 s and 180 s with the installer on the device convert only in a later run of the tool, 20 to 55 minutes on, as the emulated computer is never taken as joined to the installer's own network.",
+      "timestamp": "2026-12-30T01:33:59Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-29T19:04:20Z"
+  "updated_at": "2026-12-30T01:33:59Z"
 }
