@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T14:41:47Z",
+  "description": "Left open by the last review of fw-liberator-r28.\n\n1. tools/repo/leak_scan.py: a leak-scan.local saved as UTF-16 has its first value looked for with the replaced byte order mark in front, so it matches nothing.\n2. tools/espressif/emulator/sanitise_device.py, local_identities: with EWELINK_EMAIL twice in .env, only the last is looked for in a dump to be made public.\n3. The same function passes over a captures/settings.json or a device.json that cannot be read, without a word, so that account or device is not looked for.\n4. No test holds that credentials.read keeps no values.\n5. The leak scan says in its docstring that the Stop hook leaves its notice out; the outcome of a blocked sync, which the hook shows, can hold it.\n\nDone when: the first value of a UTF-16 leak-scan.local is looked for; the proof looks for every EWELINK_EMAIL in .env, and refuses, naming the file and no value, where a settings.json or device.json is there and cannot be read; tests hold these and that read keeps nothing; the docstring is true.",
+  "id": "fw-liberator-qcc",
+  "labels": [
+    "repo"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "The checks for private values miss none for a repeated name, a broken record or a UTF-16 file",
+  "type": "bug",
+  "updated_at": "2026-12-30T14:41:47Z"
+}
