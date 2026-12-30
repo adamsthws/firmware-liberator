@@ -8,9 +8,15 @@
   "labels": [
     "docs"
   ],
+  "comments": [
+    {
+      "text": "Landed on main 2026-12-30: 7a85c14aa (not pushed). The Beken page says going back gives a device its own version only where eWeLink gave the backup's file and the device was up to date then; putting back an older version is not built. Tasmota #25241 is merged and in 16.1.0; Tasmota-Extensions #7 is still open.",
+      "timestamp": "2026-12-30T18:59:32Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "Three doc passages no longer describe planned work that is done",
   "type": "task",
-  "updated_at": "2026-12-30T15:10:18Z"
+  "updated_at": "2026-12-30T18:59:32Z"
 }
