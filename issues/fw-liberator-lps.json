@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T16:51:22Z",
+  "description": "Two things wait for the next time the BK7238 helper (`firmware/helper/libretiny/`) is built again. Neither is worth a rebuild of its own: a new helper is a new installer for every Beken device and wants its own emulator proof.\n\n**1. A comment that is no longer true.** `firmware/helper/libretiny/platformio.ini`, above `platform =`, says the helper is on LibreTiny 1.13.0 \"as the published S61 ESPHome is built on ...: the two move together\". Since 0caa7663f they do not: the helper's LibreTiny is its own (`firmware/helper/README.md` has it right). The comment was left because the file is one of the helper's fingerprinted inputs: any change to it makes the published `autoflash-bridge-bk7238-5.0.0.rbl` stale (`update_firmware.py inputs`), which a release refuses.\n\n**2. On LibreTiny 1.14 or later, the Bluetooth check looks in the wrong folder.** `bk7238_bridge` in `tools/repo/update_firmware.py` checks that Bluetooth is left out in `\u003cbuild\u003e/include/sys_config.h`. LibreTiny 1.14.0 writes that header to `\u003cPROJECT_BUILD_DIR\u003e/libretiny-include/\u003chash of the options\u003e/sys_config.h` instead (`env_apply_custom_options` in its `builder/utils/env.py`; the hash is the first 12 digits of a SHA-1 of the options as JSON). So the build is refused though it is right: it fails safe, but nobody could publish it. Take the folder the build really used, as old ones can be left beside it. The check matters: with Bluetooth in, the SDK erased the bootloader (esphome/esphome#18646, docs/beken-research.md).\n\n**If it does move to 1.14**, from comparing v1.13.0 with v1.14.0:\n\n- LibreTiny now gives Bluetooth's store a partition or refuses the erase, so the reason above is weaker there. The helper never uses Bluetooth: leave it out all the same.\n- It now copies the hostname it is given, so `platform_libretiny.cpp`'s own copy (`s_name`, \"LibreTiny 1.13.0 keeps a hostname by pointer\") is no longer needed.\n- Flash reads and writes past a partition's end are now refused: check the helper's own use of the flash against that.\n- The Wi-Fi libraries are the same (framework-beken-bdk 3.0.78); `WiFi.setSleep` no longer turns MCU sleep on.\n- Comments naming 1.13.0 are in `platformio.ini`, `platform_libretiny.cpp` and `firmware/helper/README.md`.\n\nThere is no need to move it for ESPHome's sake: nothing on a device joins the two.\n\nDone when: the next helper published for the BK7238 has a `platformio.ini` whose comments are true, and, if it is on LibreTiny 1.14 or later, `update_firmware.py bk7238 bridge` builds it with the Bluetooth check reading the header that build used, a test covering where it is, and the helper checks pass in the emulator.",
+  "id": "fw-liberator-lps",
+  "labels": [
+    "beken",
+    "repo"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "The BK7238 helper's next build has true comments and a Bluetooth check that works on LibreTiny 1.14",
+  "type": "task",
+  "updated_at": "2026-12-30T16:51:22Z"
+}
