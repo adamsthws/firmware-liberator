@@ -10,9 +10,15 @@
   "labels": [
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "2026-12-30: started. No plan stage, at the maintainer's direction: one build round, then review and fix rounds until nothing serious is left, then the emulator proof.",
+      "timestamp": "2026-12-30T16:28:48Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "An ESP8266 already on our firmware can be updated to the pinned release",
   "type": "feature",
-  "updated_at": "2026-12-30T16:28:47Z"
+  "updated_at": "2026-12-30T16:28:48Z"
 }
