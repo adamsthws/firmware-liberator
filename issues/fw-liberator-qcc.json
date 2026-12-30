@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-30T14:41:47Z",
@@ -9,8 +9,8 @@
     "repo"
   ],
   "priority": 3,
-  "status": "open",
+  "status": "in_progress",
   "title": "The checks for private values miss none for a repeated name, a broken record or a UTF-16 file",
   "type": "bug",
-  "updated_at": "2026-12-30T14:41:47Z"
+  "updated_at": "2026-12-30T14:41:48Z"
 }
