@@ -15,11 +15,15 @@
     {
       "text": "2026-12-30: started, beside fw-liberator-jve. No plan stage: build, then review and fix rounds, then the emulator proof. jve writes the device's current Wi-Fi into its image whatever comes of this.",
       "timestamp": "2026-12-30T16:39:03Z"
+    },
+    {
+      "text": "2026-12-30: built on branch fw-liberator-eiu/esp8266-saved-wifi (4727da710, 69f4f4d2e). Cause shown in the emulator on the S20 and TX2C: the sector is unchanged, and the copy under the fixed key is whole in the second place, never read. The fix is an ESP8266-only devices/shared-esphome/saved-wifi.yaml, which reads that copy from its place before Wi-Fi starts; no saved value moves; base.yaml is unchanged, so only the 29 ESP8266 images were rebuilt. Builder's results: unit suite OK; update_check.py fails on main's builds and passes on the new ones, also from an older build and to 2026.11.3. Review round 1 next.",
+      "timestamp": "2026-12-30T18:21:34Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "An ESP8266 sent an ESPHome build with no Wi-Fi in it comes back on the network it was on",
   "type": "bug",
-  "updated_at": "2026-12-30T17:04:52Z"
+  "updated_at": "2026-12-30T18:21:34Z"
 }
