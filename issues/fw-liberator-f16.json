@@ -8,9 +8,15 @@
   "labels": [
     "esphome"
   ],
+  "comments": [
+    {
+      "text": "Decided by the maintainer, 2026-12-30: one fixed cut-off on every meter in place of judging from the readings. From 15 W up, apparent power, reactive power and power factor are worked out; from 3 W to under 15 W all three are unknown; under 3 W, where Power is sent as 0, apparent and reactive power are 0 and the power factor is unknown (no longer 1 at no load). Power and the energy totals are unchanged. Accepted cost: the S61, Dual R3 and POWCT lose the values they can measure from 3 to 15 W.",
+      "timestamp": "2026-12-30T18:44:59Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "An S60 with a 3-10 W load shows a true apparent power and power factor, not 0 and unknown",
   "type": "bug",
-  "updated_at": "2026-12-30T15:08:30Z"
+  "updated_at": "2026-12-30T18:44:59Z"
 }
