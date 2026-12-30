@@ -30,11 +30,15 @@
     {
       "text": "2026-12-30: maintainer's decision: an ESP8266 update does not ask for PROCEED first, as on the other families.",
       "timestamp": "2026-12-30T18:56:10Z"
+    },
+    {
+      "text": "2026-12-30: fix round 1 done, tip 14c18b5ba on main 3a4f4fab9. esphomes_now is bounded by construction (6 reads, 1 ask for the key, 3 for the details). Official Tasmota says 'release-' in its version only from 14.0.0; an older one cannot be told from anyone's own build, so is left as it is, and the refusal is gone. U7 tells a spoilt transfer from a real lack of room. One settings check (tools/repo/kept_settings.py) is used by both updates. Found besides: U7's refusals were lost from the report once U5 began; the next Tasmota release would have been refused by update_firmware.py: both fixed. The update fits beside a build with an API key on every published kind (147,811 bytes to spare at the tightest). Builder's results: unit suite OK on both commits; the round's emulator runs pass but one, minimal back to Sonoff's with no backup, which stops at the cloud stub's certificate (fw-liberator-5aj). Review round 2 next, then the proof.",
+      "timestamp": "2026-12-30T20:14:53Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "An ESP8266 already on our firmware can be updated to the pinned release",
   "type": "feature",
-  "updated_at": "2026-12-30T18:56:10Z"
+  "updated_at": "2026-12-30T20:14:53Z"
 }
