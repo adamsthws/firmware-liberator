@@ -19,11 +19,15 @@
     {
       "text": "2026-12-30: taken on by the maintainer's word, to be built after fw-liberator-eiu. Both turn on ESPHome finding the Wi-Fi it saved across a change of build, and eiu's idea (a preference under the fixed key, loaded after the start-up network is set and before Wi-Fi starts) may serve Beken's second case too. The first case, Sonoff's firmware having run last, needs its own rule on top.",
       "timestamp": "2026-12-30T17:04:53Z"
+    },
+    {
+      "text": "2026-12-30: a third case, from the eiu build. base.yaml saves the written-in Wi-Fi again at each start, by the network's name alone, so a new password given on the device's page for the same network is put back to the old one at the next restart. Seen in the emulator on the TX2C (fixed there by eiu's saved-wifi.yaml); by the source an ESP32 and a Beken device do the same, not run. Fixing it in base.yaml makes every ESPHome image stale. For the second case saved-wifi.yaml would serve only if the Sonoff store's network were set after it and only when there is none yet.",
+      "timestamp": "2026-12-30T18:21:35Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "ESPHome on a Beken device joins the Wi-Fi Sonoff's firmware was last on",
   "type": "bug",
-  "updated_at": "2026-12-30T17:04:53Z"
+  "updated_at": "2026-12-30T18:21:35Z"
 }
