@@ -9,9 +9,15 @@
     "repo"
   ],
   "parent": "fw-liberator-nte",
+  "comments": [
+    {
+      "text": "FLAKE 2026-12-30 | autoflash.test_detect, test_device, test_esphome, test_esphome_ota (9 failures, 10 errors in one run) | s60vm3, beside another session's unit suite | efb977458 | requests to the tests' own local servers timed out; all 4,500 tests of that part passed on s60vm and s60vm2",
+      "timestamp": "2026-12-30T12:17:05Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "Flake: unit tests over their time on a loaded test machine",
   "type": "bug",
-  "updated_at": "2026-12-28T16:34:52Z"
+  "updated_at": "2026-12-30T12:17:05Z"
 }
