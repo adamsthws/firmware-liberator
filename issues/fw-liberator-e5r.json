@@ -10,9 +10,15 @@
   "labels": [
     "repo"
   ],
+  "comments": [
+    {
+      "text": "Landed on main as 7bf48b96e (the old names stop the run) and bbeb1b08a (a malformed .env line such as NAME: a=b is refused by its line number, not shown). Two review rounds, no bug left; the whole unit suite passed at bbeb1b08a. No emulator run: nothing on a device's side changed. An old name set but empty, or beside its new name, stops the run too. Left open by the second review, all older than this work: a value on a line of its own that looks like a name and ends in = is still shown as an unknown name; a .env line with no = makes the leak scan pass over the whole file without a word; a .env with a byte order mark, or not in UTF-8, is refused with an unhelpful message.",
+      "timestamp": "2026-12-30T11:57:22Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "The old S60_ names in .env are no longer read, and the run says the new name",
   "type": "task",
-  "updated_at": "2026-12-30T11:14:52Z"
+  "updated_at": "2026-12-30T11:57:22Z"
 }
