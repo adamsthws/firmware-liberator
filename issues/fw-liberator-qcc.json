@@ -8,9 +8,15 @@
   "labels": [
     "repo"
   ],
+  "comments": [
+    {
+      "text": "Landed on main as 6c9327e42 (UTF-16 leak-scan.local), 652ffe8f4 (one reader, tools/repo/own_records.py, for the account and device records the leak scan and the proof look for; a broken one is said) and 598c002e8 (the proof refuses where a record cannot be read, and looks in the main checkout too when run from a linked worktree). Three review rounds, nothing serious left; the whole unit suite, 9837 tests, passed at 598c002e8. After the last review only two tests and a comment were added. No emulator run: nothing on a device's side changed. Known and left: a .env that is a link leading nowhere counts as not there, as does such a sonoff-backup or run folder; an efuse.bin cut short after the MAC's place gives a wrong MAC, though the folder's name gives the right one.",
+      "timestamp": "2026-12-30T15:58:46Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "The checks for private values miss none for a repeated name, a broken record or a UTF-16 file",
   "type": "bug",
-  "updated_at": "2026-12-30T14:41:48Z"
+  "updated_at": "2026-12-30T15:58:46Z"
 }
