@@ -23,6 +23,10 @@
     {
       "text": "2026-12-30: landed on main with fw-liberator-dpp: be84afc65, 9ec41a9a8 (not pushed). MINIR4 1.2.0 and 1.0.1 and BASICR4, their Wi-Fi in the pair record alone, convert to ESPHome unattended in the emulator with none given; main before it stops the BASICR4 at 'Installing ESPHome', as in #46. Left open for the reply on GitHub #46, once released.",
       "timestamp": "2026-12-30T14:52:20Z"
+    },
+    {
+      "text": "2026-12-30: the code is done and on main; what is left waits on the 4.0.0 release (fw-liberator-nb8, which blocks this). It is on the list of replies to post then, fw-liberator-bd1. Once 4.0.0 is out: the maintainer approves and posts the reply below on GitHub #46, then this issue is closed. #46 itself is closed only if fw-liberator-yg8 (its resets) is settled by then; if so, drop the last paragraph.\n\nDraft reply:\n\nFixed in 4.0.0. A MINIR4 keeps its Wi-Fi details in a different place from most Sonoff devices. The installer read them from there, but the step that installs ESPHome didn't, so it stopped to ask you. It now reads them from the same place, so a conversion, `--unattended` included, no longer needs you to give them.\n\nThe resets you saw with rapid switching are a separate problem that we're still looking into, so this issue stays open for that.",
+      "timestamp": "2026-12-30T14:54:39Z"
     }
   ],
   "priority": 1,
