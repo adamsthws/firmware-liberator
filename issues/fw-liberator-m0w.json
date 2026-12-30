@@ -8,9 +8,15 @@
   "labels": [
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "2026-12-30: landed on main: e2aac0d49 (not pushed). With someone there, details in .env that the network refused are asked for, on both families; an unattended run finishes with them, one carried on after an attended run included. The run keeps a yes/no that they were refused, never the details. Two reviews: the first found it forgotten once others were refused too, or the tool was started again; the second found no fault in the tool. Shown by unit tests, not in the emulator. Known and in docs/unattended.md: in the same run it may ask once more after .env is corrected.",
+      "timestamp": "2026-12-30T15:01:16Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "Wi-Fi details in .env that the network has just refused are asked for, with someone there",
   "type": "bug",
-  "updated_at": "2026-12-30T14:40:11Z"
+  "updated_at": "2026-12-30T15:01:16Z"
 }
