@@ -19,11 +19,15 @@
     {
       "text": "fw-liberator-c4f.4 (OpenBeken date macros, base image and package pins, for reproducible builds) waits on this, so its patch is made against 1.18.323.",
       "timestamp": "2026-12-08T17:02:33Z"
+    },
+    {
+      "text": "Landed on main (not pushed): f678a0249, 32a409f90, 0c6cd153f.\n\nOpenBeken is 1.18.323 for the S61, Basic Gen5, Orb Socket and readout builds (1.18.323-1 each), with no patches. Upstream has held both 4 MB fixes since 1.18.322; the SDK's is NonPIayerCharacter/beken_freertos_sdk#13. OPENBEKEN_PATCHES stays, empty. 1.18.322 also took our #2311 (ota_http), so its check went; the tool's restart before a redone fetch stays, for devices on older OpenBeken and for the way back to Sonoff's firmware.\n\nReviews: two rounds, no serious faults; the first round's five wording findings are fixed.\nTests: the unit suite passes on the landed tree (9,712 run, 28 skipped), and lint on the changed files.\nEmulator, before the last rebase: 20 of 20 scenarios pass over the three devices, each route onto and off OpenBeken and the readouts. In flash the config is at 0x3e1000, 0x1e1000 is blank, and the calibration at 0x3e0000 is unchanged. Not run: the update from an older OpenBeken on the Basic Gen5 and the Orb Socket, as the release the suite updates from (2.3.0) has only the S61.\n\nThe weekly firmware update does not work yet: fw-liberator-2tt is its next stop, then fw-liberator-rez.",
+      "timestamp": "2026-12-30T13:31:13Z"
     }
   ],
   "priority": 0,
   "status": "in_progress",
   "title": "OpenBeken moves to 1.18.323 and its two 4 MB patches go",
   "type": "task",
-  "updated_at": "2026-12-30T11:06:23Z"
+  "updated_at": "2026-12-30T13:31:13Z"
 }
