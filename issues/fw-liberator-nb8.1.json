@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fw-liberator-566"
+  ],
   "created": "2026-12-30T12:56:13Z",
   "description": "The last steps of fw-liberator-566, whose fix is on main (541f5b5f9) but reaches people only once the API is deployed with 4.0.0. After the deployment:\n1. Check that the live API takes the product name Slampher_RF.\n2. Reply on GitHub #39 (https://github.com/adamsthws/firmware-liberator/issues/39), asking its owner for a readout of their Slampher R2, which is no longer refused. The readout.tar their run kept can be sent with the tool's readout --send. Draft the reply for the maintainer to approve before it is posted. It does not close #39: fw-liberator-xq7.51 says when that is.\n3. Close fw-liberator-566.\n\nDone when: the live API has been seen to take the name, the reply is posted, and fw-liberator-566 is closed.",
   "id": "fw-liberator-nb8.1",
