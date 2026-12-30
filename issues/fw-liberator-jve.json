@@ -50,11 +50,15 @@
     {
       "text": "2026-12-30: fix round 3 done, tip a017f9af7 on main b26f763a5. wifi_from_backup is gone; no stop names the network, the screen does; the report's scrub takes a name whatever its spaces (f5a1b20e7, of its own). Builder's results: unit suite OK on all four commits; the S60's unattended update goes on with the right details and stops with none, nothing sent; outdated\u003eesphome passes on the S20. Review round 4, of this round's changes only, next, then the proof.",
       "timestamp": "2026-12-30T22:13:43Z"
+    },
+    {
+      "text": "2026-12-30: review round 4: nothing serious. Put right: a network name that is not UTF-8 is stopped in words again before any details are matched to it, and the report's scrub finds a name in one pass whatever its white space. Rebased onto main d55bdb1ef with no conflict; the change is the same line for line. Tip a80a7e030 (4241bef6d, 30e950dfd, 1f8ea35f0, a80a7e030). A short review of those lines and the proof round started.",
+      "timestamp": "2026-12-30T22:22:10Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "An ESP8266 already on our firmware can be updated to the pinned release",
   "type": "feature",
-  "updated_at": "2026-12-30T22:13:43Z"
+  "updated_at": "2026-12-30T22:22:10Z"
 }
