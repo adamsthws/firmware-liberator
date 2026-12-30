@@ -12,11 +12,15 @@
     {
       "text": "2026-12-29: see fw-liberator-yxv (GitHub #46): on a MINIR4 the backup's Wi-Fi is not found at all, as it is only in the pair record. Taking what the installer joined with may settle both.",
       "timestamp": "2026-12-29T14:36:03Z"
+    },
+    {
+      "text": "2026-12-30: built with fw-liberator-yxv on branch fw-liberator-dpp/current-wifi (c5e569eb3, 0c9afee89), not landed. Decisions: the details are read off the device through the installer, where and in the order it looked (its Wi-Fi sector, ESP-IDF's settings, the ais pair record; on an ESP8266 Sonoff's settings), and used unasked only if it joined with them, one rule for both families (wifi.proven). The first backup's are used only once the device's can no longer be read, and only if this run had found the installer joined with the same ones; the run keeps a yes/no for that, never the details. First review: no bugs, 3 should-fix and 7 nits, all fixed; second review running, then the emulator proof.",
+      "timestamp": "2026-12-30T12:51:22Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "A conversion gives the new firmware the Wi-Fi the device is on now, not its first backup's",
   "type": "bug",
-  "updated_at": "2026-12-30T11:08:02Z"
+  "updated_at": "2026-12-30T12:51:22Z"
 }
