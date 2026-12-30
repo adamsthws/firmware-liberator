@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T18:56:10Z",
+  "description": "The maintainer asked for this on 2026-12-30. Before the step that cannot be undone, the tool takes only the typed word PROCEED (require_word and GO_AHEAD in tools/autoflash/prompts.py), and an Enter or a y asks again. It should be an ordinary confirmation: Enter alone, y or yes, in any case (Y, YES, Yes), goes ahead. q stops as now, and Ctrl-C too. The warning box above it stays.\n\nThis turns round an earlier decision (CHANGELOG.md: 'an Enter or a y pressed by habit - asks again'), so with Enter now enough:\n- A key pressed before the question is shown must not answer it: see that what was typed ahead is dropped here on Linux, macOS and Windows (prompts.py flushes with tcflush elsewhere), with a test.\n- n or no should stop the run as q does (a suggestion); anything else asks again. PROCEED can go on being taken, for anyone following older instructions (a suggestion).\n\nEvery place that asks the word follows, the readout's included (find each caller of require_word). Then: the question's text; docs/what-happens.md ('needs you to type PROCEED, not a y/n'), docs/readouts.md, docs/unattended.md, docs/technical-details.md, docs/adding-a-device.md; --unattended's help and message in cli.py; the go-ahead's name in report_data.py; the attended suite's answers and scenarios, which wait for 'Type PROCEED' (its stray-keys and wrong-answer cases want a new wrong answer); and fault_suite.py's count of 'Type PROCEED to go ahead' in the Espressif suite.\n\nDone when: at that question Enter, y, Y, yes, Yes and YES each go ahead, q stops, a key typed before the question does not answer it, on every platform and in every route and the readout; the docs say so; and the attended scenarios pass with it.",
+  "id": "fw-liberator-mdw",
+  "labels": [
+    "beken",
+    "espressif"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "The go-ahead before the risky step takes Enter, y or yes, not the typed word PROCEED",
+  "type": "feature",
+  "updated_at": "2026-12-30T18:56:10Z"
+}
