@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T22:04:18Z",
+  "description": "The emulated MINIR4 downloads the reader or the installer ('ota download ok'), restarts, and is on Sonoff's firmware again, which reports \"ota\":\"fail\" with ota_fail_reason 1. The tool says it 'took the reader but did not start it'. It passes on a rerun with the same tree and images. No ESPHome or Tasmota has been installed yet when it happens. The cause is not known; all were on loaded machines (a load of about 7 on 8 cores for the last).\n\nFLAKE 2026-12-30 | MINIR4, reader or installer, twice | two test VMs | fw-liberator-9xs branch | ota fail, reason 1 in the one looked up; passed when run again\nFLAKE 2026-12-30 | emulator_check.py sonoff-minir4, read out | test VM | 020d3e846 | 'took the reader but did not start it', ota_fail_reason 1; passed on rerun\n\nDone when: the cause is known, and fixed if it is the emulator's or the tool's.",
+  "id": "fw-liberator-nte.13",
+  "labels": [
+    "emulator",
+    "espressif"
+  ],
+  "parent": "fw-liberator-nte",
+  "priority": 3,
+  "status": "open",
+  "title": "Flake: a MINIR4 on Sonoff's 1.2.0 takes the reader or installer and does not start it",
+  "type": "bug",
+  "updated_at": "2026-12-30T22:04:18Z"
+}
