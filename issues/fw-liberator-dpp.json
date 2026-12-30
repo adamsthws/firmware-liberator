@@ -16,11 +16,15 @@
     {
       "text": "2026-12-30: built with fw-liberator-yxv on branch fw-liberator-dpp/current-wifi (c5e569eb3, 0c9afee89), not landed. Decisions: the details are read off the device through the installer, where and in the order it looked (its Wi-Fi sector, ESP-IDF's settings, the ais pair record; on an ESP8266 Sonoff's settings), and used unasked only if it joined with them, one rule for both families (wifi.proven). The first backup's are used only once the device's can no longer be read, and only if this run had found the installer joined with the same ones; the run keeps a yes/no for that, never the details. First review: no bugs, 3 should-fix and 7 nits, all fixed; second review running, then the emulator proof.",
       "timestamp": "2026-12-30T12:51:22Z"
+    },
+    {
+      "text": "2026-12-30: second review of the branch: 1 bug, 4 should-fix, 2 nits, all fixed (6b127baf6, a80c18f4a). Decision: the installer's /status says what came of the last details given alone, so once any were given to it, Sonoff's and the backup's are never used unasked; what it then joins with is what the run holds. The run also keeps a yes/no that it joined with others than .env's, so a run carried on does not go back to those. Third review running, then the emulator proof.",
+      "timestamp": "2026-12-30T13:44:39Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "A conversion gives the new firmware the Wi-Fi the device is on now, not its first backup's",
   "type": "bug",
-  "updated_at": "2026-12-30T12:51:22Z"
+  "updated_at": "2026-12-30T13:44:39Z"
 }
