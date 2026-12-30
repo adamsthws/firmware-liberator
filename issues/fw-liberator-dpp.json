@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-29T12:03:00Z",
@@ -15,8 +15,8 @@
     }
   ],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "A conversion gives the new firmware the Wi-Fi the device is on now, not its first backup's",
   "type": "bug",
-  "updated_at": "2026-12-29T14:36:03Z"
+  "updated_at": "2026-12-30T11:08:02Z"
 }
