@@ -9,9 +9,15 @@
     "esphome",
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "Decided by the maintainer, 2026-12-30: (1) the POW Elite 16A, POWR316 and POW Elite 20A keep Sonoff's own limits (4000 W / 17 A, 5000 W / 21 A), though above the relay's rating; their pages say so. (2) A threshold saved before the update that is above the board's maximum is taken as that maximum (a UK S60 set to 3500 W guards at 3250 W).",
+      "timestamp": "2026-12-30T17:09:07Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "The ESPHome configs' overload default follows Sonoff's own: 3250 W and 14 A",
   "type": "feature",
-  "updated_at": "2026-12-30T15:06:53Z"
+  "updated_at": "2026-12-30T17:09:07Z"
 }
