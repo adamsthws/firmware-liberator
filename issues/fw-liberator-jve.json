@@ -18,11 +18,15 @@
     {
       "text": "2026-12-30: maintainer's decision: the device's current Wi-Fi is written into an ESPHome update image by one shared helper for every chip family that needs it (the ESP32's and the ESP8266's), never a copy per family. Beken's image takes no Wi-Fi; its case is on fw-liberator-r9f.",
       "timestamp": "2026-12-30T17:01:37Z"
+    },
+    {
+      "text": "2026-12-30: built on branch fw-liberator-jve/esp8266-update (af51ced5b, b4884abe4). ESPHome updates by the ESP32's U1 with the current Wi-Fi written in, and its own U2. Tasmota has no room for a full or lite build beside the running one, so it goes by way of Tasmota minimal: U7, U5, U6. A device left on minimal is found as such and carried on. Builder's results: unit suite OK; both updates, about 25 fault scenarios and the three attended updates pass in the emulator; cuts in eboot's copy are judged EXPECTED-BRICK, two such windows for Tasmota and one for ESPHome. The earlier ESPHome in the tests is this release's image with its version lowered, as none was ever published for an ESP8266. 128 new scenarios listed, the rest left for the proof. Review round 1 next.",
+      "timestamp": "2026-12-30T18:33:35Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "An ESP8266 already on our firmware can be updated to the pinned release",
   "type": "feature",
-  "updated_at": "2026-12-30T17:01:37Z"
+  "updated_at": "2026-12-30T18:33:35Z"
 }
