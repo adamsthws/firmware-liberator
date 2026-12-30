@@ -21,11 +21,15 @@
     {
       "text": "FLAKE 2026-12-30 | autoflash.test_openbeken test_a_command_answers_through_the_envelope | s60vm3 | d0103e51c (fw-liberator-3y8, no OpenBeken code touched) | URLError, the request to the test's own server timed out; the whole suite then passed there",
       "timestamp": "2026-12-30T14:11:03Z"
+    },
+    {
+      "text": "FLAKE 2026-12-30 | test_esp8266_scrub, two tests | s60vm3 (shared, loaded) | 8f2fa3439 | both over their 60 s; passed on the next run",
+      "timestamp": "2026-12-30T17:37:54Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flake: unit tests over their time on a loaded test machine",
   "type": "bug",
-  "updated_at": "2026-12-30T14:11:03Z"
+  "updated_at": "2026-12-30T17:37:54Z"
 }
