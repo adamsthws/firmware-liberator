@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T12:46:57Z",
+  "description": "Every OpenBeken move fails three unit tests until a person checks the Wi-Fi table's entry again: JOINS in tools/autoflash/wifi_security.py records the release each entry was read for, and (\"openbeken\", \"bk7238\") names one OpenBeken release. OpenBeken releases often (1.18.323 to 1.18.332 in December 2026), so the weekly update's pull request opens as \"Tests failed\" and never merges itself. Seen 2026-12-30 with 1.18.329, which builds for all four Beken builds and fails only these.\n\nWhat the entry rests on is narrower than the release: libsupplicant_bk7238.a, librwnx_bk7238.a and sys_config_bk7238.h in the SDK commit OpenBeken pins, and OpenBeken's own BK7238 Wi-Fi code. From 1.18.320 to 1.18.323 none of them changed, and the check by hand was comparing them.\n\nSuggested: tie the entry to those files (their hashes, recorded with the pin or beside the entry) in place of the release, so a move that changes none of them passes, and one that changes any stops as now, naming the file. Work out first which of OpenBeken's own files belong on the list, and whether the entry for ESPHome on LibreTiny, which rests on the same two libraries, can go by the same rule. Never have the update write a new version into the table unchecked.\n\nDone when: an OpenBeken move with those files unchanged passes the repo tests with no edit to the table, a test shows that a change to any of them still fails saying what to check, and the table's docs say what an entry rests on.",
+  "id": "fw-liberator-rez",
+  "labels": [
+    "beken",
+    "openbeken",
+    "repo"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "An OpenBeken move that leaves the BK7238 Wi-Fi code alone passes the Wi-Fi table's check without a person",
+  "type": "task",
+  "updated_at": "2026-12-30T12:46:57Z"
+}
