@@ -42,11 +42,15 @@
     {
       "text": "2026-12-30: fix round 2 done, tip 8e1b79d99 on main b26f763a5. The network ESPHome names is read now, in a commit of its own (3efe06a6b): with the escape codes ESPHome puts round it, and whole. Shown in the emulator on the S20 and the S60: with ESPHome's own details not given, an unattended update goes on with the right network's details and stops with another's, nothing sent. Builder's results: unit suite OK on all three commits; outdated\u003eesphome and the attended updates pass. Open for the review: a Sonoff backup's Wi-Fi is now used unasked where the network's name matches, though its password may be an older one. Review round 3 next.",
       "timestamp": "2026-12-30T21:24:56Z"
+    },
+    {
+      "text": "2026-12-30: review round 3. Round 2's findings are settled. Serious: with the network's name now read, a Sonoff backup's Wi-Fi is used on the name alone, so after a changed router password the old one is written in, ahead of the right one given in advance. Decided: wifi_from_backup is taken out, as it never worked with a published ESPHome; details given in advance, then asking, stay. Also: a network's name in a stop's text can reach the public report where it has two spaces or a no-break space; the names leave the exceptions, and public_text's scrub is put right in a commit of its own. Fix round 3 started.",
+      "timestamp": "2026-12-30T21:30:23Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "An ESP8266 already on our firmware can be updated to the pinned release",
   "type": "feature",
-  "updated_at": "2026-12-30T21:24:56Z"
+  "updated_at": "2026-12-30T21:30:23Z"
 }
