@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-30T12:44:10Z",
@@ -9,7 +9,7 @@
     "repo"
   ],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "A slip in .env shows none of its values and leaves none out of the leak scan",
   "type": "bug",
   "updated_at": "2026-12-30T12:44:10Z"
