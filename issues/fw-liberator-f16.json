@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-08T17:02:20Z",
@@ -9,8 +9,8 @@
     "esphome"
   ],
   "priority": 3,
-  "status": "open",
+  "status": "in_progress",
   "title": "An S60 with a 3-10 W load shows a true apparent power and power factor, not 0 and unknown",
   "type": "bug",
-  "updated_at": "2026-12-08T17:02:20Z"
+  "updated_at": "2026-12-30T15:08:30Z"
 }
