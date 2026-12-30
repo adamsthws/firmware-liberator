@@ -26,8 +26,8 @@
     }
   ],
   "priority": 1,
-  "status": "in_progress",
+  "status": "open",
   "title": "MINIR4 and BASICR4 to ESPHome: the Wi-Fi is read from the ais pair record, not asked for",
   "type": "bug",
-  "updated_at": "2026-12-30T14:54:38Z"
+  "updated_at": "2026-12-30T14:54:39Z"
 }
