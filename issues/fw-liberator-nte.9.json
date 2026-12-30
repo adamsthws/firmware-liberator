@@ -25,11 +25,15 @@
     {
       "text": "FLAKE 2026-12-30 | test_esp8266_scrub, two tests | s60vm3 (shared, loaded) | 8f2fa3439 | both over their 60 s; passed on the next run",
       "timestamp": "2026-12-30T17:37:54Z"
+    },
+    {
+      "text": "FLAKE 2026-12-30 | one suite run, four tests: esp8266.test_own_update SentTests.test_spoilt_every_time... (Tasmota never fetched the installer); test_device HeldRequestTests.test_a_held_request_is_kept_alive... (urlopen timed out); test_openbeken test_the_interim_firmware_is_what_its_import_module_says (None is not True); test_settings_after_a_cut MoveFromTasmotasSafebootCuts.test_each_run_goes_by... (still running after 60 s) | s60vm3 (shared, loaded) | 8f2fa3439 | passed when their classes and modules were rerun there; load is the likely cause of all four, not shown for test_openbeken",
+      "timestamp": "2026-12-30T18:23:46Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flake: unit tests over their time on a loaded test machine",
   "type": "bug",
-  "updated_at": "2026-12-30T17:37:54Z"
+  "updated_at": "2026-12-30T18:23:46Z"
 }
