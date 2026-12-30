@@ -13,11 +13,15 @@
     {
       "text": "29 Dec 2026: openbeken\u003eesphome:O1@90:deviceoff-1, one of the gate's small list, is now NOT-REACHED every time: 4 of 4, on an idle machine, on both bekensim images. The shares are told every 2 s in steps of 5: 80%, 85%, done. With this project's ESPHome as it was built until 28 December they were 80%, 90%, done, so the point came by luck; the build since is a little larger. So on main the Beken gate's small list cannot pass whole until this is fixed.",
       "timestamp": "2026-12-29T19:04:52Z"
+    },
+    {
+      "text": "Landed as 5ff8e28e9. Cause: the tool looked at what the device had fetched every 2 s, and the last 10% goes in about 1.5 s. The server the device fetches from now tells each share as its bytes go: O1, O2 and U3, and B2 and C2 through eWeLink. The 4 s wait before a double's second fault went with it.\n\nOn the emulator, on the reviewed code before its rebase: O1@90 deviceoff-1 and crash-1 each passed three in a row idle and three in a row busy (NOT-REACHED, both, on main before). O2@90 deviceoff-1, U3@90 crash-1, B2@90 on the Beken and ESP8266 suites, and doubles on all three suites passed too. Unit suite on the landed commit: 9,713 tests, OK. Not run: O2@90 crash-1 and U3@90 deviceoff-1.\n\nReview: no bug. Left as it is: a step given up while the device is still fetching can tell 'moved' shares after it has ended; only the fault suites read them, and no verdict was found that it changes.",
+      "timestamp": "2026-12-30T12:48:37Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "Beken fault suite: a fault at 90% of O1 lands",
   "type": "bug",
-  "updated_at": "2026-12-30T10:54:01Z"
+  "updated_at": "2026-12-30T12:48:37Z"
 }
