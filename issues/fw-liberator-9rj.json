@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T13:02:02Z",
+  "description": "Seen on 30 December 2026 on openbeken\u003esonoff at O2, with fw-liberator-s15: after a run that failed and asked for the device to be switched off and on, the suite seemed to wait the whole 5 minutes for it to come online in eWeLink, though it was still on OpenBeken.\n\nFrom the code: recover() in tools/beken/emulator/fault_suite.py waits with instance.ready(target, wait=ONLINE_WITHIN), where target is the firmware the route ends on, not the one the device is on now. For target sonoff, ready() takes only the device being online in eWeLink, so a device still on OpenBeken is waited for until the 300 s are up. The other way round, a device still on Sonoff's firmware with another target is likely to be waited for as long; not checked in a run. The ESP8266 suite calls the same recover(). It costs time in a batch and changes no verdict.\n\nTo do: have recover() go on once the device is up on either, as settle() already looks for (online since the switch, or answering). Count only what is seen since the switch, so that a device not yet started again is not taken for ready.\n\nDone when: after a failed run on a route to Sonoff's firmware and on one from it, the next run starts soon after the device is up, on whichever firmware, in the Beken and ESP8266 suites; a device that never comes up is still waited for ONLINE_WITHIN; and a unit test fails if the wait looks only for the target.",
+  "id": "fw-liberator-9rj",
+  "labels": [
+    "beken",
+    "emulator"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "Beken fault suite: after a failed run, the wait for the switched-on device ends once it is up on whichever firmware it is on",
+  "type": "bug",
+  "updated_at": "2026-12-30T13:02:02Z"
+}
