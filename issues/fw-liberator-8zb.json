@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-07T23:48:43Z",
@@ -9,8 +9,8 @@
     "beken"
   ],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Decide where a Beken device keeps its identity record",
   "type": "research",
-  "updated_at": "2026-12-07T23:48:43Z"
+  "updated_at": "2026-12-30T13:16:22Z"
 }
