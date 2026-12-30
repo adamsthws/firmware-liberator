@@ -8,9 +8,15 @@
   "labels": [
     "beken"
   ],
+  "comments": [
+    {
+      "text": "Decided: a Beken device keeps no separate identity record. Sonoff's own copy stays where it is through a conversion, on OpenBeken and on ESPHome, and going back finds it there; a record would only repeat it. Landed as fff6e5a56 and e5859e03d.\n\n- The identity is `factory` in the store at 0x3e2000, the KEY partition at 0x3ed000 and the second sector of Matter's factory data. What writes the flash around them, how each was seen, and what could still lose them: docs/beken-research.md, \"Keeping the identity on a Beken device\".\n- The Beken check's identity_problem always passed. It now compares the identity in the device's flash with the one it started with, after every conversion, readout and refusal. tests/beken/test_layouts.py holds both firmwares' own areas off Sonoff's data.\n- Found on the way: OpenBeken's MAC page erases the whole factory record's sector before writing it back, so a power cut then would lose the MAC and the radio calibration (read in the code, not tried). The docs say so. The belief that Sonoff's firmware does not start with the factory record or its MAC changed was wrong, and is corrected (see fw-liberator-10s).\n\nProof: three review rounds, the last with nothing serious. In the emulator on the stub cloud, the checks of the S61, the Basic Gen5 and the S20 passed on every way; with one bit of KEY altered, the check failed. Those runs were before the last two rebases, which left both commits unchanged; the whole unit suite passed on the landed tree (9839 tests).\n\nNot proven: nothing was tried on a real device. The identity check after a refused conversion has unit tests only, as the WS01TPE-E's update file was not to be had.",
+      "timestamp": "2026-12-30T16:06:48Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Decide where a Beken device keeps its identity record",
   "type": "research",
-  "updated_at": "2026-12-30T13:16:22Z"
+  "updated_at": "2026-12-30T16:06:48Z"
 }
