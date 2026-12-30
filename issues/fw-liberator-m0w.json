@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T14:40:11Z",
+  "description": "Where the installer cannot join with Sonoff's Wi-Fi, the tool gives it the details in .env. If the network refuses those too (the password was changed, say) and the person types no others, the run carries on through the installer's own network and writes the refused details into Tasmota or ESPHome without a word: the new firmware cannot join either, and raises its own network. Found in the review of fw-liberator-dpp; older than it.\n\nDecided by the maintainer, 2026-12-30: only a run with someone there is to ask. An unattended run finishes as it does now, and docs/unattended.md says so. Only for a password refused: 'no network of that name' may be a router still starting.\n\nDone when: on an ESP32 and an ESP8266, an attended run whose .env details were refused asks for the Wi-Fi before it writes the new firmware's; an unattended one still finishes with them; tests hold both; the docs say what an unattended run does.",
+  "id": "fw-liberator-m0w",
+  "labels": [
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "Wi-Fi details in .env that the network has just refused are asked for, with someone there",
+  "type": "bug",
+  "updated_at": "2026-12-30T14:40:11Z"
+}
