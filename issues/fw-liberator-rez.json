@@ -10,9 +10,15 @@
     "openbeken",
     "repo"
   ],
+  "comments": [
+    {
+      "text": "Planned with fw-liberator-2tt: the plan is attached there (part 2 is this issue).",
+      "timestamp": "2026-12-30T13:50:03Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "An OpenBeken move that leaves the BK7238 Wi-Fi code alone passes the Wi-Fi table's check without a person",
   "type": "task",
-  "updated_at": "2026-12-30T13:45:28Z"
+  "updated_at": "2026-12-30T13:50:03Z"
 }
