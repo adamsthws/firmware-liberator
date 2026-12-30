@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-08T00:05:50Z",
@@ -10,8 +10,8 @@
     "espressif"
   ],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "The ESPHome configs' overload default follows Sonoff's own: 3250 W and 14 A",
   "type": "feature",
-  "updated_at": "2026-12-08T00:05:50Z"
+  "updated_at": "2026-12-30T15:06:53Z"
 }
