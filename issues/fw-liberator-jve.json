@@ -22,11 +22,15 @@
     {
       "text": "2026-12-30: built on branch fw-liberator-jve/esp8266-update (af51ced5b, b4884abe4). ESPHome updates by the ESP32's U1 with the current Wi-Fi written in, and its own U2. Tasmota has no room for a full or lite build beside the running one, so it goes by way of Tasmota minimal: U7, U5, U6. A device left on minimal is found as such and carried on. Builder's results: unit suite OK; both updates, about 25 fault scenarios and the three attended updates pass in the emulator; cuts in eboot's copy are judged EXPECTED-BRICK, two such windows for Tasmota and one for ESPHome. The earlier ESPHome in the tests is this release's image with its version lowered, as none was ever published for an ESP8266. 128 new scenarios listed, the rest left for the proof. Review round 1 next.",
       "timestamp": "2026-12-30T18:33:35Z"
+    },
+    {
+      "text": "2026-12-30: review round 1. Serious: wifi.esphomes_now can loop without end on an ESP32 and ask for the API key again and again on an ESP8266, as details read off ESPHome late are refused. Also: official Tasmota 9.1.0 to 13.4.0 answers without 'release-' in its version, so is never offered the update, and the refusal of older ones is never reached; the reason given for the 9.1.0 floor is wrong; a spoilt or cut transfer at U7 is read as Tasmota asking for its minimal build; the settings verdict compares the Sonoff identity only. Fix round 1 started, with a wider settings check. Seen on main's live database: migrations 0001 to 0006 applied, 0007 not.",
+      "timestamp": "2026-12-30T18:41:07Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "An ESP8266 already on our firmware can be updated to the pinned release",
   "type": "feature",
-  "updated_at": "2026-12-30T18:33:35Z"
+  "updated_at": "2026-12-30T18:41:07Z"
 }
