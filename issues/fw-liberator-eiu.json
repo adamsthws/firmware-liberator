@@ -9,6 +9,12 @@
     "esphome",
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "2026-12-30: started, beside fw-liberator-jve. No plan stage: build, then review and fix rounds, then the emulator proof. jve writes the device's current Wi-Fi into its image whatever comes of this.",
+      "timestamp": "2026-12-30T16:39:03Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "An ESP8266 sent an ESPHome build with no Wi-Fi in it comes back on the network it was on",
