@@ -19,11 +19,15 @@
     {
       "text": "2026-12-30: built on branch fw-liberator-eiu/esp8266-saved-wifi (4727da710, 69f4f4d2e). Cause shown in the emulator on the S20 and TX2C: the sector is unchanged, and the copy under the fixed key is whole in the second place, never read. The fix is an ESP8266-only devices/shared-esphome/saved-wifi.yaml, which reads that copy from its place before Wi-Fi starts; no saved value moves; base.yaml is unchanged, so only the 29 ESP8266 images were rebuilt. Builder's results: unit suite OK; update_check.py fails on main's builds and passes on the new ones, also from an older build and to 2026.11.3. Review round 1 next.",
       "timestamp": "2026-12-30T18:21:34Z"
+    },
+    {
+      "text": "2026-12-30: review round 1: one bug. With an API encryption key in the config, ESPHome's API makes its own flash record between Wi-Fi's and base.yaml's copy, so saved-wifi.yaml and the key's record overwrite each other: a build with no Wi-Fi can lose the network for good, and a key given by Home Assistant can be lost. The published builds, which have no key, were found sound by the source and the unit tests. Also found, older than the branch and by arithmetic only: such a key may reach the Sonoff identity on kinds with many saved words. Shown in a host simulation, not yet in the emulator. Fix round 1 started; the identity's room with a key is checked in it.",
+      "timestamp": "2026-12-30T18:28:08Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "An ESP8266 sent an ESPHome build with no Wi-Fi in it comes back on the network it was on",
   "type": "bug",
-  "updated_at": "2026-12-30T18:21:34Z"
+  "updated_at": "2026-12-30T18:28:08Z"
 }
