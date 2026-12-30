@@ -23,11 +23,15 @@
     {
       "text": "2026-12-30: a third case, from the eiu build. base.yaml saves the written-in Wi-Fi again at each start, by the network's name alone, so a new password given on the device's page for the same network is put back to the old one at the next restart. Seen in the emulator on the TX2C (fixed there by eiu's saved-wifi.yaml); by the source an ESP32 and a Beken device do the same, not run. Fixing it in base.yaml makes every ESPHome image stale. For the second case saved-wifi.yaml would serve only if the Sonoff store's network were set after it and only when there is none yet.",
       "timestamp": "2026-12-30T18:21:35Z"
+    },
+    {
+      "text": "2026-12-30: maintainer's decision: the third case, the forgotten password, is fixed here for the ESP32 and Beken too, in base.yaml, though every published ESPHome image then has to be built again. Done when, besides the above: on an ESP32 and a Beken device in the emulator, a new password given on the device's own page for the network it was converted with lasts a restart; first shown to fail on today's build. Where base.yaml then does what eiu's saved-wifi.yaml does for the ESP8266, it is done once, there.",
+      "timestamp": "2026-12-30T18:56:11Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "ESPHome on a Beken device joins the Wi-Fi Sonoff's firmware was last on",
   "type": "bug",
-  "updated_at": "2026-12-30T18:21:35Z"
+  "updated_at": "2026-12-30T18:56:11Z"
 }
