@@ -35,11 +35,15 @@
     {
       "text": "2026-12-30: fix round 2 done, tip 5cfaa021f. All of round 2's findings fixed; the ESP8266 images built again, as a shared file's comment changed. Builder's results on the tip: emulator_check.py --update passes on the S20, B1, L1, iFan02, iFan04 and RF Bridge 433; unit suite OK on both commits; ESPHome takes all 29 configs with a key. Review round 3, of this round's changes only, next.",
       "timestamp": "2026-12-30T20:58:44Z"
+    },
+    {
+      "text": "2026-12-30: landed on main as 82ed49616 and b26f763a5, not pushed. Review round 3 found nothing serious; one docs paragraph moved to its own commit and a comment put right since the emulator runs, no code or image changed. Done when: met in the emulator, on the S20, B1, L1, iFan02, iFan04 and RF Bridge 433 with the final images, and on the TX2C and 4CH R3 with the ones before a comment's change. Not tried: the other 21 kinds' updates and a real device. Left: the password step and the two round base.yaml's last step go once base.yaml changes, in fw-liberator-r9f.",
+      "timestamp": "2026-12-30T21:04:24Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "An ESP8266 sent an ESPHome build with no Wi-Fi in it comes back on the network it was on",
   "type": "bug",
-  "updated_at": "2026-12-30T20:58:44Z"
+  "updated_at": "2026-12-30T21:04:24Z"
 }
