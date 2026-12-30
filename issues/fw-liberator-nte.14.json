@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T22:04:19Z",
+  "description": "emulator_check.py says 'relay 1 stayed off with its button pressed (GPIO0) (Tasmota's LoadAvg 19: loops of about 10 ms)'. fw-liberator-6w0, closed, was about a press made and let go in one docker exec: look there first if it comes back.\n\nFLAKE 2026-12-30 | emulator_check.py sonoff-minir4, Tasmota's button | test VM, load about 7 on 8 cores | 020d3e846 | relay 1 stayed off with its button pressed; passed on rerun\n\nDone when: the cause is known and fixed, or it has not been seen again for some months.",
+  "id": "fw-liberator-nte.14",
+  "labels": [
+    "emulator",
+    "espressif"
+  ],
+  "parent": "fw-liberator-nte",
+  "priority": 4,
+  "status": "open",
+  "title": "Flake: the emulator check finds Tasmota's relay unmoved by a button press on a MINIR4",
+  "type": "bug",
+  "updated_at": "2026-12-30T22:04:19Z"
+}
