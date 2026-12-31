@@ -35,11 +35,15 @@
     {
       "text": "30 Dec 2026: fw-liberator-grh is closed: the ESP8266 has its fault suite on the shared machinery, and all three suites hold a fault to its step by one judge (fault_points.Landing). Phases B and C have not started.",
       "timestamp": "2026-12-30T01:34:00Z"
+    },
+    {
+      "text": "31 Dec 2026: work on the open children has started, two at a time, each through plan, build, review, fix and proof. Order: goj (P3, but it blocks n4q.1) beside 34s; then n4q.1; then qml and f4m once 34s has landed, as f4m changes the same fault injection code; fm7 last, as it needs a change to QEMU's Wi-Fi model and a new emulator image. Phases B to D have no issues of their own yet beyond these.",
+      "timestamp": "2026-12-31T23:41:29Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "One test harness drives both emulator engines",
   "type": "epic",
-  "updated_at": "2026-12-30T01:34:00Z"
+  "updated_at": "2026-12-31T23:41:29Z"
 }
