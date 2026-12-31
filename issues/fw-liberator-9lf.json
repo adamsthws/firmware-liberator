@@ -8,9 +8,15 @@
   "labels": [
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "2026-12-31: planned (plan.md, attached). Cause confirmed, with corrections: it needs an installer that moved itself from ota_0 to ota_1 first; its fallback is then its own earlier copy in ota_0, and a power cut any time before ota_0's first sector is written starts that copy. The plan is not sent again: its per-request retries carry on into the restarted installer, which refuses. R1 and I1 have the same window after a move. Decided: run_plan treats a refusal by an installer whose boot id changed as a transfer cut off, so the runner does the step again (3 tries at most) and the step's own opening moves it; this replaces the ESP8266-only check there. No firmware change and no new report field. S1's @during cuts must pass in one run (FAIL-SECOND-RUN); the neighbouring cuts are held to it only if they pass 3 of 3. A classic ESP32 test copy with Sonoff's firmware in ota_1 is added, as no classic copy's installer moves today.",
+      "timestamp": "2026-12-31T01:08:19Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Power lost inside S1 no longer stops the run: it finds the installer in its fallback slot and carries on",
   "type": "bug",
-  "updated_at": "2026-12-31T01:00:43Z"
+  "updated_at": "2026-12-31T01:08:19Z"
 }
