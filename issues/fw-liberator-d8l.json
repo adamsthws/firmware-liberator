@@ -13,11 +13,15 @@
     {
       "text": "2026-12-31: built, on branch fw-liberator-d8l/link-shape (ff308f705), in review. The Worker cannot fetch such a link by any route found: that server gives the file over https alone, with a certificate from CoolKit's own authority, which is what the 526 says; plain http is refused and the regions' servers do not have the path. So the shape stays one to review, with tests on both sides, and the admin view says what a 526 is. The camera's zip (1,457,619 bytes, its SHA-256 the link's) is neither encrypted nor signed. Advice to the maintainer: reject the waiting link. Approved, it would be tried again each night for a month once its offer agrees, and never come.",
       "timestamp": "2026-12-31T22:44:06Z"
+    },
+    {
+      "text": "2026-12-31: independent review: the conclusion and the advice to reject hold, and no bug found. The peek kept for the waiting link reads 'error code: 526', so the admin view's new message will show for it. Being fixed: three statements on the camera's page (its MD5 list leaves out three files, its install script checks model and version only where the camera has a version file), the reasons recorded, and two test cases. A rejection cannot be undone from the admin view; it holds for that one file's link.",
+      "timestamp": "2026-12-31T22:49:53Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "eWeLink's new link shape (dist-p/ota-firmware, a FACTORY.zip) is taken and its file fetched, or why not is known",
   "type": "feature",
-  "updated_at": "2026-12-31T22:44:06Z"
+  "updated_at": "2026-12-31T22:49:53Z"
 }
