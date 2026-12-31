@@ -21,11 +21,15 @@
     {
       "text": "2026-12-31: independent review of 2bb2b34a1: the conclusion holds, read afresh in the code of 1.3.2 and 1.6.0. The emulator runs' logs were not kept, so that table is not yet backed by evidence: the runs are being made again with their logs kept, and some wording corrected, before anything lands. One exception found in the code: a panel whose stored screen model is neither 86 nor 120 would skip both screens' records over HTTP; the value comes from the screen itself, and no network route to it was found.",
       "timestamp": "2026-12-31T22:02:18Z"
+    },
+    {
+      "text": "2026-12-31: the emulator runs were made again, their logs kept: same outcome in every row, and the branch (now 5f0e7ecfd) corrected and in its second review. New: a panel whose stored screen model is neither 86 nor 120 took the installer over HTTP and left the screen alone (1.3.2, the value set with a debugger); only the screen itself sets that value, so it is no way in. No whole screen image got through the emulator in five tries, as its UART loses bytes. Status unchanged.",
+      "timestamp": "2026-12-31T22:53:39Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "[RESEARCH] NSPanel: a readout that leaves it on its Sonoff firmware, without the installer it turns down",
   "type": "research",
-  "updated_at": "2026-12-31T22:02:18Z"
+  "updated_at": "2026-12-31T22:53:39Z"
 }
