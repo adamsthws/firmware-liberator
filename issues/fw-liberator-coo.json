@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T17:02:07Z",
+  "description": "A dry run stops before the first step that writes, but three ways are taken before that check (found in the reviews of fw-liberator-jve; on main, and rare):\n- A Beken device a stopped readout left on the readout firmware: routes.settle_route has readout_beken.put_back install Sonoff's firmware, then raises NothingToDo (shown with the search and put_back stubbed).\n- An Espressif device left on this tool's installer: routes/source.py restarts it into Sonoff's firmware (read).\n- A readout begun where the person chooses one at A1 (account.py, read).\neeb3db94b closed the fourth, a device kept on its Tasmota (runner.rerun_on_tasmota).\n\nPrefer one place that holds a dry run back from every write and restart to a check in each. The run then says what it would have done, and the closing line 'nothing was written to the device' is true.\n\nDone when: on every family a dry run sends a device nothing that writes or restarts it, whatever state it is found in, held by a test that fails for each of these ways.",
+  "id": "fw-liberator-coo",
+  "labels": [
+    "beken",
+    "espressif"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "A dry run (--dry-run) never writes to a device nor restarts it",
+  "type": "bug",
+  "updated_at": "2026-12-31T17:02:07Z"
+}
