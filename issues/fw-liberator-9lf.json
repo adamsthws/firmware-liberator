@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-29T13:40:01Z",
@@ -9,8 +9,8 @@
     "espressif"
   ],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Power lost inside S1 no longer stops the run: it finds the installer in its fallback slot and carries on",
   "type": "bug",
-  "updated_at": "2026-12-29T13:40:01Z"
+  "updated_at": "2026-12-31T01:00:43Z"
 }
