@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T12:53:11Z",
+  "description": "FLAKE 2026-12-31 | test_fault_points test_a_signal_that_reaches_no_run_is_said | test VM | the two lowest commits of fw-liberator-bsb/installer, which do not touch it | failed twice, in full unit suites; passed 35 of 35 alone and in the later full suites. A guess, not checked: the test looks for its victim before the new process shows its command line. Done when: the cause is known and the test passes every time.",
+  "id": "fw-liberator-nte.17",
+  "labels": [
+    "emulator",
+    "repo"
+  ],
+  "parent": "fw-liberator-nte",
+  "priority": 3,
+  "status": "open",
+  "title": "Flake: test_fault_points' test_a_signal_that_reaches_no_run_is_said fails in a full suite",
+  "type": "bug",
+  "updated_at": "2026-12-31T12:53:11Z"
+}
