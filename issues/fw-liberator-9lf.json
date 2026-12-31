@@ -20,11 +20,15 @@
     {
       "text": "2026-12-31: fix round 1 resolved all six findings; review round 2 found nothing serious. An earlier release's installer coming back after the cut is now told as a restart, by its /status too, as 4.4.1 to 4.4.4 have no /info; shown on the tests' stand-in, not in an emulator. S1nvs@during on the S60 passes in one run 3 of 3, on S1's second try, joining the installer's own network. Unit suite and lint pass on af3a64727 (10042 tests); one docs paragraph corrected since. Left as it is: Helper.restarted takes any /status ending in a number for a helper, looser than setup_network.helper_answers; at worst the step is tried again. The one-run rule stays with S1's @during cuts; the neighbouring cuts are run once each for the record. Proof started on f203cd946.",
       "timestamp": "2026-12-31T03:43:59Z"
+    },
+    {
+      "text": "2026-12-31: landed on main: 8a282d12c (the fix), 6b933af87 (a POW Elite test copy whose Sonoff firmware runs from ota_1), f203cd946 (the suite's one-run rule). Proof on f203cd946, stub cloud: on the old code S1id and S1sb @during:deviceoff-1 need a second run on the S60 and on the classic ESP32, 4 of 4 (FAIL-SECOND-RUN, 'the installer refused'). On the new, all pass in one run: S1's @during cuts 13 of 13 on the S60, 11 of 11 on the classic ESP32, 3 of 3 on the S60 whose installer does not move. In all 16 S1id and S1sb runs where the installer moves, the log shows the refusal, the step done again and the second move. The neighbouring cuts, R1's, the put-back pair and S1:double-deviceoff-1 pass once each. Unit suite passes (10042 tests). Not proven in an emulator: an earlier release's installer coming back. The plan's S1@10 and S1@90 double-deviceoff ids do not exist.",
+      "timestamp": "2026-12-31T04:45:59Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Power lost inside S1 no longer stops the run: it finds the installer in its fallback slot and carries on",
   "type": "bug",
-  "updated_at": "2026-12-31T03:43:59Z"
+  "updated_at": "2026-12-31T04:45:59Z"
 }
