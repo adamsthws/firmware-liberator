@@ -16,11 +16,15 @@
     {
       "text": "2026-12-31: started, on main 6752408c0. No plan stage: build, then review and fix rounds, then the emulator proof.",
       "timestamp": "2026-12-31T01:30:22Z"
+    },
+    {
+      "text": "2026-12-31: built, tip 54672a57a on main 6752408c0 (f2c92a3cd, 54672a57a). One rule in devices/shared-esphome/last_wifi.h, called by both firmwares: the network is that of the firmware that ran last. The installer's marks tell of Sonoff's; between the two, ESPHome notes OpenBeken's settings checksum at each start, and any save by OpenBeken since breaks the match. A strict C reader of ESPHome's FlashDB store (flashdb_read.h). Both ways are fixed. Found on main, landed with fw-liberator-r9f and unreleased: OpenBeken never made its mark on the record (run_record.h's parameter write is a macro in lwIP's headers), so a Wi-Fi given on OpenBeken was lost at its next restart; fixed in the first commit. 4 OpenBeken and 3 ESPHome images built again under their unreleased versions. Builder's results: unit suite OK on both commits; on the S61 the moves fail on today's build and pass now, power cuts included. Not tried: the Orb Socket. Review round 1 next.",
+      "timestamp": "2026-12-31T03:26:22Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "A Beken device moved from ESPHome to OpenBeken stays on the Wi-Fi it was given on ESPHome",
   "type": "bug",
-  "updated_at": "2026-12-31T01:30:22Z"
+  "updated_at": "2026-12-31T03:26:22Z"
 }
