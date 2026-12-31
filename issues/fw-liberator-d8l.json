@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-31T22:12:13Z",
@@ -10,8 +10,8 @@
     "website"
   ],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "eWeLink's new link shape (dist-p/ota-firmware, a FACTORY.zip) is taken and its file fetched, or why not is known",
   "type": "feature",
-  "updated_at": "2026-12-31T22:12:13Z"
+  "updated_at": "2026-12-31T22:12:29Z"
 }
