@@ -56,11 +56,15 @@
     {
       "text": "2026-12-29: the POW R3 (.43), the first POW (.15) and the B1 (.41) are Readout wanted. Left: the research issues .25 (NSPanel), .27 (a real ZBBridge-P: ask the maintainer first), .29 (the pins in Sonoff's PSF-B01-GL app), .48 (ZBBridge) and fw-liberator-1y7 (M5).",
       "timestamp": "2026-12-29T17:22:46Z"
+    },
+    {
+      "text": "2026-12-31, maintainer: the four open research children (1y7, .25, .29, .48) are worked on side by side, one agent each, in place of the earlier limit of two. Received readouts looked at: first stages alone for the M5-2C, NSPanel and ZBBridge, no whole flash of any; no run reports of them.",
+      "timestamp": "2026-12-31T21:26:06Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "Every reachable listed device is Readout wanted, one device at a time",
   "type": "epic",
-  "updated_at": "2026-12-29T17:22:46Z"
+  "updated_at": "2026-12-31T21:26:06Z"
 }
