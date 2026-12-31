@@ -13,11 +13,15 @@
     {
       "text": "Listed, and its file and updater read (a82459303, docs/espressif-research.md): the updater wants both records, the radio's firmware and the app, sends the radio its part only where the file's is newer, and checks CRCs alone; the app is laid out for 2 MB, one file for both slots. A route looks possible, not with today's tool: it needs the two-record file, an installer for 2 MB, and where the identity is kept, not found yet. Next: that, and the app run in the emulator on a 2 MB flash.",
       "timestamp": "2026-12-24T08:57:35Z"
+    },
+    {
+      "text": "2026-12-31: run in the emulator (a hand-changed copy, with an EEPROM and a radio modelled), docs on branch fw-liberator-xq7.48/zbbridge (bfe753da8), in review, not landed. A route over the network looks possible, from 1.7.0 only: a file whose ncp.bin record says version 0.0 left the radio alone in 4 whole updates of 4; Sonoff's own 1.16 wrote it in both controls (an older radio, and one that said nothing). How 1.3.0 and 1.4.1 compare versions is not known. What stops it: today's installer does not start from user2 at 0x101000 (map 5), and the Sonoff identity is on an I2C EEPROM that Tasmota's build formats at its first start. Whether to build the installer for it, the emulator's EEPROM and radio, and the readout is the maintainer's to decide.",
+      "timestamp": "2026-12-31T21:53:12Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "ZBBridge: whether its ESP8266 (the Wi-Fi side of the gateway) takes the ESP8266 route",
   "type": "research",
-  "updated_at": "2026-12-31T20:26:52Z"
+  "updated_at": "2026-12-31T21:53:12Z"
 }
