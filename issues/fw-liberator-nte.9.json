@@ -73,11 +73,15 @@
     {
       "text": "FLAKE 2026-12-31 | beken.test_scrub_check test_a_scrubbed_copy_holds_nothing | test VM (4 cores, loaded) | 5a3eb7b71 (fw-liberator-coo) | past the 60 s limit; passed on rerun",
       "timestamp": "2026-12-31T22:38:49Z"
+    },
+    {
+      "text": "FLAKE 2026-12-31 | test_detect (5 tests), test_device (2), test_settings_after_a_cut (1) | test VM (8 cores, shared, load about 6) | 1f2d01105 (fw-liberator-d8l) | past their time in the full suite at -j 2; the three modules passed alone on the branch and on its base",
+      "timestamp": "2026-12-31T22:44:06Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flake: unit tests over their time on a loaded test machine",
   "type": "bug",
-  "updated_at": "2026-12-31T22:38:49Z"
+  "updated_at": "2026-12-31T22:44:06Z"
 }
