@@ -60,11 +60,15 @@
     {
       "text": "2026-12-31, maintainer: the four open research children (1y7, .25, .29, .48) are worked on side by side, one agent each, in place of the earlier limit of two. Received readouts looked at: first stages alone for the M5-2C, NSPanel and ZBBridge, no whole flash of any; no run reports of them.",
       "timestamp": "2026-12-31T21:26:06Z"
+    },
+    {
+      "text": "2026-12-31: for the next ESPHome build of the ESP8266 kinds: line 12 of devices/sonoff-basic2/esphome.yaml and devices/sonoff-ps-16/esphome.yaml still says the pins are inferred. They are read from Sonoff's app now (fw-liberator-xq7.29). Left, as a changed comment means building the images again.",
+      "timestamp": "2026-12-31T23:35:08Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "Every reachable listed device is Readout wanted, one device at a time",
   "type": "epic",
-  "updated_at": "2026-12-31T21:26:06Z"
+  "updated_at": "2026-12-31T23:35:08Z"
 }
