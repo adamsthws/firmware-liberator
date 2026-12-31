@@ -17,11 +17,15 @@
     {
       "text": "2026-12-31: A, B and C built (tip b27fef1d6 on main eeb3db94b). One run each with them: ESP8266 tasmota\u003esonoff:R1:outage-180 (3 before) and sonoff\u003etasmota:B4@settings-read:outage-120 (4 before), Beken installer\u003eesphome:N2:outage-180 (2 before). The rule holds 75 ESP8266, 80 Beken and 111 ESP32 (S60) outages; no exceptions listed. The issue's 26 are the plan's 24 ids and B4@settings-read at 120 and 180 s. Review round 1: nothing serious; three should-fix (a join that fails part way blocks later ones; no test holds the runner's call of the rule; one docs claim) and three nits. Fix round 1 started. D still waits for the maintainer.",
       "timestamp": "2026-12-31T07:59:39Z"
+    },
+    {
+      "text": "2026-12-31, maintainer: yes, fix the installer (part D). It tries the home Wi-Fi again though a station is on its own network, once that station has asked nothing for two retry periods, on every family from the shared core; the ESP8266's layer asks the SDK who is joined, rather than counting events. The four installers are built again, still as 5.0.0, which no release carries. D goes on top of A to C, with a review of its own, and one emulator proof covers all four.",
+      "timestamp": "2026-12-31T09:00:47Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "A Wi-Fi outage of 2 minutes or more with the installer on the device no longer stops the run",
   "type": "bug",
-  "updated_at": "2026-12-31T07:59:39Z"
+  "updated_at": "2026-12-31T09:00:47Z"
 }
