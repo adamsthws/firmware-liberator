@@ -14,11 +14,15 @@
     {
       "text": "From the design notes (decisions-overnight-2026-11-27.md): this is probably already fixed; check before digging.\n- The same drop was later seen on the POW Elite under load (3 of 4 runs failed \"off: no reading\"): Sonoff's firmware closed its websocket about 21 s in and the stub answered 504, the same as the POWCT. Each passed when run alone.\n- The cause: the device's own eWeLink connection dropped right after it sent its readings, and read_meter threw away a reading already on the app socket when the 504 came.\n- Fixed on main in 3d5acdbff (\"Relay check: a device gone part way through is read again once back\"). It keeps that reading, or else waits for the device to come back (once_back, shared with switch_back) and asks again, accepting the reading only if the relay is still as switched. The HTTP checks got the same state check (report.read_as_switched). Proof: POW Elite under load passed 17 of 17 runs, with 4 drops recovered.\n- So the POWCT back-to-Sonoff runs should pass now. Rerun them (3 or more under load) and close this issue if they do.",
       "timestamp": "2026-12-08T00:48:58Z"
+    },
+    {
+      "text": "2026-12-31: the failure is fixed since 6ca5aec12 (3d5acdbff before main's history was tidied): the relay check threw away a reading it had when the stub answered 504. On main d297f074a, the POWCT back to Sonoff's firmware in the emulator, stub cloud, one emulator a slot on three machines: 20 of 20 pass, and in 11 the device closed its eWeLink connection during the check, 21 to 23 s after opening it. 8 kept the reading that had come, 3 asked again once it was back. The device closes it, not the stub. Not known: whether that is Sonoff's own way, something the stub's answers leave out or the emulator; only a real classic ESP32 device could tell. Recorded in docs/cloud-stub.md (f585fdce8).",
+      "timestamp": "2026-12-31T21:35:39Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "POWCT back to Sonoff keeps its eWeLink connection after the off reading",
   "type": "bug",
-  "updated_at": "2026-12-31T21:09:42Z"
+  "updated_at": "2026-12-31T21:35:39Z"
 }
