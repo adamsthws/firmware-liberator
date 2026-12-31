@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T06:18:05Z",
+  "description": "FLAKE 2026-12-31 | outdated\u003etasmota:U5:cancel-new (twice) and outdated\u003etasmota:U7:cancel-new (once) | test VM | db64b83a6 (fw-liberator-jve) | EMULATOR-STOPPED: '[!] unsupported memory write at 0x00000000 (PC 0x400018b4)' right after the answer to Upgrade.\n\nThe scenario presses Ctrl-C as Tasmota fetches the image. Both later passed alone, and passed in the runs of the days before. Seen with Tasmota 15.6.0 taking minimal and minimal 16.0.0 taking the full build. The device restarts and the next run ends well.\n\nWhat it may be (read, not proven): 0x400018b4 is the ROM's memcpy (ets_memcpy in the ESP8266 core's eagle.rom.addr.v6.ld), and Updater.cpp of the Arduino core copies into its buffer without looking whether there is one (Updater::write). A real device would then crash and restart there too, and the fix would be upstream's.\n\nDone when: the cause is known: an emulator gap mended, or a fix offered to the project it is in; and the two scenarios pass ten times in a row.",
+  "id": "fw-liberator-nte.15",
+  "labels": [
+    "emulator",
+    "tasmota"
+  ],
+  "parent": "fw-liberator-nte",
+  "priority": 3,
+  "status": "open",
+  "title": "Flake: the ESP8266 emulator stops at 0x400018b4 (a copy to address 0) as Tasmota's own update is cut off",
+  "type": "bug",
+  "updated_at": "2026-12-31T06:18:05Z"
+}
