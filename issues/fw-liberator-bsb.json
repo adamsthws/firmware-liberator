@@ -29,11 +29,15 @@
     {
       "text": "2026-12-31: A to D joined on one branch, tip e9ff85e9b (seven commits on main eeb3db94b), after a review of D and round 3 of A to C, all eleven findings fixed. The one bug: prompts later in the run did not keep the installer in use, so it could leave its network under a slow typist; now done in one place (tools/autoflash/own_network.py, from prompts.asking). In the emulated ESP8266, 10 minutes at L1's prompt: the installer stays and takes the next write; with the keeping off it goes home after 8 minutes and that write fails, converted only by the tool's retry. Installers built again, retry group passes on all four chips. Unit suite passes (10227 tests). A review of the fixes next, then the proof.",
       "timestamp": "2026-12-31T12:53:12Z"
+    },
+    {
+      "text": "2026-12-31: two more reviews of the joined branch, nothing serious in either. One check of what the installer is, shared (setup_network.helper_version), in place of two. Unit suite passes (10229 tests) on 2d7f8cf79; one test added since, for the order of two verdicts, shown to fail on the old order. Left as they are: a race microseconds wide in own_network._keep, and an installer's answer cut off part way through its first line ends the keeping for that question. The proof has started on d3ca72e17: every outage of 120 s and 180 s the rule holds, on all three families, the four installers' own checks, and the old behaviour for comparison.",
+      "timestamp": "2026-12-31T14:05:02Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "A Wi-Fi outage of 2 minutes or more with the installer on the device no longer stops the run",
   "type": "bug",
-  "updated_at": "2026-12-31T12:53:12Z"
+  "updated_at": "2026-12-31T14:05:02Z"
 }
