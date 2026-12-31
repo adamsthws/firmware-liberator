@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-30T18:56:10Z",
@@ -10,8 +10,8 @@
     "espressif"
   ],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "The go-ahead before the risky step takes Enter, y or yes, not the typed word PROCEED",
   "type": "feature",
-  "updated_at": "2026-12-30T18:56:10Z"
+  "updated_at": "2026-12-31T22:17:40Z"
 }
