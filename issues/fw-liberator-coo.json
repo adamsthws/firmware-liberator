@@ -9,9 +9,15 @@
     "beken",
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "2026-12-31: built (3f4f9c871): eight ways found, not three, all held, each low-level sender letting through only what is known to ask. In the emulator, dry runs of an S20, an S61 and a POWR316D left on the installer or the reader leave the flash as it was. Review round 1: nothing serious. Five should-fix: a run carried on names the wrong next stage; an ordinary new sender through three of the transports would pass the test; one test hangs; the test file is slow; a dry run of a first-stage readout still sends it to the website, which it is not to do. Fix round 1 started.",
+      "timestamp": "2026-12-31T23:08:02Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "A dry run (--dry-run) never writes to a device nor restarts it",
   "type": "bug",
-  "updated_at": "2026-12-31T21:32:12Z"
+  "updated_at": "2026-12-31T23:08:02Z"
 }
