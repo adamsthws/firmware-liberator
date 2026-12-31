@@ -17,11 +17,15 @@
     {
       "text": "2026-12-31: a whole readout of a real BASIC2 on PSF-B01-GL 3.8.2 came in on 2026-12-30 (tool 3.3.0), the first whole one of a kind whose pins are inferred. Given to the agent on this issue as evidence: its app against the public one, its records, and a run in the emulator.",
       "timestamp": "2026-12-31T21:26:05Z"
+    },
+    {
+      "text": "2026-12-31: answered, on branch fw-liberator-xq7.29/psf-b01-pins (533020513, docs and comments), in review, not landed. FWSW-0185 sets its pins as constants in the build: button GPIO0, relay GPIO12 (high is on), LED GPIO13 (lit low), in 3.5.0, 3.5.1, 3.7.6 and 3.8.2, read in the code and seen with every pin logged; changing the device's records changes none. The BASIC2 read out on 2026-12-30 holds the public 3.8.2 byte for byte, and the installer ran on it: the first real ESP8266 known to have done so. A PS-16-M teardown's photographs show a board wired so; no BASIC2 board photograph was found. Whether ESP8266 kinds go to Testers wanted is the maintainer's decision: no real ESP8266 has been converted yet, and a power cut while boot.bin is written needs a serial cable.",
+      "timestamp": "2026-12-31T22:07:57Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "Find where Sonoff's PSF-B01-GL app (FWSW-0185) sets its pins, to test the pins inferred for kinds on that firmware",
   "type": "research",
-  "updated_at": "2026-12-31T21:26:05Z"
+  "updated_at": "2026-12-31T22:07:57Z"
 }
