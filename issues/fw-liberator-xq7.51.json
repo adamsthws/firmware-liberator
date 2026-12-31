@@ -24,11 +24,15 @@
     {
       "text": "2026-12-31: Readout wanted on branch fw-liberator-xq7.51/slampher-r2 (706ae88b0), in review, not landed. Its pins have a source: an R2's owner ran ESPHome on button GPIO0 and relay GPIO12 and says both work; the LED's GPIO13 rests on templates and that config. Its emulator check passes 18 of 18. A remote pressing GPIO0 through a second chip is inferred, as on the Sonoff RF. The draft reply for GitHub #39 is attached (reply-39.md): it waits for the website's deploy, a release and the maintainer's approval.",
       "timestamp": "2026-12-31T23:10:00Z"
+    },
+    {
+      "text": "2026-12-31: independent review: no bug in the kind, build, tests or the underscore's handling; its own run of the emulator check passed 18 of 18. Being corrected before it lands: what three sources say, and that an earlier Slampher may carry the name Slampher_RF too.",
+      "timestamp": "2026-12-31T23:58:57Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Slampher R2 (Slampher_RF): listed, then Readout wanted, its readout proven in the emulator",
   "type": "feature",
-  "updated_at": "2026-12-31T23:10:00Z"
+  "updated_at": "2026-12-31T23:58:57Z"
 }
