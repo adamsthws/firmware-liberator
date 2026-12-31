@@ -13,11 +13,15 @@
     {
       "text": "2026-12-31: cause found (plan.md, attached). (1) What stops the run is an emulator fault: the bekensim suites' outage takes the stand-in computer's Docker link away, Docker gives it back as eth1, and computer/bin/wifi join names eth0, so each join fails at once after telling the station to associate. The ESP8266 and Beken suites share it; the ESP32's does not. A real computer does not meet it. (2) Found with it, in the installer itself, every family: it never tries the home Wi-Fi while a station is on its own network, though it asks nothing (a phone that joined by itself, say). On an ESP8266 a station that joined afresh without leaving is still counted once gone, so the home Wi-Fi is not tried again (3 retry periods in the emulator). (3) The tool is right as it is. Going ahead: A, the script finds its link; B, a failed join is logged and counted; C, a long outage at an own-network step must be carried on by its own run, in all three suites. Waiting for the maintainer: D, the installer tries the home Wi-Fi again past a silent station, which means four installers built again.",
       "timestamp": "2026-12-31T06:29:48Z"
+    },
+    {
+      "text": "2026-12-31: A, B and C built (tip b27fef1d6 on main eeb3db94b). One run each with them: ESP8266 tasmota\u003esonoff:R1:outage-180 (3 before) and sonoff\u003etasmota:B4@settings-read:outage-120 (4 before), Beken installer\u003eesphome:N2:outage-180 (2 before). The rule holds 75 ESP8266, 80 Beken and 111 ESP32 (S60) outages; no exceptions listed. The issue's 26 are the plan's 24 ids and B4@settings-read at 120 and 180 s. Review round 1: nothing serious; three should-fix (a join that fails part way blocks later ones; no test holds the runner's call of the rule; one docs claim) and three nits. Fix round 1 started. D still waits for the maintainer.",
+      "timestamp": "2026-12-31T07:59:39Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "A Wi-Fi outage of 2 minutes or more with the installer on the device no longer stops the run",
   "type": "bug",
-  "updated_at": "2026-12-31T06:29:48Z"
+  "updated_at": "2026-12-31T07:59:39Z"
 }
