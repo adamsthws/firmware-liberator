@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [
     "fw-liberator-r9f"
   ],
@@ -13,8 +13,8 @@
     "openbeken"
   ],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "A Beken device moved from ESPHome to OpenBeken stays on the Wi-Fi it was given on ESPHome",
   "type": "bug",
-  "updated_at": "2026-12-31T00:13:02Z"
+  "updated_at": "2026-12-31T01:30:22Z"
 }
