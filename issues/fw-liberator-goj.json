@@ -12,9 +12,15 @@
     "emulator"
   ],
   "parent": "fw-liberator-n4q",
+  "comments": [
+    {
+      "text": "Decided, 31 Dec 2026. One meaning for a batch's exit status on every fault suite, the one Beken's has now: 0 = every scenario asked for is done (fault_verdicts.done) by its latest row; 1 = some are not, or the batch stopped itself; 2 = usage; 130 and 143 = stopped by Ctrl-C or TERM. A scenario whose emulator was lost once (EMULATOR-RESTARTED) is not done, so it gives 1: it is still to be run. Why not 0 whenever the batch ran: whoever waits on a detached run reads only the status, and 0 would hide failures. With it, the batch says how many are not done and names some, so a 1 is never unexplained. Ids the suite does not have, and scenarios the Espressif batch says it leaves to another kind of batch (stub only, or needing the cloud), are said and do not count, on either engine. Options are taken before or after the command on both. The shared parser and the parity test stay with fw-liberator-n4q.1.",
+      "timestamp": "2026-12-31T23:41:29Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "Both engines' fault-suite batches use the same exit status",
   "type": "bug",
-  "updated_at": "2026-12-31T23:41:27Z"
+  "updated_at": "2026-12-31T23:41:29Z"
 }
