@@ -58,11 +58,15 @@
     {
       "text": "2026-12-31: the proof found a fault: outdated\u003etasmota:U5:ownupdate-stopped, FAIL-OTA-URL. Ctrl-C while Tasmota minimal fetches the full build: Restart 1 was answered at 1:04.7, the person's OtaUrl given back at 1:13.6, and minimal restarted only at 1:14.4, back on the tool's address.\nChecked against our Tasmota pull requests, at the maintainer's request: not related, and not mended in a later release. An update from OtaUrl runs inside Tasmota's one loop (ESPhttpUpdate.update in support_tasmota.ino), so it answers nothing meanwhile and a restart asked for waits until it is over: the same lines in 16.0.0 and in development on this date. #25367 (upload page) and #25369 (the quick-power-cycle erase) are other faults, both released in 16.1.0 of 2026-12-17; #25177 and #25139 are in the ESP32's libraries only. So the tool's own check is at fault: silence is taken for a restart.\nMore to it, from the source: SettingsSave is empty in a minimal build (FIRMWARE_MINIMAL in settings.ino), so an OtaUrl given to minimal is never in flash, however late it is given, and is gone at its next restart. The run must keep the person's address until the full Tasmota is there to take it.",
       "timestamp": "2026-12-31T00:28:42Z"
+    },
+    {
+      "text": "2026-12-31: proof round 1 on a80a7e030, stopped at the last scenario. Unit suite OK on all four commits. Of the 128 outdated\u003e scenarios 127 finished: 115 PASS, 9 EXPECTED-BRICK (each cut inside eboot's copy), and three others. FAIL-OTA-URL at U5:ownupdate-stopped, a real fault (above); it passed on two reruns, being a matter of timing. NOT-FIRED at tasmota U5:readdress-new, twice: nothing asks for an address after the change. MISTIMED at esphome U1@90:deviceoff-1, twice: the image goes in a second; it showed that U2 waits 15 minutes for an update that did not take, though the device answers on the earlier release. The last, esphome U2copy-app@during, is a brick that crash-loops past 'SDK ver', which the suite does not know for one. ESP32 update\u003eesphome: 41 of 41 PASS. Attended: 4 of 4 PASS. Fault-free updates, and minimal back to Sonoff's with a backup: PASS; the settings check fails when a setting is changed. Fix round started for all five.",
+      "timestamp": "2026-12-31T01:08:19Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "An ESP8266 already on our firmware can be updated to the pinned release",
   "type": "feature",
-  "updated_at": "2026-12-31T00:28:42Z"
+  "updated_at": "2026-12-31T01:08:19Z"
 }
