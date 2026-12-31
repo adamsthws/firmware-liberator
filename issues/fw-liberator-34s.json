@@ -14,11 +14,15 @@
     {
       "text": "Added to the scope (2026-12-08): the shared Docker wrapper must never decide anything by matching Docker's English error text.\n\nWhy: two of the three bugs the emulator-restart-verdict proof found were stderr-text matching.\n- Docker 29 says \"no such object\" in lower case, where the code looked for \"No such\". That was fixed by `emulator_harness.not_there()`, which still matches text.\n- `docker inspect NAME` found a NETWORK of the same name and answered with a template error. That was fixed by `INSPECT_CONTAINER` (`--type container`).\nEither breaks again when Docker rewords a message, or when another object type shares a name.\n\nHow: ask questions whose answer is structured, and read exit codes and empty results rather than messages.\n- Use `docker container inspect --format '{{json .State}}'` with its exit code.\n- Or use `docker ps -a --filter name=^\u003cexact\u003e$ --format '{{.ID}} {{.State}}'`, where an empty output means \"not there\".\n- Treat a timeout or a missing `docker` as \"no answer\" (DockerSilent).\n\nToday's text matches to replace:\n- `emulator_harness.NOT_THERE` / `not_there()`, used by `remove()`, `container_file()` and `container_identity()`;\n- Espressif `not_up()`;\n- the \"already in progress\" check in `remove()`.\n\nKeep the behaviour, and the tests' Docker-29 and same-named-network cases.\n\nAdded to Done when: no wrapper or caller decides on Docker's stderr text; tests feed both old and new Docker wordings and a same-named network, and get the same answers.",
       "timestamp": "2026-12-08T18:12:12Z"
+    },
+    {
+      "text": "31 Dec 2026: the plan is attached (plan-34s.md): five commits. Its open questions are settled as it recommends: a beken-emu.sh step that fails is a HARNESS-ERROR everywhere; an error of any kind that escapes an Espressif helper thread is kept and raised at the scenario's end; the cloud watcher gives up after 300 s of nothing but failures, proved by unit tests, as it only runs against the real cloud; the watch loops of the two engines stay apart until phase C. Found already done: attended_common, prune_captures and Beken's Instance.start(). The device checks' own Docker calls (emulator_check, helper_check, update_check, board, public_devices, pin_trace) are left out: none reads Docker's words and none writes a verdict row.",
+      "timestamp": "2026-12-31T23:53:25Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The older emulator paths fail the same way the fault suites now do",
   "type": "task",
-  "updated_at": "2026-12-31T23:41:28Z"
+  "updated_at": "2026-12-31T23:53:25Z"
 }
