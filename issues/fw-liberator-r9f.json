@@ -49,11 +49,15 @@
     {
       "text": "2026-12-31: fix round 1 done, tip d1376e4cd on main d55bdb1ef (fe8c65928, d1376e4cd). The newest network under a released build's key is taken once, and only where no Wi-Fi is saved under a key of another build. The copy for the next build is made only once the device is on the network, on every chip. Both shown in the emulator to fail on the image before and pass on this one (S61, S20). A random check against a model of the order is in the suite: 10,000 lives a chip, none ending elsewhere. Left, and written down: on a device that has had a build of its own, a network given with no restart before the update is not found. Builder's results: unit suite OK on both commits; the update checks pass on the S60, S61 (from 3.3.0's build too), S20 and TX2C. 44 ESPHome images built again. Review round 2 next.",
       "timestamp": "2026-12-31T01:18:59Z"
+    },
+    {
+      "text": "2026-12-31: landed on main as 6ef1f8dee and 6752408c0, not pushed. Review round 2: nothing serious; one more rare case written under 'What is left' in docs/beken-research.md, no code or image changed since the emulator runs. All three cases hold in the emulator on the final images: the S61 for the first two, the S60, S61, S20 and TX2C for the password; the MINIR4 on the round before's images. Not tried: a real device. A small thing for the next change to wifi-bk72xx.yaml: count only values whose crc_is_ok in the pass over FlashDB (a damaged one is counted with the length before it; it fails to the safe side).",
+      "timestamp": "2026-12-31T01:30:21Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "ESPHome on a Beken device joins the Wi-Fi Sonoff's firmware was last on",
   "type": "bug",
-  "updated_at": "2026-12-31T01:18:59Z"
+  "updated_at": "2026-12-31T01:30:21Z"
 }
