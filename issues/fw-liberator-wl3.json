@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T17:01:50Z",
+  "description": "FlashDB 1.2.0, in which ESPHome keeps its preferences on a Beken device through LibreTiny, can miss a saved value for one start: where the power goes as a new value is being written in a sector before the old one's, its look for values being replaced ends at the half-written one (check_and_recovery_kv_cb), so the old value is not found until the start after. Seen with FlashDB built on a computer; tests/repo/flashdb/journal.txt has the case, and docs/beken-research.md tells of it. This project's own reader (devices/shared-esphome/flashdb_read.h) finds the value.\n\nTo do: see whether FlashDB's present source still has it, and whether it is reported; make the smallest fix, with a test in its own suite's form; prepare the pull request for the maintainer to look at before it is opened, and see how LibreTiny takes in a new FlashDB. Record it in docs/upstream-contributions.md once opened.\n\nDone when: the pull request is open and recorded, or it is written down why none is needed.",
+  "id": "fw-liberator-wl3",
+  "labels": [
+    "beken",
+    "esphome",
+    "upstream"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "FlashDB is offered a fix for a saved value missed for one start after a power cut",
+  "type": "task",
+  "updated_at": "2026-12-31T17:01:50Z"
+}
