@@ -70,11 +70,15 @@
     {
       "text": "2026-12-31: review round 6: nothing serious. To put right before the proof: a conversion that goes on to the update in the same run is not sent it again; Tasmota and OpenBeken could be sent it six times, not three; the full Tasmota keeps the tool's dead OtaUrl where U6 is not run by the same run and the next is begun with --new; the report says nothing of an update that had to be sent again. Decided: three sends in all for every firmware, and a report field for it. A fault-free scenario for a device moved to another network since its conversion is added. Fix round 6 started.",
       "timestamp": "2026-12-31T03:15:23Z"
+    },
+    {
+      "text": "2026-12-31: fix round 6 done, tip db64b83a6 on main 6752408c0. An update is sent three times in all, on every firmware and on a conversion gone on to one; the person's address is put back wherever a run meets this tool's own on the full Tasmota (restarted first); the report's stages say how often each was sent again (migration 0007, an alert, what-the-tool-sends.md). New scenario moved\u003eesphome:start:moved-network, judged by the network written into the image in flash: 127 in all. Builder's results: unit suite OK on the two commits changed, website tests OK, the round's emulator runs PASS. A short review and proof round 2 started side by side.",
+      "timestamp": "2026-12-31T04:37:33Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "An ESP8266 already on our firmware can be updated to the pinned release",
   "type": "feature",
-  "updated_at": "2026-12-31T03:15:23Z"
+  "updated_at": "2026-12-31T04:37:33Z"
 }
