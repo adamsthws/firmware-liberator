@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-08T23:18:06Z",
@@ -9,8 +9,8 @@
     "espressif"
   ],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "ESP8266: the way back to Sonoff's firmware falls back to the public copy through the shared public-copies code",
   "type": "feature",
-  "updated_at": "2026-12-08T23:18:06Z"
+  "updated_at": "2026-12-31T21:14:06Z"
 }
