@@ -12,6 +12,12 @@
     "esphome",
     "openbeken"
   ],
+  "comments": [
+    {
+      "text": "2026-12-31: started, on main 6752408c0. No plan stage: build, then review and fix rounds, then the emulator proof.",
+      "timestamp": "2026-12-31T01:30:22Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "A Beken device moved from ESPHome to OpenBeken stays on the Wi-Fi it was given on ESPHome",
