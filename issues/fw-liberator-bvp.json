@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T00:13:01Z",
+  "description": "A Beken device on this project's ESPHome is given another Wi-Fi there, then moved to OpenBeken by the tool. OpenBeken joins the older network in Sonoff's store. Where that network is gone, the device cannot be reached: OpenBeken raises no network of its own there. Seen on the S61 in the emulator while building fw-liberator-r9f (docs/beken-research.md on its branch), and so on main by the source.\n\nWhy: autoflash_import_wifi in tools/beken/openbeken/drv_autoflash.c reads Sonoff's store only, and step_esphome_to_openbeken (tools/autoflash/routes/beken/onward.py) passes no Wi-Fi. A device with OpenBeken settings from an earlier stay keeps those, unless a run's record says that Sonoff's firmware ran since.\n\nThe maintainer's decision (2026-12-31): OpenBeken's driver reads the network ESPHome saved. A warning or a stop in the tool before the move, the smaller way, is not wanted instead.\n\nTo do:\n- A C reader for the one value ESPHome keeps the network under: the fixed key 88491487 in LibreTiny's FlashDB store (at 0x3EE000 on the S61 by the review's reading; check each Beken layout), of about the size of ef40.h. A device converted by a release up to 3.3.0 may hold a newer network under that build's own key only: see how fw-liberator-r9f reads those.\n- One rule for which network is the newest of three: ESPHome's, Sonoff's store's and OpenBeken's own from an earlier stay. ESPHome's mark on the installer's record (run_record.h, from fw-liberator-r9f) says that it ran since Sonoff's firmware; nothing says yet that it ran since OpenBeken.\n- The other way, by reading only: a device given another Wi-Fi on OpenBeken and moved to ESPHome starts on the store's older network, though ESPHome raises its own. Fix it with the same rule if that is a small step, else open an issue for it.\n- Build the OpenBeken images again. Hold what the reader relies on in ESPHome's and LibreTiny's source with the guards update_firmware.py has.\n\nAfter fw-liberator-r9f, whose record and order of networks it builds on.\n\nDone when: in the emulator, first shown to fail on today's build, an S61 given another Wi-Fi on ESPHome and moved to OpenBeken is on that network, with and without an earlier stay on OpenBeken and after a stay on Sonoff's firmware, where the last network given wins; and a test fails where that no longer holds.",
+  "id": "fw-liberator-bvp",
+  "labels": [
+    "beken",
+    "esphome",
+    "openbeken"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "A Beken device moved from ESPHome to OpenBeken stays on the Wi-Fi it was given on ESPHome",
+  "type": "bug",
+  "updated_at": "2026-12-31T00:13:01Z"
+}
