@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T22:38:50Z",
+  "description": "FLAKE 2026-12-31 | tests/beken/emulator/test_beken_emu_sh.py ComputerWifiTests.test_a_default_route_that_cannot_be_put_back_leaves_nothing_for_the_next_join | test VM (4 cores, loaded) | f6db8b27f (fw-liberator-coo, which does not touch it) | 1 where 10 was wanted; passed 6 of 6 alone and in later full runs. The script's own watch of the network (computer/bin/wifi, still_there) ends the join as 'went away' where a look fails or comes late: whether that can happen on a loaded machine in a real scenario too, hiding a FAIL-NO-ADDRESS, is to be looked at. Done when: the cause is known and the test passes every time.",
+  "id": "fw-liberator-nte.18",
+  "labels": [
+    "emulator",
+    "repo"
+  ],
+  "parent": "fw-liberator-nte",
+  "priority": 3,
+  "status": "open",
+  "title": "Flake: ComputerWifiTests gets exit status 1 where a join given no address should end with 10",
+  "type": "bug",
+  "updated_at": "2026-12-31T22:38:50Z"
+}
