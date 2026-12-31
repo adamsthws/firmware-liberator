@@ -8,9 +8,15 @@
   "labels": [
     "ewelink"
   ],
+  "comments": [
+    {
+      "text": "2026-12-31: landed on main, bc39adf3f. A readout of several devices is told apart by eWeLink id alone; one with no id is only itself. No way was found for a person to meet the mix-up by name on main. Mended with it: two devices with no id, both unsent, were kept in one file; and a device with no id could be taken for one answering with none, in answering_at and at --device-ip. Unit suite passes (10257 tests); a Beken readout of an account whose devices share a name passes in the emulator. Left: two devices of one name and model still look alike on the screen, as no id is shown; offers.py keeps two devices with an empty id under one key (read).",
+      "timestamp": "2026-12-31T22:34:18Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Readouts match devices by deviceid everywhere",
   "type": "bug",
-  "updated_at": "2026-12-31T21:32:13Z"
+  "updated_at": "2026-12-31T22:34:18Z"
 }
