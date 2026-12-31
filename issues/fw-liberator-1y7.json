@@ -18,11 +18,15 @@
     {
       "text": "2026-12-31: the cause is known. The M5's start-up waits for an LED fade to end (ledc_fade_start, waiting), and QEMU's ESP32 LED controller never ends one, so Wi-Fi never starts. Neither the donor's stores nor factory? was the cause. With a fade end and its interrupt added to QEMU, the unmodified wait passes; on the published image it stops as before, twice each. All three M5s are then read out whole, twice each, and left on Sonoff's firmware, and convert to Tasmota and ESPHome. On branch fw-liberator-1y7/m5 (1c169b6cd, 25e600546), status Readout wanted, in review, not landed. The QEMU patch is not in the branch, as it means a new emulator image: the maintainer decides when. It would fit the rebuild fw-liberator-uzy already plans. Testers wanted waits for that image, as an M5's check then runs in CI.",
       "timestamp": "2026-12-31T22:07:18Z"
+    },
+    {
+      "text": "2026-12-31: independent review: no bug in the code, configs or ESPHome builds, and Readout wanted is what the evidence supports. Being fixed before it lands: the 2 and 3-gang pages promised come-on inching on Tasmota, which the code rightly refuses with more than one relay; the red LEDs' glow while the relay is off is lost on conversion and no page says so; and wording. The QEMU change works for the M5 but needs three corrections (the LED does not follow the fade, the reset is partial, fade settings are not latched) before it goes into the image or upstream.",
+      "timestamp": "2026-12-31T22:40:10Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "Know what the M5 waits for after `factory?`, so its route can go on",
   "type": "research",
-  "updated_at": "2026-12-31T22:07:18Z"
+  "updated_at": "2026-12-31T22:40:10Z"
 }
