@@ -78,11 +78,15 @@
     {
       "text": "2026-12-31: review round 7: nothing serious. A dry run on a device kept on its Tasmota wrote to it (a motor's settings and the calibration on main, an ESP8266's update address with this branch); put right in a commit of its own, waiting beside the branch until proof round 2 is done, as it changes nothing the proof runs.",
       "timestamp": "2026-12-31T04:44:45Z"
+    },
+    {
+      "text": "2026-12-31: main moved to f203cd946 (fw-liberator-9lf) during proof round 2. The branch merges cleanly. After the proof: rebase, the unit suite on each commit, and again those runs that go through the changed installer code (run_plan): minimal back to Sonoff's firmware, and an ordinary S20 conversion there and back.",
+      "timestamp": "2026-12-31T04:46:27Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "An ESP8266 already on our firmware can be updated to the pinned release",
   "type": "feature",
-  "updated_at": "2026-12-31T04:44:45Z"
+  "updated_at": "2026-12-31T04:46:27Z"
 }
