@@ -65,11 +65,15 @@
     {
       "text": "FLAKE 2026-12-31 | test_carried_on AnothersAddressTests (its_own_off_the_run_stops_espressif, its_own_is_found_where_it_moved_esp8266, its_own_off_the_run_stops_esp8266) | test VM (4 cores, load average 10 to 19) | fw-liberator-arj/public-copy, commits 1 and 2 | past the 60 s limit; passed on another machine. The same class as earlier today",
       "timestamp": "2026-12-31T22:32:05Z"
+    },
+    {
+      "text": "FLAKE 2026-12-31 | test_page_form FillTests.test_what_the_page_must_say_before_it_is_filled_in | test VM, whose nf_conntrack table was full that evening (fw-liberator-nte.16) | 64b035b90 | a loopback connect timed out in a slow run; passed on another machine",
+      "timestamp": "2026-12-31T22:32:06Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flake: unit tests over their time on a loaded test machine",
   "type": "bug",
-  "updated_at": "2026-12-31T22:32:05Z"
+  "updated_at": "2026-12-31T22:32:06Z"
 }
