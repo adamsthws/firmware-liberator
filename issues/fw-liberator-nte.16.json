@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T10:48:57Z",
+  "description": "FLAKE 2026-12-31 | tests/autoflash/routes/esp8266/test_sonoff.py, several tests | test VM | fw-liberator-bsb/installer (3cec7ee76, and without that commit) | hung for 60 s: the kernel said 'nf_conntrack: table full, dropping packet', so connections on the machine itself were dropped; passed there once the table had emptied. The machine's fault, not the code's. Done when: seen no more for some months, or what fills the table is known and stopped.",
+  "id": "fw-liberator-nte.16",
+  "labels": [
+    "emulator",
+    "repo"
+  ],
+  "parent": "fw-liberator-nte",
+  "priority": 4,
+  "status": "open",
+  "title": "Flake: ESP8266 test_sonoff tests hang for 60 s where a test machine's nf_conntrack table is full",
+  "type": "bug",
+  "updated_at": "2026-12-31T10:48:57Z"
+}
