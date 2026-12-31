@@ -3,7 +3,9 @@
   "blocked_by": [
     "fw-liberator-eiu"
   ],
-  "blocks": [],
+  "blocks": [
+    "fw-liberator-bvp"
+  ],
   "created": "2026-12-29T12:03:01Z",
   "description": "ESPHome keeps the Wi-Fi it is on in its preferences, which last through a stay on Sonoff's firmware and take the place of the store's. A device that was on ESPHome, went back to Sonoff's firmware, was given another Wi-Fi and is converted to ESPHome again tries the old one alone, then raises its own network, where it can be given the new one. Seen on the S61 in the emulator (docs/beken-research.md, 'After another Wi-Fi, OpenBeken kept the old one'). OpenBeken had the same and was fixed in 59678a447, by the installer's record, which says that Sonoff's firmware ran last. To see besides: OpenBeken, back to Sonoff's, another Wi-Fi, ESPHome, then OpenBeken, which still has OpenBeken's old one (read). Done when: such a device joins the Wi-Fi Sonoff's firmware was on, seen in the emulator; and an update, a restart and a Wi-Fi changed on ESPHome itself keep ESPHome's own.",
   "id": "fw-liberator-r9f",
@@ -49,5 +51,5 @@
   "status": "in_progress",
   "title": "ESPHome on a Beken device joins the Wi-Fi Sonoff's firmware was last on",
   "type": "bug",
-  "updated_at": "2026-12-30T23:46:25Z"
+  "updated_at": "2026-12-31T00:13:02Z"
 }
