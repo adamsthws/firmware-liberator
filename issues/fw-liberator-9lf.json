@@ -2,6 +2,7 @@
   "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-31T04:46:00Z",
   "created": "2026-12-29T13:40:01Z",
   "description": "Power lost while S1 writes (stage 9 of 12, Installing Tasmota's safeboot) stops an ESP32 conversion that the same command, run again, completes. Seen in the emulated S60's sonoff\u003etasmota:S1id@during:deviceoff-1, off for 1 s: 3 of 3 runs on 29 December 2026, and in earlier kept ones. The scenario passes, as a second run is allowed there.\n\nWhat the person sees, past the point of no return: \"FAILED: the installer refused Tasmota's safeboot and layout, after 1 of its 208 blocks were written ... 0x20000+0x1000 reaches this helper's own image, 0x20000 to 0xc4000. Nothing was written. Fix the cause, then run the same command again\". Nothing is damaged, and there is no cause for them to fix.\n\nCause, from the serial output: the installer ran from ota_1 (0x210000), its power-cycle fallback being ota_0 (0x20000). When the power comes back it runs from ota_0. The run then sends S1's plan again as it was made for an installer in ota_1, and its first block at 0x20000 is where the installer now runs. The installer rightly refuses. The next run first moves the installer into ota_1, then converts.\n\nWanted: before S1's plan is sent again, the same run looks at where the installer runs now and moves it as the next run does. To check with it: S1 to ESPHome and the other steps that write a plan over the fallback slot, the classic ESP32 devices, and whether the Beken and ESP8266 routes can meet the same.\n\nDone when: a device that loses power inside S1 is converted by that same run, on every ESP32 family that has the step, and S1's @during power cuts in the fault suite require one run.",
   "id": "fw-liberator-9lf",
@@ -27,8 +28,8 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Power lost inside S1 no longer stops the run: it finds the installer in its fallback slot and carries on",
   "type": "bug",
-  "updated_at": "2026-12-31T04:45:59Z"
+  "updated_at": "2026-12-31T04:46:00Z"
 }
