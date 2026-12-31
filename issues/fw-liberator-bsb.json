@@ -2,6 +2,7 @@
   "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-31T16:11:44Z",
   "created": "2026-12-30T10:44:43Z",
   "description": "When the home Wi-Fi is off for 2 minutes or more while the installer is on the device, the tool stops, and only a later run converts the device.\n\nSeen in the emulated ESP8266's whole fault list (29-30 December 2026, main 1ee67ac2a): of the 26 outages of 120 s and 180 s at B4, L1, W1, I1 and R1, 25 needed one to three more runs, 20 to 55 minutes in all. The 47 outages of 30 s and less needed none. Nothing is damaged. Seen on earlier emulator images too (11 December 2026).\n\nWhat happens: after 45 s with no address the installer raises its own network, as it is meant to. The run asks for this computer to join it. The emulated computer associates with it time and again but is never taken as joined, and the run stops: \"this computer did not join autoflash-recovery-XXXX within 15 minutes, and the installer did not appear on your network\". The installer does not look for the home Wi-Fi while someone is on its own network, so the computer's tries may be what keeps it there (not checked). A later run finds the device on the home Wi-Fi and converts it.\n\nTo find out first: why the computer is never taken as joined - the emulator (its stand-in computer, or the installer's network in it) or the tool - and whether a real computer would meet the same. Then whether the installer should look for the home Wi-Fi again though someone is on its network and asks nothing of it, and whether the run can carry on by itself once the home Wi-Fi is back. Check the ESP32's and the Beken devices' installers for the same.\n\nDone when: the cause is known, and an outage of 120 s and of 180 s at each of those steps converts in the run it came in, on the ESP8266, with the other two families checked.",
   "id": "fw-liberator-bsb",
@@ -40,8 +41,8 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "A Wi-Fi outage of 2 minutes or more with the installer on the device no longer stops the run",
   "type": "bug",
-  "updated_at": "2026-12-31T16:11:43Z"
+  "updated_at": "2026-12-31T16:11:44Z"
 }
