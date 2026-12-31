@@ -8,9 +8,15 @@
   "labels": [
     "repo"
   ],
+  "comments": [
+    {
+      "text": "2026-12-31: PowerShell 7.7.1, PSScriptAnalyzer 1.25.0 (the version the lint workflow installs) and Node 22.24.0 are on all three test machines, from their official releases, checksums checked. Left: lint.py all seen to exit 0 on each, and how a test host is set up written where the docs say what lint needs.",
+      "timestamp": "2026-12-31T21:30:30Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "lint.py all passes on every test machine, PowerShell included",
   "type": "task",
-  "updated_at": "2026-12-31T21:29:05Z"
+  "updated_at": "2026-12-31T21:30:30Z"
 }
