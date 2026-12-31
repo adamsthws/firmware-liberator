@@ -14,11 +14,15 @@
     {
       "text": "FLAKE 2026-12-31 | autoflash.routes.esp8266.test_sonoff HalfConvertedUser1Tests (4) and test_settings_after_a_cut (3) | test VM | fb69bc363 (fw-liberator-2n1) | 60 s timeouts; the kernel said the table was full at the time. That machine's nf_conntrack_max was 65536 where the others have 262144: raised to match, until its next restart",
       "timestamp": "2026-12-31T22:29:18Z"
+    },
+    {
+      "text": "FLAKE 2026-12-31 22:28 | test_own_update and test_esphome_ota (7 tests) | test VM | 5a3eb7b71 (fw-liberator-coo) | the table full, before that machine's limit was raised; passed 3 of 3 since",
+      "timestamp": "2026-12-31T22:38:49Z"
     }
   ],
   "priority": 4,
   "status": "open",
   "title": "Flake: ESP8266 test_sonoff tests hang for 60 s where a test machine's nf_conntrack table is full",
   "type": "bug",
-  "updated_at": "2026-12-31T22:29:18Z"
+  "updated_at": "2026-12-31T22:38:49Z"
 }
