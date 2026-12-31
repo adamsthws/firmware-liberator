@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-31T17:01:51Z",
+  "description": "tools/repo/remote_tree.py HOST remove NAME fails on a tree in which OpenBeken was built: the Beken SDK's toolchain unpacks with read-only folders, which rm cannot empty. Met while building fw-liberator-bvp and got round with chmod by hand.\n\nHave remove give its own tree's folders the owner's write permission first, or have the build unpack them so. It must not follow a link out of the tree, nor loosen what guards a real device's backup there.\n\nDone when: a tree that built OpenBeken is removed by the one command, held by a test with a read-only folder in it.",
+  "id": "fw-liberator-sk7",
+  "labels": [
+    "beken",
+    "repo"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "remote_tree.py remove takes away a tree that has built OpenBeken",
+  "type": "bug",
+  "updated_at": "2026-12-31T17:01:51Z"
+}
