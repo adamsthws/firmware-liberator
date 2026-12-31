@@ -12,11 +12,15 @@
     {
       "text": "2026-12-31: planned (plan.md, attached). All 26 public files fetched and their hashes match the emulator's pins; the 11 user1 files a way back can use pass the route's own checks. Decided: one list of pins in public_copies, by the model the firmware calls itself, which the emulator reads too; eWeLink's offer first, then the copy, each held to the same checks and to the kind's own model; never for the POW and B1, which go back from their backup alone. A kind whose offer was never compared by hash (S26, SV, S55, TX 2-gang, iFan02) takes its model's copy, as eWeLink offers by that model. The report says where a rebuilt way back took Sonoff's firmware from, for all three families, in the pending migration 0007, with a nightly line. eWeLink wholly out of reach still stops a run where the account must be asked. The policy for going back without a backup stays fw-liberator-pfr's, the fault scenarios fw-liberator-5aj's.",
       "timestamp": "2026-12-31T21:14:08Z"
+    },
+    {
+      "text": "2026-12-31: built, rebased on main (tip 474df01ee, six commits). Beyond the plan: checked_app tested neither an image's CRC nor the slot it is linked for, so a published user2 file would have passed and been written to user1; both are checked now. Where A5 takes the public copy it asks the account first, so a run with eWeLink wholly out of reach still stops with nothing written. In the emulator: the S20 back with no backup from eWeLink's offer (the control), from the public copy, and stopped with nothing written where neither is to be had; the S26R2 and the S20 back whole from the public copy; the POW refused. Unit suite and website's tests pass. Review round 1 started.",
+      "timestamp": "2026-12-31T22:32:19Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "ESP8266: the way back to Sonoff's firmware falls back to the public copy through the shared public-copies code",
   "type": "feature",
-  "updated_at": "2026-12-31T21:14:08Z"
+  "updated_at": "2026-12-31T22:32:19Z"
 }
