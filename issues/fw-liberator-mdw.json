@@ -9,9 +9,15 @@
     "beken",
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "2026-12-31: built (b7fa1ea12): 'Go ahead (Y/n)', Enter, y or yes goes ahead, n, no and q stop, PROCEED still taken. Review round 1: not ready. Two bugs, on Linux and macOS: an n or q typed in the 0.75 s before the question is dropped unseen, and the Enter after it goes ahead; and a window closed at the question is recorded as a failure, not a stop. Three should-fix: no word to the person while the wait goes on; the stray-keys scenarios pass with the protection taken out; two scenarios of fw-liberator-arj still use the old words, to change as the second branch lands. Fix round 1 started. Real Windows is to be tried before it lands.",
+      "timestamp": "2026-12-31T23:04:40Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "The go-ahead before the risky step takes Enter, y or yes, not the typed word PROCEED",
   "type": "feature",
-  "updated_at": "2026-12-31T22:17:40Z"
+  "updated_at": "2026-12-31T23:04:40Z"
 }
