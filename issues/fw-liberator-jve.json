@@ -74,11 +74,15 @@
     {
       "text": "2026-12-31: fix round 6 done, tip db64b83a6 on main 6752408c0. An update is sent three times in all, on every firmware and on a conversion gone on to one; the person's address is put back wherever a run meets this tool's own on the full Tasmota (restarted first); the report's stages say how often each was sent again (migration 0007, an alert, what-the-tool-sends.md). New scenario moved\u003eesphome:start:moved-network, judged by the network written into the image in flash: 127 in all. Builder's results: unit suite OK on the two commits changed, website tests OK, the round's emulator runs PASS. A short review and proof round 2 started side by side.",
       "timestamp": "2026-12-31T04:37:33Z"
+    },
+    {
+      "text": "2026-12-31: review round 7: nothing serious. A dry run on a device kept on its Tasmota wrote to it (a motor's settings and the calibration on main, an ESP8266's update address with this branch); put right in a commit of its own, waiting beside the branch until proof round 2 is done, as it changes nothing the proof runs.",
+      "timestamp": "2026-12-31T04:44:45Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "An ESP8266 already on our firmware can be updated to the pinned release",
   "type": "feature",
-  "updated_at": "2026-12-31T04:37:33Z"
+  "updated_at": "2026-12-31T04:44:45Z"
 }
