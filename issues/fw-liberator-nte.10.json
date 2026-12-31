@@ -9,9 +9,15 @@
     "repo"
   ],
   "parent": "fw-liberator-nte",
+  "comments": [
+    {
+      "text": "FLAKE 2026-12-31 | test_emulator_room ('Directory not empty') | test VM | fw-liberator-bsb/installer (e9ff85e9b or a commit under it) | its temporary folder is not removed; passed on rerun",
+      "timestamp": "2026-12-31T12:53:11Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "Flake: test_emulator_room's temporary folder is not removed ('Directory not empty')",
   "type": "bug",
-  "updated_at": "2026-12-28T16:34:52Z"
+  "updated_at": "2026-12-31T12:53:11Z"
 }
