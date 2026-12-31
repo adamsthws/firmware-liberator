@@ -45,11 +45,15 @@
     {
       "text": "2026-12-30: review round 1. Serious: a network a released build saved under its own key is always taken over a newer one, so a Beken device converted by a release, then on a build of Home Assistant's builder and given another Wi-Fi there, starts on the old network once it comes to this build (shown with the host program; it raises its own network). Also: on an ESP8266 a network in the YAML that is never joined overwrites the only saved one, new with this branch. Three device pages to correct. That a move from ESPHome to OpenBeken loses a Wi-Fi given on ESPHome is so on main, by the source; the driver would need to read ESPHome's record, or the tool could warn before the move. Fix round 1 started.",
       "timestamp": "2026-12-30T23:46:25Z"
+    },
+    {
+      "text": "2026-12-31: fix round 1 done, tip d1376e4cd on main d55bdb1ef (fe8c65928, d1376e4cd). The newest network under a released build's key is taken once, and only where no Wi-Fi is saved under a key of another build. The copy for the next build is made only once the device is on the network, on every chip. Both shown in the emulator to fail on the image before and pass on this one (S61, S20). A random check against a model of the order is in the suite: 10,000 lives a chip, none ending elsewhere. Left, and written down: on a device that has had a build of its own, a network given with no restart before the update is not found. Builder's results: unit suite OK on both commits; the update checks pass on the S60, S61 (from 3.3.0's build too), S20 and TX2C. 44 ESPHome images built again. Review round 2 next.",
+      "timestamp": "2026-12-31T01:18:59Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "ESPHome on a Beken device joins the Wi-Fi Sonoff's firmware was last on",
   "type": "bug",
-  "updated_at": "2026-12-31T00:13:02Z"
+  "updated_at": "2026-12-31T01:18:59Z"
 }
