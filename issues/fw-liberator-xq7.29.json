@@ -25,11 +25,15 @@
     {
       "text": "2026-12-31: independent review of 533020513: the pins hold (every address checked afresh, and the traces of all four versions). To fix before it lands: the app also enters its factory test, which has a pin table of its own, where its factory record cannot be read; the BASIC2's sent copy is anonymised, so it cannot show what the real records held; and the runs on that copy need their logs kept.",
       "timestamp": "2026-12-31T22:20:17Z"
+    },
+    {
+      "text": "2026-12-31: corrected, on the branch (aac9a0e92), in its second review. The factory test: with neither factory sector readable and no earlier record, the app starts it; run in the emulator with both erased, it drove the relay off at start, switched it at each button press and never reached eWeLink, and nothing switched the load by itself. No path of the tool was found, by reading the code, that starts Sonoff's app in that state; not tried cut by cut in the fault suite. The runs on the BASIC2's sent copy were made again, logs kept: the same pins, and its whole emulator check exits 0.",
+      "timestamp": "2026-12-31T23:03:34Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "Find where Sonoff's PSF-B01-GL app (FWSW-0185) sets its pins, to test the pins inferred for kinds on that firmware",
   "type": "research",
-  "updated_at": "2026-12-31T22:20:17Z"
+  "updated_at": "2026-12-31T23:03:34Z"
 }
