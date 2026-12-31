@@ -25,11 +25,15 @@
     {
       "text": "2026-12-31: the emulator runs were made again, their logs kept: same outcome in every row, and the branch (now 5f0e7ecfd) corrected and in its second review. New: a panel whose stored screen model is neither 86 nor 120 took the installer over HTTP and left the screen alone (1.3.2, the value set with a debugger); only the screen itself sets that value, so it is no way in. No whole screen image got through the emulator in five tries, as its UART loses bytes. Status unchanged.",
       "timestamp": "2026-12-31T22:53:39Z"
+    },
+    {
+      "text": "2026-12-31: landed on main as 09696e7b8 (docs only, not pushed), after two reviews; repository tests and lint pass on it, and the full unit suite on the commit before the last wording. Why no readout can be offered is recorded: over plain HTTP the fitted screen is always written again, and only a real panel can show that its screen recovers from a transfer cut off part way. devices/sonoff-nspanel/research.md, 'What would settle it', sets out that trial, which is the maintainer's to decide. The run logs are kept privately.",
+      "timestamp": "2026-12-31T23:03:59Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "[RESEARCH] NSPanel: a readout that leaves it on its Sonoff firmware, without the installer it turns down",
   "type": "research",
-  "updated_at": "2026-12-31T22:53:39Z"
+  "updated_at": "2026-12-31T23:03:59Z"
 }
