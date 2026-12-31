@@ -53,11 +53,15 @@
     {
       "text": "FLAKE 2026-12-30 | tests: RestartedFromUser1Tests and RestartedFromUser2Tests test_r1_is_tried_again..., both in two runs; test_settings_after_a_cut three times; test_settings_as_now once | test VM, two unit suites and three emulators at once | 5cfaa021f and 40f047538 (fw-liberator-eiu) | each stopped at the 60 s limit; the suites passed one to a machine",
       "timestamp": "2026-12-30T20:58:48Z"
+    },
+    {
+      "text": "FLAKE 2026-12-31 | autoflash.test_hostsys SweepTests.test_a_24_is_asked_within_a_ping_timeout_on_every_system | test VM (load average about 11) | b2a85d3e6 (fw-liberator-9lf) | 1.02 s against its 1.0 s limit; passed alone",
+      "timestamp": "2026-12-31T02:44:15Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flake: unit tests over their time on a loaded test machine",
   "type": "bug",
-  "updated_at": "2026-12-30T20:58:48Z"
+  "updated_at": "2026-12-31T02:44:15Z"
 }
