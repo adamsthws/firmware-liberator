@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-08T23:18:06Z",
@@ -15,8 +15,8 @@
     }
   ],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "POW Elite 16A: a conversion refuses a board whose GPIO23 reads high (a 20A's latching relay)",
   "type": "feature",
-  "updated_at": "2026-12-09T00:41:47Z"
+  "updated_at": "2026-12-31T16:11:44Z"
 }
