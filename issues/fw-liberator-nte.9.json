@@ -57,11 +57,15 @@
     {
       "text": "FLAKE 2026-12-31 | autoflash.test_hostsys SweepTests.test_a_24_is_asked_within_a_ping_timeout_on_every_system | test VM (load average about 11) | b2a85d3e6 (fw-liberator-9lf) | 1.02 s against its 1.0 s limit; passed alone",
       "timestamp": "2026-12-31T02:44:15Z"
+    },
+    {
+      "text": "FLAKE 2026-12-31 | test_carried_on AnothersAddressTests.test_its_own_off_the_run_stops_espressif | test VM (load average about 11, the same run) | b2a85d3e6 (fw-liberator-9lf) | an error whose cause was not found, put here for the load alone; passed alone",
+      "timestamp": "2026-12-31T02:44:16Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flake: unit tests over their time on a loaded test machine",
   "type": "bug",
-  "updated_at": "2026-12-31T02:44:15Z"
+  "updated_at": "2026-12-31T02:44:16Z"
 }
