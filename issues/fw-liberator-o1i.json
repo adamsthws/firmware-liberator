@@ -20,11 +20,15 @@
     {
       "text": "2026-12-31: built (114af1997, 53ae918a0 on ecc709189), unit suite passes (10245 tests), website's too. Review round 1: not ready. Bug: C3 looks for the installer for 10 s only and takes no answer for 'not read', so a board refused once passes the check when the run is tried again, its backup made and C2 done, as does any run whose backup exists. The check must reach the installer first. Should-fix: tests that hold that fault in place; a pin read high with no Sonoff firmware to go back to goes on unlogged; and an older bug on main: the firmware choice is forgotten before the report of a Wi-Fi security refusal, so the nightly alert says 'to null' (a commit of its own). Seven nits, mostly words. Fix round 1 starts.",
       "timestamp": "2026-12-31T20:18:07Z"
+    },
+    {
+      "text": "2026-12-31: landed on main: eefb19836 (an older bug: the report of a run refused for its Wi-Fi's security says which firmware it was for), 143502f99 (the pins each board holds low are the kind's), d297f074a (the refusal). A 16 A conversion whose installer reads GPIO21 or GPIO23 high is refused at C3 and put back on Sonoff's firmware, on every later try too; the installer must answer first. Review round 2: nothing serious. Unit suite passes (10253 tests), the website's 480. In the emulator, which gives no levels, a conversion goes on, and one killed after its backup and run again; the refusal is shown by unit tests alone. Not caught: a 20 A board whose GPIO23 reads low. Left as it is: flash reads lost several times over right after /info answered could have a move from ESPHome on a wrong board refused with untrue words; a run whose C3 an earlier release did is not checked; the nightly email can count a run that went on past a high pin again if it is tried again.",
+      "timestamp": "2026-12-31T21:09:14Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "POW Elite 16A: a conversion refuses a board whose GPIO23 reads high (a 20A's latching relay)",
   "type": "feature",
-  "updated_at": "2026-12-31T20:18:07Z"
+  "updated_at": "2026-12-31T21:09:14Z"
 }
