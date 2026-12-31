@@ -32,11 +32,15 @@
     {
       "text": "2026-12-31: review round 2: nothing serious in the code. The changelog's advice was wrong for a device on 3.3.0's OpenBeken: it is the firmware the device is on that is to be updated first. Put right, with the docs' list of what cannot be told, and the random lives now check that OpenBeken has the right network as its second in every order not listed. No code or image changed. Tip cf32808af. Left: base.yaml's list of networks does not name OpenBeken's, as a word there makes every ESPHome image stale; add it when that file next changes.",
       "timestamp": "2026-12-31T05:44:54Z"
+    },
+    {
+      "text": "2026-12-31: landed on main as 304f46982 and 4f92b03f1, not pushed. Two small reviews of the last wording found nothing serious. The unit suite is OK on both commits; since then a sentence in the docs and one line of a test changed, and that test was run again. Done when: met in the emulator on the S61's final images: on ESPHome given another Wi-Fi and moved to OpenBeken, new to the device, after an earlier stay and after Sonoff's firmware, and the other way. Not tried: the Basic Gen5's and the Orb Socket's moves, and a real device. The orders that cannot be told are in docs/beken-research.md.",
+      "timestamp": "2026-12-31T05:54:03Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "A Beken device moved from ESPHome to OpenBeken stays on the Wi-Fi it was given on ESPHome",
   "type": "bug",
-  "updated_at": "2026-12-31T05:44:54Z"
+  "updated_at": "2026-12-31T05:54:03Z"
 }
