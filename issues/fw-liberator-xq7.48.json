@@ -21,11 +21,15 @@
     {
       "text": "2026-12-31: independent review of bfe753da8: nothing serious. The safety claim (a radio record of 0.0 is never written on 1.7.0) holds in the code, disassembled afresh, and in all eight runs' logs. Wording and one stale line in tools/bekensim/README.md (Cache_Read_Enable's second megabyte) are being fixed before it lands.",
       "timestamp": "2026-12-31T21:59:49Z"
+    },
+    {
+      "text": "2026-12-31: landed on main as 09b3b4f32 (docs only, not pushed), after two review rounds; the second found it ready. Unit suite and lint pass on it. The answer: the ESP8266 route can fit from Sonoff 1.7.0, with the radio's record at version 0.0; it needs an installer for map 5, the EEPROM in the backup, and the emulator's EEPROM, radio and Cache_Read_Enable changes. Closed as its question is answered; issues for building it are proposed to the maintainer, who decides whether to go on. The scratch emulator patch and run logs are kept privately.",
+      "timestamp": "2026-12-31T22:26:44Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "ZBBridge: whether its ESP8266 (the Wi-Fi side of the gateway) takes the ESP8266 route",
   "type": "research",
-  "updated_at": "2026-12-31T21:59:49Z"
+  "updated_at": "2026-12-31T22:26:44Z"
 }
