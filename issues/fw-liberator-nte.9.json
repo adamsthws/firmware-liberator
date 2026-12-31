@@ -61,11 +61,15 @@
     {
       "text": "FLAKE 2026-12-31 | test_carried_on AnothersAddressTests.test_its_own_off_the_run_stops_espressif | test VM (load average about 11, the same run) | b2a85d3e6 (fw-liberator-9lf) | an error whose cause was not found, put here for the load alone; passed alone",
       "timestamp": "2026-12-31T02:44:16Z"
+    },
+    {
+      "text": "FLAKE 2026-12-31 | test_carried_on AnothersAddressTests (its_own_off_the_run_stops_espressif, its_own_is_found_where_it_moved_esp8266, its_own_off_the_run_stops_esp8266) | test VM (4 cores, load average 10 to 19) | fw-liberator-arj/public-copy, commits 1 and 2 | past the 60 s limit; passed on another machine. The same class as earlier today",
+      "timestamp": "2026-12-31T22:32:05Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flake: unit tests over their time on a loaded test machine",
   "type": "bug",
-  "updated_at": "2026-12-31T02:44:16Z"
+  "updated_at": "2026-12-31T22:32:05Z"
 }
