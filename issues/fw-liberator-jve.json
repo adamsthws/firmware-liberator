@@ -62,11 +62,15 @@
     {
       "text": "2026-12-31: proof round 1 on a80a7e030, stopped at the last scenario. Unit suite OK on all four commits. Of the 128 outdated\u003e scenarios 127 finished: 115 PASS, 9 EXPECTED-BRICK (each cut inside eboot's copy), and three others. FAIL-OTA-URL at U5:ownupdate-stopped, a real fault (above); it passed on two reruns, being a matter of timing. NOT-FIRED at tasmota U5:readdress-new, twice: nothing asks for an address after the change. MISTIMED at esphome U1@90:deviceoff-1, twice: the image goes in a second; it showed that U2 waits 15 minutes for an update that did not take, though the device answers on the earlier release. The last, esphome U2copy-app@during, is a brick that crash-loops past 'SDK ver', which the suite does not know for one. ESP32 update\u003eesphome: 41 of 41 PASS. Attended: 4 of 4 PASS. Fault-free updates, and minimal back to Sonoff's with a backup: PASS; the settings check fails when a setting is changed. Fix round started for all five.",
       "timestamp": "2026-12-31T01:08:19Z"
+    },
+    {
+      "text": "2026-12-31: fix round after the proof done, tip 083ab41c7 on main 6752408c0, five commits. Minimal is never given the person's OtaUrl: the run keeps it until U6 puts it back on the full Tasmota. An update that did not hold (the device answers on its old release for 60 s, or goes back to it) is sent again within the run, at most twice more, on every chip and firmware (083ab41c7, of its own). A device whose half-copied app crash-loops is known for a brick. readdress-new at U5 and U1@90:deviceoff-1 are off the list with their reasons, U2:deviceoff-1 and -30 covering the second: 126 scenarios. Builder's results: unit suite OK on all five commits; U5:ownupdate-stopped PASS five times of five, the address back each time; the others it ran PASS or EXPECTED-BRICK, on the S20, S60 and S61. Review of these changes next, then the proof again.",
+      "timestamp": "2026-12-31T03:09:56Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "An ESP8266 already on our firmware can be updated to the pinned release",
   "type": "feature",
-  "updated_at": "2026-12-31T01:08:19Z"
+  "updated_at": "2026-12-31T03:09:56Z"
 }
