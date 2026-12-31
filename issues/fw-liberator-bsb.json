@@ -21,11 +21,15 @@
     {
       "text": "2026-12-31, maintainer: yes, fix the installer (part D). It tries the home Wi-Fi again though a station is on its own network, once that station has asked nothing for two retry periods, on every family from the shared core; the ESP8266's layer asks the SDK who is joined, rather than counting events. The four installers are built again, still as 5.0.0, which no release carries. D goes on top of A to C, with a review of its own, and one emulator proof covers all four.",
       "timestamp": "2026-12-31T09:00:47Z"
+    },
+    {
+      "text": "2026-12-31: A to C at 929d90efe after two fix rounds: a join that fails undoes itself, and FAIL-NO-ADDRESS is a verdict of its own in all three suites, as a device that recovers over the home Wi-Fi would hide an own network that gives no address. Review round 3 under way. D built (3cec7ee76): the installer tries the home Wi-Fi past a station that asked nothing for 360 s, on all four chips; the ESP8266 asks the SDK's station list. Found building it: the tool asked the installer nothing while a person typed the Wi-Fi details, so the installer could have left meanwhile; the tool now asks it each minute (Helper.kept_in_use), tried in the Beken emulator with 10 minutes at the prompt. Four images built again as 5.0.0. Review of D next, then one proof of all.",
+      "timestamp": "2026-12-31T10:48:57Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "A Wi-Fi outage of 2 minutes or more with the installer on the device no longer stops the run",
   "type": "bug",
-  "updated_at": "2026-12-31T09:00:47Z"
+  "updated_at": "2026-12-31T10:48:57Z"
 }
