@@ -24,11 +24,15 @@
     {
       "text": "2026-12-31: review round 1. The moves the issue asks for hold. Serious: an OpenBeken that makes no mark on the record (a person's own, release 3.3.0's) is taken not to have run, though ESPHome's note says its settings were saved since; the device then goes to ESPHome's older network, and on OpenBeken it cannot be reached where that is gone. Also: a device a release up to 3.3.0 converted to ESPHome, moved to this OpenBeken, given a network there and moved back goes to the older one. Shown with the host tests' program. Fix round 1 started.",
       "timestamp": "2026-12-31T03:35:37Z"
+    },
+    {
+      "text": "2026-12-31: fix round 1 done, tip 9a9fdd10c on main f203cd946 (41838c82c, 9a9fdd10c). A missing mark no longer means that a firmware has not run: ESPHome's note is the witness between the two. OpenBeken's driver leaves a note of its own, 8 bytes at the end of its settings, of what ESPHome had saved, so a network given on OpenBeken after a released ESPHome is found on the way back. Where which ran last cannot be told, OpenBeken is given the other network as its second one (SSID2), if that is free, so that it can be reached. All 8,000 orders of four stays and 6,000 random lives: no order that can be told ends elsewhere; those that cannot are listed in docs/beken-research.md. Builder's results: unit suite OK on both commits; the round's S61 runs pass on the final images, and the faults were shown on the ones before. Review round 2 next.",
+      "timestamp": "2026-12-31T05:28:57Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "A Beken device moved from ESPHome to OpenBeken stays on the Wi-Fi it was given on ESPHome",
   "type": "bug",
-  "updated_at": "2026-12-31T03:35:37Z"
+  "updated_at": "2026-12-31T05:28:57Z"
 }
