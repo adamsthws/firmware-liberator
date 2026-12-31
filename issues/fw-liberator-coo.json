@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-31T17:02:07Z",
@@ -10,8 +10,8 @@
     "espressif"
   ],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "A dry run (--dry-run) never writes to a device nor restarts it",
   "type": "bug",
-  "updated_at": "2026-12-31T17:02:07Z"
+  "updated_at": "2026-12-31T21:32:12Z"
 }
