@@ -33,11 +33,15 @@
     {
       "text": "2026-12-31: two more reviews of the joined branch, nothing serious in either. One check of what the installer is, shared (setup_network.helper_version), in place of two. Unit suite passes (10229 tests) on 2d7f8cf79; one test added since, for the order of two verdicts, shown to fail on the old order. Left as they are: a race microseconds wide in own_network._keep, and an installer's answer cut off part way through its first line ends the keeping for that question. The proof has started on d3ca72e17: every outage of 120 s and 180 s the rule holds, on all three families, the four installers' own checks, and the old behaviour for comparison.",
       "timestamp": "2026-12-31T14:05:02Z"
+    },
+    {
+      "text": "2026-12-31: landed on main, 1ec770369 to ecc709189 (eight commits). Proof on d3ca72e17, stub cloud, each outage of 120 s and 180 s at a step through the installer, converted by the run it hit: ESP8266 30 of 30 (B4, L1, W1, I1, R1 and N1), Beken 32 of 32, the S60 24 of 24, a MINIR4 3 of 3. The S60's two installer\u003esonoff:R1 rows count 2 runs, the first being the scenario's set-up. Its four C3fb outages hit with the device back on Sonoff's firmware, so do not try the installer's own network. In 20 of the Beken ones the installer went home by itself. On main before, with the new judging: ESP8266 tasmota\u003esonoff:R1:outage-120 took 3 runs, Beken installer\u003eesphome:N2:outage-180 took 2, each FAIL-SECOND-RUN. The installers' own checks pass on all four chips; the BK7238's restart group failed on main too, its check not knowing the mark ESPHome leaves beside the run's record since 6ef1f8dee, and is corrected (ecc709189). Unit suite passes on ecc709189 (10229 tests). Emulators only: nothing here was seen on a real device.",
+      "timestamp": "2026-12-31T16:11:43Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "A Wi-Fi outage of 2 minutes or more with the installer on the device no longer stops the run",
   "type": "bug",
-  "updated_at": "2026-12-31T14:05:02Z"
+  "updated_at": "2026-12-31T16:11:43Z"
 }
