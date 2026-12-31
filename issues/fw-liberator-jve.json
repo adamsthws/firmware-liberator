@@ -82,11 +82,15 @@
     {
       "text": "2026-12-31: main moved to f203cd946 (fw-liberator-9lf) during proof round 2. The branch merges cleanly. After the proof: rebase, the unit suite on each commit, and again those runs that go through the changed installer code (run_plan): minimal back to Sonoff's firmware, and an ordinary S20 conversion there and back.",
       "timestamp": "2026-12-31T04:46:27Z"
+    },
+    {
+      "text": "2026-12-31: proof round 2 on db64b83a6: no fault found. ESP8266: 127 of 127 run, 115 PASS, 10 EXPECTED-BRICK (each cut inside eboot's copy), 2 EMULATOR-STOPPED (cancel-new at U5 and U7, below; both PASS alone since). U5:ownupdate-stopped 5 of 5. Espressif update\u003etasmota U6 and update\u003eesphome U1 and U2: 62 of 62 PASS. Beken outdated\u003e U2 and U4: 20 of 20 PASS. Attended 4 of 4, fault-free updates and minimal back to Sonoff's: PASS. Rebased since onto main 4f92b03f1, the same change line for line, with a dry run's fix as a sixth commit; tip be1a52bd4. The unit suite on each commit, minimal back to Sonoff's and an S20 conversion there and back run again there, then it lands.",
+      "timestamp": "2026-12-31T06:18:04Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "An ESP8266 already on our firmware can be updated to the pinned release",
   "type": "feature",
-  "updated_at": "2026-12-31T04:46:27Z"
+  "updated_at": "2026-12-31T06:18:04Z"
 }
