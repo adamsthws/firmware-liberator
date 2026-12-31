@@ -86,11 +86,15 @@
     {
       "text": "2026-12-31: proof round 2 on db64b83a6: no fault found. ESP8266: 127 of 127 run, 115 PASS, 10 EXPECTED-BRICK (each cut inside eboot's copy), 2 EMULATOR-STOPPED (cancel-new at U5 and U7, below; both PASS alone since). U5:ownupdate-stopped 5 of 5. Espressif update\u003etasmota U6 and update\u003eesphome U1 and U2: 62 of 62 PASS. Beken outdated\u003e U2 and U4: 20 of 20 PASS. Attended 4 of 4, fault-free updates and minimal back to Sonoff's: PASS. Rebased since onto main 4f92b03f1, the same change line for line, with a dry run's fix as a sixth commit; tip be1a52bd4. The unit suite on each commit, minimal back to Sonoff's and an S20 conversion there and back run again there, then it lands.",
       "timestamp": "2026-12-31T06:18:04Z"
+    },
+    {
+      "text": "2026-12-31: landed on main as d3f100262, 76889d626, 560401bdf, 16ad65a89, 6fb106684 and eeb3db94b, not pushed. On the landed commits: the unit suite OK on each of the six; minimal back to Sonoff's firmware PASS; the S20's conversions there and back PASS (emulator_check.py sonoff-s20). The fault scenarios ran on db64b83a6, the same change on the main before. Done when: met: an S20 on an earlier Tasmota and an earlier ESPHome is updated in the emulator, its fault scenarios pass, and the attended update cell is covered. Not tried: a real device, any ESP8266 kind but the S20, and an update between two ESPHome releases that really differ, as none was published before for an ESP8266. Two emulator stops in cancel-new are fw-liberator-nte.15.",
+      "timestamp": "2026-12-31T06:55:43Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "An ESP8266 already on our firmware can be updated to the pinned release",
   "type": "feature",
-  "updated_at": "2026-12-31T06:18:04Z"
+  "updated_at": "2026-12-31T06:55:43Z"
 }
