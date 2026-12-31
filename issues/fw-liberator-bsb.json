@@ -9,9 +9,15 @@
     "emulator",
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "2026-12-31: cause found (plan.md, attached). (1) What stops the run is an emulator fault: the bekensim suites' outage takes the stand-in computer's Docker link away, Docker gives it back as eth1, and computer/bin/wifi join names eth0, so each join fails at once after telling the station to associate. The ESP8266 and Beken suites share it; the ESP32's does not. A real computer does not meet it. (2) Found with it, in the installer itself, every family: it never tries the home Wi-Fi while a station is on its own network, though it asks nothing (a phone that joined by itself, say). On an ESP8266 a station that joined afresh without leaving is still counted once gone, so the home Wi-Fi is not tried again (3 retry periods in the emulator). (3) The tool is right as it is. Going ahead: A, the script finds its link; B, a failed join is logged and counted; C, a long outage at an own-network step must be carried on by its own run, in all three suites. Waiting for the maintainer: D, the installer tries the home Wi-Fi again past a silent station, which means four installers built again.",
+      "timestamp": "2026-12-31T06:29:48Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "A Wi-Fi outage of 2 minutes or more with the installer on the device no longer stops the run",
   "type": "bug",
-  "updated_at": "2026-12-31T04:46:00Z"
+  "updated_at": "2026-12-31T06:29:48Z"
 }
