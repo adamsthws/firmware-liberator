@@ -53,11 +53,15 @@
     {
       "text": "2027-01-01: the same for a second link, to a test file of another project that holds device keys which may be real: added by ef6bbde01 (the Basic's research) and 09dc03313 (the RF Bridge's), taken out on fw-liberator-xq7.60's branch. origin/main has neither. Fold the removals into those two commits before the push.",
       "timestamp": "2027-01-01T12:34:04Z"
+    },
+    {
+      "text": "2027-01-01: the quick fault list on an S60 and a POW Elite (1,250 and 1,139 scenarios) was not run on the Espressif emulator's new image, only the small cover (fw-liberator-uzy): to be run before the release, unless the maintainer says otherwise. And push no branch made from main before the folding: it would make the commits with the two links public.",
+      "timestamp": "2027-01-01T13:56:17Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "Main is ready to push as 4.0.0: stale builds rebuilt, fixups folded, the API deployed first",
   "type": "task",
-  "updated_at": "2027-01-01T12:34:04Z"
+  "updated_at": "2027-01-01T13:56:17Z"
 }
