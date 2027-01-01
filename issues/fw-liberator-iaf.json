@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T09:51:54Z",
+  "description": "FAIL-UNEXPECTED is gathered at a scenario's end on both engines, from the runs' records then in place. An 'elsewhere' scenario moves the first computer's records away before its second run, so an error the tool did not see coming in the first run goes unseen, and the scenario can pass. By reading the code, while building fw-liberator-qml; not seen happen.\n\nfw-liberator-qml met the same gap and asks its own question as each run ends (Espressif's Scenario.run_tool, Beken's Instance.run_ended): ask this one there too, and take the gathering away.\n\nDone when: an unforeseen error in any run of a scenario is FAIL-UNEXPECTED on every suite, the first of an 'elsewhere' one included, with a test on each engine. Landed on main.",
+  "id": "fw-liberator-iaf",
+  "labels": [
+    "beken",
+    "emulator",
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "An unforeseen error in the first run of an 'elsewhere' scenario is found",
+  "type": "bug",
+  "updated_at": "2027-01-01T09:51:54Z"
+}
