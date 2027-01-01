@@ -10,9 +10,15 @@
   "labels": [
     "tasmota"
   ],
+  "comments": [
+    {
+      "text": "2027-01-01: done with fw-liberator-gw7, by the same change: its plan is there.",
+      "timestamp": "2027-01-01T01:04:33Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Tasmota starts with a kind's own settings (tasmota_options) from W1's settings, not from F4",
   "type": "task",
-  "updated_at": "2027-01-01T01:04:31Z"
+  "updated_at": "2027-01-01T01:04:33Z"
 }
