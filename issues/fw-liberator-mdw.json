@@ -17,11 +17,15 @@
     {
       "text": "2027-01-01: fix round 1 (14365aa2f): an n or q pressed before the question stops the run; after any other key there only a typed y or yes goes ahead; a closed window is a stop; the stray-keys scenarios fail with the protection out. Unit suite passes (10277 tests), stray-keys scenarios pass on all three families. Review round 2: nothing serious on Linux, tried on a real pseudo-terminal. One should-fix, Windows alone: the letter a-grave is read as the start of an arrow key and swallows the key after it, an n too. Being tried on real Windows, then fixed. Found, older than this: a window closed at a password or the countdown is a failure, not a stop, and Ctrl-D at the go-ahead gives EOFError.",
       "timestamp": "2027-01-01T00:39:14Z"
+    },
+    {
+      "text": "2027-01-01: tried on real Windows (Server 2025, Python 3.12, French keyboard; the classic console, Windows Terminal's console and the pseudo-console): 27 of 32 cases right, and the a-grave fault is real: a-grave, n, Enter went ahead. Fixed by one reader of the console's keys, at every question and password: 32 of 32. Passwords with that letter were losing it and the key after it. Rebased, tip fb0c25ba3; a last short review, then it lands. Not tried: the Windows Terminal app itself, a key pressed by hand, macOS.",
+      "timestamp": "2027-01-01T01:58:44Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The go-ahead before the risky step takes Enter, y or yes, not the typed word PROCEED",
   "type": "feature",
-  "updated_at": "2027-01-01T00:39:14Z"
+  "updated_at": "2027-01-01T01:58:44Z"
 }
