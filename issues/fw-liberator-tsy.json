@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T10:10:45Z",
+  "description": "The Sonoff Basic DIN Rail is Readout wanted (fw-liberator-xq7.52). To want testers it needs the three children. Maintainer, 2027-01-01: they wait for a real one's readout, which would show its flash id, partition table and calibration. What a conversion needs: devices/sonoff-basic-1gsp/research.md. Done when: both firmwares pass its check in the emulator, relay and meter included, and it is Testers wanted.",
+  "id": "fw-liberator-tsy",
+  "labels": [
+    "beken",
+    "esphome",
+    "openbeken"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "BASIC-1GSP (Basic DIN Rail): converts to OpenBeken and ESPHome, its latching relay and its meter working",
+  "type": "epic",
+  "updated_at": "2027-01-01T10:10:45Z"
+}
