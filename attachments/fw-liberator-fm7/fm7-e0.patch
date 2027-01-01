@@ -1,0 +1,632 @@
+diff --git a/hw/misc/esp32_phya.c b/hw/misc/esp32_phya.c
+index c14b281..c23cc9b 100644
+--- a/hw/misc/esp32_phya.c
++++ b/hw/misc/esp32_phya.c
+@@ -9,6 +9,9 @@
+ 
+ #define DEBUG 0
+ 
++int fm7_tracing(void);
++void fm7_say(const char *fmt, ...);
++
+ static uint32_t *g_mem;
+ 
+ static uint64_t esp32_phya_read(void *opaque, hwaddr addr, unsigned int size)
+@@ -18,6 +21,7 @@ static uint64_t esp32_phya_read(void *opaque, hwaddr addr, unsigned int size)
+     r=s->mem[addr/4];
+     if(DEBUG) printf("esp32_phya_read  0x%04lx= 0x%08x\n",(unsigned long) addr,r);
+ 
++    if (fm7_tracing() && addr >= 0x400 && addr < 0x7e8) fm7_say("key read  %04x = %08x", (int)addr + 0x1000, r);
+     return r;
+ }
+ 
+@@ -34,6 +38,8 @@ static void esp32_phya_write(void *opaque, hwaddr addr, uint64_t value,
+   
+   if(DEBUG) printf("esp32_phya_write 0x%04lx= 0x%08lx\n",(unsigned long) addr, (unsigned long) value);
+ 
++  if (fm7_tracing() && ((addr >= 0x400 && addr < 0x7e8) || ((addr == 0x1168 - 0x1000 || addr == 0x11c8 - 0x1000) && (value >> 17 & 31)) || fm7_tracing() > 1))
++      fm7_say("key write %04x = %08x", (int)addr + 0x1000, (int)value);
+   s->mem[addr/4]=(uint32_t)value;
+ }
+ 
+diff --git a/hw/misc/esp32_wifi.c b/hw/misc/esp32_wifi.c
+index 6b8cf9c..2d1994d 100644
+--- a/hw/misc/esp32_wifi.c
++++ b/hw/misc/esp32_wifi.c
+@@ -14,6 +14,10 @@
+ 
+ #define DEBUG 0
+ 
++int fm7_tracing(void);
++void fm7_say(const char *fmt, ...);
++int fm7_sig_extra(struct mac80211_frame *frame);
++
+ #if DEBUG
+ 
+ static const char * get_reg_name(hwaddr addr){
+@@ -261,6 +265,7 @@ static uint64_t esp32_wifi_read(void *opaque, hwaddr addr, unsigned int size)
+ #if DEBUG
+     printf("esp32_wifi_read  %20s(0x%04lx)= 0x%08x\n",get_reg_name(addr),(unsigned long) addr,r);
+ #endif
++    if (fm7_tracing() && addr >= 0x800 && addr < 0x820) fm7_say("mac read  %04x = %08x", (int)addr, r);
+     return r;
+ }
+ static void set_interrupt(Esp32WifiState *s,int e) {
+@@ -280,6 +285,7 @@ static void esp32_wifi_write(void *opaque, hwaddr addr, uint64_t value,
+     printf("esp32_wifi_write %20s(0x%04lx)= 0x%08lx\n",get_reg_name(addr),(unsigned long) addr, (unsigned long) value);
+ #endif
+     
++    if ((fm7_tracing() && addr >= 0x800 && addr < 0x820) || fm7_tracing() > 1) fm7_say("mac write %04x = %08x", (int)addr, (int)value);
+     switch (addr) {
+         case A_WIFI_DMA_INLINK:
+             s->dma_inlink_address = value;
+@@ -302,6 +308,8 @@ static void esp32_wifi_write(void *opaque, hwaddr addr, uint64_t value,
+                             MEMTXATTRS_UNSPECIFIED, &item, 12);
+                 address_space_read(&address_space_memory, item.address,
+                             MEMTXATTRS_UNSPECIFIED, &frame, item.length);
++                if (fm7_tracing() && !((*(uint8_t *)&frame) == 0x80))
++                    fm7_say("tx descriptor size=%d length=%d eof=%d next=%08x", item.size, item.length, item.eof, item.next);
+                 // frame from esp32 to ap
+                 frame.frame_length=item.length;
+                 frame.next_frame=0;
+@@ -334,8 +342,8 @@ void Esp32_sendFrame(Esp32WifiState *s, mac80211_frame *frame,int length, int si
+     *pkt=(wifi_pkt_rx_ctrl_t){
+         .rssi=(signal_strength+(esp_wifi_noise()%10)+96),
+         .rate=11,
+-        .sig_len=length,
+-        .sig_len_copy=length,
++        .sig_len=length+fm7_sig_extra(frame),
++        .sig_len_copy=length+fm7_sig_extra(frame),
+         .legacy_length=length,
+         .noise_floor=-97,
+         .channel=esp32_wifi_channel,
+diff --git a/hw/misc/esp32_wifi_ap.c b/hw/misc/esp32_wifi_ap.c
+index 1f5d492..c4b2508 100644
+--- a/hw/misc/esp32_wifi_ap.c
++++ b/hw/misc/esp32_wifi_ap.c
+@@ -70,6 +70,7 @@ access_point_info access_points[]={
+ };
+ 
+ int nb_aps=sizeof(access_points)/sizeof(access_point_info);
++#include "esp32_wifi_fm7.h"
+ 
+ /* The access points can be switched off, as a router is when it restarts: while
+  * the property access-points-off is set, they send no beacons and answer
+@@ -760,6 +761,10 @@ static ssize_t Esp32_WLAN_receive(NetClientState *ncs,
+             /* From-DS: addr3 is the real sender, as on a bridged network. */
+             memcpy(frame->bssid_address, &buf[6], 6);
+         }
++        if (!fm7_to_guest(s, frame, buf)) {
++            free(frame);
++            return size;
++        }
+         Esp32_WLAN_insert_frame(s, frame);
+     }
+     return size;
+@@ -844,6 +849,12 @@ void Esp32_WLAN_handle_frame(Esp32WifiState *s, struct mac80211_frame *frame)
+     if((ENABLE_BEACON)||!((frame->frame_control.type == IEEE80211_TYPE_MGT)&&(frame->frame_control.sub_type == IEEE80211_TYPE_MGT_SUBTYPE_BEACON))){
+         infoprint(frame);
+     }
++    if (fm7_tracing() && !(frame->frame_control.type == 0 && frame->frame_control.sub_type == 8)) {
++        char what[80];
++        sprintf(what, "guest frame type=%d sub=%d flags=%02x ch=%d ap_state=%d", frame->frame_control.type,
++                frame->frame_control.sub_type, frame->frame_control.flags, esp32_wifi_channel, s->ap_state);
++        fm7_hex(what, (uint8_t *)frame, frame->frame_length);
++    }
+     access_point_info *ap_info=0;
+ 
+     if(s->mode == Esp32_Mode_Station){
+@@ -976,6 +987,13 @@ void Esp32_WLAN_handle_frame(Esp32WifiState *s, struct mac80211_frame *frame)
+                     DEBUG_PRINT_AP(("Received authentication req!\n"));
+                     if(frame->data_and_fcs[2]==1) { // request
+                         reply = Esp32_WLAN_create_authentication_response(ap_info);
++                        if (fm7_secure(ap_info) && frame->data_and_fcs[0]) {   /* SAE: not supported */
++                            fm7_say("authentication algorithm %d refused", frame->data_and_fcs[0]);
++                            reply->data_and_fcs[0] = frame->data_and_fcs[0];
++                            reply->data_and_fcs[2] = 1;
++                            reply->data_and_fcs[4] = 13;
++                            break;
++                        }
+                         if (s->ap_state == Esp32_WLAN__STATE_NOT_AUTHENTICATED) {
+                             s->ap_state = Esp32_WLAN__STATE_AUTHENTICATED;
+                         }
+@@ -988,6 +1006,20 @@ void Esp32_WLAN_handle_frame(Esp32WifiState *s, struct mac80211_frame *frame)
+                         s->ap_state = Esp32_WLAN__STATE_ASSOCIATED;
+                         memcpy(s->associated_ap_macaddr,s->ap_macaddr,6);
+                     }
++                    if (fm7_secure(ap_info)) {
++                        reply->data_and_fcs[0] |= 0x10;
++                        if (fm7_kind() == 3) {
++                            reply->data_and_fcs[2] = 43;
++                            s->ap_state = Esp32_WLAN__STATE_AUTHENTICATED;
++                        } else {
++                            reply->signal_strength=ap_info->sigstrength;
++                            memcpy(reply->destination_address, frame->source_address, 6);
++                            Esp32_WLAN_init_ap_frame(s, reply);
++                            Esp32_WLAN_insert_frame(s, reply);
++                            reply = NULL;
++                            fm7_associated(s, frame);
++                        }
++                    }
+                     break;
+             }
+             if (reply) {
+@@ -1006,6 +1038,11 @@ void Esp32_WLAN_handle_frame(Esp32WifiState *s, struct mac80211_frame *frame)
+         Esp32_WLAN_frame_delivered(s);
+         return;
+     }
++    if (frame->frame_control.type == IEEE80211_TYPE_DATA && s->mode == Esp32_Mode_Station &&
++        s->ap_state == Esp32_WLAN__STATE_ASSOCIATED && fm7_from_guest(s, frame)) {
++        Esp32_WLAN_frame_delivered(s);
++        return;
++    }
+     if ((frame->frame_control.type == IEEE80211_TYPE_DATA) &&
+         (frame->frame_control.sub_type == IEEE80211_TYPE_DATA_SUBTYPE_DATA)) {
+         if(s->ap_state == Esp32_WLAN__STATE_STA_DHCP) {
+diff --git a/hw/misc/esp32_wifi_fm7.h b/hw/misc/esp32_wifi_fm7.h
+new file mode 100644
+index 0000000..269380e
+--- /dev/null
++++ b/hw/misc/esp32_wifi_fm7.h
+@@ -0,0 +1,371 @@
++/* fw-liberator-fm7 E0: THROWAWAY. A WPA2-PSK access point, enough to see what
++ * Espressif's Wi-Fi library asks of the MAC; no real cipher on the air.
++ * FM7_SECURITY  open|wpa2|mixed|wpa3 (the first access point's element)
++ * FM7_PASSWORD  its passphrase
++ * FM7_HANDSHAKE 0: advertise only, send no message 1
++ * FM7_TRACE     1: crypto registers and frames; 2: every register write
++ * FM7_RX        how a frame for the guest is laid out on a keyed link:
++ *               mic (header, room for the MIC, in the buffer and the length),
++ *               cut (header; the MIC in sig_len alone), nomic (header alone),
++ *               plain (nothing: as on an open network)
++ * FM7_GROUP     1: group frames go to the group address, under the group key */
++#include "crypto/pbkdf.h"
++#include "crypto/hmac.h"
++#include "crypto/cipher.h"
++#include "qemu/guest-random.h"
++#include "qapi/error.h"
++
++int fm7_trace_level = -1;
++enum { FM7_IDLE, FM7_SENT1, FM7_SENT3, FM7_KEYED };
++static struct {
++    int state, tries;
++    uint8_t aa[6], spa[6], pmk[32], ptk[48], gtk[16], anonce[32], snonce[32];
++    uint64_t replay, pn_out, gpn_out;
++    bool have_pmk, have_gtk;
++    int64_t sent;
++} fm7;
++
++static const char *fm7_env(const char *name, const char *otherwise)
++{
++    const char *v = getenv(name);
++    return v && *v ? v : otherwise;
++}
++
++void fm7_say(const char *fmt, ...)
++{
++    va_list ap;
++    printf("fm7 %8.3f ", qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) / 1e9);
++    va_start(ap, fmt);
++    vprintf(fmt, ap);
++    va_end(ap);
++    printf("\n");
++    fflush(stdout);
++}
++
++int fm7_tracing(void)
++{
++    if (fm7_trace_level < 0) {
++        fm7_trace_level = atoi(fm7_env("FM7_TRACE", "1"));
++    }
++    return fm7_trace_level;
++}
++
++static void fm7_hex(const char *what, const uint8_t *b, int n)
++{
++    char line[3 * 160 + 1];
++    int i;
++    for (i = 0; i < n && i < 160; i++) {
++        sprintf(line + 3 * i, "%02x ", b[i]);
++    }
++    line[3 * i] = 0;
++    fm7_say("%s [%d] %s", what, n, line);
++}
++
++static int fm7_kind(void)   /* 0 open, 1 wpa2, 2 mixed, 3 wpa3 */
++{
++    const char *k = fm7_env("FM7_SECURITY", "open");
++    return !strcmp(k, "wpa2") ? 1 : !strcmp(k, "mixed") ? 2 : !strcmp(k, "wpa3") ? 3 : 0;
++}
++
++static bool fm7_secure(access_point_info *ap)
++{
++    return ap && fm7_kind() && ap->mac_address[5] == 0x56;
++}
++
++/* The RSN element, whole; its length. */
++int fm7_rsn(access_point_info *ap, uint8_t *out)
++{
++    static const uint8_t head[] = {1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0, 0x0f, 0xac, 4};
++    int kind = fm7_secure(ap) ? fm7_kind() : 0, n = 2;
++    if (!kind) {
++        return 0;
++    }
++    out[0] = 0x30;
++    memcpy(out + n, head, sizeof(head));
++    n += sizeof(head);
++    out[n++] = kind == 2 ? 2 : 1;
++    out[n++] = 0;
++    if (kind != 3) {
++        memcpy(out + n, (uint8_t[]){0, 0x0f, 0xac, 2}, 4);
++        n += 4;
++    }
++    if (kind != 1) {
++        memcpy(out + n, (uint8_t[]){0, 0x0f, 0xac, 8}, 4);
++        n += 4;
++    }
++    out[n++] = kind == 1 ? 0 : kind == 2 ? 0x80 : 0xc0;
++    out[n++] = 0;
++    out[1] = n - 2;
++    return n;
++}
++
++static void fm7_hmac(const uint8_t *key, int nkey, const uint8_t *data, int n, uint8_t out[20])
++{
++    QCryptoHmac *h = qcrypto_hmac_new(QCRYPTO_HASH_ALGO_SHA1, key, nkey, &error_fatal);
++    uint8_t *r = out;
++    size_t len = 20;
++    qcrypto_hmac_bytes(h, (const char *)data, n, &r, &len, &error_fatal);
++    qcrypto_hmac_free(h);
++}
++
++static void fm7_derive(void)
++{
++    uint8_t data[22 + 1 + 76 + 1], out[60];
++    bool a = memcmp(fm7.aa, fm7.spa, 6) < 0, n = memcmp(fm7.anonce, fm7.snonce, 32) < 0;
++    memcpy(data, "Pairwise key expansion", 23);
++    memcpy(data + 23, a ? fm7.aa : fm7.spa, 6);
++    memcpy(data + 29, a ? fm7.spa : fm7.aa, 6);
++    memcpy(data + 35, n ? fm7.anonce : fm7.snonce, 32);
++    memcpy(data + 67, n ? fm7.snonce : fm7.anonce, 32);
++    for (int i = 0; i < 3; i++) {
++        data[99] = i;
++        fm7_hmac(fm7.pmk, 32, data, sizeof(data), out + 20 * i);
++    }
++    memcpy(fm7.ptk, out, 48);
++}
++
++/* RFC 3394's wrap, n a multiple of 8; out is 8 longer. */
++static void fm7_wrap(const uint8_t *kek, const uint8_t *in, int n, uint8_t *out)
++{
++    QCryptoCipher *c = qcrypto_cipher_new(QCRYPTO_CIPHER_ALGO_AES_128, QCRYPTO_CIPHER_MODE_ECB,
++                                          kek, 16, &error_fatal);
++    uint8_t b[16];
++    memset(out, 0xa6, 8);
++    memcpy(out + 8, in, n);
++    for (int j = 0; j < 6; j++) {
++        for (int i = 1; i <= n / 8; i++) {
++            memcpy(b, out, 8);
++            memcpy(b + 8, out + 8 * i, 8);
++            qcrypto_cipher_encrypt(c, b, b, 16, &error_fatal);
++            b[7] ^= (n / 8) * j + i;
++            memcpy(out, b, 8);
++            memcpy(out + 8 * i, b + 8, 8);
++        }
++    }
++    qcrypto_cipher_free(c);
++}
++
++static void fm7_send_key(Esp32WifiState *s, int info, const uint8_t *data, int ndata)
++{
++    struct mac80211_frame *f = Esp32_WLAN_create_data_packet(s, (uint8_t[14]){0}, 14);
++    uint8_t *p = f->data_and_fcs, *e = p + 8;
++    int body = 95 + ndata;
++    memcpy(p, (uint8_t[]){0xaa, 0xaa, 3, 0, 0, 0, 0x88, 0x8e}, 8);
++    memset(e, 0, 4 + body);
++    e[0] = 2;
++    e[1] = 3;
++    e[2] = body >> 8;
++    e[3] = body;
++    e[4] = 2;
++    e[5] = info >> 8;
++    e[6] = info;
++    e[8] = 16;
++    fm7.replay++;
++    for (int i = 0; i < 8; i++) {
++        e[9 + i] = fm7.replay >> (56 - 8 * i);
++    }
++    memcpy(e + 17, fm7.anonce, 32);
++    e[97] = ndata >> 8;
++    e[98] = ndata;
++    if (ndata) {
++        memcpy(e + 99, data, ndata);
++    }
++    if (info & 0x100) {
++        uint8_t mic[20];
++        fm7_hmac(fm7.ptk, 16, e, 4 + body, mic);
++        memcpy(e + 81, mic, 16);
++    }
++    f->frame_length = IEEE80211_HEADER_SIZE + 8 + 4 + body;
++    f->signal_strength = -25;
++    memcpy(s->ap_macaddr, fm7.aa, 6);
++    Esp32_WLAN_init_ap_frame(s, f);
++    memcpy(f->destination_address, fm7.spa, 6);
++    Esp32_WLAN_insert_frame(s, f);
++    fm7.sent = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
++    fm7_say("sent key message info=%04x replay=%d", info, (int)fm7.replay);
++}
++
++static void fm7_wait(Esp32WifiState *s);
++
++static access_point_info *fm7_ap(void)
++{
++    return &access_points[0];
++}
++
++static void fm7_send3(Esp32WifiState *s)
++{
++    uint8_t plain[80] = {0}, wrapped[88];
++    int n = fm7_rsn(fm7_ap(), plain);
++    memcpy(plain + n, (uint8_t[]){0xdd, 0x16, 0, 0x0f, 0xac, 1, 1, 0}, 8);
++    memcpy(plain + n + 8, fm7.gtk, 16);
++    n += 24;
++    if (n % 8) {
++        plain[n] = 0xdd;
++        n = (n + 7) & ~7;
++    }
++    fm7_wrap(fm7.ptk + 16, plain, n, wrapped);
++    fm7_send_key(s, 0x13ca, wrapped, n + 8);
++}
++
++/* The station has associated: the handshake from its start. */
++static void fm7_associated(Esp32WifiState *s, struct mac80211_frame *frame)
++{
++    memcpy(fm7.aa, frame->destination_address, 6);
++    memcpy(fm7.spa, frame->source_address, 6);
++    fm7.state = FM7_IDLE;
++    fm7.tries = 0;
++    fm7.replay = fm7.pn_out = 0;
++    {   /* FM7_PASSWORD_FILE: read at each association, so it can change while the guest runs */
++        char kept[65] = {0};
++        const char *pw = fm7_env("FM7_PASSWORD", "made-up-password"), *ssid = fm7_ap()->ssid;
++        FILE *file = fopen(fm7_env("FM7_PASSWORD_FILE", "/nonexistent"), "r");
++        if (file) {
++            if (fscanf(file, "%64s", kept) == 1) {
++                pw = kept;
++            }
++            fclose(file);
++        }
++        qcrypto_pbkdf2(QCRYPTO_HASH_ALGO_SHA1, (const uint8_t *)pw, strlen(pw), (const uint8_t *)ssid,
++                       strlen(ssid), 4096, fm7.pmk, 32, &error_fatal);
++        fm7.gpn_out = 0;
++        qemu_guest_getrandom_nofail(fm7.gtk, 16);
++    }
++    if (!atoi(fm7_env("FM7_HANDSHAKE", "1"))) {
++        return;
++    }
++    qemu_guest_getrandom_nofail(fm7.anonce, 32);
++    fm7.state = FM7_SENT1;
++    fm7_send_key(s, 0x008a, NULL, 0);
++    fm7_wait(s);
++}
++
++/* As hostapd does (wpa_auth.c): a message again after 100 ms, then each second,
++ * four in all; then the station is deauthenticated, reason 15 (FM7_DEAUTH=0: not). */
++static QEMUTimer *fm7_timer;
++static void fm7_late(void *opaque)
++{
++    Esp32WifiState *s = opaque;
++    if ((fm7.state != FM7_SENT1 && fm7.state != FM7_SENT3) || s->ap_state != Esp32_WLAN__STATE_ASSOCIATED ||
++        memcmp(s->associated_ap_macaddr, fm7.aa, 6)) {
++        return;
++    }
++    if (++fm7.tries > 3) {
++        fm7_say("no answer that will do: %s", fm7.state == FM7_SENT1 ? "message 2" : "message 4");
++        fm7.state = FM7_IDLE;
++        if (atoi(fm7_env("FM7_DEAUTH", "1"))) {
++            struct mac80211_frame *f = Esp32_WLAN_create_deauthentication();
++            f->signal_strength = -25;
++            f->data_and_fcs[0] = 15;
++            memcpy(s->ap_macaddr, fm7.aa, 6);
++            Esp32_WLAN_init_ap_frame(s, f);
++            memcpy(f->destination_address, fm7.spa, 6);
++            Esp32_WLAN_insert_frame(s, f);
++            s->ap_state = Esp32_WLAN__STATE_NOT_AUTHENTICATED;
++        }
++        return;
++    }
++    if (fm7.state == FM7_SENT1) {
++        fm7_send_key(s, 0x008a, NULL, 0);
++    } else {
++        fm7_send3(s);
++    }
++    timer_mod(fm7_timer, fm7.sent + 1000000000LL);
++}
++
++static void fm7_wait(Esp32WifiState *s)
++{
++    if (!fm7_timer) {
++        fm7_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, fm7_late, s);
++    }
++    timer_mod(fm7_timer, fm7.sent + 100000000LL);
++}
++
++/* A data frame the joined guest sent: true where it goes no further. Else it
++ * is left as an open network's would be. */
++static bool fm7_from_guest(Esp32WifiState *s, struct mac80211_frame *frame)
++{
++    uint8_t *p = frame->data_and_fcs, *e = p + 8;
++    if (!fm7_secure(fm7_ap()) || memcmp(s->associated_ap_macaddr, fm7_ap()->mac_address, 6)) {
++        return false;
++    }
++    if (frame->frame_control.flags & 0x40) {
++        memmove(p, p + 8, sizeof(frame->data_and_fcs) - 8);
++        frame->frame_control.flags &= ~0x40;
++        frame->frame_length -= 16;
++    }
++    if (p[6] == 0x88 && p[7] == 0x8e) {
++        int n = 4 + (e[2] << 8 | e[3]), info = e[5] << 8 | e[6];
++        uint8_t mic[16], want[20];
++        fm7_say("guest sent key message info=%04x len=%d protected=no", info, n);
++        if (e[1] != 3 || n > 512 || !(info & 0x100)) {
++            return true;
++        }
++        if (fm7.state == FM7_SENT1) {
++            memcpy(fm7.snonce, e + 17, 32);
++            fm7_derive();
++        }
++        memcpy(mic, e + 81, 16);
++        memset(e + 81, 0, 16);
++        fm7_hmac(fm7.ptk, 16, e, n, want);
++        if (memcmp(mic, want, 16)) {
++            fm7_say("its MIC is wrong: not this password");
++            return true;
++        }
++        fm7.tries = 0;
++        if (info & 0x200) {
++            fm7.state = FM7_KEYED;
++            fm7_say("keyed");
++            fm7_hex("pairwise key", fm7.ptk + 32, 16);
++            fm7_hex("group key", fm7.gtk, 16);
++        } else if (fm7.state == FM7_SENT1 || fm7.state == FM7_SENT3) {
++            fm7.state = FM7_SENT3;
++            fm7_send3(s);
++            fm7_wait(s);
++        }
++        return true;
++    }
++    return fm7.state != FM7_KEYED;
++}
++
++/* A bridged frame for the joined guest: false where it is not to be sent. */
++static bool fm7_to_guest(Esp32WifiState *s, struct mac80211_frame *f, const uint8_t *to)
++{
++    const char *how = fm7_env("FM7_RX", "cut");
++    bool group = (to[0] & 1) && atoi(fm7_env("FM7_GROUP", "1"));
++    uint64_t pn;
++    uint8_t *p = f->data_and_fcs;
++    int n = f->frame_length - IEEE80211_HEADER_SIZE;
++    if (s->mode != Esp32_Mode_Station || s->ap_state != Esp32_WLAN__STATE_ASSOCIATED ||
++        !fm7_secure(fm7_ap()) || memcmp(s->associated_ap_macaddr, fm7_ap()->mac_address, 6)) {
++        return true;
++    }
++    if (fm7.state != FM7_KEYED) {
++        return false;
++    }
++    if (group) {
++        memcpy(f->destination_address, to, 6);
++    }
++    if (!strcmp(how, "plain")) {
++        return true;
++    }
++    pn = group ? ++fm7.gpn_out : ++fm7.pn_out;
++    memmove(p + 8, p, n);
++    memcpy(p, (uint8_t[]){pn, pn >> 8, 0, 0x20 | (group ? 0x40 : 0), pn >> 16, pn >> 24, pn >> 32, pn >> 40}, 8);
++    f->frame_control.flags |= 0x40;
++    f->frame_length += 8;
++    if (group) {
++        fm7_say("group frame in, ethertype %02x%02x, key id 1, pn %d", p[14], p[15], (int)pn);
++    }
++    if (!strcmp(how, "mic")) {
++        memset(p + 8 + n, 0, 8);
++        f->frame_length += 8;
++    }
++    return true;
++}
++
++/* What sig_len says past what is in the buffer: the MIC the MAC took off. */
++int fm7_sig_extra(struct mac80211_frame *f)
++{
++    return f->frame_control.type == IEEE80211_TYPE_DATA && (f->frame_control.flags & 0x40) &&
++           !strcmp(fm7_env("FM7_RX", "cut"), "cut") ? 8 : 0;
++}
+diff --git a/hw/misc/esp32_wlan_packet.c b/hw/misc/esp32_wlan_packet.c
+index fa0e3d4..84a777f 100644
+--- a/hw/misc/esp32_wlan_packet.c
++++ b/hw/misc/esp32_wlan_packet.c
+@@ -43,6 +43,8 @@ void insertCRC(mac80211_frame *frame) {
+     frame->frame_length += 4;
+ }
+ 
++int fm7_rsn(access_point_info *ap, uint8_t *out);
++
+ static void add_byte(mac80211_frame *frame, uint8_t data) {
+     frame->data_and_fcs[frame->pos++]=data;
+     frame->frame_length=IEEE80211_HEADER_SIZE+frame->pos;
+@@ -112,6 +114,12 @@ mac80211_frame *Esp32_WLAN_create_beacon_frame(access_point_info *ap) {
+     add_rates(frame);
+     add_tag(frame,IEEE80211_BEACON_PARAM_CHANNEL,1,(uint8_t[]){ap->channel});
+     add_tag(frame,IEEE80211_BEACON_PARAM_TIM,4,(uint8_t[]){4,1,3,0,0});
++    {
++        uint8_t rsn[40];
++        int n = fm7_rsn(ap, rsn);
++        add_data(frame, n, rsn);
++        if (n) frame->beacon_info.capability |= 0x10;
++    }
+     return frame;
+ }
+ 
+@@ -205,6 +213,12 @@ mac80211_frame *Esp32_WLAN_create_probe_response(access_point_info *ap) {
+     add_ssid(frame,ap->ssid);
+     add_rates(frame);
+     add_tag(frame,IEEE80211_BEACON_PARAM_CHANNEL,1,(uint8_t[]){ap->channel});
++    {
++        uint8_t rsn[40];
++        int n = fm7_rsn(ap, rsn);
++        add_data(frame, n, rsn);
++        if (n) frame->beacon_info.capability |= 0x10;
++    }
+     return frame;
+ }
+ 
+diff --git a/hw/misc/esp32c3_wifi.c b/hw/misc/esp32c3_wifi.c
+index 3fc4c7c..a48080c 100644
+--- a/hw/misc/esp32c3_wifi.c
++++ b/hw/misc/esp32c3_wifi.c
+@@ -14,6 +14,10 @@
+ 
+ #define DEBUG 0
+ 
++int fm7_tracing(void);
++void fm7_say(const char *fmt, ...);
++int fm7_sig_extra(struct mac80211_frame *frame);
++
+ #if DEBUG
+ 
+ static const char * get_reg_name(hwaddr addr){
+@@ -91,6 +95,7 @@ static uint64_t esp32C3_wifi_read(void *opaque, hwaddr addr, unsigned int size)
+     printf("esp32C3_wifi_read  %25s(0x%04lx)= 0x%08x\n",get_reg_name(addr),(unsigned long) addr,r);
+ #endif    
+ 
++    if (fm7_tracing() && addr >= 0x800 && addr < 0x820) fm7_say("mac read  %04x = %08x", (int)addr, r);
+     return r;
+ }
+ static void set_interrupt(Esp32WifiState *s,int e) {
+@@ -109,6 +114,7 @@ static void esp32C3_wifi_write(void *opaque, hwaddr addr, uint64_t value,
+ #if DEBUG    
+     printf("esp32C3_wifi_write %25s(0x%04lx)= 0x%08lx\n",get_reg_name(addr),(unsigned long) addr, (unsigned long) value);
+ #endif
++    if ((fm7_tracing() && addr >= 0x800 && addr < 0x820) || fm7_tracing() > 1) fm7_say("mac write %04x = %08x", (int)addr, (int)value);
+     switch (addr) {
+         case A_C3_WIFI_DMA_INLINK:
+             s->dma_inlink_address = value;
+@@ -131,6 +137,8 @@ static void esp32C3_wifi_write(void *opaque, hwaddr addr, uint64_t value,
+                             MEMTXATTRS_UNSPECIFIED, &item, 12);
+                 address_space_read(&address_space_memory, item.address,
+                             MEMTXATTRS_UNSPECIFIED, &frame, item.length);
++                if (fm7_tracing() && !((*(uint8_t *)&frame) == 0x80))
++                    fm7_say("tx descriptor size=%d length=%d eof=%d next=%08x", item.size, item.length, item.eof, item.next);
+                 // frame from esp32 to ap
+                 frame.frame_length=item.length;
+                 frame.next_frame=0;
+@@ -163,8 +171,8 @@ void Esp32_sendFrame(Esp32WifiState *s, mac80211_frame *frame,int length, int si
+     *pkt=(wifi_pkt_rx_ctrl_c3_t){
+         .rssi=(signal_strength+(esp_wifi_noise()%10)),
+         .rate=11,
+-        .sig_len=length,
+-        .sig_len_copy=length,
++        .sig_len=length+fm7_sig_extra(frame),
++        .sig_len_copy=length+fm7_sig_extra(frame),
+         .legacy_length=length,
+         .noise_floor=-97,
+         .channel=esp32_wifi_channel,
