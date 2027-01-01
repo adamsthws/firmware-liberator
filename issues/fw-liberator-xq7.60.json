@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2027-01-01T10:10:45Z",
@@ -11,8 +11,8 @@
   ],
   "parent": "fw-liberator-xq7",
   "priority": 3,
-  "status": "open",
+  "status": "in_progress",
   "title": "Sonoff Pow, Slampher RF, Sonoff 4CH and eWeLink's other older names are read out as the devices they are",
   "type": "feature",
-  "updated_at": "2027-01-01T10:10:45Z"
+  "updated_at": "2027-01-01T10:11:14Z"
 }
