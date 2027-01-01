@@ -26,11 +26,15 @@
     {
       "text": "First step begun, on top of the last step of fw-liberator-n4q.2: fault_core.py with the pieces the survey (survey-g6f.md, section 3) found to be the same rule in each suite, which should move no verdict. The pairs whose rules differ come after, each once it is decided which rule holds.",
       "timestamp": "2027-01-01T18:58:41Z"
+    },
+    {
+      "text": "Decided by the maintainer, 1 Jan 2027: where the suites judge one thing by different rules, the core takes the stricter one for all, unless a chip has a real reason to differ, said beside it. By the survey's section 3:\n- C1, runs after a fault: three further ones at most, as the Espressif suite has, one loop and one budget.\n- C2, back on Sonoff's firmware: switched off and on, then signed in, as the Beken suite asks.\n- Bad image: the same run sends it again, as the Espressif suite asks. First find out whether the Beken suite's rule has a reason in the firmware (U10).\n- C3, the end of a scenario: one ordered list, with every check either suite has on both (left over, asked again, retried, backup line, identity; not the latest release).\n- C5: one name for each finding.\nA scenario that passes today and fails under these is looked into as a possible real fault, and the rule is not loosened for it. Each rule lands as a step of its own, so that a verdict that moves is traced to it.",
+      "timestamp": "2027-01-01T20:35:06Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "One fault core runs every fault suite's scenarios",
   "type": "task",
-  "updated_at": "2027-01-01T18:58:41Z"
+  "updated_at": "2027-01-01T20:35:06Z"
 }
