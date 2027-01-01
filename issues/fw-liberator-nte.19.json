@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T04:42:35Z",
+  "description": "The test (tests/espressif/emulator/esp8266/test_fault_suite.py, OwnUpdateGivenUpTests) takes a free port, lets go of it, and then starts the owner's server on it, so another process can take it in between: the server ends with 'Address already in use'. Seen once, 1 Jan 2027, in a full unit run with five test processes on a busy test machine; the part passed when run again. A way out: try again on another port where the server ended at once. Done when: a port taken in between no longer fails the test.",
+  "id": "fw-liberator-nte.19",
+  "labels": [
+    "emulator",
+    "espressif"
+  ],
+  "parent": "fw-liberator-nte",
+  "priority": 4,
+  "status": "open",
+  "title": "Flake: test_the_owners_server_writes_down_what_asks finds its port taken ('Address already in use')",
+  "type": "bug",
+  "updated_at": "2027-01-01T04:42:35Z"
+}
