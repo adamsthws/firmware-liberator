@@ -44,11 +44,15 @@
     {
       "text": "1 Jan 2027: the third review found no bug and nothing to fix before landing: 'Done when' is met in code and unit tests but for the proof and the landing. Two things accepted: folders.py keeps its own bounded Docker calls, as it runs standalone; and end_watch still looks at whether pgrep wrote to stderr, never at its words, which changes no verdict. Rebased onto fw-liberator-goj's commit, which lands first. The emulator proof is under way: failures made on purpose on both engines, then the small gate lists on all three suites with the new code; what does not pass is also run on the code before.",
       "timestamp": "2027-01-01T02:12:52Z"
+    },
+    {
+      "text": "1 Jan 2027: the emulator proof, part one. Ten of eleven failures made on purpose did what the change says, on all three suites: a hung or failing docker exec and a step of the emulator's script that failed each gave one HARNESS-ERROR row naming it (three of them tried on the code before: NOT-FIRED), and an emulator stopped from outside stayed EMULATOR-RESTARTED. The eleventh found a gap: a second run whose docker exec hung was recorded NOT-FIRED, as a scenario waits 120 s for its injector, whose call may take 200 s, and then judges without it. Being fixed for every helper thread at once: none may still be at a call when its scenario is judged. The small gate lists were stopped for it, with 4 of 277 scenarios run, all PASS; they run whole once this is fixed and reviewed.",
+      "timestamp": "2027-01-01T03:38:11Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The older emulator paths fail the same way the fault suites now do",
   "type": "task",
-  "updated_at": "2027-01-01T02:12:52Z"
+  "updated_at": "2027-01-01T03:38:11Z"
 }
