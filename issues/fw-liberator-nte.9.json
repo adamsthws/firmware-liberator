@@ -93,11 +93,15 @@
     {
       "text": "FLAKE 2027-01-01 | test_sonoff RestartedFromUser1Tests and RestartedFromUser2Tests (r1_is_tried_again), test_carried_on AnothersAddressTests (3), test_settings_after_a_cut Esp8266Cuts: past 60 s; test_hostsys SweepTests over its 1 s | test VM (4 cores, load average 14 to 17) | 2602e4473 (fw-liberator-mdw) | all pass on a quieter machine with --timeout 180",
       "timestamp": "2027-01-01T03:05:51Z"
+    },
+    {
+      "text": "FLAKE 2027-01-01 | test_carried_on AnothersAddressTests its_own_off_the_run_stops_espressif (also two others of that class), test_settings_after_a_cut (Esp8266Cuts, EspressifCuts) | test VM (4 cores, load 10 to 20) | 09f6407be, 888b63ced | past the 60 s limit in the autoflash suite; each passed alone or in the next whole run",
+      "timestamp": "2027-01-01T06:26:14Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flake: unit tests over their time on a loaded test machine",
   "type": "bug",
-  "updated_at": "2027-01-01T03:05:51Z"
+  "updated_at": "2027-01-01T06:26:14Z"
 }
