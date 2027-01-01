@@ -29,11 +29,15 @@
     {
       "text": "2027-01-01: second review: the version rules hold on every path that sends, and nothing can reach the GD32. Left: the owner's steps have to cover all that the SPM-Main's breaker feeds, and noting the settings before changing them; and a refusal over the GD32's version has to reach the project's reports as one, not as the owner's own choice.",
       "timestamp": "2027-01-01T11:12:03Z"
+    },
+    {
+      "text": "2027-01-01: the second review's points are fixed (f26a41738), in a last check: the owner's steps cover all that the breaker feeds and have the settings noted first, and a refusal over the second chip is reported as its own error and counted in the nightly email, with no migration.",
+      "timestamp": "2027-01-01T12:09:52Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "SPM-Main: whether its ESP32 takes the Espressif route, beside its second chip's firmware",
   "type": "feature",
-  "updated_at": "2027-01-01T11:12:03Z"
+  "updated_at": "2027-01-01T12:09:52Z"
 }
