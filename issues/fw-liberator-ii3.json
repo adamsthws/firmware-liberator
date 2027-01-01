@@ -48,11 +48,15 @@
     {
       "text": "1 Jan 2027: fifth review: 2 bugs, 1 should-fix, 4 nits. Both bugs came of widening this change in the round before: for installers of earlier releases, and by having C3 judge no table at all on a way back. So it is narrowed: earlier releases' installers stay as they are on main, for an issue of their own; and C3 judges the device's own table, going on only at one this tool knows. The rest was found sound, the resending and the restart among it.",
       "timestamp": "2027-01-01T14:18:34Z"
+    },
+    {
+      "text": "1 Jan 2027: narrowed: installers of earlier releases are as on main; C3 on a way back judges the device's own table and stops at one R1 cannot start from; nobody waits 90 s for an installer that answers on its own network. Unit suite and lint pass. Rebased onto main. A review of this round and the whole emulator proof are running side by side. For an issue of their own, if the maintainer agrees: an earlier release's installer replaced over Sonoff's whole firmware before the backup is asked about; C3 on a conversion counting an unfit backup as 'backed up already'; I1 and S1 taking the identity from one. Small, and older: Beken's N4 ends as failed where the device is back on Sonoff's firmware at its last try; and another Sonoff device at a run's old address can be taken for the device (fw-liberator-jgy).",
+      "timestamp": "2027-01-01T15:01:03Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "An Espressif backup that cannot be written back is refused before the firmware being left is replaced",
   "type": "bug",
-  "updated_at": "2027-01-01T14:18:34Z"
+  "updated_at": "2027-01-01T15:01:03Z"
 }
