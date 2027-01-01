@@ -20,11 +20,15 @@
     {
       "text": "1 Jan 2027: the plan is attached (plan-n4q2.md). It recommends the issue's own way out: one typed interface on the computer's side, with a QEMU and a bekensim adapter, in three steps and no new emulator image; the supervisors inside the containers wait for the image that fw-liberator-fm7 or phase D needs anyway. Whether this issue is then done, or stays open for one supervisor protocol and one outcome line, is the maintainer's to say: asked. The first step, engine.py and the bekensim adapter, is the same either way, and starts now on top of fw-liberator-f4m. Settled as the plan recommends: flat in tools/repo; no gpio, uart or clock method, as none has a caller; the computer's own faults stay with each suite until phase D; lease becomes address.",
       "timestamp": "2027-01-01T06:07:12Z"
+    },
+    {
+      "text": "Correction to the comment above: the first step does not start yet. It waits until fw-liberator-34s has landed, as this issue's dependency says, since it moves code that one is still proving.",
+      "timestamp": "2027-01-01T06:07:44Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "Both emulator engines are driven through one control interface",
   "type": "task",
-  "updated_at": "2027-01-01T06:07:12Z"
+  "updated_at": "2027-01-01T06:07:44Z"
 }
