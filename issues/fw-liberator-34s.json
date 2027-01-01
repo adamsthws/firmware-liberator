@@ -56,11 +56,15 @@
     {
       "text": "1 Jan 2027: fourth review: no bugs, one should-fix, 3 nits. No healthy scenario was found that would change its verdict or wait much longer. The should-fix: the stand-in person is still waited for only after the verdict is worked out, so a join that fails in that gap is noted too late to count. Being fixed, then rebased onto fw-liberator-qml's commit, which lands first.",
       "timestamp": "2027-01-01T04:35:58Z"
+    },
+    {
+      "text": "1 Jan 2027: the fourth review's findings are fixed: the stand-in person is a helper like any other, waited for by the same one wait before anything is judged, which took code away. Rebased onto fw-liberator-qml's commit; unit suite and lint pass. The fifth review is under way. It lands after fw-liberator-n4q.1, so the gate lists run on top of that.",
+      "timestamp": "2027-01-01T05:06:15Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The older emulator paths fail the same way the fault suites now do",
   "type": "task",
-  "updated_at": "2027-01-01T04:35:58Z"
+  "updated_at": "2027-01-01T05:06:15Z"
 }
