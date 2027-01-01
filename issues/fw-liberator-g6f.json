@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fw-liberator-n4q.3"
+  ],
   "created": "2026-12-28T13:21:30Z",
   "description": "Look through the codebase for places where the same question is decided more than once, by separate code whose rules have drifted apart or could, and merge them where that makes the code simpler.\n\nThe example that prompted this (fw-liberator-0cj): two paths in tools/autoflash/routes/source.py decided whether a device left part way had gone quiet, one where another device answers and one where none does. Their rules differed, so a different device could be converted without a word, and several review rounds each patched one path and missed the other.\n\nWhat to look for, most valuable first:\n- the same decision made by different rules: which device a run is for, whether a run is finished, what firmware a device runs, whether an upload arrived, whether a device is back, when to retry or stop;\n- the same check written out for each chip family or firmware where one with a parameter would do;\n- the same in the fault suites and test tooling, beyond what fw-liberator-n4q covers.\n\nNot every likeness is a duplicate. Leave apart code that only looks alike, or that differs for a reason (a chip, a firmware, a safety margin): note the reason in the code if it is not plain. A merge should leave less code, and rules easier to follow.\n\nHow: first a read-only survey, giving for each candidate the places, how their rules differ, whether that is a bug today, and whether merging is worth it. Bugs found are fixed on their own, first. Each merge worth doing becomes its own small issue, with tests that run every situation through every path.\n\nRelated: fw-liberator-grb (waits), fw-liberator-36c (small harness duplicates), fw-liberator-34s (older emulator paths), fw-liberator-n4q (one test harness).\n\nDone when: the survey is attached here, each candidate is marked merge or leave with its reason, and the merges worth doing have issues of their own.",
   "id": "fw-liberator-g6f",
@@ -20,5 +22,5 @@
   "status": "open",
   "title": "Each question the tool asks in more than one place is answered by one shared rule",
   "type": "research",
-  "updated_at": "2026-12-29T02:15:40Z"
+  "updated_at": "2027-01-01T00:59:00Z"
 }
