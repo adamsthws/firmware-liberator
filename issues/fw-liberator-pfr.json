@@ -35,11 +35,15 @@
     {
       "text": "2027-01-01: fix round 1 done (339f21cf6, on main 2003593c2): each step that writes over Sonoff's firmware asks kept_backup of the backup on the disk, on a first try, a retry and a run carried on; the record says only what the person chose. The wait without end past D1 that the review read was real, and is gone. 10,810 unit and 492 website tests pass. Waits for fw-liberator-bkh to land; then rebased, reviewed and proven.",
       "timestamp": "2027-01-01T20:50:58Z"
+    },
+    {
+      "text": "2027-01-01: fitted over fw-liberator-bkh (e4d2eaa88, on main 1f68a91dc): kept_backup is the one rule for a backup's fitness, asked at C3 and B4 and again at each step that writes over Sonoff's firmware. 10,907 unit and 492 website tests pass. A gap found on main too: after D5 alone, with no backup on this computer, C3 keeps a partial one and S1 or I1 may write over Sonoff's whole app. The final review looks at it.",
+      "timestamp": "2027-01-01T23:20:55Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The policy for going back without a backup is one function per chip",
   "type": "task",
-  "updated_at": "2027-01-01T20:50:58Z"
+  "updated_at": "2027-01-01T23:20:55Z"
 }
