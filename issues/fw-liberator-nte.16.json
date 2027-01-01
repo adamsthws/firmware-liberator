@@ -18,11 +18,15 @@
     {
       "text": "FLAKE 2026-12-31 22:28 | test_own_update and test_esphome_ota (7 tests) | test VM | 5a3eb7b71 (fw-liberator-coo) | the table full, before that machine's limit was raised; passed 3 of 3 since",
       "timestamp": "2026-12-31T22:38:49Z"
+    },
+    {
+      "text": "Seen again, or its like, 1 Jan 2027, in a whole unit run on a test machine (the branch touched nothing of this): RestartedFromUser1Tests and RestartedFromUser2Tests, test_r1_is_tried_again_by_itself_and_puts_sonoffs_firmware_back, each stopped after 60 s in an exchange with the local HTTP server; a second run passed. The conntrack table was far from full when looked at afterwards (29,862 of 262,144) and the kernel had said nothing, so the cause may be another.",
+      "timestamp": "2027-01-01T15:54:47Z"
     }
   ],
   "priority": 4,
   "status": "open",
   "title": "Flake: ESP8266 test_sonoff tests hang for 60 s where a test machine's nf_conntrack table is full",
   "type": "bug",
-  "updated_at": "2026-12-31T22:38:49Z"
+  "updated_at": "2027-01-01T15:54:47Z"
 }
