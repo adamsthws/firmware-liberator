@@ -17,11 +17,15 @@
     {
       "text": "2027-01-01, maintainer: go ahead. The network opens only where the device has not joined the Wi-Fi since it was switched on, after two minutes, and stays open for ten minutes at most. Nothing is saved for it; in this project's driver, no patch of OpenBeken; the readout's image opens none. Done-when to match: an S61 on OpenBeken whose Wi-Fi is gone as it is switched on raises its network after two minutes, takes another Wi-Fi there and joins it; one whose router comes back joins again with nobody there; one that loses the Wi-Fi after joining opens none.",
       "timestamp": "2027-01-01T01:08:54Z"
+    },
+    {
+      "text": "2027-01-01: build started, by the rule in devices/shared-esphome/own_network.h, now on main (9d852bd84), which both firmwares go by.",
+      "timestamp": "2027-01-01T13:27:24Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "OpenBeken opens a network of its own when it cannot join the Wi-Fi",
   "type": "feature",
-  "updated_at": "2027-01-01T01:08:54Z"
+  "updated_at": "2027-01-01T13:27:24Z"
 }
