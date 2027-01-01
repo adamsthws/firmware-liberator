@@ -21,11 +21,15 @@
     {
       "text": "2027-01-01: build started, by the rule in devices/shared-esphome/own_network.h, now on main (9d852bd84), which both firmwares go by.",
       "timestamp": "2027-01-01T13:27:24Z"
+    },
+    {
+      "text": "2027-01-01: the spike, on an S61's OpenBeken in the emulator: with the rule in this project's driver alone the network opens 122 to 123 s after the power is back, the Wi-Fi is tried beside it, the router's return is noticed in 2 to 3 s, and none opens once joined. But all five times a computer joined that network the device crashed and restarted within 3 to 11 s. By the source, OpenBeken takes a computer on its access point (WIFI_AP_CONNECTED, in Main_OnWiFiStatusChange) for its own connection to the Wi-Fi, so at the next failed try it takes its station down from inside the SDK's Wi-Fi code. Not seen on a real device. OpenBeken's own code has to change for it: a small patch, which the build has a place for, offered upstream too. Waiting for the maintainer's decision, as this was to be done without a patch.",
+      "timestamp": "2027-01-01T14:05:44Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "OpenBeken opens a network of its own when it cannot join the Wi-Fi",
   "type": "feature",
-  "updated_at": "2027-01-01T13:27:24Z"
+  "updated_at": "2027-01-01T14:05:44Z"
 }
