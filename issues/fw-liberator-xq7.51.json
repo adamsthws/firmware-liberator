@@ -28,11 +28,15 @@
     {
       "text": "2026-12-31: independent review: no bug in the kind, build, tests or the underscore's handling; its own run of the emulator check passed 18 of 18. Being corrected before it lands: what three sources say, and that an earlier Slampher may carry the name Slampher_RF too.",
       "timestamp": "2026-12-31T23:58:57Z"
+    },
+    {
+      "text": "2026-12-31: the review's points are fixed (e599f5fa0), now in a second review. reply-39-v2.md, attached, replaces the first draft.",
+      "timestamp": "2027-01-01T00:13:23Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Slampher R2 (Slampher_RF): listed, then Readout wanted, its readout proven in the emulator",
   "type": "feature",
-  "updated_at": "2026-12-31T23:58:57Z"
+  "updated_at": "2027-01-01T00:13:23Z"
 }
