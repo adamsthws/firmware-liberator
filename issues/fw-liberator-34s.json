@@ -76,11 +76,15 @@
     {
       "text": "1 Jan 2027: the prep thread seen on the way has an issue of its own: fw-liberator-0tf.",
       "timestamp": "2027-01-01T09:51:57Z"
+    },
+    {
+      "text": "1 Jan 2027: the gate run on the fixed code: all 101 ESP8266 and 62 Beken scenarios of the small lists as they should be (PASS, or the brick that is expected), no batch stopped itself; with the 111 Espressif ones before, that leaves the last few and a comparison of times with the code before. Rebased onto main; the whole unit suite is running on the result.",
+      "timestamp": "2027-01-01T12:17:50Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The older emulator paths fail the same way the fault suites now do",
   "type": "task",
-  "updated_at": "2027-01-01T09:51:57Z"
+  "updated_at": "2027-01-01T12:17:50Z"
 }
