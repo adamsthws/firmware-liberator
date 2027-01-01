@@ -31,11 +31,15 @@
     {
       "text": "2027-01-01: review round 1 (3b19309e7): main's and the branch's decisions compared over 12,320 combinations: no way back goes on where it stopped before. One bug: a run of 3.3.0 whose backup failed stops at D5 with a sentence that is not true there and no way on that works. Should-fix: a backup saved but not yet recorded is taken for none; one recorded as saved whose folder is gone, or whose file is empty, lets the write go on (main does too). One root: the policy goes by what a step recorded, not by the backup on the disk. Fix round 1 reads the backup itself at each step that writes over Sonoff's firmware.",
       "timestamp": "2027-01-01T18:55:22Z"
+    },
+    {
+      "text": "2027-01-01: fix round 1 done (339f21cf6, on main 2003593c2): each step that writes over Sonoff's firmware asks kept_backup of the backup on the disk, on a first try, a retry and a run carried on; the record says only what the person chose. The wait without end past D1 that the review read was real, and is gone. 10,810 unit and 492 website tests pass. Waits for fw-liberator-bkh to land; then rebased, reviewed and proven.",
+      "timestamp": "2027-01-01T20:50:58Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The policy for going back without a backup is one function per chip",
   "type": "task",
-  "updated_at": "2027-01-01T18:55:22Z"
+  "updated_at": "2027-01-01T20:50:58Z"
 }
