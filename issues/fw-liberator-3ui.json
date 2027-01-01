@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T09:51:51Z",
+  "description": "Near copies (read): `routes/esp8266/stock.py:24` and `routes/beken/stock.py:39 step_identify`;\n`routes/esp8266/helper.py:301` and `routes/beken/helper.py:163 step_installer_check`;\n`routes/espressif/helper.py:62 reach` against `routes/helper_steps.py:178`; `routes/espressif/helper.py:355\nrecord_of` against `helper_steps.py:377` (one rule differs: no record place is `HelperError` in one,\n`ValueError` in the other; harmless today, inferred). And `routes/esp8266/helper.py:541 keep_backup`\n(:556-561) tells the chip's MAC as `chip_mac(host) or known`, where `installer_mac` (:129) has a second way\non the installer's own network; there the backup is filed under the MAC the run already has, unchecked, and\n`source.refuse_another_than_named` can never refuse (covered in part by `check_installer_reached`; U5). Merge\neach pair onto the shared one with the family's part passed in, and `keep_backup` onto `installer_mac`. Saves\nabout 75 lines; risk low. Done when: each pair is one function with hooks, and B4 on the installer's own\nnetwork files under the chip's MAC or refuses.\n\nFrom the survey attached to fw-liberator-g6f (survey-g6f.md, M9), made at main 70e694c76: line numbers are that commit's, and paths without a folder are under tools/autoflash/. E is tools/espressif/emulator/fault_suite.py, B tools/beken/emulator/fault_suite.py, X tools/espressif/emulator/esp8266/fault_suite.py, FV tools/repo/fault_verdicts.py; a U with a number is in the survey's list of things not confirmed.",
+  "id": "fw-liberator-3ui",
+  "labels": [
+    "beken",
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "The helper's shared steps are written once, and an ESP8266 backup is filed under its chip's MAC",
+  "type": "task",
+  "updated_at": "2027-01-01T09:51:51Z"
+}
