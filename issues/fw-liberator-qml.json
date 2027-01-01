@@ -43,11 +43,15 @@
     {
       "text": "1 Jan 2027: fourth review: no bugs, one should-fix, fixed with a test: on the bekensim suites, a settings scenario whose opening readout took the device for another kind and then failed ended NOT-FIRED, with only the note. Rebased onto main. The emulator proof and the whole unit suite are running; a last look at that small fix comes before landing. This lands before fw-liberator-34s.",
       "timestamp": "2027-01-01T04:04:51Z"
+    },
+    {
+      "text": "1 Jan 2027: the last fix was reviewed: no findings. The whole unit suite and lint pass on the rebased commit. Only the emulator proof is left.",
+      "timestamp": "2027-01-01T04:20:11Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Both fault suites judge the meter by the run record's kind",
   "type": "task",
-  "updated_at": "2027-01-01T04:04:51Z"
+  "updated_at": "2027-01-01T04:20:11Z"
 }
