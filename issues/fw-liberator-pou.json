@@ -12,11 +12,15 @@
     {
       "text": "Plan attached (plan.md, for this and fw-liberator-bip); its commits 1 to 3 are this issue's. Decided: the power is read from the report's own words (question 2). Question 1, meter_check.settled, changes how long a real run waits, so it goes in only if an S61 or Orb Socket is seen to need it.",
       "timestamp": "2027-01-01T06:40:05Z"
+    },
+    {
+      "text": "Landed: 50a06691f, 48c333d19. Under CONFIRMS the emulator checks now ask the power to follow the relay, on every firmware; real runs keep their rule (shows_switch agreed with the old one on 106,276 pairs of readings). Shown to fail: the POW Elite's 1.2.0 copy on a board holding only GPIO23 low, 'the meter's power did not follow the relay' (230.08 V, 0 W on; 0 V, 0 W off); the same board passes with the old verdict. Passing: S60 and POW Elite with their ways back, POW Elite 20A, POWR316, Dual R3, POWCT, S61, Orb Socket type F, a slice of each fault suite; 10,486 unit tests. meter_check.settled is unchanged: no power was seen lagging behind its voltage. Not shown by --back as it is: that starts from the POW Elite's 1.0.0, which needs GPIO23 alone.",
+      "timestamp": "2027-01-01T09:17:12Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Emulator checks: the relay check back on Sonoff's firmware also asks the power to rise when the relay turns on",
   "type": "bug",
-  "updated_at": "2027-01-01T06:40:05Z"
+  "updated_at": "2027-01-01T09:17:12Z"
 }
