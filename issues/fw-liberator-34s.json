@@ -84,11 +84,15 @@
     {
       "text": "Correction to the comment above: of the ESP8266's 101, the 91 that had never run are done, all as they should be; the 10 that had run on the code before the fix are being run again. Beken's 62 are done.",
       "timestamp": "2027-01-01T12:17:56Z"
+    },
+    {
+      "text": "1 Jan 2027: times compared on one machine, new code against old. ESP8266 B2:weak-60 looked three times slower (1542 s, 3 runs, against 492 s, 1 run): it is the scenario's own chance. The delivery breaks off under the lost packets or does not; kept results of the old code have both (1419 and 1428 s with 3 runs, 445 to 498 s with 1), and the new code has done it in 460 s. Beken O2:outage-5: 738 s new, 750 s old. The other pairs are running.",
+      "timestamp": "2027-01-01T14:08:36Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The older emulator paths fail the same way the fault suites now do",
   "type": "task",
-  "updated_at": "2027-01-01T12:17:56Z"
+  "updated_at": "2027-01-01T14:08:36Z"
 }
