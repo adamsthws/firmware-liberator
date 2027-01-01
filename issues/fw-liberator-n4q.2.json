@@ -85,11 +85,15 @@
     {
       "text": "Third step landed: ec66a5b23. The devices' checks, update checks, the Beken helper's check, the Home Assistant check and the attended runs drive their emulators through the two adapters; tests/repo/test_engine.py looks for the usual ways round them.\nProof on that commit and fw-liberator-uzy's image: the TH Elite's, DualR3's (motor), S60's (update, own network) and S61's (update) checks, the helper's check, three attended scenarios and two fault scenarios pass; stops take 2 to 3 s on QEMU, under 1 s on bekensim. Whole unit suite and lint pass.\nTwo things seen, neither from this change:\n- The Home Assistant check fails at its step 'installed', on the commit before too: the adopted config names this project's v4.0.0 tag, which is made at the release. Its steps after that are not proved.\n- A scenario was EMULATOR-RESTARTED once with no restart: a race in the harness, logged as a flake with its cause.\nDone: the supervisor protocol and outcome line are fw-liberator-n4q.4's. The whole quick lists have not been compared; that run is noted on fw-liberator-nb8.",
       "timestamp": "2027-01-01T20:36:08Z"
+    },
+    {
+      "text": "Found after landing: tests/repo/test_layout.py failed in a clone with no captures/emulation (CI's), by the path in engine_qemu.py. Fixed in bbc85b8e4.",
+      "timestamp": "2027-01-01T21:05:07Z"
     }
   ],
   "priority": 2,
   "status": "closed",
   "title": "Both emulator engines are driven through one control interface",
   "type": "task",
-  "updated_at": "2027-01-01T20:36:09Z"
+  "updated_at": "2027-01-01T21:05:07Z"
 }
