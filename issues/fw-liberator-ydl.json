@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T09:51:53Z",
+  "description": "`emulator_instances.PREFIX` (`tools/repo/emulator_instances.py:46`) is what claims and the core cap parse\nnames by; the names are written out again in about 25 places (E:1692, 2335; both `attended_engine.py`;\n`tools/repo/home_assistant_check.py:477`; `tools/beken/emulator/helper_check.py:130`; B:835;\n`tools/repo/prune_captures.py:193`; `state-{n}` in E:2428, 4824, `esp8266/check.py:168`,\n`emulator_check.py:293, 726, 853, 977`). A rename in one leaves the cap counting containers it no longer\nmatches. Also `emulator_instances.docker_names` (:255-273) has its own Docker retry rule beside\n`emulator_harness.docker_tried` (:132), outside fw-liberator-34s and -ajn. Merge:\n`emulator_instances.name(family, n, role)` and `state(family, n)`; a test ties the shell scripts' names.\nDone when: the literals are gone.\n\nFrom the survey attached to fw-liberator-g6f (survey-g6f.md, M13), made at main 70e694c76: line numbers are that commit's, and paths without a folder are under tools/autoflash/. E is tools/espressif/emulator/fault_suite.py, B tools/beken/emulator/fault_suite.py, X tools/espressif/emulator/esp8266/fault_suite.py, FV tools/repo/fault_verdicts.py; a U with a number is in the survey's list of things not confirmed.",
+  "id": "fw-liberator-ydl",
+  "labels": [
+    "emulator",
+    "repo"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "Emulator container names and state paths come from one module",
+  "type": "task",
+  "updated_at": "2027-01-01T09:51:53Z"
+}
