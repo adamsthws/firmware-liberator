@@ -80,11 +80,15 @@
     {
       "text": "Second step landed: c01bfb8e9. tools/repo/engine_qemu.py is QEMU's adapter, and the Espressif fault suite uses it.\nProof on that commit: eight fault scenarios (seven on the S60, one on the POW Elite), each fault seen to take hold; the TH Elite's, DualR3's (motor) and S60's (update) checks. Two S1 scenarios took 13% longer than earlier runs, and the same on the commit before, so not from this. QEMU killed on purpose in a batch: told as the emulator's failure (OOM-KILLED for SIGKILL, EMULATOR-STOPPED for SIGSEGV), and the batch ended in order. Whole unit suite and lint pass.\nNext: the devices' checks and attended runs, reviewed and through the unit suite, to be proved on the new emulator image of fw-liberator-uzy.",
       "timestamp": "2027-01-01T18:57:55Z"
+    },
+    {
+      "text": "Third step landed: ec66a5b23. The devices' checks, update checks, the Beken helper's check, the Home Assistant check and the attended runs drive their emulators through the two adapters; tests/repo/test_engine.py looks for the usual ways round them.\nProof on that commit and fw-liberator-uzy's image: the TH Elite's, DualR3's (motor), S60's (update, own network) and S61's (update) checks, the helper's check, three attended scenarios and two fault scenarios pass; stops take 2 to 3 s on QEMU, under 1 s on bekensim. Whole unit suite and lint pass.\nTwo things seen, neither from this change:\n- The Home Assistant check fails at its step 'installed', on the commit before too: the adopted config names this project's v4.0.0 tag, which is made at the release. Its steps after that are not proved.\n- A scenario was EMULATOR-RESTARTED once with no restart: a race in the harness, logged as a flake with its cause.\nDone: the supervisor protocol and outcome line are fw-liberator-n4q.4's. The whole quick lists have not been compared; that run is noted on fw-liberator-nb8.",
+      "timestamp": "2027-01-01T20:36:08Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Both emulator engines are driven through one control interface",
   "type": "task",
-  "updated_at": "2027-01-01T18:57:55Z"
+  "updated_at": "2027-01-01T20:36:08Z"
 }
