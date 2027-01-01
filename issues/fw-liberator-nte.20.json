@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T13:21:48Z",
+  "description": "FLAKE 2027-01-01 | emulator_check.py sonoff-dualr3 --motor | test VM | images a5dabbce8d5f86f3 and earlier | qemu-system-xtensa killed by SIGSEGV in aio_co_wake. The test machines' kernel logs hold over 20 with the same signature since 2026-11-16, so it is not the new image's. Read from the source, most likely a QMP command that arrives as QEMU shuts down. Done when: the cause is known and fixed, in our scripts or upstream, or it is not seen for some months.",
+  "id": "fw-liberator-nte.20",
+  "labels": [
+    "emulator"
+  ],
+  "parent": "fw-liberator-nte",
+  "priority": 3,
+  "status": "open",
+  "title": "Flake: QEMU is killed by SIGSEGV in aio_co_wake as an Espressif emulator shuts down",
+  "type": "bug",
+  "updated_at": "2027-01-01T13:21:48Z"
+}
