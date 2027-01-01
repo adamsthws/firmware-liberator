@@ -22,11 +22,15 @@
     {
       "text": "2027-01-01: the review's points are fixed (4c1a83a60 to 6073ee21d), in a second review. A space stands between two words alone, and never in a firmware model; an oddly named device is left out of a sign-up and the rest are taken; no page links a thread or file that shows keys.",
       "timestamp": "2027-01-01T14:20:17Z"
+    },
+    {
+      "text": "2027-01-01: landed on main as f3365b56b to e4d048745 (not pushed), after two reviews, every suite passing. Sonoff Pow, Pow_R2 and B1_R2 are taken; six names are not, their pages saying why. A name with a space is taken by the website once it is deployed, which has to come before a tool that sends one. Possible later, each its own issue if the maintainer wants it: a kind for the first TH10 and TH16 (Sonoff THS), one for the first Slampher (Slampher RF), and what the 4CH Pro on PSF-B04-GL is.",
+      "timestamp": "2027-01-01T15:06:01Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "Sonoff Pow, Slampher RF, Sonoff 4CH and eWeLink's other older names are read out as the devices they are",
   "type": "feature",
-  "updated_at": "2027-01-01T14:20:17Z"
+  "updated_at": "2027-01-01T15:06:01Z"
 }
