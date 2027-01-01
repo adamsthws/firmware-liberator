@@ -22,11 +22,15 @@
     {
       "text": "1 Jan 2027: input for the plan is in survey-g6f.md, attached to fw-liberator-g6f, section 3. Not every pair is one: safe mode, bad image, readout, backup_whole, recover, the Person and the end-of-scenario judge have different rules on the two sides, and so has the run budget. Merging those moves verdicts, so each needs a decision first.",
       "timestamp": "2027-01-01T01:28:25Z"
+    },
+    {
+      "text": "First step begun, on top of the last step of fw-liberator-n4q.2: fault_core.py with the pieces the survey (survey-g6f.md, section 3) found to be the same rule in each suite, which should move no verdict. The pairs whose rules differ come after, each once it is decided which rule holds.",
+      "timestamp": "2027-01-01T18:58:41Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "One fault core runs every fault suite's scenarios",
   "type": "task",
-  "updated_at": "2027-01-01T01:28:25Z"
+  "updated_at": "2027-01-01T18:58:41Z"
 }
