@@ -20,11 +20,15 @@
     {
       "text": "2026-12-31: review round 1 (474df01ee): nothing serious; no path found that writes firmware that would not start, nor one that writes before all it needs is to hand. Three should-fix: a download that fails at R1 becomes a stop that is not retried, where eWeLink's offer is newer than the pin; a run begun on the installer does not fetch the public copy ahead where the account has no record of the device; the attended scenario does not check which source was used. Three nits. Fix round 1 started.",
       "timestamp": "2026-12-31T22:57:36Z"
+    },
+    {
+      "text": "2027-01-01: landed on main, 359dd9d88 to 8fb03c4c7 (six commits). Proof on ddc1d1f31, before a rebase without conflicts: converted to Tasmota, the backup taken away and eWeLink offering nothing, ten kinds go back from the public copy, one for each firmware build that can: POW R2 (4 MB), Basic, Dual R2, MINI, TH16 R2, RF Bridge 433, L1, iFan04, POW R3, S26R2; user1 holds the pinned file, byte for byte but the stub's CA, and each is online with its own id. The POW and the B1 are refused, nothing written. The three attended scenarios pass. Unit suite (10337 tests) and the website's (481) pass on 8fb03c4c7. Not run on its own: the Slampher R2, on main since, on the S26R2's build. Inferred still: that eWeLink gives every device on one model the same file (S26, SV, S55, TX 2-gang, iFan02 never compared).",
+      "timestamp": "2027-01-01T00:52:37Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "ESP8266: the way back to Sonoff's firmware falls back to the public copy through the shared public-copies code",
   "type": "feature",
-  "updated_at": "2026-12-31T22:57:36Z"
+  "updated_at": "2027-01-01T00:52:37Z"
 }
