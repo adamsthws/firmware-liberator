@@ -34,11 +34,15 @@
     {
       "text": "2027-01-01: fix round 2 (20572100d): the iFan02's ESPHome ends at the right speed for all 18 changes of speed in either order of its remote's keys; the former image fails the check at 3 to 2. The press orders now catch every single wiring fault and every missing interlock pair tried. Review round 3: no bug; one should-fix: after one missed key the fan could run on at the remote's off, where Tasmota's would not. Decided: as Tasmota does, each key's line is driven as toggled, and only the speed reported is rounded.",
       "timestamp": "2027-01-01T19:39:52Z"
+    },
+    {
+      "text": "2027-01-01: the iFan02's ESPHome now drives each key's line as toggled, as Tasmota does, and only says the speed they make (b4954d907). Review round 4: nothing but two nits. Emulator proof started, over every kind with several buttons and one of each other shape.",
+      "timestamp": "2027-01-01T20:23:40Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Emulator check: press each button and check its own relay, not only Button1 and relay 1",
   "type": "task",
-  "updated_at": "2027-01-01T19:39:52Z"
+  "updated_at": "2027-01-01T20:23:40Z"
 }
