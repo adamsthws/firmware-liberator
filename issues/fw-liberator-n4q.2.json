@@ -48,11 +48,15 @@
     {
       "text": "1 Jan 2027: the first step passed its second review: no bugs, 4 nits, put right. Rebased onto main, which had meanwhile changed how the output pins are read (a pin let go is not high): that reading is carried into the adapter with its test, and the two new callers of lease() are renamed in the rename's own commit. Its emulator proof is under way: about ten scenarios, the checks and both update checks.",
       "timestamp": "2027-01-01T16:02:16Z"
+    },
+    {
+      "text": "1 Jan 2027: agreed with the session that has fw-liberator-uzy: its new Espressif emulator image lands right after this issue's second step (QEMU's adapter), which is proved against results from the present image, and before the third step's proof, which needs no 'before'. fw-liberator-fm7's patches then stack on that image.",
+      "timestamp": "2027-01-01T16:28:05Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Both emulator engines are driven through one control interface",
   "type": "task",
-  "updated_at": "2027-01-01T16:02:16Z"
+  "updated_at": "2027-01-01T16:28:05Z"
 }
