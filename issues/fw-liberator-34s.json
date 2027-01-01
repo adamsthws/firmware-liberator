@@ -48,11 +48,15 @@
     {
       "text": "1 Jan 2027: the emulator proof, part one. Ten of eleven failures made on purpose did what the change says, on all three suites: a hung or failing docker exec and a step of the emulator's script that failed each gave one HARNESS-ERROR row naming it (three of them tried on the code before: NOT-FIRED), and an emulator stopped from outside stayed EMULATOR-RESTARTED. The eleventh found a gap: a second run whose docker exec hung was recorded NOT-FIRED, as a scenario waits 120 s for its injector, whose call may take 200 s, and then judges without it. Being fixed for every helper thread at once: none may still be at a call when its scenario is judged. The small gate lists were stopped for it, with 4 of 277 scenarios run, all PASS; they run whole once this is fixed and reviewed.",
       "timestamp": "2027-01-01T03:38:11Z"
+    },
+    {
+      "text": "1 Jan 2027: the gap is closed: no scenario is judged while a helper thread of its own is still at a call. Silence remembers every helper and is the one wait for them: 300 s, and the seconds the fault itself lasts; one still going then is a Docker failure by name. In the emulator the second run passes plain, and with its docker exec hung gives one HARNESS-ERROR row naming the call. Unit suite and lint pass; the fourth review is under way, then the gate lists. Seen on the way, older and not touched: prep's stopped_after thread loops for ever if its step never comes, and by reading could send Ctrl-C to a later start on the same instance.",
+      "timestamp": "2027-01-01T04:23:35Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The older emulator paths fail the same way the fault suites now do",
   "type": "task",
-  "updated_at": "2027-01-01T03:38:11Z"
+  "updated_at": "2027-01-01T04:23:35Z"
 }
