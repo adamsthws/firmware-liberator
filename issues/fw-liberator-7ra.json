@@ -16,11 +16,15 @@
     {
       "text": "2027-01-01, maintainer: go ahead, with the patch and the pull request.",
       "timestamp": "2027-01-01T23:49:36Z"
+    },
+    {
+      "text": "2027-01-01: build started, on top of fw-liberator-hmj's branch, as both change OpenBeken's patches and images.",
+      "timestamp": "2027-01-01T23:50:48Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "OpenBeken never loses its settings as an update ends",
   "type": "bug",
-  "updated_at": "2027-01-01T23:49:36Z"
+  "updated_at": "2027-01-01T23:50:48Z"
 }
