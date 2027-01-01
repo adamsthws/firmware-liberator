@@ -20,11 +20,15 @@
     {
       "text": "1 Jan 2027: the survey is attached (survey-g6f.md), made at main 70e694c76: 5 bugs today, 14 merges worth doing, 5 questions for phase C's core with a table of the paired scenario bodies, 28 places left apart with their reasons, 13 unconfirmed. Issues for the bugs and merges wait for the maintainer's word.",
       "timestamp": "2027-01-01T01:28:24Z"
+    },
+    {
+      "text": "1 Jan 2027: the maintainer agreed, and each bug and each merge worth doing has an issue of its own: B1 fw-liberator-ii3; M1 fw-liberator-jgy; M2 fw-liberator-mzp; M3 fw-liberator-ya9; M4 fw-liberator-4m8; M5 fw-liberator-e16; M6 fw-liberator-1fa; M7 fw-liberator-sai; M8 fw-liberator-q01; M9 fw-liberator-3ui; M10 fw-liberator-w8j; M11 fw-liberator-u4r; M12 fw-liberator-bl8; M13 fw-liberator-ydl; M14 fw-liberator-a8o; B2 to B4 fw-liberator-j7h; B5 goes with M2. What is left apart, and why, and the 13 things not confirmed, stay in the attached survey. Section 3 is input for fw-liberator-n4q.3.",
+      "timestamp": "2027-01-01T09:51:56Z"
     }
   ],
   "priority": 4,
   "status": "in_progress",
   "title": "Each question the tool asks in more than one place is answered by one shared rule",
   "type": "research",
-  "updated_at": "2027-01-01T01:28:24Z"
+  "updated_at": "2027-01-01T09:51:56Z"
 }
