@@ -8,9 +8,15 @@
   "labels": [
     "ewelink"
   ],
+  "comments": [
+    {
+      "text": "2027-01-01: partly answered by fw-liberator-d8l (devices/sonoff-cam-b1p/README.md, Its update file): the update is a plain zip of Linux files, neither encrypted nor signed, and its install script checks the model and version only where the camera has a version file. Left: whether an emulator exists for the T23N, and whether a route is worth building.",
+      "timestamp": "2027-01-01T01:53:34Z"
+    }
+  ],
   "priority": 4,
   "status": "open",
   "title": "CAM-B1P: what a route for its Ingenic T23N would need",
   "type": "research",
-  "updated_at": "2026-12-10T11:41:23Z"
+  "updated_at": "2027-01-01T01:53:34Z"
 }
