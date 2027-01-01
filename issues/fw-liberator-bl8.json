@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T09:51:52Z",
+  "description": "A check that fails when words are present goes quiet, with no failing test, when the tool rewords them.\nCopied text today (each still matches; grepped): \"That may have been the network - trying again\" (E:4468),\n\"Settings reset to Tasmota's defaults\" (E:511, 4509), \"serve_tasmota_ota.py\" (E:3947), \"ESPHome's update\nservice did not answer\" (E:4507), \"Type PROCEED to go ahead\" (E:4497), \"It is a build of its own\" (E:3876,\nB:2386), \"ESPHome in safe mode\" (E:4501, B:2340), `UNNAMED_STOP` (B:2229), `INSTALLER_AGAIN` (B:645), \"this\ncomputer did not join\" (E:4271), \"cannot switch to\" (E:4284), \"The image is spoilt, as asked\" (E:3552).\nMerge: the tool names each (a constant, or an event) and the suites import it, as CONTRIBUTING asks of tests.\nRisk none. Done when: no suite holds a copy of a line the tool prints, held by a test.\n\nFrom the survey attached to fw-liberator-g6f (survey-g6f.md, M12), made at main 70e694c76: line numbers are that commit's, and paths without a folder are under tools/autoflash/. E is tools/espressif/emulator/fault_suite.py, B tools/beken/emulator/fault_suite.py, X tools/espressif/emulator/esp8266/fault_suite.py, FV tools/repo/fault_verdicts.py; a U with a number is in the survey's list of things not confirmed.",
+  "id": "fw-liberator-bl8",
+  "labels": [
+    "emulator",
+    "repo"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "The fault suites match the tool's lines by its own constants",
+  "type": "task",
+  "updated_at": "2027-01-01T09:51:52Z"
+}
