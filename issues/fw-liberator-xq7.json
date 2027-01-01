@@ -72,11 +72,15 @@
     {
       "text": "2027-01-01, maintainer: no devices are in hand (no BASIC2, NSPanel or ZBBridge-P), so nothing can wait on a bench trial; real devices are owners'. Building the ZBBridge's route is held off for now. Every model in the readouts, reports, accounts and asked-for devices was compared with the kinds and devices/listed.json: eight that the tool may reach had no issue and now have one, as children here. Seen too, and left out: Zigbee devices (S60ZBTPG, SNZB-02B, SNZB-02P, SNZB-05P, SNZB-06P24, TRV-ZBT, ZBMICRO), a camera (GK-200MP2-B), the NSPanel Pro (NSPANEL120PB, Android) and 0185, no product.",
       "timestamp": "2027-01-01T01:20:42Z"
+    },
+    {
+      "text": "2027-01-01: all eight models found in the readouts and accounts with no issue are settled: SONOFF, RFBRIDGE, BASIC-1GSP, RE5V1C, VT-5003-1, PSF-X67 and SPM-Main are Readout wanted; the SAWF-08P is locked. Open: .60 (eWeLink's other older names, in its fix round), .51 (the reply on GitHub #39) and .27 (a real ZBBridge-P).",
+      "timestamp": "2027-01-01T12:48:18Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "Every reachable listed device is Readout wanted, one device at a time",
   "type": "epic",
-  "updated_at": "2027-01-01T01:20:42Z"
+  "updated_at": "2027-01-01T12:48:18Z"
 }
