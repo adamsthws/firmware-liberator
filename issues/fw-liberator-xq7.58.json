@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2027-01-01T01:20:40Z",
@@ -10,8 +10,8 @@
   ],
   "parent": "fw-liberator-xq7",
   "priority": 3,
-  "status": "open",
+  "status": "in_progress",
   "title": "RFBRIDGE: what the product eWeLink calls RFBRIDGE is, and how one on 1.1.0 is read out",
   "type": "research",
-  "updated_at": "2027-01-01T01:20:40Z"
+  "updated_at": "2027-01-01T01:21:50Z"
 }
