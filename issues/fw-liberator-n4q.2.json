@@ -32,11 +32,15 @@
     {
       "text": "1 Jan 2027: fw-liberator-34s and -f4m have landed, so the first step has started: engine.py and the bekensim adapter, lifted out of the Beken runner with nothing else changed. The gate results of fw-liberator-34s are the 'before' to compare with: the code they ran differs from where this begins by fw-liberator-f4m, whose own scenarios were proved, and by changes of the tool on main.",
       "timestamp": "2027-01-01T14:21:17Z"
+    },
+    {
+      "text": "1 Jan 2027: the first step is built: tools/repo/engine.py, the interface, and engine_bekensim.py, lifted out of the Beken runner, with lease() now address(). A bug found on the way has its own commit: an ESPHome update check that met a harness failure ended in a traceback with no FAIL line. Unit suite and lint pass; the review is under way.",
+      "timestamp": "2027-01-01T14:59:36Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Both emulator engines are driven through one control interface",
   "type": "task",
-  "updated_at": "2027-01-01T14:21:17Z"
+  "updated_at": "2027-01-01T14:59:36Z"
 }
