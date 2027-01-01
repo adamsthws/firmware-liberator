@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T09:51:52Z",
+  "description": "`tools/espressif/emulator/public_devices.py:77 run` has its own copy of the result pattern (FV.REPORT_RESULT),\nneeds exit 0 and \"Converted\" (never \"Put back on\", which `FV.converted` takes), and makes one run; B:3739\n`way_checked` uses `FV.converted`, ignores the exit status and allows four runs with a power cycle between\n(B:3779). So a no-fault conversion that needs a second run passes `check` on bekensim and fails it on QEMU; no\nreason is written (U8). Merge: both ask `FV.run_result`/`FV.converted`; the number of runs is one rule with\nits reason. Saves about 10 lines; risk low. Done when: that, and a test holds both checks to it.\n\nFrom the survey attached to fw-liberator-g6f (survey-g6f.md, M11), made at main 70e694c76: line numbers are that commit's, and paths without a folder are under tools/autoflash/. E is tools/espressif/emulator/fault_suite.py, B tools/beken/emulator/fault_suite.py, X tools/espressif/emulator/esp8266/fault_suite.py, FV tools/repo/fault_verdicts.py; a U with a number is in the survey's list of things not confirmed.",
+  "id": "fw-liberator-u4r",
+  "labels": [
+    "beken",
+    "emulator",
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "Both device checks ask one rule whether a run converted, under one number of runs",
+  "type": "task",
+  "updated_at": "2027-01-01T09:51:52Z"
+}
