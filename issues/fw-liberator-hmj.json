@@ -33,11 +33,15 @@
     {
       "text": "2027-01-01: build started again, with a patch of OpenBeken.",
       "timestamp": "2027-01-01T18:38:28Z"
+    },
+    {
+      "text": "2027-01-01: built (b46f393d0). OpenBeken patched: a computer on its access point no longer counts as its own connection; 7 joins with no crash, where 5 of 5 crashed, and OpenBeken's own main the same, 2 runs of 2 without it and 0 of 2 with it. Offered upstream: https://github.com/openshwprojects/OpenBK7231T_App/pull/2378. In the emulator an S61 opens its network 124 s after the power is back, closes it after 603 s, opens none once joined. Review round 1: no bug. Should-fix: with two saved networks OpenBeken stops changing between them after about 30 s, so the network tried may be the one that is not there (main's OpenBeken too, by source and a model); a docs sentence on the SDK's retries; and a web password asked for though right. Fix round 1 started.",
+      "timestamp": "2027-01-01T20:39:25Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "OpenBeken opens a network of its own when it cannot join the Wi-Fi",
   "type": "feature",
-  "updated_at": "2027-01-01T18:38:28Z"
+  "updated_at": "2027-01-01T20:39:25Z"
 }
