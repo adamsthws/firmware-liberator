@@ -49,11 +49,15 @@
     {
       "text": "2027-01-01: for the folding of fixups before the push: c017ab9ac (on fw-liberator-xq7.60's branch, soon on main) takes out of devices/sonoff-basic/research.md a link, added by ef6bbde01, to somebody's public log that shows their device's keys. Neither is pushed: fold the one into the other, so that the link is never in the published history.",
       "timestamp": "2027-01-01T11:59:54Z"
+    },
+    {
+      "text": "2027-01-01: the same for a second link, to a test file of another project that holds device keys which may be real: added by ef6bbde01 (the Basic's research) and 09dc03313 (the RF Bridge's), taken out on fw-liberator-xq7.60's branch. origin/main has neither. Fold the removals into those two commits before the push.",
+      "timestamp": "2027-01-01T12:34:04Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "Main is ready to push as 4.0.0: stale builds rebuilt, fixups folded, the API deployed first",
   "type": "task",
-  "updated_at": "2027-01-01T11:59:54Z"
+  "updated_at": "2027-01-01T12:34:04Z"
 }
