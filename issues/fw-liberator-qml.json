@@ -47,11 +47,15 @@
     {
       "text": "1 Jan 2027: the last fix was reviewed: no findings. The whole unit suite and lint pass on the rebased commit. Only the emulator proof is left.",
       "timestamp": "2027-01-01T04:20:11Z"
+    },
+    {
+      "text": "Landed on main 1 Jan 2027: 2e1ea50d2. The emulator proof passed: ten healthy scenarios over the three suites and a whole ESP8266 device check kept their verdicts with no wrong_kind, the S60's meter still confirmed; and with a tool made to write another kind in its record, a conversion on Espressif, one on Beken and a readout on ESP8266 each ended FAIL-WRONG-KIND naming both kinds. Not tried in an emulator: the failure lines of the device check and of public_devices. 'Done when' asked for the run record's kind in both suites' meter check: met by the rule that the record's kind must be the device's, so the two are the same wherever the meter is judged.",
+      "timestamp": "2027-01-01T05:08:58Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Both fault suites judge the meter by the run record's kind",
   "type": "task",
-  "updated_at": "2027-01-01T04:20:11Z"
+  "updated_at": "2027-01-01T05:08:58Z"
 }
