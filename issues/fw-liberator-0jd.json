@@ -31,11 +31,15 @@
     {
       "text": "2027-01-01: built (9b5b99f02, three commits; 10,676 unit and 486 website tests pass). In the emulator a Dual R3 with either meter reads 230 V and 100 W with the relay on, on ESPHome and on Tasmota. Review round 1: no bug, and no way found by reading for the trial to move a relay or put both motor outputs on. Four should-fix: an owner's SetOption21 and calibration can be lost where the trial is cut off, or where the meter goes unread once; the templates given to type by hand leave out the calibration's reset; and three texts give the calibration as the cause of #38's 20%, which is not shown. Fix round 1 started. For fw-liberator-0jd.1: in the emulator Sonoff's 1.6.1 stores eemctype 1 in user_unusual/content, so a backup may name the meter.",
       "timestamp": "2027-01-01T15:08:37Z"
+    },
+    {
+      "text": "2027-01-01: fix rounds 1 and 2 done, rebased on fw-liberator-gw7 (779436479): what the look for the meter changes of the owner's is written down first and put back by the next run, and never over a newer value. Review round 3: no bug, no should-fix; some 112,000 scripted orders of stop, owner's change and run again lost no calibration. 10,718 unit tests pass. The emulator proof started.",
+      "timestamp": "2027-01-01T16:43:54Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Dual R3 with a BL0939 meter reports its readings on ESPHome and Tasmota",
   "type": "feature",
-  "updated_at": "2027-01-01T15:08:37Z"
+  "updated_at": "2027-01-01T16:43:54Z"
 }
