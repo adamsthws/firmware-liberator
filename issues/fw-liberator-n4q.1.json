@@ -26,11 +26,15 @@
     {
       "text": "1 Jan 2027: built, five commits: one parser and one main in tools/repo/fault_batch.py for all three suites, the parity test, unreadable ids files refused with 2, spread's devices as one word, Espressif's share and status by device, and a docs example put right. Every list came out byte for byte as before. Unit suite and lint pass. The review is under way.",
       "timestamp": "2027-01-01T03:29:38Z"
+    },
+    {
+      "text": "1 Jan 2027: first review: 1 bug, 2 should-fix, 3 nits; a fix round is under way. The bug: Espressif's status for a device, with no results named, took its ids from the device but its results from whichever batch wrote last. Also: a skip.txt that is not UTF-8 skipped nothing without a word, and the parity test did not see 'list quick' listing everything, nor an option taken but not passed on. About 60 command lines on each suite gave the same results before and after, but for the changes meant.",
+      "timestamp": "2027-01-01T03:52:00Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Both fault suites share one command line and exit meanings, held by a parity test",
   "type": "task",
-  "updated_at": "2027-01-01T03:29:38Z"
+  "updated_at": "2027-01-01T03:52:00Z"
 }
