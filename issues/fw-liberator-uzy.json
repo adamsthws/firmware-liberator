@@ -10,9 +10,15 @@
     "espressif",
     "upstream"
   ],
+  "comments": [
+    {
+      "text": "2027-01-01, maintainer: the M5's fade fix (an LED fade's end and its interrupt, from fw-liberator-1y7, reviewed twice) goes into this rebuild as a patch of its own, so the test machines change image once. Publishing the image stays the maintainer's step. Then the notes that the published image lacks it come off the M5 pages, devices/README.md, the changelog and docs/espressif-research.md, once it is published.",
+      "timestamp": "2027-01-01T00:54:00Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "The Espressif emulator's QEMU pin moves past lcgamboa's merged fixes and our patches drop",
   "type": "task",
-  "updated_at": "2026-12-08T00:05:49Z"
+  "updated_at": "2027-01-01T00:54:00Z"
 }
