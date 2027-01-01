@@ -9,9 +9,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "2027-01-01, maintainer: no devices are in hand, so this waits for an owner with a real ZBBridge-P they can risk.",
+      "timestamp": "2027-01-01T01:20:41Z"
+    }
+  ],
   "priority": 4,
   "status": "open",
   "title": "[RESEARCH] ZBBridge-P: on a real gateway, a two-record file with the radio's own firmware first lets the installer in",
   "type": "research",
-  "updated_at": "2026-12-08T21:07:36Z"
+  "updated_at": "2027-01-01T01:20:41Z"
 }
