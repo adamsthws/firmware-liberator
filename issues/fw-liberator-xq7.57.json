@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T01:20:39Z",
+  "description": "Seen in a first stage (2026-12-06): product PSF-X67, firmware model PSF-B67-GL 3.5.0, offered 3.6.4 (two files, SHA-256 e0c51f04324e... and 777020d52399...). The name is a module's, not a product's. To find out: what it is, what its firmware switches and measures, and whether another kind is the same device. Done when: it has its page and status, with sources for its pins or saying they are inferred, and its readout is shown in the emulator; or its page says why it cannot be.",
+  "id": "fw-liberator-xq7.57",
+  "labels": [
+    "espressif"
+  ],
+  "parent": "fw-liberator-xq7",
+  "priority": 3,
+  "status": "open",
+  "title": "PSF-X67: what device it is, and Readout wanted if the ESP8266 route fits",
+  "type": "research",
+  "updated_at": "2027-01-01T01:20:39Z"
+}
