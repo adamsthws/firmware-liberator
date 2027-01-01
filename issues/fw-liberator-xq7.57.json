@@ -29,11 +29,15 @@
     {
       "text": "2027-01-01: the last check's points on its page are in; nothing else is open in the review. Held for the maintainer's decision on a warning on the tool's screen, then the final test run and landing.",
       "timestamp": "2027-01-01T09:45:16Z"
+    },
+    {
+      "text": "2027-01-01: landed on main as 74d7fe6c5 (not pushed): Readout wanted, after its reviews, every suite passing. The maintainer keeps its warnings on its page. Before Testers wanted: a board photograph or a pin check, where 3.5.0 keeps its inching, and its overload default (14490 W).",
+      "timestamp": "2027-01-01T10:24:28Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "PSF-X67: what device it is, and Readout wanted if the ESP8266 route fits",
   "type": "research",
-  "updated_at": "2027-01-01T09:45:16Z"
+  "updated_at": "2027-01-01T10:24:28Z"
 }
