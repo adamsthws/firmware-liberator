@@ -21,11 +21,15 @@
     {
       "text": "2027-01-01: the review's points are fixed (e2494519e, 6d118be55), in a second review. Every combination of relay, inching and power-on state was run on 3.8.2 and 3.7.6, and both behave alike: an open relay stays open. A 1 s pulse that the restart cuts into lasted about 15 s in the emulator, as long as the installer ran. Waits for the maintainer's decision on a warning on the tool's screen.",
       "timestamp": "2027-01-01T07:41:35Z"
+    },
+    {
+      "text": "2027-01-01: the correction to the readout's warning landed on main by itself as fc17121eb (not pushed): 'It then restarts into its Sonoff firmware, or you are asked to restart it.' The RE5V1C's commit (e167d0f1d) waits on top of it for the maintainer's decision on a warning on the tool's screen.",
+      "timestamp": "2027-01-01T08:28:29Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "RE5V1C: listed, then Readout wanted, its readout proven in the emulator",
   "type": "feature",
-  "updated_at": "2027-01-01T07:41:35Z"
+  "updated_at": "2027-01-01T08:28:29Z"
 }
