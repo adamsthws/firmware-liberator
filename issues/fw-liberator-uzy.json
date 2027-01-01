@@ -30,11 +30,15 @@
     {
       "text": "2027-01-01: the source archive is published, agreed with the harness work and the maintainer: release emulator-source-qemu-1d913c1, its file downloaded again and its SHA-256 as UPSTREAM has it. The branch lands right after the second step of fw-liberator-n4q.2 is on main, before the third step's proof; the image is not built on a test machine while gates run there. Step 1 of maintainer-steps.md is done.",
       "timestamp": "2027-01-01T16:29:17Z"
+    },
+    {
+      "text": "2027-01-01: landed on main as 2003593c2 (not pushed), on the harness work's second step and fw-liberator-0jd, every suite passing and an M5 1-gang's whole emulator_check.py (14 of 14) on the image built from it. Each computer without the image builds it once, until the next push of main publishes ghcr.io/adamsthws/autoflash-emu:a5dabbce8d5f86f3: then check that it holds amd64 and arm64 (the ARM one has not been built yet). Left, each on its own: the whole quick fault lists, before the release (fw-liberator-nb8); the M5 fix's pull request to lcgamboa/qemu, prepared, for the maintainer to approve.",
+      "timestamp": "2027-01-01T19:25:12Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The Espressif emulator's QEMU pin moves past lcgamboa's merged fixes and our patches drop",
   "type": "task",
-  "updated_at": "2027-01-01T16:29:17Z"
+  "updated_at": "2027-01-01T19:25:12Z"
 }
