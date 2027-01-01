@@ -24,11 +24,15 @@
     {
       "text": "Correction to the comment above: the first step does not start yet. It waits until fw-liberator-34s has landed, as this issue's dependency says, since it moves code that one is still proving.",
       "timestamp": "2027-01-01T06:07:44Z"
+    },
+    {
+      "text": "1 Jan 2027: the maintainer agreed to the smaller form, and that a new emulator image may be made wherever it helps. Steps B1 to B3 here; B4 is in fw-liberator-n4q.4.",
+      "timestamp": "2027-01-01T09:51:57Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "Both emulator engines are driven through one control interface",
   "type": "task",
-  "updated_at": "2027-01-01T09:51:55Z"
+  "updated_at": "2027-01-01T09:51:57Z"
 }
