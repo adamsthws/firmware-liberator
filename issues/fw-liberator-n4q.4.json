@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fw-liberator-n4q.3"
+  ],
   "blocks": [],
   "created": "2027-01-01T00:58:46Z",
   "description": "Phase D of the one-harness plan (fw-liberator-n4q, whose comments hold the study). The network around the emulated device is built twice: Espressif's entrypoint.sh and its wifi-root readdress against tools/repo/device-net.sh's router, and the wifi, nmcli and udhcpc stand-ins in each family's container folder.\n\nTo build:\n- one router, with one dnsmasq set-up and one change of addresses;\n- one set of stand-ins for the computer's Wi-Fi commands.\n- Then decide, by what phase C finds, whether the Espressif computer moves into a container of its own, as Beken's is (the study's decision M3). It recommended shared scripts first, and the move only if the computer in the device's container proves a real difference. Record the decision here.\n\nThe access point itself is fw-liberator-fm7. Both change files hashed into the emulator images, so land them for one image rebuild if they are ready together.\n\nProof: the own-network, fallback and readdress scenarios on every suite, the small gate before and after, and the Windows link still working.\n\nThe study's estimate: 1 week for the shared scripts, and 2 to 3 more if the computer moves.\n\nDone when: both engines use one router and one set of stand-ins, the decision on the computer's container is recorded and carried out, and the gate shows the same verdicts or each difference explained. Landed on main.",
@@ -16,5 +18,5 @@
   "status": "open",
   "title": "One emulated network serves both engines: router, addresses and the computer's stand-ins",
   "type": "task",
-  "updated_at": "2027-01-01T00:58:46Z"
+  "updated_at": "2027-01-01T00:58:59Z"
 }
