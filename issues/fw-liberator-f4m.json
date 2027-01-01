@@ -23,11 +23,15 @@
     {
       "text": "1 Jan 2027: second review: no bugs; the commit message and a docstring's wrapping put right. Fit for its emulator proof, which waits for room on the test machines: the fw-liberator-34s gate lists have it now.",
       "timestamp": "2027-01-01T05:54:50Z"
+    },
+    {
+      "text": "1 Jan 2027: the emulator proof passed: 19 runs over the three suites, each PASS with a packet or more changed, F4 on Espressif three times on each of its two routes at the new rate. A filter made to fail on Espressif gave NOT-FIRED with the reason, not NO-TRAFFIC, and the emulator's own filters on tap0 stayed throughout. Lands after fw-liberator-34s, with the whole unit suite run on the result.",
+      "timestamp": "2027-01-01T09:10:36Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "The corrupt fault's tc commands are built in one place for both engines",
   "type": "task",
-  "updated_at": "2027-01-01T05:54:50Z"
+  "updated_at": "2027-01-01T09:10:36Z"
 }
