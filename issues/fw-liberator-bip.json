@@ -26,11 +26,15 @@
     {
       "text": "2027-01-01: review round 1 (3748da032): one bug: each button is pressed twice running from relays that are off, so one that also turns another relay off passes, and the interlock allowance is never used. Should-fix: the relay pressed is not read again after the wait; a fan kind's other relays are not watched; and the plan's reason for leaving out the iFan02's later keys (that each sets a speed, several relays at once) is not so: each toggles one line. That decision is open again. Fix round 1 started.",
       "timestamp": "2027-01-01T16:49:01Z"
+    },
+    {
+      "text": "2027-01-01: fix round 1 (d4f38cca3): the iFan02's keys 2 to 4 are pressed like any other, each its own line. Review round 2 found with it a fault of the iFan02's ESPHome, in no release: its remote, by owners' reports, presses one key for each line that differs, and fan_key rounds to a speed after every key, so where they come in ascending order 3 to off, 2 to off and 3 to 2 all end at speed 1. Tasmota is not affected. Being fixed here, as its own commit. Also: with interlock, some faults pass by the order the buttons are pressed in.",
+      "timestamp": "2027-01-01T17:56:53Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Emulator check: press each button and check its own relay, not only Button1 and relay 1",
   "type": "task",
-  "updated_at": "2027-01-01T16:49:01Z"
+  "updated_at": "2027-01-01T17:56:53Z"
 }
