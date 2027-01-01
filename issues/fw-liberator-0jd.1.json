@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T01:23:17Z",
+  "description": "Two Dual R3 units with a BL0939 meter (fw-liberator-0jd, GitHub #38) read about 20% low on ESPHome. Sonoff's 1.6.1 applies a calibration kept on each unit, calib_coefficient0 and calib_coefficient1, one a channel, so the difference is probably there (read in its code; no real Dual R3's store has been read for it). The maintainer's choice, 2027-01-01: learn it from a readout, not by asking an owner to send values by hand.\n\nWhat a readout keeps today (tools/espressif/scrub.py, RULES): calib_coefficientN under user_unusual, so the calibration is sent if it is kept there. The meter's type is not: the rule names eemcType, as the S60 has it, while the Dual R3's firmware asks for eemctype, and where it keeps it was not seen (an emulated unit writes neither).\n\nTo do:\n- keep eemctype in the readout as eemcType is, wherever the Dual R3 keeps it, and nothing more of the store; before a release, so that readouts made with it have it;\n- look first at the Dual R3 readouts the project holds already;\n- once one from a BL0939 unit is in, and one from a CSE7761 unit: say what the numbers are and their order, whether they account for the 1.25, and carry them to ESPHome and Tasmota as the S60's calibration is.\n\nA readout is made of a device on Sonoff's firmware, so #38's own units, converted already, cannot give one unless put back: it waits for another owner's.\n\nDone when: a Dual R3's readout says which meter it has and its calibration, with a test that the two are kept and nothing else new is; and a unit's calibration is carried across and its readings are within a few per cent, or the page says why it is not.",
+  "id": "fw-liberator-0jd.1",
+  "labels": [
+    "espressif"
+  ],
+  "parent": "fw-liberator-0jd",
+  "priority": 2,
+  "status": "open",
+  "title": "A Dual R3's readout shows which meter it has and the calibration its store holds, and the tool carries it across",
+  "type": "feature",
+  "updated_at": "2027-01-01T01:23:17Z"
+}
