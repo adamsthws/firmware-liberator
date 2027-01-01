@@ -25,11 +25,15 @@
     {
       "text": "2027-01-01: the second review's points are fixed (be5836139), in a last check. Seen in the emulator: a power cut just as the updater chooses the installer needs the power switched off and on twice, the relay off and its button dead in between; the page says so. A made-up history in each sector not the app's was gone from the copy in all but boot.bin's own, which the firmware was not seen to write. Waits for the maintainer's decision on a warning on the tool's screen.",
       "timestamp": "2027-01-01T09:43:39Z"
+    },
+    {
+      "text": "2027-01-01: the last check's points on its page are in; nothing else is open in the review. Held for the maintainer's decision on a warning on the tool's screen, then the final test run and landing.",
+      "timestamp": "2027-01-01T09:45:16Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "PSF-X67: what device it is, and Readout wanted if the ESP8266 route fits",
   "type": "research",
-  "updated_at": "2027-01-01T09:43:39Z"
+  "updated_at": "2027-01-01T09:45:16Z"
 }
