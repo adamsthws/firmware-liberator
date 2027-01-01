@@ -9,9 +9,15 @@
     "beken",
     "openbeken"
   ],
+  "comments": [
+    {
+      "text": "2027-01-01: planned. It looks possible in this project's driver alone, without a patch of OpenBeken. Waiting for the maintainer's decision on when the network may open and for how long.",
+      "timestamp": "2027-01-01T00:54:24Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "OpenBeken opens a network of its own when it cannot join the Wi-Fi",
   "type": "feature",
-  "updated_at": "2027-01-01T00:40:30Z"
+  "updated_at": "2027-01-01T00:54:24Z"
 }
