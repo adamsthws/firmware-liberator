@@ -60,11 +60,15 @@
     {
       "text": "1 Jan 2027: the second step's review: no bugs, 2 should-fix, 3 nits. It is a move but for what its message names. To fix: on QEMU what counts for this scenario counts from begin(), which the interface does not have; and two uses in emulator_check are untested. It can be proved with eight scenarios, three checks and one deliberate failure. fw-liberator-bip's branch changes a line in emulator_check.py that this one does too: the later to land takes Qemu(instance).buttons().",
       "timestamp": "2027-01-01T16:42:36Z"
+    },
+    {
+      "text": "1 Jan 2027: the second step's findings are fixed: the interface now says who begins a scenario on each engine, as one shared begin() would have changed what the bekensim suites count; and the two uses in emulator_check are held by a test. Unit suite and lint pass. Its proof waits for the two that have the test machines; the third step, the device checks and the attended engines, is being built on it.",
+      "timestamp": "2027-01-01T17:05:40Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Both emulator engines are driven through one control interface",
   "type": "task",
-  "updated_at": "2027-01-01T16:42:36Z"
+  "updated_at": "2027-01-01T17:05:40Z"
 }
