@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T09:51:55Z",
+  "description": "Split from fw-liberator-fm7, which was narrowed: there, QEMU gets WPA2, and WPA3 alone is advertised but never joined. This is the rest: a real SAE handshake, and with it 'mixed' on QEMU, where the firmware would pick SAE (inferred, to be tried by that issue's first experiment).\n\nWhy it waits: it would change no decision of the tool, the plan puts it at one to two weeks an engine, and a real device against a real access point is stronger evidence for less (fw-liberator-sv4). If built, one C core for both engines. Beside fw-liberator-krz (bekensim's PMF-required kind and SAE). The reasons are in plan-fm7.md, attached to fw-liberator-fm7.\n\nDone when: a firmware that can join WPA3 alone does so on both engines, and a mixed network on QEMU; or it is decided not to, and why is written here.",
+  "id": "fw-liberator-tbr",
+  "labels": [
+    "beken",
+    "emulator",
+    "espressif"
+  ],
+  "priority": 4,
+  "status": "open",
+  "title": "An emulated device joins WPA3, and a mixed network on QEMU",
+  "type": "feature",
+  "updated_at": "2027-01-01T09:51:55Z"
+}
