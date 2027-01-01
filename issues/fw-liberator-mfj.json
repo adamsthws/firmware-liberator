@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T23:45:37Z",
+  "description": "On an emulated ESP32-C3 and ESP32, a helper given a wrong WPA2 password sometimes ended with reason 205 (WIFI_REASON_CONNECTION_FAIL), which plat_wifi_failure does not map, so the person read only that it had not joined, and not that the password may be wrong.\n\nSeen when the access point sent the handshake's first message only once a second, or never; with hostapd's timing (again after 100 ms, then each second) the helper said \"refused, the password may be wrong\", as it should. Why 205 comes is not known, nor whether a real router causes it. How the handshake was emulated: docs/espressif-research.md, \"A WPA2 link on the ESP32 and ESP32-C3\".\n\nTo find out: what ESP-IDF gives 205 for, which earlier reason it hides, and whether the helper can tell a refused password from a network that went, with no false claim that the password is wrong. The ESP8266 and Beken helpers: whether they have the same gap.\n\nDone when: each reason the helper can end with after a refused password is told as such, or why it cannot be is written down; held by a host test. Landed on main.",
+  "id": "fw-liberator-mfj",
+  "labels": [
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "A wrong Wi-Fi password is always told as one by the helper",
+  "type": "bug",
+  "updated_at": "2027-01-01T23:45:37Z"
+}
