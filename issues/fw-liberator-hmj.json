@@ -45,11 +45,15 @@
     {
       "text": "2027-01-01: review round 2 (be057031d): no bug. Should-fix: the driver's tries with two networks saved begin too early, and go on after a joined device loses its network, which could move it to the second. Decided: only in a start in which it has not joined, and after OpenBeken's own changing between them is over. The settings lost once: by source, two saves of OpenBeken's can collide as an update ends; likely the cause, not shown. Fix round 2 started.",
       "timestamp": "2027-01-01T22:38:01Z"
+    },
+    {
+      "text": "2027-01-01: fix round 2 done: with two networks saved the driver begins tries of its own only in a start in which it has not joined, from second 30 on. In the emulator an S61 joins 4 to 42 s after the first router is back at 56, 195 and 398 s; joined, its router away for 45 s and 5 min, it stays on that network and is back in 4 to 6 s. 10,905 unit tests pass. A short review, then the proof.",
+      "timestamp": "2027-01-01T23:25:46Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "OpenBeken opens a network of its own when it cannot join the Wi-Fi",
   "type": "feature",
-  "updated_at": "2027-01-01T22:38:01Z"
+  "updated_at": "2027-01-01T23:25:46Z"
 }
