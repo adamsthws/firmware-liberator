@@ -57,11 +57,15 @@
     {
       "text": "2027-01-01: the quick fault list on an S60 and a POW Elite (1,250 and 1,139 scenarios) was not run on the Espressif emulator's new image, only the small cover (fw-liberator-uzy): to be run before the release, unless the maintainer says otherwise. And push no branch made from main before the folding: it would make the commits with the two links public.",
       "timestamp": "2027-01-01T13:56:17Z"
+    },
+    {
+      "text": "2027-01-01: a third link of the sort, to a thread whose comments show account keys, on the PSF-X67's pages (74d7fe6c5): taken out on fw-liberator-xq7.60's branch with the others (588ab9039, in place of c017ab9ac). None of the three is on origin/main or origin/dev. Fold 588ab9039's parts into ef6bbde01, 09dc03313 and 74d7fe6c5 before the push.",
+      "timestamp": "2027-01-01T14:20:17Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "Main is ready to push as 4.0.0: stale builds rebuilt, fixups folded, the API deployed first",
   "type": "task",
-  "updated_at": "2027-01-01T13:56:17Z"
+  "updated_at": "2027-01-01T14:20:17Z"
 }
