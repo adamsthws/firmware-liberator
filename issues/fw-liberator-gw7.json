@@ -36,11 +36,15 @@
     {
       "text": "2027-01-01: emulator proof on 62c488d94. Passed: whole checks of the POW R3, iFan02, B1, Dual R2 and 4CH Pro R3; L1 and RF Bridge 433 by lite with the record erased (template_by commands); an S20 and a Dual R2 stopped at F4 and begun anew (the inching changed since the first backup; interlock); an S61. The watch fails as it must on a POW R3 whose record is written without the template: relay 1 on for 26.3 s. One failure, in the check: an iFan04's light is on under Sonoff's firmware as it starts, and the watch takes every relay to be off then. Being fixed. Power cuts still running, none failed so far.",
       "timestamp": "2027-01-01T12:49:53Z"
+    },
+    {
+      "text": "2027-01-01: the proof's power cuts have ended: 122 on 62c488d94 (W1 and W2, probed and unprobed; outdated\u003etasmota; the way back to Sonoff's), 99 PASS, 23 EXPECTED-BRICK, all in windows docs/espressif-research.md names already, none failed. Left before landing: the iFan04's watch, and the MINIR4's check compared with main's.",
+      "timestamp": "2027-01-01T13:19:25Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "POW R3: on the way to Tasmota the load is on no longer than its firmware's first start",
   "type": "feature",
-  "updated_at": "2027-01-01T12:49:53Z"
+  "updated_at": "2027-01-01T13:19:25Z"
 }
