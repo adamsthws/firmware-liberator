@@ -11,9 +11,15 @@
     "beken",
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "1 Jan 2027, first review: after D5 alone (only the bootloader written) Sonoff's firmware is still whole, yet a conversion with an unfit backup went on; and an unfit backup's damaged partition table was taken for the device's. Both are being fixed. A backup damaged between C3 (B4) and the first step that writes over Sonoff's firmware, in a resumed run, is left to fw-liberator-pfr, which asks the same rule (kept_backup) at every such step and lands after this: this issue stays open until that is on main.",
+      "timestamp": "2027-01-01T19:08:24Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "A damaged Sonoff backup, or an older installer, never costs the last good copy of Sonoff's firmware",
   "type": "bug",
-  "updated_at": "2027-01-01T17:59:53Z"
+  "updated_at": "2027-01-01T19:08:24Z"
 }
