@@ -26,11 +26,15 @@
     {
       "text": "2027-01-01: the review's points are dealt with, in ee11712e5 and 433f77e1b, now in a second review. Second version of the QEMU change, still not committed: fade settings taken as a fade starts, the LED following its end, the whole controller reset, the low-speed timers' 8 MHz clock; an M5 3-gang's and a POW Elite's emulator checks pass with it. Every run the pages speak of has its log kept.",
       "timestamp": "2027-01-01T00:10:45Z"
+    },
+    {
+      "text": "2027-01-01: second review done: no bugs. The QEMU change, second version, is ready for the emulator image: built for both targets on top of patches 0001 to 0009 and tried register by register (fades on high and low-speed channels, two at once, a firmware that never fades, a reset part-way). The branch's last wording and a missing test are in, rebased on main (05fb6d927), the full suite running.",
+      "timestamp": "2027-01-01T00:50:55Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "Know what the M5 waits for after `factory?`, so its route can go on",
   "type": "research",
-  "updated_at": "2027-01-01T00:10:45Z"
+  "updated_at": "2027-01-01T00:50:55Z"
 }
