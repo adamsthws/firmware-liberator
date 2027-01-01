@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T09:51:49Z",
+  "description": "Question: was the file sent, fetched whole, is the device busy, send again or stop?\n\n- In process, by `ota_push.Delivery`: `routes/helper_steps.py:45 send_installer` (B2 on the ESP8266 and\n  Beken) and `readout_beken.py:221 deliver_readout`.\n- By a subprocess's exit status and printed words: `routes/espressif/installer.py:183 step_bridge` (C2;\n  `output.tool_said(\"Served /user\")`, `\"did not request every\"`, `\"offline in eWeLink\"`,\n  `f\"error {ota_push.BUSY}\"`, `\"; refusing\"`, :137-282) and `readout_espressif.py:214-252 read_out`. The\n  subprocess, `tools/espressif/serve_tasmota_ota.py`, calls the same `ota_push.deliver`.\n\nRules that differ (read): cut part way is `StoppedPartWay` in B2 and `Abort` in C2; busy is a regular\nexpression on the error in one and a substring of any output line in the other; B2 raises `KeyboardInterrupt`\non `delivered.interrupted`, C2 sees exit 1 and first asks `evidence_bridge_installed` (up to 60 s; order read,\nnot run); the busy and power-cycle loop is written four times with three endings; the consent box twice, its\n\"kept\" line testing in another order (`--no-backup` wins in B2, an existing backup in C2). The same fault\nfw-liberator-34s removes from the harness.\n\nMerge: C2 and the Espressif readout call `ota_push.deliver` in process (the script stays a thin command);\none `send_until_taken` holds the busy loop; one consent. Saves 120-200 lines. Risk: the highest here. C2 is\nthe first write on the most used route; the subprocess also carries the sign-in handover, `RECOVERY_LOCK` and\nthe event file; attended scenarios and the Espressif suite match some of its lines (E:3947\n\"serve_tasmota_ota.py\"). Wants a real-cloud run as proof. Done when: no `output.tool_said` decides a send's\noutcome; one busy loop; a test runs each outcome (not sent, busy, never fetched, part fetched, interrupted,\nwhole) through all four callers.\n\nFrom the survey attached to fw-liberator-g6f (survey-g6f.md, M3), made at main 70e694c76: line numbers are that commit's, and paths without a folder are under tools/autoflash/. E is tools/espressif/emulator/fault_suite.py, B tools/beken/emulator/fault_suite.py, X tools/espressif/emulator/esp8266/fault_suite.py, FV tools/repo/fault_verdicts.py; a U with a number is in the survey's list of things not confirmed.",
+  "id": "fw-liberator-ya9",
+  "labels": [
+    "espressif",
+    "ewelink"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "The first send through eWeLink is judged by the delivery's record, not by printed words",
+  "type": "task",
+  "updated_at": "2027-01-01T09:51:49Z"
+}
