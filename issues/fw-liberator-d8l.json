@@ -2,6 +2,7 @@
   "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2027-01-01T01:53:35Z",
   "created": "2026-12-31T22:12:13Z",
   "description": "The admin view's Links to review holds its first link of a shape not seen before: a CAM-B1P (SN-T23N-CAMB1P-01) on 1.1.0, offered 1.2.0. Its shape is https://global-otadl3bsy.coolkit.cc/dist-p/ota-firmware/\u003cfirmware model\u003e/\u003c64 hex, the file's own SHA-256\u003e/\u003cfirmware model\u003e-\u003cversion\u003e-\u003cdate\u003e.\u003ctime\u003e.\u003cms\u003e-FACTORY.zip, where every link known until now is /ota/rom/\u003ctoken\u003e/\u003cname\u003e (CLOUDS.ewelink.link in website/api/offered.js, offered_firmware.LINK_PATH in tools/ewelink/). The one peek at it, on 2026-11-27, was answered with HTTP 526, Cloudflare's own error for a server whose certificate it does not accept: so taking the shape is not enough, as the Worker may not be able to fetch such a link as given. Inferred: the server's certificate is from CoolKit's own CA, as eu-otadl.coolkit.cc's is.\n\nTo find out: whether the file can be fetched by a route the Worker can take (plain http, port 8088, another of eWeLink's server names) and what the server asks for in the query; what the zip holds; whether other devices' links could take this shape. Then: the website and the tool take the shape, each by the same rule, and the file is fetched and held where it can be; where the Worker cannot reach it, that is said plainly in the admin view and the docs, and the tool sends such a file whole where it is asked for.\n\nDone when: a link of this shape is taken by the API and the tool alike, with tests that fail on today's code, or why it should stay a link to review is recorded; the peek's 526 is explained in the docs and shown for what it is in the admin view; docs/espressif-research.md and .github/readouts.md say what the shape is; and the maintainer is told whether to approve or reject the link waiting. What the zip shows of the camera goes on its page, for fw-liberator-4z0.",
   "id": "fw-liberator-d8l",
@@ -28,8 +29,8 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "eWeLink's new link shape (dist-p/ota-firmware, a FACTORY.zip) is taken and its file fetched, or why not is known",
   "type": "feature",
-  "updated_at": "2027-01-01T01:53:34Z"
+  "updated_at": "2027-01-01T01:53:35Z"
 }
