@@ -22,11 +22,15 @@
     {
       "text": "2026-12-31: independent review: no bug in the code, configs or ESPHome builds, and Readout wanted is what the evidence supports. Being fixed before it lands: the 2 and 3-gang pages promised come-on inching on Tasmota, which the code rightly refuses with more than one relay; the red LEDs' glow while the relay is off is lost on conversion and no page says so; and wording. The QEMU change works for the M5 but needs three corrections (the LED does not follow the fade, the reset is partial, fade settings are not latched) before it goes into the image or upstream.",
       "timestamp": "2026-12-31T22:40:10Z"
+    },
+    {
+      "text": "2027-01-01: the review's points are dealt with, in ee11712e5 and 433f77e1b, now in a second review. Second version of the QEMU change, still not committed: fade settings taken as a fade starts, the LED following its end, the whole controller reset, the low-speed timers' 8 MHz clock; an M5 3-gang's and a POW Elite's emulator checks pass with it. Every run the pages speak of has its log kept.",
+      "timestamp": "2027-01-01T00:10:45Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "Know what the M5 waits for after `factory?`, so its route can go on",
   "type": "research",
-  "updated_at": "2026-12-31T22:40:10Z"
+  "updated_at": "2027-01-01T00:10:45Z"
 }
