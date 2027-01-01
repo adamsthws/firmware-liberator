@@ -40,11 +40,15 @@
     {
       "text": "1 Jan 2027: the emulator proof, part one, on the commit before the fix now being made. Passed: the attended scenario, both its runs (stopped at A5 with the message whole on the screen, then back without the backup); and on a BASICR4, an installer with Sonoff's firmware whole beside it and an unfit backup restarts into it, its app, calibration and identity unchanged. Failed: the same on an S60 whose backup's partition table is damaged: C3 stops first, blaming the device's memory layout, as it reads the table from the backup. Nothing is written and switching the device off and on starts Sonoff's firmware, but the run should get there itself. Being fixed in the same round; the rest of the proof runs on the final commit.",
       "timestamp": "2027-01-01T13:15:21Z"
+    },
+    {
+      "text": "1 Jan 2027: fixed: R1 looks for either firmware for 90 s, as the ESP8266's does and by the same code, and never sends the installer again because Sonoff's firmware is back; an installer of 3.0.0 to 3.3.0 is restarted into Sonoff's whole firmware before anything replaces it, and for an older one the backup is asked about first; and C3 no longer stops a way back by the backup's partition table. Unit suite and lint pass. A fifth review is under way, then the rest of the emulator proof.",
+      "timestamp": "2027-01-01T14:07:42Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "An Espressif backup that cannot be written back is refused before the firmware being left is replaced",
   "type": "bug",
-  "updated_at": "2027-01-01T13:15:21Z"
+  "updated_at": "2027-01-01T14:07:42Z"
 }
