@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fw-liberator-kam"
+  ],
   "blocks": [],
   "created": "2027-01-01T16:54:58Z",
   "description": "fw-liberator-kam has the next run finish what a stopped one left undone as a new firmware was set up, by this computer's record of that run. On another computer, or with the runs' folder gone, there is no record: the device looks converted, the run ends with nothing to convert, and the settings not yet given (inching, a motor's travel times and switch modes, a dry contact's rule, the meter's calibration) are left out with nothing said. An ESP8266's Tasmota alone is known anywhere, by the name it has until it is set up (fw-liberator-gw7).\n\nTo find: what each firmware could carry as a mark that it is not set up yet, given as it is written and taken off last: on an ESP32's Tasmota the name given last, as on the ESP8266, at the cost of one more restart (weighed in fw-liberator-kam's plan); on ESPHome and OpenBeken, whose names are built in, something of their own, which means new builds. Then what a run that finds the mark and has no record can still give, and what it can only say.\n\nDone when: on each firmware and chip, a device whose run was stopped as it was set up, run again from another computer, is set up as far as can be known there, and the end of the run says what it did not get; or the page says why a firmware cannot carry such a mark; with a test and an emulator scenario for each, seen to fail first.",
