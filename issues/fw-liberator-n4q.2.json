@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fw-liberator-34s"
+  ],
   "blocks": [
     "fw-liberator-n4q.3"
   ],
@@ -18,5 +20,5 @@
   "status": "open",
   "title": "Both emulator engines are driven through one control interface",
   "type": "task",
-  "updated_at": "2027-01-01T00:58:59Z"
+  "updated_at": "2027-01-01T00:59:01Z"
 }
