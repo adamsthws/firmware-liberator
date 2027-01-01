@@ -81,11 +81,15 @@
     {
       "text": "FLAKE 2026-12-31 | test_carried_on AnothersAddressTests.test_its_own_off_the_run_stops_espressif | test VM (busy) | 3f4f9c871 (fw-liberator-coo) | stopped at 60 s while loading TLS certificates; passed alone, on main too. The third time today for this one: worth a look of its own",
       "timestamp": "2026-12-31T23:08:03Z"
+    },
+    {
+      "text": "FLAKE 2026-12-31 | beken.test_scrub_check PlaceTests.test_a_scrubbed_copy_holds_nothing | test VM (4 cores, load average 27) | c09e5b9da (fw-liberator-coo) | past the 60 s limit, inside a regex search; passed on rerun. The second time that evening",
+      "timestamp": "2027-01-01T00:05:02Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flake: unit tests over their time on a loaded test machine",
   "type": "bug",
-  "updated_at": "2026-12-31T23:08:03Z"
+  "updated_at": "2027-01-01T00:05:02Z"
 }
