@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2027-01-01T01:20:38Z",
@@ -10,8 +10,8 @@
   ],
   "parent": "fw-liberator-xq7",
   "priority": 3,
-  "status": "open",
+  "status": "in_progress",
   "title": "SPM-Main: whether its ESP32 takes the Espressif route, beside its second chip's firmware",
   "type": "feature",
-  "updated_at": "2027-01-01T01:20:38Z"
+  "updated_at": "2027-01-01T01:21:48Z"
 }
