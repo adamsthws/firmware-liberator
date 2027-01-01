@@ -38,11 +38,15 @@
     {
       "text": "2027-01-01: the iFan02's ESPHome now drives each key's line as toggled, as Tasmota does, and only says the speed they make (b4954d907). Review round 4: nothing but two nits. Emulator proof started, over every kind with several buttons and one of each other shape.",
       "timestamp": "2027-01-01T20:23:40Z"
+    },
+    {
+      "text": "2027-01-01: emulator proof on b4954d907: every button its own relay on the TX 2- and 3-gang, 4CH, 4CH R3, 4CH Pro R2 and R3, Dual R2, Dual R3, M5 2- and 3-gang, three of them with --interlock too; and the S60, S20, iFan02 with its remote's keys, iFan04, TH Elite 16A, MINIR4 (on its second run), S61, BASIC-1GS, RE5V1C, VT-5003 and PSF-X67. Shown to fail: the Dual R2 pressed by Tasmota's buttons on Sonoff's firmware; a TX 2-gang whose Tasmota template has its buttons swapped, on ESPHome. On Tasmota that last passes, as what is expected there comes from the template: the unit test that holds each config's buttons to its template's is what ties the two.",
+      "timestamp": "2027-01-01T22:31:04Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Emulator check: press each button and check its own relay, not only Button1 and relay 1",
   "type": "task",
-  "updated_at": "2027-01-01T20:23:40Z"
+  "updated_at": "2027-01-01T22:31:04Z"
 }
