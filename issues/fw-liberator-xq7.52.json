@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T01:20:36Z",
+  "description": "Seen in a first stage (2026-12-28) and in an address's devices: product BASIC-1GSP, firmware model SN-BK7238-BASIC1GSP-01 1.0.5, offered 1.0.5 (one file, SHA-256 78d1367b2389...), a BK7238 by its name. FlashDumps has the file as SONOFF_BASIC-1GSP_(FWSW-01-BASIC1GSP-BK7238). The sibling BASIC-1GS is converted; devices/sonoff-basic-1gs/research.md already says that this one's 1.0.5 has the relay's steps with the pins the other way round, so it must never be taken for its sibling. It is taken to have a power meter, by its name. Done when: it has its page and status, with sources for its pins or saying they are inferred, and its readout is shown in the emulator; or its page says why it cannot be.",
+  "id": "fw-liberator-xq7.52",
+  "labels": [
+    "beken"
+  ],
+  "parent": "fw-liberator-xq7",
+  "priority": 3,
+  "status": "open",
+  "title": "BASIC-1GSP: listed, then Readout wanted, on the Beken route its sibling the Basic Gen5 takes",
+  "type": "feature",
+  "updated_at": "2027-01-01T01:20:36Z"
+}
