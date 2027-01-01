@@ -20,11 +20,15 @@
     {
       "text": "2027-01-01: build started, on top of fw-liberator-hmj's branch, as both change OpenBeken's patches and images.",
       "timestamp": "2027-01-01T23:50:48Z"
+    },
+    {
+      "text": "2027-01-01, maintainer: not to be started now. The build above was stopped before anything was written. For whoever takes it, read by source only, at OpenBeken's main dafaf3c3, and to be checked: CFG_Save_IfThereArePendingChanges (new_cfg.c) has no lock round its counter, checksum and write; Main_OnEverySecond saves whenever OTA_GetProgress() is -1, and after g_saveCfgAfter and g_reset; hal_ota_bk7231.c and hal_ota_bk_armino.c reset the progress before their last save, and hal_ota_mt7687.c looks alike; HAL_Configuration_SaveConfigMemory has a mutex, but round the write alone. So two shapes of fix: reset the progress after the last save, or guard the whole of the save, as the web page's and the timer's can meet too. Nobody was found to have reported it there. fw-liberator-hmj's proof counts how often it happens in 20 or more moves; its result goes here.",
+      "timestamp": "2027-01-01T23:53:07Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "OpenBeken never loses its settings as an update ends",
   "type": "bug",
-  "updated_at": "2027-01-01T23:50:48Z"
+  "updated_at": "2027-01-01T23:53:07Z"
 }
