@@ -23,11 +23,15 @@
     {
       "text": "2027-01-01: fw-liberator-gw7 has landed; build started, by the plan and the decisions above.",
       "timestamp": "2027-01-01T15:33:41Z"
+    },
+    {
+      "text": "2027-01-01: built (3b19309e7, seven commits): the table of today's answers first, then the one module routes/without_backup.py with the table unchanged, then each decision with its row, seen to fail on the commit before. 10,701 unit and 491 website tests pass. The plan was wrong on two rows: an ESP32 on the installer with no record already stops at the choice, and an ESP8266 has no move from ESPHome to Tasmota, so change 7 falls away. The code is 28 lines longer than before, not shorter. Review follows.",
+      "timestamp": "2027-01-01T18:38:27Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The policy for going back without a backup is one function per chip",
   "type": "task",
-  "updated_at": "2027-01-01T15:33:41Z"
+  "updated_at": "2027-01-01T18:38:27Z"
 }
