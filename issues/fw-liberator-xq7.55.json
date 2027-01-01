@@ -9,9 +9,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "2027-01-01: Sonoff's 5 V relay board, Readout wanted on branch fw-liberator-xq7.55/re5v1c (7c3df51db), in review, not landed. Its emulator check passes 18 of 18 on 3.8.2 and 3.7.6. In 8 readouts begun with the relay open it stayed open, with inching set or not; with the power-on state on and no inching, a power cut closes it as power returns. Its page tells owners to disconnect a gate, door or lock first.",
+      "timestamp": "2027-01-01T04:17:25Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "RE5V1C: listed, then Readout wanted, its readout proven in the emulator",
   "type": "feature",
-  "updated_at": "2027-01-01T01:21:49Z"
+  "updated_at": "2027-01-01T04:17:25Z"
 }
