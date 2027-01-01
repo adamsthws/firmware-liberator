@@ -24,11 +24,15 @@
     {
       "text": "1 Jan 2027: first review done: no bugs, two should-fix and some nits, all fixed (an id listed twice ran twice and could hide a failure; options written in two places). Added: a file none of whose ids the suite has is refused, exit 2, before anything starts. For fw-liberator-n4q.1: 'starts FILE' drops ids the suite does not have without saying so, and an ids file that does not exist ends in a traceback. The re-review and the emulator proof are next.",
       "timestamp": "2027-01-01T00:20:27Z"
+    },
+    {
+      "text": "1 Jan 2027: second review: no bugs, two should-fix (a doc example that was not so, a missing test), fixed. The emulator proof is under way.",
+      "timestamp": "2027-01-01T00:35:08Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "Both engines' fault-suite batches use the same exit status",
   "type": "bug",
-  "updated_at": "2027-01-01T00:20:27Z"
+  "updated_at": "2027-01-01T00:35:08Z"
 }
