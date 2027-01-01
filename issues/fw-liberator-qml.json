@@ -39,11 +39,15 @@
     {
       "text": "1 Jan 2027: the third review's findings are fixed by asking the question as each run ends, at the one place in each suite every run passes, with no gathering of records afterwards. Unit suite and lint pass; the fourth review is under way. Seen on the way, older than this and not touched: FAIL-UNEXPECTED is still gathered at a scenario's end on both engines, so an unforeseen error in the first run of an 'elsewhere' scenario, whose records are moved first, goes unseen.",
       "timestamp": "2027-01-01T03:58:52Z"
+    },
+    {
+      "text": "1 Jan 2027: fourth review: no bugs, one should-fix, fixed with a test: on the bekensim suites, a settings scenario whose opening readout took the device for another kind and then failed ended NOT-FIRED, with only the note. Rebased onto main. The emulator proof and the whole unit suite are running; a last look at that small fix comes before landing. This lands before fw-liberator-34s.",
+      "timestamp": "2027-01-01T04:04:51Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Both fault suites judge the meter by the run record's kind",
   "type": "task",
-  "updated_at": "2027-01-01T03:58:52Z"
+  "updated_at": "2027-01-01T04:04:51Z"
 }
