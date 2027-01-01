@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T20:43:53Z",
+  "description": "lcgamboa/qemu #38 (https://github.com/lcgamboa/qemu/pull/38) offers the Espressif emulator's patch 0002, the end of an LED fade that the M5s wait for. It may be merged before main is pushed, and the emulator's new image (tag a5dabbce8d5f86f3) is first published by that push.\n\nLook at it twice: before the whole quick fault lists are run on the new image, and again just before the push: gh pr view 38 -R lcgamboa/qemu --json state,mergedAt,mergeCommit\n\n- Merged before the fault lists are run: move the pin past the merge, drop the patch, as THEN in tools/repo/upstream_integration/lcgamboa_qemu_38_ledc_fade_end.py says, and run the lists on that image. It needs a new source archive and release (emulator-source-qemu-\u003ccommit\u003e), a new tag and emulator_check.py again; look at all else that came in upstream. Tell whoever works on fw-liberator-fm7, whose patches are numbered after this one.\n- Merged after the lists are run: leave the image as it is and do it after the release, as the patch does no harm and a new pin means those 76 emulator-hours again.\n- Not merged: nothing to do; the check in tools/repo/upstream_integration tells when it is.\n\nDone when: one of the three is done and said here, before the push.",
+  "id": "fw-liberator-nb8.2",
+  "labels": [
+    "emulator",
+    "upstream"
+  ],
+  "parent": "fw-liberator-nb8",
+  "priority": 2,
+  "status": "open",
+  "title": "Before main is pushed: if lcgamboa/qemu #38 is merged, the emulator drops its LED fade patch",
+  "type": "task",
+  "updated_at": "2027-01-01T20:43:53Z"
+}
