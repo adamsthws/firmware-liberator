@@ -20,11 +20,15 @@
     {
       "text": "1 Jan 2027: rewritten: an Espressif backup that cannot be written back stops the run, attended or not, and the message gives the two ways on. The ESP8266 shares the message and the check before the send. Unit suite and lint pass. It came out larger than meant, and the second review, under way, looks at that as much as at faults. Two older gaps are left out: I1 and S1 may take the device's identity from such a backup, and C3 counts one as 'backed up already' before it writes over Sonoff's firmware.",
       "timestamp": "2027-01-01T11:22:58Z"
+    },
+    {
+      "text": "1 Jan 2027: second review: 1 bug, 3 should-fix, 5 nits, and about 80 lines of tools/ that can go. No healthy backup was refused and no unfit one could be written. The bug: on a run begun on the installer with Sonoff's firmware still whole beside it, an unfit backup stopped the run, and a BASICR4's owner was told it cannot go back, though a restart is all it needs. That is asked first now; a fix and a trimming round are under way.",
+      "timestamp": "2027-01-01T11:32:33Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "An Espressif backup that cannot be written back is refused before the firmware being left is replaced",
   "type": "bug",
-  "updated_at": "2027-01-01T11:22:58Z"
+  "updated_at": "2027-01-01T11:32:33Z"
 }
