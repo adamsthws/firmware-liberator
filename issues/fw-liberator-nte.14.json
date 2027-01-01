@@ -10,9 +10,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-nte",
+  "comments": [
+    {
+      "text": "2027-01-01: twice in four runs of a MINIR4's emulator check on a branch, relay 1 'stayed on', then 'stayed off', with a button pressed, on a test machine shared with other batches; main passed the button in the one run made beside them. Being compared, four runs each.",
+      "timestamp": "2027-01-01T12:49:53Z"
+    }
+  ],
   "priority": 4,
   "status": "open",
   "title": "Flake: the emulator check finds Tasmota's relay unmoved by a button press on a MINIR4",
   "type": "bug",
-  "updated_at": "2026-12-30T22:04:19Z"
+  "updated_at": "2027-01-01T12:49:53Z"
 }
