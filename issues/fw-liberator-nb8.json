@@ -73,11 +73,15 @@
     {
       "text": "2027-01-01, maintainer: the links are folded out just before the push of main, as the comments above say. The quick fault lists on the Espressif emulator's new image wait for fw-liberator-n4q's work.",
       "timestamp": "2027-01-01T16:27:38Z"
+    },
+    {
+      "text": "2027-01-01: the push of main publishes the Espressif emulator's new image: afterwards docker manifest inspect ghcr.io/adamsthws/autoflash-emu:a5dabbce8d5f86f3 has to list amd64 and arm64.",
+      "timestamp": "2027-01-01T19:25:13Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "Main is ready to push as 4.0.0: stale builds rebuilt, fixups folded, the API deployed first",
   "type": "task",
-  "updated_at": "2027-01-01T16:27:38Z"
+  "updated_at": "2027-01-01T19:25:13Z"
 }
