@@ -9,9 +9,15 @@
     "beken",
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "Plan attached (plan.md): one module answers whether a run may write over a device without a backup, and how it can go back, with what differs per family as data and one table test. Waiting on the maintainer for questions 1, 2, 3, 5 and 6 of its section 5; building starts once fw-liberator-gw7 has landed, as both change routes/esp8266/tasmota.py.",
+      "timestamp": "2027-01-01T06:33:09Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "The policy for going back without a backup is one function per chip",
   "type": "task",
-  "updated_at": "2027-01-01T06:25:15Z"
+  "updated_at": "2027-01-01T06:33:09Z"
 }
