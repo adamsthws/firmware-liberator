@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T10:10:47Z",
+  "description": "Upstream has a simple BL0942 on UART1 alone. A scratch patch that answered as one on UART2 showed Sonoff's 1.0.5 reading it (kept with that work's evidence). This changes the bekensim image's tag: put it in the next image that is built for another reason. Done when: the emulator's board gives the BASIC-1GSP its meter, and its readings are checked.",
+  "id": "fw-liberator-tsy.3",
+  "labels": [
+    "beken",
+    "emulator"
+  ],
+  "parent": "fw-liberator-tsy",
+  "priority": 3,
+  "status": "open",
+  "title": "bekensim has a BL0942 on UART2, so the BASIC-1GSP's check sees its meter",
+  "type": "feature",
+  "updated_at": "2027-01-01T10:10:47Z"
+}
