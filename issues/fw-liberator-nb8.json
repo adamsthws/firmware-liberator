@@ -69,11 +69,15 @@
     {
       "text": "2027-01-01: the commit that takes out the links is f172c14c0 on main now (c017ab9ac and 588ab9039 before). It takes out two more, in docs/espressif-research.md (Tasmota's #476, published on origin/dev too) and devices/sonoff-slampherr2/research.md (865ccc8e9, not published). To fold: its parts for ef6bbde01, 09dc03313, 74d7fe6c5 and 865ccc8e9.",
       "timestamp": "2027-01-01T15:06:03Z"
+    },
+    {
+      "text": "2027-01-01, maintainer: the links are folded out just before the push of main, as the comments above say. The quick fault lists on the Espressif emulator's new image wait for fw-liberator-n4q's work.",
+      "timestamp": "2027-01-01T16:27:38Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "Main is ready to push as 4.0.0: stale builds rebuilt, fixups folded, the API deployed first",
   "type": "task",
-  "updated_at": "2027-01-01T15:06:03Z"
+  "updated_at": "2027-01-01T16:27:38Z"
 }
