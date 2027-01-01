@@ -19,11 +19,15 @@
     {
       "text": "2027-01-01: planned (plan.md, attached). Sonoff's 1.6.1 tells the meters apart on the wire: the CSE7761's chip id first, then a BL0939 packet. Its constants for the BL0939 are ESPHome's and Tasmota's, so the 1.2525 of GitHub #38 is those units' own, not the board's, and is not to be written in for all; Sonoff's code applies a calibration kept for each channel. Decided: one ESPHome image that finds the meter as it starts; on Tasmota the tool tries the CSE7761's template, then the BL0939's. The calibration waits for what the reporter's backups hold: the question is drafted for the maintainer. To be built after the next change of the shared ESPHome configs, as both rebuild the Dual R3's images.",
       "timestamp": "2027-01-01T01:12:08Z"
+    },
+    {
+      "text": "2027-01-01, maintainer: the question drafted in plan.md for GitHub #38 is not to be posted. The calibration is learnt from a later readout instead: the child issue made today. The rest, finding the meter on ESPHome and Tasmota, goes ahead without it; such units read about 20% low until then, which the page says.",
+      "timestamp": "2027-01-01T01:23:18Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Dual R3 with a BL0939 meter reports its readings on ESPHome and Tasmota",
   "type": "feature",
-  "updated_at": "2027-01-01T01:12:08Z"
+  "updated_at": "2027-01-01T01:23:18Z"
 }
