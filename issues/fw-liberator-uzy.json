@@ -26,11 +26,15 @@
     {
       "text": "2027-01-01, maintainer: the small cover is accepted for this image; the whole quick lists are run later, after the harness work (fw-liberator-n4q), before the release. When the archive is published and the branch lands is agreed with that work first, as its second step compares runs on the present image: asked.",
       "timestamp": "2027-01-01T16:27:37Z"
+    },
+    {
+      "text": "2027-01-01: the source archive is published, agreed with the harness work and the maintainer: release emulator-source-qemu-1d913c1, its file downloaded again and its SHA-256 as UPSTREAM has it. The branch lands right after the second step of fw-liberator-n4q.2 is on main, before the third step's proof; the image is not built on a test machine while gates run there. Step 1 of maintainer-steps.md is done.",
+      "timestamp": "2027-01-01T16:29:17Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The Espressif emulator's QEMU pin moves past lcgamboa's merged fixes and our patches drop",
   "type": "task",
-  "updated_at": "2027-01-01T16:27:37Z"
+  "updated_at": "2027-01-01T16:29:17Z"
 }
