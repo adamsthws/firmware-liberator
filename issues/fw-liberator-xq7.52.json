@@ -17,11 +17,15 @@
     {
       "text": "2027-01-01: independent review: no path found by which this device and the Basic Gen5 get each other's firmware, and nothing in the reading firmware drives its relay. Not landed until its page is corrected: a load switched off first can come on at the end of a readout where the power-on state is on, and the breaker is what switches a load off meanwhile. For the maintainer: whether this device gets a warning on the tool's screen before the go-ahead, as the reviewer asks; the decision of 2026-12-23 was that such warnings stay on the pages.",
       "timestamp": "2027-01-01T05:00:14Z"
+    },
+    {
+      "text": "2027-01-01: the review's points are dealt with (0f09c9791), in a second review. New in the code: a readout on the Beken route sends nothing to a device whose firmware model is known to be another kind's. Waits for the maintainer's decision on a warning on the tool's screen.",
+      "timestamp": "2027-01-01T06:12:55Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "BASIC-1GSP: listed, then Readout wanted, on the Beken route its sibling the Basic Gen5 takes",
   "type": "feature",
-  "updated_at": "2027-01-01T05:00:14Z"
+  "updated_at": "2027-01-01T06:12:55Z"
 }
