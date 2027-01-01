@@ -42,11 +42,15 @@
     {
       "text": "1 Jan 2027: the second review's findings are fixed: report and status read one folder, the suite's own by its settings, on all three suites, and the newest-results lookup is gone (13 fewer lines in tools/ this round). After a batch with --device or --stub-cloud, status needs the same options. Unit suite and lint pass; the third review is under way.",
       "timestamp": "2027-01-01T04:42:24Z"
+    },
+    {
+      "text": "1 Jan 2027: third review: no bugs, nothing to fix before the proof, 2 nits, both put right (a test now holds that the ESP8266's report has its brick windows' lines; a docstring on --kind). 'Done when' is met but for the proof and the landing. Rebased onto fw-liberator-qml's commit; touched tests and lint pass there. The short emulator proof is under way. It lands after fw-liberator-qml and before fw-liberator-34s.",
+      "timestamp": "2027-01-01T05:04:08Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Both fault suites share one command line and exit meanings, held by a parity test",
   "type": "task",
-  "updated_at": "2027-01-01T04:42:24Z"
+  "updated_at": "2027-01-01T05:04:08Z"
 }
