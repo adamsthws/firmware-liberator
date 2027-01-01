@@ -3,6 +3,7 @@
   "blocked_by": [],
   "blocks": [
     "fw-liberator-bip",
+    "fw-liberator-kam",
     "fw-liberator-pfr"
   ],
   "created": "2026-12-29T13:35:19Z",
@@ -37,5 +38,5 @@
   "status": "in_progress",
   "title": "POW R3: on the way to Tasmota the load is on no longer than its firmware's first start",
   "type": "feature",
-  "updated_at": "2027-01-01T10:11:22Z"
+  "updated_at": "2027-01-01T10:11:23Z"
 }
