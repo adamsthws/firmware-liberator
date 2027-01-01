@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T23:45:34Z",
+  "description": "Two checks the Espressif fault suite makes and the ESP8266's does not. Found as fw-liberator-n4q.3 made one list of what judges a scenario's end; neither holds that up.\n\n1. FAIL-BACKUP-RESTARTED: a backup read that was cut off goes on from where it was and does not begin again. The Espressif helper's read writes events to the run's record as it stops and goes on, and the suite judges by them. The ESP8266 reads through the same read_in_rounds but writes no such event, so the row is None there: a gap of the tool's, not of the chip's. To do: the tool writes the events on that route too, and the row is asked.\n2. FAIL-NOT-WHOLE: after a way back to Sonoff's firmware, the device's whole flash is compared with the backup, but for what is known to differ. To do: the same for the ESP8266, with its own list of what may differ, and why.\n\nDone when: both rows are asked on the ESP8266, a healthy run passes each, and each is shown to fail when its behaviour is broken. Landed on main.",
+  "id": "fw-liberator-55g",
+  "labels": [
+    "emulator",
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "The ESP8266 fault suite checks a backup read picked up again, and the whole flash after going back",
+  "type": "feature",
+  "updated_at": "2027-01-01T23:45:34Z"
+}
