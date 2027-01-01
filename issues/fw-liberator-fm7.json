@@ -19,11 +19,15 @@
     {
       "text": "1 Jan 2027: the plan is attached (plan-fm7.md). QEMU's access points are still open only. It recommends a narrower goal: on QEMU, WPA2 with a password that can change, WPA3 alone advertised but never joined, and joining and leaving on the device's own network, through one interface for both engines; a real SAE handshake, and mixed on QEMU, go to an issue of their own. About 3.5 weeks, one new Espressif image after fw-liberator-uzy's, and a 2 to 3 day experiment first that could stop it cheaply. Corrections to this issue: Tasmota on an ESP32 is refused on WPA3 alone, so that refusal exists and has never run in an emulator; and the call is plat_wifi_scan, not plat_wifi_security. Whether to narrow the goal is the maintainer's to say: asked.",
       "timestamp": "2027-01-01T06:18:59Z"
+    },
+    {
+      "text": "1 Jan 2027: the maintainer agreed to the narrower goal. The rest is fw-liberator-tbr. It starts with the plan's experiment, once fw-liberator-uzy's image is out.",
+      "timestamp": "2027-01-01T09:51:57Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "One access-point interface serves both engines: open, WPA2 with a password that changes, WPA3 advertised",
   "type": "feature",
-  "updated_at": "2027-01-01T09:51:55Z"
+  "updated_at": "2027-01-01T09:51:57Z"
 }
