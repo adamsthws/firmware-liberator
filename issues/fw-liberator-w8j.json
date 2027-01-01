@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T09:51:52Z",
+  "description": "`runs.py:149 run_firmware` gives \"tasmota\" where none is recorded, whatever the family;\n`routes/__init__.py:244 recorded_firmware` gives None until chosen and \"tasmota\" only for a 1.x run of a\nfamily that has it (run: a Beken-or-any run from Tasmota stopped before A3 is \"tasmota\" to one, None to the\nother); `report.py:182` is a third. No caller found where the default reaches a device (not traced through\nevery path: U6). Merge: `run_firmware` defers to `recorded_firmware`, the 1.x rule in one place. About 10\nlines; risk medium (None reaching `FIRMWARES[...]`). Low priority.\n\nDone when: one function answers it, None reaches no table by mistake, and a test covers a run of each family stopped before its firmware was chosen.\n\nFrom the survey attached to fw-liberator-g6f (survey-g6f.md, M10), made at main 70e694c76: line numbers are that commit's, and paths without a folder are under tools/autoflash/. E is tools/espressif/emulator/fault_suite.py, B tools/beken/emulator/fault_suite.py, X tools/espressif/emulator/esp8266/fault_suite.py, FV tools/repo/fault_verdicts.py; a U with a number is in the survey's list of things not confirmed.",
+  "id": "fw-liberator-w8j",
+  "labels": [
+    "beken",
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "Which firmware a run is for has one answer",
+  "type": "task",
+  "updated_at": "2027-01-01T09:51:52Z"
+}
