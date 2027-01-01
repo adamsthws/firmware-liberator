@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T09:51:48Z",
+  "description": "`join.DeviceFinder.poll` (`join.py:138`) is the held rule: the recorded address only where it pings and no\nother MAC is seen there (`another_there` :153), else a sweep by MAC. `routes.hold_to_its_device`\n(`routes/__init__.py:399`) applies it once, as a run is carried on. Inside a run, steps answer it five other\nways (read):\n\n| Rule | Places |\n| --- | --- |\n| recorded address first, `poll` only if none; no `another_there` | `routes/espressif/installer.py:315 back_on_sonoff`, `:508 gone_back`, `routes/espressif/evidence.py:95 evidence_by_what_answers` |\n| recorded address only | `routes/espressif/evidence.py:25 helper_answering`, `:36 evidence_esphome_installed`, `routes/helper_steps.py:149 evidence_installer_sent`, `unlock.py:359 unlock_esphome` |\n| `poll` first, else recorded; no `another_there` | `routes/beken/evidence.py:67 evidence_installed`, `routes/arrival.py:374 still_on_sonoff` |\n| `poll` only | `routes/helper_steps.py:244 found_running`, `routes/espressif/onward.py:63 helper_running`, `routes/espressif/evidence.py:51` |\n| recorded, then `poll` moves it, in a loop | `join.wait_for` (:625), `routes/espressif/arrived.py:98`, `routes/arrival.py:449` |\n\nBug today: not shown. What the code allows: `gone_back` asks the recorded address whether it is ESPHome with no\nMAC check, and on yes `resend_if_gone_back` sends the installer again (X3) to that address. For another device\nto be sent it, the run's device must lose its address to another ESPHome that takes the same key, inside one\nrun: unlikely, not reproduced. Likelier and milder: `back_on_sonoff` true of another Sonoff device at a stale\naddress makes R1 say \"already_back\", which R2 then contradicts.\n\nMerge: `ctx.finder.where()` (poll, else the recorded address only when `not another_there()`), used by every\nplace above. Saves about 25 lines and five rules. Risk: an evidence check that today answers from an address\nthat does not ping would say \"cannot tell\" and the step is done again, which each step survives.\nDone when: no step in `routes/` reads `state.input(\"device_ip\")` to decide what the device runs or to send to\nit except through the one helper, held by a test over the source; and a test runs each evidence function and\n`gone_back` with another MAC at the recorded address.\n\nFrom the survey attached to fw-liberator-g6f (survey-g6f.md, M1), made at main 70e694c76: line numbers are that commit's, and paths without a folder are under tools/autoflash/. E is tools/espressif/emulator/fault_suite.py, B tools/beken/emulator/fault_suite.py, X tools/espressif/emulator/esp8266/fault_suite.py, FV tools/repo/fault_verdicts.py; a U with a number is in the survey's list of things not confirmed.",
+  "id": "fw-liberator-jgy",
+  "labels": [
+    "beken",
+    "espressif"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "One rule says where a run's device is now, and every step uses it",
+  "type": "task",
+  "updated_at": "2027-01-01T09:51:48Z"
+}
