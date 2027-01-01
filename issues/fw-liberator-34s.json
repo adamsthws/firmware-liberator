@@ -88,11 +88,15 @@
     {
       "text": "1 Jan 2027: times compared on one machine, new code against old. ESP8266 B2:weak-60 looked three times slower (1542 s, 3 runs, against 492 s, 1 run): it is the scenario's own chance. The delivery breaks off under the lost packets or does not; kept results of the old code have both (1419 and 1428 s with 3 runs, 445 to 498 s with 1), and the new code has done it in 460 s. Beken O2:outage-5: 738 s new, 750 s old. The other pairs are running.",
       "timestamp": "2027-01-01T14:08:36Z"
+    },
+    {
+      "text": "Landed on main 1 Jan 2027: 7a8d36cca, 417e25100, 69d39d0bf, 44d118fb3 and 396c815ab. The gate's small lists are whole: 114 Espressif, 62 Beken and 101 ESP8266 scenarios, each PASS or the brick that is expected, no batch stopping itself. Beken's 62 and the ESP8266's 101 ran on the fixed code; of the Espressif, 111 ran before the removal fix, which that suite does not use, and 3 after. Times, new against old on one machine: O2:outage-5 738 and 750 s, O1@90:deviceoff-1 388 and 382 s, B2:deviceoff-1 278 and 278 s; weak-60 is the scenario's own chance (above). One pair, Espressif's R1sel@before:deviceoff-1, was not compared. 'Done when' is met.",
+      "timestamp": "2027-01-01T14:20:52Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The older emulator paths fail the same way the fault suites now do",
   "type": "task",
-  "updated_at": "2027-01-01T14:08:36Z"
+  "updated_at": "2027-01-01T14:20:52Z"
 }
