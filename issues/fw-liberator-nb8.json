@@ -65,11 +65,15 @@
     {
       "text": "2027-01-01, a correction to the three comments before: the link to another project's test file with device keys is published already, on origin/dev, since 2c2962284 (devices/sonoff-basic/research.md). Folding cannot take that one out of the published history without a rewrite of dev, which is the maintainer's to decide; 588ab9039 takes it out of the page. The other two, the log (ef6bbde01) and the thread (74d7fe6c5), and the same file's link on the RF Bridge's page (09dc03313), are not published: fold those.",
       "timestamp": "2027-01-01T14:20:36Z"
+    },
+    {
+      "text": "2027-01-01: the commit that takes out the links is f172c14c0 on main now (c017ab9ac and 588ab9039 before). It takes out two more, in docs/espressif-research.md (Tasmota's #476, published on origin/dev too) and devices/sonoff-slampherr2/research.md (865ccc8e9, not published). To fold: its parts for ef6bbde01, 09dc03313, 74d7fe6c5 and 865ccc8e9.",
+      "timestamp": "2027-01-01T15:06:03Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "Main is ready to push as 4.0.0: stale builds rebuilt, fixups folded, the API deployed first",
   "type": "task",
-  "updated_at": "2027-01-01T14:20:36Z"
+  "updated_at": "2027-01-01T15:06:03Z"
 }
