@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T23:45:39Z",
+  "description": "The fork's Wi-Fi model passes on 22 bytes more than each frame from the device holds, from a 1518-byte buffer. By its code, an IP packet of over 1482 bytes from the device would stop QEMU (\"buffer overflow detected\") on an open network too. The stop was seen on a WPA2 link, in fw-liberator-fm7's experiment; on an open one it has only been read.\n\nfw-liberator-fm7 corrects it in this project's image, as a patch of its own. This issue is to offer that patch to lcgamboa/qemu.\n\nTo do: a way to show the stop on an open network; the pull request prepared from the patch; its row in docs/upstream-contributions.md and its check in tools/repo/upstream_integration/. Opened only once the maintainer has approved it.\n\nDone when: the pull request is open and recorded, or it is written here why none is needed.",
+  "id": "fw-liberator-mxo",
+  "labels": [
+    "emulator",
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "A large packet does not stop lcgamboa's QEMU: a fix offered upstream",
+  "type": "task",
+  "updated_at": "2027-01-01T23:45:39Z"
+}
