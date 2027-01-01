@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T09:51:54Z",
+  "description": "In tools/espressif/emulator/fault_suite.py, run_start's stopped_after thread, which sends Ctrl-C once a step of the run that makes a saved start is done, loops for ever if that step never comes. By reading, it could then send Ctrl-C to a later start made on the same instance. It writes no verdict. Found while building fw-liberator-34s, whose rule for scenarios (no helper outlives what it is for) does not cover prep.\n\nDone when: the thread ends with its run, whatever became of the step, and a test fails without that. Landed on main.",
+  "id": "fw-liberator-0tf",
+  "labels": [
+    "emulator",
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "The Espressif suite's prep ends its helper thread with the start it is for",
+  "type": "bug",
+  "updated_at": "2027-01-01T09:51:54Z"
+}
