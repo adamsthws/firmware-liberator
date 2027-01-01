@@ -40,11 +40,15 @@
     {
       "text": "1 Jan 2027: every finding of the second review is fixed; unit suite and lint pass. A watch in the emulator that dies of its own bug stays a HARNESS-ERROR marked as Docker's, as its exit status cannot be told from a failed docker exec's; the docs say so and the error carries its trace. The third review is under way.",
       "timestamp": "2027-01-01T02:03:19Z"
+    },
+    {
+      "text": "1 Jan 2027: the third review found no bug and nothing to fix before landing: 'Done when' is met in code and unit tests but for the proof and the landing. Two things accepted: folders.py keeps its own bounded Docker calls, as it runs standalone; and end_watch still looks at whether pgrep wrote to stderr, never at its words, which changes no verdict. Rebased onto fw-liberator-goj's commit, which lands first. The emulator proof is under way: failures made on purpose on both engines, then the small gate lists on all three suites with the new code; what does not pass is also run on the code before.",
+      "timestamp": "2027-01-01T02:12:52Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The older emulator paths fail the same way the fault suites now do",
   "type": "task",
-  "updated_at": "2027-01-01T02:03:19Z"
+  "updated_at": "2027-01-01T02:12:52Z"
 }
