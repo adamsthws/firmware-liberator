@@ -19,11 +19,15 @@
     {
       "text": "1 Jan 2027: first review: no bugs, one should-fix, 2 nits, all put right: a filter that will not go on now ends the commands there, and the Espressif suite notes the fault as not applied, as Beken's does. Before, a still step was then NO-TRAFFIC, which a batch takes as done. Rebased onto fw-liberator-34s. A last look at this, the whole unit suite and the emulator proof are to come; the proof waits for room on the test machines.",
       "timestamp": "2027-01-01T05:51:35Z"
+    },
+    {
+      "text": "1 Jan 2027: second review: no bugs; the commit message and a docstring's wrapping put right. Fit for its emulator proof, which waits for room on the test machines: the fw-liberator-34s gate lists have it now.",
+      "timestamp": "2027-01-01T05:54:50Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "The corrupt fault's tc commands are built in one place for both engines",
   "type": "task",
-  "updated_at": "2027-01-01T05:51:35Z"
+  "updated_at": "2027-01-01T05:54:50Z"
 }
