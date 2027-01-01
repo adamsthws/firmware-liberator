@@ -39,11 +39,15 @@
     {
       "text": "31 Dec 2026: work on the open children has started, two at a time, each through plan, build, review, fix and proof. Order: goj (P3, but it blocks n4q.1) beside 34s; then n4q.1; then qml and f4m once 34s has landed, as f4m changes the same fault injection code; fm7 last, as it needs a change to QEMU's Wi-Fi model and a new emulator image. Phases B to D have no issues of their own yet beyond these.",
       "timestamp": "2026-12-31T23:41:29Z"
+    },
+    {
+      "text": "1 Jan 2027: phases B, C and D now have issues of their own: fw-liberator-n4q.2, fw-liberator-n4q.3 and fw-liberator-n4q.4, in that order. C also waits for fw-liberator-n4q.1 and the survey fw-liberator-g6f. Phase E is fw-liberator-jyc and G is fw-liberator-uzy; what is left of F (paired attended scenarios made from one template) has no issue yet. Beside the epic: fw-liberator-ajn, the device checks' own Docker calls.",
+      "timestamp": "2027-01-01T00:59:01Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "One test harness drives both emulator engines",
   "type": "epic",
-  "updated_at": "2026-12-31T23:41:29Z"
+  "updated_at": "2027-01-01T00:59:01Z"
 }
