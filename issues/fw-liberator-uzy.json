@@ -14,11 +14,15 @@
     {
       "text": "2027-01-01, maintainer: the M5's fade fix (an LED fade's end and its interrupt, from fw-liberator-1y7, reviewed twice) goes into this rebuild as a patch of its own, so the test machines change image once. Publishing the image stays the maintainer's step. Then the notes that the published image lacks it come off the M5 pages, devices/README.md, the changelog and docs/espressif-research.md, once it is published.",
       "timestamp": "2027-01-01T00:54:00Z"
+    },
+    {
+      "text": "2027-01-01: built, on branch fw-liberator-uzy/emulator-image (316709582), in review, not landed nor published. QEMU at lcgamboa 1d913c1, eight patches dropped, 0004 kept (espressif/qemu #183 is open), the M5's fade fix in. emulator_check.py passes for the S60, BASICR4, POW Elite, TH Elite, POWCT, Dual R3, MINIR4 and the three M5s; the fault suites' small cover on both chips: 113 of 114 and 108 of 109, the other one each an expected brick. -icount shift=3,sleep=off fails two of its five conditions and does not ship. Not run: the whole quick list (1,250 scenarios, some 76 emulator-hours); for the maintainer whether the small cover is enough. The maintainer's steps to publish are with the work's evidence and go on here once reviewed.",
+      "timestamp": "2027-01-01T13:21:46Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The Espressif emulator's QEMU pin moves past lcgamboa's merged fixes and our patches drop",
   "type": "task",
-  "updated_at": "2027-01-01T00:54:00Z"
+  "updated_at": "2027-01-01T13:21:46Z"
 }
