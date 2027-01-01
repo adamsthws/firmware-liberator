@@ -30,11 +30,15 @@
     {
       "text": "2027-01-01: second review done: no bugs. The QEMU change, second version, is ready for the emulator image: built for both targets on top of patches 0001 to 0009 and tried register by register (fades on high and low-speed channels, two at once, a firmware that never fades, a reset part-way). The branch's last wording and a missing test are in, rebased on main (05fb6d927), the full suite running.",
       "timestamp": "2027-01-01T00:50:55Z"
+    },
+    {
+      "text": "2027-01-01: landed on main as 92364aee1 and 70e694c76 (not pushed): the M5 1, 2 and 3-gang are Readout wanted, after two reviews, the full unit suite, lint and website tests passing on that tip. The QEMU change goes into the emulator image with fw-liberator-uzy, approved by the maintainer on 2027-01-01. Left for Testers wanted: that image published, and a real M5's readout, which would show its partition table, bootloader and factory data.",
+      "timestamp": "2027-01-01T01:11:23Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "Know what the M5 waits for after `factory?`, so its route can go on",
   "type": "research",
-  "updated_at": "2027-01-01T00:50:55Z"
+  "updated_at": "2027-01-01T01:11:23Z"
 }
