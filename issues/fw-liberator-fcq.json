@@ -45,11 +45,15 @@
     {
       "text": "FLAKE 2027-01-01 | repo.test_remote_tree BackupTests.test_stop_ends_a_batch_and_the_runs_it_started_as_process_groups_of_their_own | test VM (4 cores, loaded) | 6d118be55 (fw-liberator-xq7.55) | 137 where 143 is wanted; passed 3 of 3 alone and in the next whole run",
       "timestamp": "2027-01-01T07:41:35Z"
+    },
+    {
+      "text": "FLAKE 2027-01-01 | repo.test_remote_tree BackupTests.test_stop_ends_a_batch... | test VM (4 cores, loaded) | 31e4c8dd1 (fw-liberator-xq7.54) | 137 where 143 is wanted; passed 3 of 3 alone",
+      "timestamp": "2027-01-01T11:12:03Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "test_remote_tree's stop test sometimes sees 137 where 143 is wanted",
   "type": "bug",
-  "updated_at": "2027-01-01T07:41:35Z"
+  "updated_at": "2027-01-01T11:12:03Z"
 }
