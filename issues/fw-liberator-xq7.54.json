@@ -33,11 +33,15 @@
     {
       "text": "2027-01-01: the second review's points are fixed (f26a41738), in a last check: the owner's steps cover all that the breaker feeds and have the settings noted first, and a refusal over the second chip is reported as its own error and counted in the nightly email, with no migration.",
       "timestamp": "2027-01-01T12:09:52Z"
+    },
+    {
+      "text": "2027-01-01: landed on main as 39056f5f1 and e41937ad8 (not pushed): Readout wanted, on Sonoff's 1.3.0 alone, after three reviews, every suite passing. Its GD32 is left alone by naming the version it runs. Its warnings are on its page, as the maintainer decided. Only a real one can show its partition table, its eFuses and what its relays do as it restarts. Towards Testers wanted, Tasmota alone: its coolkit partition and identity kept, its app's project name known, and checks for relays on other units.",
+      "timestamp": "2027-01-01T12:48:17Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "SPM-Main: whether its ESP32 takes the Espressif route, beside its second chip's firmware",
   "type": "feature",
-  "updated_at": "2027-01-01T12:09:52Z"
+  "updated_at": "2027-01-01T12:48:17Z"
 }
