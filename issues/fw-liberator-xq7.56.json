@@ -17,11 +17,15 @@
     {
       "text": "2027-01-01: independent review: nothing serious, and the change to test_site.py is sound. Waits for the maintainer's decision on taking another maker's device.",
       "timestamp": "2027-01-01T05:24:23Z"
+    },
+    {
+      "text": "2027-01-01: landed on main as e35832075 (not pushed): Readout wanted, after its reviews, every suite passing. Accepted by the maintainer: the first device here whose maker is not Sonoff.",
+      "timestamp": "2027-01-01T10:24:27Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "VT-5003-1: what device it is, and Readout wanted if the ESP8266 route fits",
   "type": "research",
-  "updated_at": "2027-01-01T05:24:23Z"
+  "updated_at": "2027-01-01T10:24:27Z"
 }
