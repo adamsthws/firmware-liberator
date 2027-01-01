@@ -16,11 +16,15 @@
     {
       "text": "1 Jan 2027: first review: 1 bug, 11 should-fix, 3 nits. The rule itself is sound: no healthy backup tried was refused, but for a failed read and a damaged efuse.bin. Most of the findings came of one choice, to go on without an unfit backup: the settings and the calibration lost without the person having decided it, unattended or on a run begun on the installer. Changed: an unfit backup stops the run, as on the ESP8266, before anything is written or at R1 on the installer, and the message gives the two ways on: another copy of the backup in its place, or the backup moved somewhere safe and the run begun again, which goes back without one. The bug (C3 went on over Sonoff's firmware where the kept backup's table is wrong) goes with it.",
       "timestamp": "2027-01-01T10:37:58Z"
+    },
+    {
+      "text": "1 Jan 2027: rewritten: an Espressif backup that cannot be written back stops the run, attended or not, and the message gives the two ways on. The ESP8266 shares the message and the check before the send. Unit suite and lint pass. It came out larger than meant, and the second review, under way, looks at that as much as at faults. Two older gaps are left out: I1 and S1 may take the device's identity from such a backup, and C3 counts one as 'backed up already' before it writes over Sonoff's firmware.",
+      "timestamp": "2027-01-01T11:22:58Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "An Espressif backup that cannot be written back is refused before the firmware being left is replaced",
   "type": "bug",
-  "updated_at": "2027-01-01T10:37:58Z"
+  "updated_at": "2027-01-01T11:22:58Z"
 }
