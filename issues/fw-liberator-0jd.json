@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-29T14:35:59Z",
@@ -18,8 +18,8 @@
     }
   ],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Dual R3 with a BL0939 meter reports its readings on ESPHome and Tasmota",
   "type": "feature",
-  "updated_at": "2026-12-29T15:13:08Z"
+  "updated_at": "2027-01-01T00:54:23Z"
 }
