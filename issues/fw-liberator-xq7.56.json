@@ -13,11 +13,15 @@
     {
       "text": "2027-01-01: by its name V-TAC's VT-5003, a one-gang touch wall switch sold for the eWeLink app (inferred: no source names the model VT-5003-1). Built as Readout wanted on branch fw-liberator-xq7.56/vt-5003 (888b63ced), its emulator check passing 18 of 18. Waits for the maintainer: it would be the first listed device whose maker is not Sonoff, and it narrows a test in tests/repo/test_site.py to makers whose devices the tool converts.",
       "timestamp": "2027-01-01T04:17:26Z"
+    },
+    {
+      "text": "2027-01-01: independent review: nothing serious, and the change to test_site.py is sound. Waits for the maintainer's decision on taking another maker's device.",
+      "timestamp": "2027-01-01T05:24:23Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "VT-5003-1: what device it is, and Readout wanted if the ESP8266 route fits",
   "type": "research",
-  "updated_at": "2027-01-01T04:17:26Z"
+  "updated_at": "2027-01-01T05:24:23Z"
 }
