@@ -72,11 +72,15 @@
     {
       "text": "1 Jan 2027: the removal fix was reviewed: no bugs, 3 optional nits, taken: two more tests and a line in the commit message. Nothing that runs has changed since the gate run began, so its results stand.",
       "timestamp": "2027-01-01T08:14:51Z"
+    },
+    {
+      "text": "1 Jan 2027: the prep thread seen on the way has an issue of its own: fw-liberator-0tf.",
+      "timestamp": "2027-01-01T09:51:57Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The older emulator paths fail the same way the fault suites now do",
   "type": "task",
-  "updated_at": "2027-01-01T08:14:51Z"
+  "updated_at": "2027-01-01T09:51:57Z"
 }
