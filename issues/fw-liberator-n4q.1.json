@@ -22,11 +22,15 @@
     {
       "text": "1 Jan 2027: the plan is attached (plan-n4q1.md). Its questions are settled as it recommends: spread takes --devices MAC,MAC as one word; --help exits 0, and a wrong command gets a short error and 2; Espressif's share and status take --device and --kind; share stays strict about ids the suite lacks; the bekensim suites' device stays an environment setting until phase C.",
       "timestamp": "2027-01-01T02:33:14Z"
+    },
+    {
+      "text": "1 Jan 2027: built, five commits: one parser and one main in tools/repo/fault_batch.py for all three suites, the parity test, unreadable ids files refused with 2, spread's devices as one word, Espressif's share and status by device, and a docs example put right. Every list came out byte for byte as before. Unit suite and lint pass. The review is under way.",
+      "timestamp": "2027-01-01T03:29:38Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Both fault suites share one command line and exit meanings, held by a parity test",
   "type": "task",
-  "updated_at": "2027-01-01T02:33:14Z"
+  "updated_at": "2027-01-01T03:29:38Z"
 }
