@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fw-liberator-hmj"
+  ],
   "blocks": [],
   "created": "2027-01-01T23:49:33Z",
   "description": "Seen once, 2027-01-01, in one of seven moves of an S61 from OpenBeken to ESPHome and back in the emulator, with no power cut: OpenBeken came up with 'Config crc or ident mismatch' and every setting gone, its web password and name among them.\n\nLikely cause, by OpenBeken's source (main at dafaf3c3 and the release pinned here), not shown yet: as an OTA ends, hal_ota_bk7231.c calls OTA_ResetProgress() and only then CFG_IncrementOTACount() and CFG_Save_IfThereArePendingChanges(). With the progress back at none, the one-second timer's task, of a higher priority, may save the configuration too. If it does so while the OTA's thread is working out the checksum, a checksum that does not fit is written, and the restart follows a second later. The next start finds the mismatch and takes its defaults. That it can happen is read in the code (a model fails at nearly every point of interruption); that it was this that lost the settings is not.\n\nTo do: show the collision in the emulator, on our build and on OpenBeken's own main; the smallest right change to OpenBeken, carried in OPENBEKEN_PATCHES until a release has it, as the patch of fw-liberator-hmj is; a pull request there, with its row in docs/upstream-contributions.md and its check; the four OpenBeken images built again; docs/beken-research.md told. Look too at any other two saves that can meet (the web page's, a command's, the power meter's), and at whether the tool can tell the person, should it happen on a way through OpenBeken.\n\nDone when: the collision is shown to lose the settings without the patch and not with it, the round trip run many times loses none, the pull request is open, and the images are on main.",
@@ -14,5 +16,5 @@
   "status": "open",
   "title": "OpenBeken never loses its settings as an update ends",
   "type": "bug",
-  "updated_at": "2027-01-01T23:49:33Z"
+  "updated_at": "2027-01-01T23:49:35Z"
 }

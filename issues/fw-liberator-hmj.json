@@ -1,7 +1,9 @@
 {
   "assignee": "Adam Matthews",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fw-liberator-7ra"
+  ],
   "created": "2026-12-31T17:01:50Z",
   "description": "A Beken device on this project's OpenBeken that cannot join its Wi-Fi - the router gone, its password changed, or an older network taken where the last one given cannot be told (docs/beken-research.md, 'What cannot be told') - goes on trying for ever and cannot be reached. That is OpenBeken's own behaviour, not this project's config. ESPHome and Tasmota each raise a network of their own.\n\nWhat it would take (read while building fw-liberator-bvp, not tried): in tools/beken/openbeken/drv_autoflash.c, a timer that opens OpenBeken's access point (HAL_SetupWiFiOpenAccessPoint) after some minutes with no connection, and goes back to trying the Wi-Fi by turns, so that a device whose router was only off joins again by itself. See to it that:\n- its power-on state, relay and button work meanwhile, and nothing is saved at each turn (a power cut in a save loses all OpenBeken's settings);\n- a person using its page is not cut off as it tries again;\n- OpenBeken's safe mode and its own first-start network go on as they do;\n- the tool's search and screens know that network by its name, as they do the others' (setup_network.py).\nThen the OpenBeken images are built again, and docs/beken-research.md, docs/troubleshooting.md and the device pages say how to give it the new Wi-Fi.\n\nDone when: in the emulator, an S61 on OpenBeken whose Wi-Fi is gone raises its own network within some minutes, takes another Wi-Fi given on its page and joins it; one whose router comes back joins again with nobody there; and a test fails where that no longer holds.",
   "id": "fw-liberator-hmj",
@@ -59,5 +61,5 @@
   "status": "in_progress",
   "title": "OpenBeken opens a network of its own when it cannot join the Wi-Fi",
   "type": "feature",
-  "updated_at": "2027-01-01T23:31:16Z"
+  "updated_at": "2027-01-01T23:49:35Z"
 }
