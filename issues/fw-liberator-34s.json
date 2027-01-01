@@ -80,11 +80,15 @@
     {
       "text": "1 Jan 2027: the gate run on the fixed code: all 101 ESP8266 and 62 Beken scenarios of the small lists as they should be (PASS, or the brick that is expected), no batch stopped itself; with the 111 Espressif ones before, that leaves the last few and a comparison of times with the code before. Rebased onto main; the whole unit suite is running on the result.",
       "timestamp": "2027-01-01T12:17:50Z"
+    },
+    {
+      "text": "Correction to the comment above: of the ESP8266's 101, the 91 that had never run are done, all as they should be; the 10 that had run on the code before the fix are being run again. Beken's 62 are done.",
+      "timestamp": "2027-01-01T12:17:56Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The older emulator paths fail the same way the fault suites now do",
   "type": "task",
-  "updated_at": "2027-01-01T12:17:50Z"
+  "updated_at": "2027-01-01T12:17:56Z"
 }
