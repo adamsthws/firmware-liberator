@@ -21,11 +21,15 @@
     {
       "text": "2027-01-01: the review's points are dealt with (0f09c9791), in a second review. New in the code: a readout on the Beken route sends nothing to a device whose firmware model is known to be another kind's. Waits for the maintainer's decision on a warning on the tool's screen.",
       "timestamp": "2027-01-01T06:12:55Z"
+    },
+    {
+      "text": "2027-01-01: the page's safety steps are rewritten in the order the second review gave, and checked by it once more; its last sentence, on live wire ends, is in. Nothing else is open in the review. Held for the maintainer's decision on a warning on the tool's screen, then the final test run and landing.",
+      "timestamp": "2027-01-01T06:21:36Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "BASIC-1GSP: listed, then Readout wanted, on the Beken route its sibling the Basic Gen5 takes",
   "type": "feature",
-  "updated_at": "2027-01-01T06:12:55Z"
+  "updated_at": "2027-01-01T06:21:36Z"
 }
