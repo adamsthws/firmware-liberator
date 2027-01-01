@@ -8,9 +8,15 @@
   "labels": [
     "emulator"
   ],
+  "comments": [
+    {
+      "text": "Plan attached (plan.md, for this and fw-liberator-bip); its commits 1 to 3 are this issue's. Decided: the power is read from the report's own words (question 2). Question 1, meter_check.settled, changes how long a real run waits, so it goes in only if an S61 or Orb Socket is seen to need it.",
+      "timestamp": "2027-01-01T06:40:05Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Emulator checks: the relay check back on Sonoff's firmware also asks the power to rise when the relay turns on",
   "type": "bug",
-  "updated_at": "2027-01-01T06:33:37Z"
+  "updated_at": "2027-01-01T06:40:05Z"
 }
