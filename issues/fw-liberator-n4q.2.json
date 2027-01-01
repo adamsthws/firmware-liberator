@@ -56,11 +56,15 @@
     {
       "text": "1 Jan 2027: the second step is built: engine_qemu.py, and the Espressif suite, emulator_check's and the update check's buttons and pins on it. 17 of its calls are held by a test on Docker's own command line - command, time limit, whether a failure is noted, what silence does - which passes on the code before as well. Unit suite and lint pass; on top of the first step's final commits; the review is under way.",
       "timestamp": "2027-01-01T16:29:33Z"
+    },
+    {
+      "text": "1 Jan 2027: the second step's review: no bugs, 2 should-fix, 3 nits. It is a move but for what its message names. To fix: on QEMU what counts for this scenario counts from begin(), which the interface does not have; and two uses in emulator_check are untested. It can be proved with eight scenarios, three checks and one deliberate failure. fw-liberator-bip's branch changes a line in emulator_check.py that this one does too: the later to land takes Qemu(instance).buttons().",
+      "timestamp": "2027-01-01T16:42:36Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Both emulator engines are driven through one control interface",
   "type": "task",
-  "updated_at": "2027-01-01T16:29:33Z"
+  "updated_at": "2027-01-01T16:42:36Z"
 }
