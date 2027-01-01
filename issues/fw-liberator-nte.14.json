@@ -14,11 +14,15 @@
     {
       "text": "2027-01-01: twice in four runs of a MINIR4's emulator check on a branch, relay 1 'stayed on', then 'stayed off', with a button pressed, on a test machine shared with other batches; main passed the button in the one run made beside them. Being compared, four runs each.",
       "timestamp": "2027-01-01T12:49:53Z"
+    },
+    {
+      "text": "FLAKE 2027-01-01 | emulator_check.py sonoff-minir4, Tasmota's relay unmoved by a button press | test VM (loaded) | new image a5dabbce8d5f86f3: 1 of 3; published 86f76bf41754b8a7: 1 of 2 | passed on the next run each time",
+      "timestamp": "2027-01-01T13:21:47Z"
     }
   ],
   "priority": 4,
   "status": "open",
   "title": "Flake: the emulator check finds Tasmota's relay unmoved by a button press on a MINIR4",
   "type": "bug",
-  "updated_at": "2027-01-01T12:49:53Z"
+  "updated_at": "2027-01-01T13:21:47Z"
 }
