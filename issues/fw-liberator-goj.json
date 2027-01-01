@@ -20,11 +20,15 @@
     {
       "text": "31 Dec 2026: built on its branch, one commit: tools/repo/fault_batch.py holds the statuses and the one question whether all asked for is done, for all three suites. Scenarios named in skip.txt are said and do not count, where the batch really left them out. A real-cloud Espressif batch with no emulators for its other scenarios now exits 1, naming them as not run. Unit suite and lint pass; review and the emulator proof are still to come.",
       "timestamp": "2026-12-31T23:58:03Z"
+    },
+    {
+      "text": "1 Jan 2027: first review done: no bugs, two should-fix and some nits, all fixed (an id listed twice ran twice and could hide a failure; options written in two places). Added: a file none of whose ids the suite has is refused, exit 2, before anything starts. For fw-liberator-n4q.1: 'starts FILE' drops ids the suite does not have without saying so, and an ids file that does not exist ends in a traceback. The re-review and the emulator proof are next.",
+      "timestamp": "2027-01-01T00:20:27Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "Both engines' fault-suite batches use the same exit status",
   "type": "bug",
-  "updated_at": "2026-12-31T23:58:03Z"
+  "updated_at": "2027-01-01T00:20:27Z"
 }
