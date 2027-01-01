@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [
     "fw-liberator-xq7.13"
   ],
@@ -11,8 +11,8 @@
     "tasmota"
   ],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Tasmota starts with a kind's own settings (tasmota_options) from W1's settings, not from F4",
   "type": "task",
-  "updated_at": "2026-12-10T00:56:42Z"
+  "updated_at": "2027-01-01T01:04:31Z"
 }
