@@ -41,11 +41,15 @@
     {
       "text": "2027-01-01: fix round 1 done (be057031d). The two-network fault is real, on main too: this project's driver saves a second network where it cannot tell which is the newest, and OpenBeken stops changing between them: an S61 whose router was back at 58 s was still off it 400 s later. The driver now begins a try every 15 s where two are saved, and it joined 1 to 5 s after the router was back. Also fixed, each in its own commit: a right web password called wrong at K1, and the end check never sending OpenBeken its web password, both on main. Seen once in 7 moves to ESPHome and back, cause not known: OpenBeken's settings lost ('Config crc or ident mismatch'). Review round 2 follows.",
       "timestamp": "2027-01-01T22:13:10Z"
+    },
+    {
+      "text": "2027-01-01: review round 2 (be057031d): no bug. Should-fix: the driver's tries with two networks saved begin too early, and go on after a joined device loses its network, which could move it to the second. Decided: only in a start in which it has not joined, and after OpenBeken's own changing between them is over. The settings lost once: by source, two saves of OpenBeken's can collide as an update ends; likely the cause, not shown. Fix round 2 started.",
+      "timestamp": "2027-01-01T22:38:01Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "OpenBeken opens a network of its own when it cannot join the Wi-Fi",
   "type": "feature",
-  "updated_at": "2027-01-01T22:13:10Z"
+  "updated_at": "2027-01-01T22:38:01Z"
 }
