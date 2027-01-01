@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T01:20:40Z",
+  "description": "Seen in a first stage (2026-12-18): product RFBridge, firmware model PSF-BRA-GL 1.1.0, offered 3.6.2, the RFBRIDGE433's files. That kind leaves it out, as no source shows it to be the same device (devices/sonoff-rfbridge433/research.md), and the tool turns down a version before 3.4.0. To find out: whether it is an RF Bridge's earlier name, and whether an update in the eWeLink app is all it needs. Done when: it has its page and status, with sources for its pins or saying they are inferred, and its readout is shown in the emulator; or its page says why it cannot be.",
+  "id": "fw-liberator-xq7.58",
+  "labels": [
+    "espressif"
+  ],
+  "parent": "fw-liberator-xq7",
+  "priority": 3,
+  "status": "open",
+  "title": "RFBRIDGE: what the product eWeLink calls RFBRIDGE is, and how one on 1.1.0 is read out",
+  "type": "research",
+  "updated_at": "2027-01-01T01:20:40Z"
+}
