@@ -64,11 +64,15 @@
     {
       "text": "2026-12-31: for the next ESPHome build of the ESP8266 kinds: line 12 of devices/sonoff-basic2/esphome.yaml and devices/sonoff-ps-16/esphome.yaml still says the pins are inferred. They are read from Sonoff's app now (fw-liberator-xq7.29). Left, as a changed comment means building the images again.",
       "timestamp": "2026-12-31T23:35:08Z"
+    },
+    {
+      "text": "2027-01-01: the research children are closed (1y7, .25, .29, .48). Today's results: M5 1, 2 and 3-gang and the Slampher R2 are Readout wanted; the NSPanel and ZBBridge stay Not supported yet, each page saying what would change that. Left open: .51, for the reply on GitHub #39, and .27 (ZBBridge-P), which needs a real gateway.",
+      "timestamp": "2027-01-01T01:11:24Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "Every reachable listed device is Readout wanted, one device at a time",
   "type": "epic",
-  "updated_at": "2026-12-31T23:35:08Z"
+  "updated_at": "2027-01-01T01:11:24Z"
 }
