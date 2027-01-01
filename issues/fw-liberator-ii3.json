@@ -44,11 +44,15 @@
     {
       "text": "1 Jan 2027: fixed: R1 looks for either firmware for 90 s, as the ESP8266's does and by the same code, and never sends the installer again because Sonoff's firmware is back; an installer of 3.0.0 to 3.3.0 is restarted into Sonoff's whole firmware before anything replaces it, and for an older one the backup is asked about first; and C3 no longer stops a way back by the backup's partition table. Unit suite and lint pass. A fifth review is under way, then the rest of the emulator proof.",
       "timestamp": "2027-01-01T14:07:42Z"
+    },
+    {
+      "text": "1 Jan 2027: fifth review: 2 bugs, 1 should-fix, 4 nits. Both bugs came of widening this change in the round before: for installers of earlier releases, and by having C3 judge no table at all on a way back. So it is narrowed: earlier releases' installers stay as they are on main, for an issue of their own; and C3 judges the device's own table, going on only at one this tool knows. The rest was found sound, the resending and the restart among it.",
+      "timestamp": "2027-01-01T14:18:34Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "An Espressif backup that cannot be written back is refused before the firmware being left is replaced",
   "type": "bug",
-  "updated_at": "2027-01-01T14:07:42Z"
+  "updated_at": "2027-01-01T14:18:34Z"
 }
