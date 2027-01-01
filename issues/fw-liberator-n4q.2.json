@@ -72,11 +72,15 @@
     {
       "text": "1 Jan 2027: the third step's review: no bugs, 5 should-fix, 4 nits. 'Done when' is met in substance, once the holding test's exceptions are listed in full and it is exact about what it forbids. The longer stop cannot fail a check that passed, and should cost about 2 s each; that the Home Assistant check no longer follows AUTOFLASH_CAPTURES for the log is a correction, as emu.sh never writes it there. A fix round is under way.",
       "timestamp": "2027-01-01T17:52:30Z"
+    },
+    {
+      "text": "First step landed: 1f3908a64, d1a638058, f448fd09e. tools/repo/engine.py is the one interface to an emulated device, engine_bekensim.py its adapter for bekensim; the Beken and ESP8266 suites and their checks use it.\nProof (before a rebase that left the adapters unchanged): six Beken and four ESP8266 fault scenarios, four device checks and the ESP8266 and Beken update checks, a power cut at a flash write included, all as usual at the first run. Whole unit suite and lint pass on the landed commit.\nNot seen in an emulator, held by unit tests alone: Docker giving no answer to a look at the pins or the router.\nNext: QEMU's adapter and the Espressif suite (in proof), then the devices' checks and attended runs (in review).",
+      "timestamp": "2027-01-01T18:17:26Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Both emulator engines are driven through one control interface",
   "type": "task",
-  "updated_at": "2027-01-01T17:52:30Z"
+  "updated_at": "2027-01-01T18:17:26Z"
 }
