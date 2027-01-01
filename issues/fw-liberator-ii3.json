@@ -62,11 +62,15 @@
     {
       "text": "1 Jan 2027: a check of those few lines found six more points, five taken up: the website would have held back every report of the new stop, as its words matched no class (a pattern, and the test that should have said so now covers such stops); a failed send to ESPHome stops by its own error, at once, as on main; and a Beken device's N4 is done where Sonoff's firmware comes up just after its look. Being checked once more.",
       "timestamp": "2027-01-01T15:20:14Z"
+    },
+    {
+      "text": "1 Jan 2027: the maintainer agreed: the three older gaps are fw-liberator-bkh, P1, which waits for this one.",
+      "timestamp": "2027-01-01T16:45:30Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "An Espressif backup that cannot be written back is refused before the firmware being left is replaced",
   "type": "bug",
-  "updated_at": "2027-01-01T16:45:29Z"
+  "updated_at": "2027-01-01T16:45:30Z"
 }
