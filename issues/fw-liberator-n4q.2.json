@@ -36,11 +36,15 @@
     {
       "text": "1 Jan 2027: the first step is built: tools/repo/engine.py, the interface, and engine_bekensim.py, lifted out of the Beken runner, with lease() now address(). A bug found on the way has its own commit: an ESPHome update check that met a harness failure ended in a traceback with no FAIL line. Unit suite and lint pass; the review is under way.",
       "timestamp": "2027-01-01T14:59:36Z"
+    },
+    {
+      "text": "1 Jan 2027: the first step's review: no bugs, 5 should-fix, 5 nits. It is a move but for what its message names, and ready to be proved with a dozen scenarios and the checks rather than the gate lists. What must change is the interface's wording, before QEMU's adapter is written to it: when a method says 'not done' and when 'could not be asked'. A fix round is under way.",
+      "timestamp": "2027-01-01T15:17:38Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Both emulator engines are driven through one control interface",
   "type": "task",
-  "updated_at": "2027-01-01T14:59:36Z"
+  "updated_at": "2027-01-01T15:17:38Z"
 }
