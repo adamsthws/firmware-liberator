@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T09:51:50Z",
+  "description": "`detect.py:333 identify` (an address) and `detect.py:425 _ask_neighbours.ask` (the search) run the same probes\nwith separate tails, and `routes/source.py:41 find_current_firmware` has two tails again (the address given,\n:46-100; the one chosen, :186-205) that each call `installer_left_by`, `esphome_safe_mode`, `adopt_device`,\n`past_the_commit` and `part_way`. Differences (read): `startup`, `minimal` and the mover-by-update-port are\ntaken at any address given but only for a known MAC in the search (on purpose: the address is the person's\nword); only the search says \"untemplated\", which `source.py:58-61` adds back for an address; `identify` asks\nESPHome before port 80, the search after. The mapping `mover/startup/hub -\u003e midway` is written at\n`unlock.py:388`, `source.py:55` and four places in `detect.py`; `restart.TASMOTA`/`OPENBEKEN`\n(`restart.py:52-53`) copy `detect.LOCKED_AS`. No bug found. Merge in two steps: first the small one\n(`detect.MIDWAY`, the `restart` sets from `LOCKED_AS`; about 10 lines, no risk); then one\n`classify(host, known)` returning a `Found` and one tail in `source.py` (about 50 lines; risk medium, as the\nsearch's refusals are deliberate). Done when: a table test runs every firmware by known/unknown MAC by port 80\nopen/shut through both ways in and each difference kept is named in the table.\n\nFrom the survey attached to fw-liberator-g6f (survey-g6f.md, M6), made at main 70e694c76: line numbers are that commit's, and paths without a folder are under tools/autoflash/. E is tools/espressif/emulator/fault_suite.py, B tools/beken/emulator/fault_suite.py, X tools/espressif/emulator/esp8266/fault_suite.py, FV tools/repo/fault_verdicts.py; a U with a number is in the survey's list of things not confirmed.",
+  "id": "fw-liberator-1fa",
+  "labels": [
+    "beken",
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "What a device runs is classified in one place",
+  "type": "task",
+  "updated_at": "2027-01-01T09:51:50Z"
+}
