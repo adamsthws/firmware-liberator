@@ -15,11 +15,15 @@
     {
       "text": "2026-12-29, maintainer: GitHub follow-up, so that no issue stays open there once its fix is out. Once this is released (not only on main), reply on #38 (https://github.com/adamsthws/firmware-liberator/issues/38) naming the release and how to get it, and close it. Those units were converted with 3.3.0 and drive real shutters: the reply also says to take 4.0.0's motor fixes, if not said there already. Draft the reply for the maintainer to approve before it is posted or the issue closed. Also done when: that is done.",
       "timestamp": "2026-12-29T15:07:33Z"
+    },
+    {
+      "text": "2027-01-01: planned (plan.md, attached). Sonoff's 1.6.1 tells the meters apart on the wire: the CSE7761's chip id first, then a BL0939 packet. Its constants for the BL0939 are ESPHome's and Tasmota's, so the 1.2525 of GitHub #38 is those units' own, not the board's, and is not to be written in for all; Sonoff's code applies a calibration kept for each channel. Decided: one ESPHome image that finds the meter as it starts; on Tasmota the tool tries the CSE7761's template, then the BL0939's. The calibration waits for what the reporter's backups hold: the question is drafted for the maintainer. To be built after the next change of the shared ESPHome configs, as both rebuild the Dual R3's images.",
+      "timestamp": "2027-01-01T01:12:08Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Dual R3 with a BL0939 meter reports its readings on ESPHome and Tasmota",
   "type": "feature",
-  "updated_at": "2027-01-01T00:54:23Z"
+  "updated_at": "2027-01-01T01:12:08Z"
 }
