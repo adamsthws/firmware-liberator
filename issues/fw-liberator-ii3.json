@@ -32,11 +32,15 @@
     {
       "text": "1 Jan 2027: third review: no bugs, 1 should-fix, 3 nits. Restarting into Sonoff's firmware wherever it is whole beside the installer is safe: no plan, cut or earlier release was found that leaves its app whole without what it needs. The should-fix is in: an installer that refused the restart, or whose answer was lost, had the backup written over that whole firmware; it is asked again now, and the person told to switch the device off and on. Left: a folder that can be entered but not listed now stops a run, and a backup put back in the seconds between a rebuilt firmware's last write and its restart is not used. Rebased onto main. The emulator proof, the unit suite and a look at the last fix are under way.",
       "timestamp": "2027-01-01T12:40:42Z"
+    },
+    {
+      "text": "1 Jan 2027: the look at the last fix found it half done: 1 bug, 1 should-fix, 3 nits. Where the restart was made but its answer lost, a try made before Sonoff's firmware answers ended the run saying the installer must be sent again, though the way back had succeeded (nothing is harmed; running again finds it done). And an installer of a release before 5.0.0 is replaced in the slot that holds Sonoff's whole firmware before the backup is asked about. Both older than this change, both in its way: being fixed.",
+      "timestamp": "2027-01-01T12:47:08Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "An Espressif backup that cannot be written back is refused before the firmware being left is replaced",
   "type": "bug",
-  "updated_at": "2027-01-01T12:40:42Z"
+  "updated_at": "2027-01-01T12:47:08Z"
 }
