@@ -10,9 +10,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-nte",
+  "comments": [
+    {
+      "text": "FLAKE 2027-01-01 | emulator_check.py sonoff-dualr3 --motor, took the reader and did not start it: a Dual R3 too, not a MINIR4 alone | test VM (loaded) | image a5dabbce8d5f86f3 | the log shows that the helper does start, then the device restarts silently about as its Wi-Fi comes up, and the power-cycle fallback puts Sonoff's firmware back; not seen again in 60 starts on each image",
+      "timestamp": "2027-01-01T13:21:47Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "Flake: a MINIR4 on Sonoff's 1.2.0 takes the reader or installer and does not start it",
   "type": "bug",
-  "updated_at": "2026-12-30T22:04:18Z"
+  "updated_at": "2027-01-01T13:21:47Z"
 }
