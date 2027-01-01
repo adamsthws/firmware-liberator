@@ -23,11 +23,15 @@
     {
       "text": "1 Jan 2027: built anew, and simpler. A run whose record names another kind than the device it ran on now fails, by one judge for every suite and device check (fault_verdicts.end_problem). With that, the record's kind and the suite's are the same wherever the meter is judged, so the code that picked the meter's kind from the record is gone: what this issue asks for is met by the rule, not by a lookup. No scenario was found with a right to differ: among kept runs 4,055 records agreed with their device and none differed. Unit suite and lint pass; the second review is under way.",
       "timestamp": "2027-01-01T02:59:20Z"
+    },
+    {
+      "text": "1 Jan 2027: second review: no bugs, 4 should-fix, 2 nits. The approach holds: no healthy conversion was found that records another kind. But only a scenario's last conversion was held to the rule, so a readout, or an earlier run, that took the device for another kind slipped by. A second fix round puts the question once to every run of a scenario.",
+      "timestamp": "2027-01-01T03:05:40Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Both fault suites judge the meter by the run record's kind",
   "type": "task",
-  "updated_at": "2027-01-01T02:59:20Z"
+  "updated_at": "2027-01-01T03:05:40Z"
 }
