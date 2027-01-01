@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T09:51:49Z",
+  "description": "- `routes/arrival.py:305 online_in_ewelink`: the account's `online` flag alone; own loop; no `cloud_turn`.\n- `routes/arrival.py:331 answering`: the flag and `ewelink_relay.answers`, in `cloud_turn`; used by\n  `wait_for_sonoff`, `sonoff_answers`, `still_on_sonoff`, `readout_beken.py:353`.\n- `report.py:869 wait_until_online`: the flag, a relay state in the record, and `answers`; own loop, 180 s.\n\n`wait_for_sonoff`'s docstring says why `answers` is asked: \"so not online still from before it left\".\n`online_in_ewelink` does not ask it, and all four callers call it straight after the person switched the\ndevice off and on (`routes/helper_steps.py:123`, `readout_beken.py:241`, `readout_espressif.py:241`,\n`routes/espressif/installer.py:256`), when the flag is most likely stale: a probable bug for people (U1), met\nby no test, as every caller stops when unattended. Merge: one `arrival.until_answering(ctx, device_id, wait,\nneeds=...)` on `wait_until`; the three become calls. Saves about 35 lines. Risk: `online_in_ewelink` gets\nstricter; check with the attended \"busy\" scenarios. Done when: one function decides it, and a test runs\nstale-online, online-not-answering, unreachable and answering through every caller.\n\nFrom the survey attached to fw-liberator-g6f (survey-g6f.md, M4), made at main 70e694c76: line numbers are that commit's, and paths without a folder are under tools/autoflash/. E is tools/espressif/emulator/fault_suite.py, B tools/beken/emulator/fault_suite.py, X tools/espressif/emulator/esp8266/fault_suite.py, FV tools/repo/fault_verdicts.py; a U with a number is in the survey's list of things not confirmed.",
+  "id": "fw-liberator-4m8",
+  "labels": [
+    "beken",
+    "espressif",
+    "ewelink"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "One rule says when eWeLink has the device back",
+  "type": "task",
+  "updated_at": "2027-01-01T09:51:49Z"
+}
