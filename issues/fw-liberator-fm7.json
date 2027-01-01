@@ -23,11 +23,15 @@
     {
       "text": "1 Jan 2027: the maintainer agreed to the narrower goal. The rest is fw-liberator-tbr. It starts with the plan's experiment, once fw-liberator-uzy's image is out.",
       "timestamp": "2027-01-01T09:51:57Z"
+    },
+    {
+      "text": "The plan's experiment (E0) begun, now that fw-liberator-uzy's image is out: nothing lands from it but what it finds.",
+      "timestamp": "2027-01-01T21:26:17Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "One access-point interface serves both engines: open, WPA2 with a password that changes, WPA3 advertised",
   "type": "feature",
-  "updated_at": "2027-01-01T09:51:57Z"
+  "updated_at": "2027-01-01T21:26:17Z"
 }
