@@ -11,9 +11,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-n4q",
+  "comments": [
+    {
+      "text": "1 Jan 2027: built, one commit: fault_verdicts.corrupt_commands gives the commands that put the filters on and take them off, for every suite; the one difference, whose qdisc it is, is a parameter. One rule for how many packets: one in 20 of a transfer, every other one where the step has moved nothing. FEW_PACKETS is gone, as the rule covers its steps; only F4 on Espressif changes, from one in 20 to one in 2. Unit suite and lint pass. The review is under way; it lands after fw-liberator-34s.",
+      "timestamp": "2027-01-01T05:42:30Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "The corrupt fault's tc commands are built in one place for both engines",
   "type": "task",
-  "updated_at": "2027-01-01T05:09:00Z"
+  "updated_at": "2027-01-01T05:42:30Z"
 }
