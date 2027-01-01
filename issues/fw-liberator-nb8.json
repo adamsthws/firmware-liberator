@@ -61,11 +61,15 @@
     {
       "text": "2027-01-01: a third link of the sort, to a thread whose comments show account keys, on the PSF-X67's pages (74d7fe6c5): taken out on fw-liberator-xq7.60's branch with the others (588ab9039, in place of c017ab9ac). None of the three is on origin/main or origin/dev. Fold 588ab9039's parts into ef6bbde01, 09dc03313 and 74d7fe6c5 before the push.",
       "timestamp": "2027-01-01T14:20:17Z"
+    },
+    {
+      "text": "2027-01-01, a correction to the three comments before: the link to another project's test file with device keys is published already, on origin/dev, since 2c2962284 (devices/sonoff-basic/research.md). Folding cannot take that one out of the published history without a rewrite of dev, which is the maintainer's to decide; 588ab9039 takes it out of the page. The other two, the log (ef6bbde01) and the thread (74d7fe6c5), and the same file's link on the RF Bridge's page (09dc03313), are not published: fold those.",
+      "timestamp": "2027-01-01T14:20:36Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "Main is ready to push as 4.0.0: stale builds rebuilt, fixups folded, the API deployed first",
   "type": "task",
-  "updated_at": "2027-01-01T14:20:17Z"
+  "updated_at": "2027-01-01T14:20:36Z"
 }
