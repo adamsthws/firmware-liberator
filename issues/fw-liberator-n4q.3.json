@@ -30,11 +30,15 @@
     {
       "text": "Decided by the maintainer, 1 Jan 2027: where the suites judge one thing by different rules, the core takes the stricter one for all, unless a chip has a real reason to differ, said beside it. By the survey's section 3:\n- C1, runs after a fault: three further ones at most, as the Espressif suite has, one loop and one budget.\n- C2, back on Sonoff's firmware: switched off and on, then signed in, as the Beken suite asks.\n- Bad image: the same run sends it again, as the Espressif suite asks. First find out whether the Beken suite's rule has a reason in the firmware (U10).\n- C3, the end of a scenario: one ordered list, with every check either suite has on both (left over, asked again, retried, backup line, identity; not the latest release).\n- C5: one name for each finding.\nA scenario that passes today and fails under these is looked into as a possible real fault, and the rule is not loosened for it. Each rule lands as a step of its own, so that a verdict that moves is traced to it.",
       "timestamp": "2027-01-01T20:35:06Z"
+    },
+    {
+      "text": "First step landed: 7de8c060d (ESPHome's API: a bound on a message and a number), 028b0b2a0, d27c31ecd, 1f68a91dc. tools/repo/fault_core.py holds what was one rule in two or three suites: a scenario's id and record, the readout lists, how the device is asked, a fault noted or signalled, a readout's other side.\nEvery list compared equal before and after (55,349 scenarios, every kind). Proof: 22 fault scenarios and three attended readouts over the three suites pass in their usual times. Whole unit suite and lint pass. By unit tests alone: a locked API or an answer that is no ESPHome's is the device's ordinary no, and sent code that fails is the harness's error.\nSecond step, one list that judges a scenario's end, is built and in review.",
+      "timestamp": "2027-01-01T22:51:52Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "One fault core runs every fault suite's scenarios",
   "type": "task",
-  "updated_at": "2027-01-01T20:35:06Z"
+  "updated_at": "2027-01-01T22:51:52Z"
 }
