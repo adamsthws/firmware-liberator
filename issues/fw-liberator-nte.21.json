@@ -9,9 +9,15 @@
     "emulator"
   ],
   "parent": "fw-liberator-nte",
+  "comments": [
+    {
+      "text": "Fixed in 6559610ac: a container made and not started yet is not known, and the next look sees it. Held by a test through EmulatorStarts.",
+      "timestamp": "2027-01-01T21:05:05Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "Flake: EMULATOR-RESTARTED with no restart, the container looked at between its making and its start",
   "type": "bug",
-  "updated_at": "2027-01-01T20:36:09Z"
+  "updated_at": "2027-01-01T21:05:05Z"
 }
