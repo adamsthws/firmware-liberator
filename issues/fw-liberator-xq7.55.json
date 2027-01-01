@@ -25,11 +25,15 @@
     {
       "text": "2027-01-01: the correction to the readout's warning landed on main by itself as fc17121eb (not pushed): 'It then restarts into its Sonoff firmware, or you are asked to restart it.' The RE5V1C's commit (e167d0f1d) waits on top of it for the maintainer's decision on a warning on the tool's screen.",
       "timestamp": "2027-01-01T08:28:29Z"
+    },
+    {
+      "text": "2027-01-01: landed on main as c6541bb41 (not pushed): Readout wanted, after its reviews, every suite passing. The maintainer keeps its warnings on its page.",
+      "timestamp": "2027-01-01T10:24:26Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "RE5V1C: listed, then Readout wanted, its readout proven in the emulator",
   "type": "feature",
-  "updated_at": "2027-01-01T08:28:29Z"
+  "updated_at": "2027-01-01T10:24:26Z"
 }
