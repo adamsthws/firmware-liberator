@@ -2,6 +2,7 @@
   "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2027-01-01T12:16:11Z",
   "created": "2027-01-01T09:51:53Z",
   "description": "Three small bugs, each a few lines and a commit of its own.\n\n1. An empty MAC normalises to \"00\".\n`hostsys.normalise_mac(\"\")` returns `\"00\"` (`hostsys.py:341`; run). `account.device_id` (`account.py:511-526`)\nnormalises first, then tests `if kept or not mac`: dead with no MAC, so a run whose MAC was never learnt asks\neWeLink (signing in where it must) for a lookup that cannot match. Reached through `account.known_device_id`\nand `routes/beken/images.py:163`. The answer is still `\"\"`; the cost is the needless account call. Same\npattern, harmless: `routes/espressif/identity.py:133`. `routes/source.py:929` is not reached with no MAC\n(`checks_installer` :868 needs one; read). Fix: `normalise_mac` gives `\"\"` for `\"\"`; a test for each caller.\nM5 removes the class.\n\n2. An ESP8266's record of its run always says Sonoff's firmware is whole.\n`routes/helper_steps.py:409 this_record` never passes `sonoff_whole`, so `run_record.of_run` (:302) writes\n`True` after L1 and W1 have written over it. Espressif writes it false first\n(`routes/espressif/helper.py:270 write_record`); Beken's is always true on purpose\n(`routes/beken/helper.py:62-72`). The ESP8266's decisions do not read it (they ask the installer's fallback\nslot, `routes/esp8266/helper.py:163`; the flag's only readers are in `routes/espressif/`). Met by: an ESP8266\nrun stopped after L1 or W1 and carried on at another computer: `run_record.take` (:405-407) logs \"Sonoff's\nfirmware is still whole on the device\" and leaves out \"going back to Sonoff will need eWeLink\" (whether that\nline is right for an ESP8266 was not checked). Fix: `this_record` takes `sonoff_whole` from the family.\n\n3. The Beken runner's apply scenario allows one run more than the others.\nB:2205 `apply_scenario` loops `while not converted(log) and runs \u003c= RECOVERY_RUNS + 1` with `runs` from 0: six\nruns. The step, bad-image, safe-mode and readout scenarios (B:2279, 2335, 3203) make one run and then loop\n`runs \u003c= RECOVERY_RUNS`: five. `RECOVERY_RUNS = 4` (B:532) is \"runs after the fault before a scenario fails\".\nMet by: an apply-cut scenario whose device converts only on the fifth run after the first passes; on any other\npoint it fails. Neither in-flight branch changes the line. Fix with C1 below, or alone.\n\nDone when: each is fixed, with a test that fails without it. Landed on main.\n\nFrom the survey attached to fw-liberator-g6f (survey-g6f.md, B2 to B4), made at main 70e694c76: line numbers are that commit's, and paths without a folder are under tools/autoflash/. E is tools/espressif/emulator/fault_suite.py, B tools/beken/emulator/fault_suite.py, X tools/espressif/emulator/esp8266/fault_suite.py, FV tools/repo/fault_verdicts.py; a U with a number is in the survey's list of things not confirmed.",
   "id": "fw-liberator-j7h",
@@ -33,8 +34,8 @@
     }
   ],
   "priority": 3,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Three small bugs of the survey: an empty MAC, the ESP8266's run record, and one run too many",
   "type": "bug",
-  "updated_at": "2027-01-01T12:16:10Z"
+  "updated_at": "2027-01-01T12:16:11Z"
 }
