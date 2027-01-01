@@ -21,11 +21,15 @@
     {
       "text": "2027-01-01: the review's points are fixed (ba744e3aa), in a last check before it lands.",
       "timestamp": "2027-01-01T01:35:03Z"
+    },
+    {
+      "text": "2027-01-01: landed on main as d668a1300 (not pushed), after two reviews; repository, eWeLink and website tests and lint pass. The shape stays one to review, and why is recorded. The admin view's wording for a 526 shows once the admin Worker is deployed. The maintainer has been advised to reject the waiting link or let it expire; a rejection is final for that one file's link.",
+      "timestamp": "2027-01-01T01:53:34Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "eWeLink's new link shape (dist-p/ota-firmware, a FACTORY.zip) is taken and its file fetched, or why not is known",
   "type": "feature",
-  "updated_at": "2027-01-01T01:35:03Z"
+  "updated_at": "2027-01-01T01:53:34Z"
 }
