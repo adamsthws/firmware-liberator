@@ -66,11 +66,15 @@
     {
       "text": "1 Jan 2027: the maintainer agreed: the three older gaps are fw-liberator-bkh, P1, which waits for this one.",
       "timestamp": "2027-01-01T16:45:30Z"
+    },
+    {
+      "text": "1 Jan 2027: the emulator proof passed, on the commit before the last fixes: an installer with Sonoff's firmware whole beside it and the backup's partition table damaged restarts into it, on an S60 and a BASICR4, its app, calibration and identity unchanged; the attended scenario, both runs; a BASICR4 gone from Tasmota to ESPHome and cut short on its way back; R1's 147 cuts and faults on the two (one the brick that is expected); five plain ways back with healthy backups, an ESP8266's among them; and three attended scenarios. Seen, and by reading older than this: after such a cut, the installer moved to the other half of the flash came up with no Wi-Fi, and the person had to join its network. Rebased onto main. What the last fixes touch is being proved now, and the unit suite run again.",
+      "timestamp": "2027-01-01T17:15:16Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "An Espressif backup that cannot be written back is refused before the firmware being left is replaced",
   "type": "bug",
-  "updated_at": "2027-01-01T16:45:30Z"
+  "updated_at": "2027-01-01T17:15:16Z"
 }
