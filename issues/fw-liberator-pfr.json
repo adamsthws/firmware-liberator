@@ -13,11 +13,15 @@
     {
       "text": "Plan attached (plan.md): one module answers whether a run may write over a device without a backup, and how it can go back, with what differs per family as data and one table test. Waiting on the maintainer for questions 1, 2, 3, 5 and 6 of its section 5; building starts once fw-liberator-gw7 has landed, as both change routes/esp8266/tasmota.py.",
       "timestamp": "2027-01-01T06:33:09Z"
+    },
+    {
+      "text": "2027-01-01, the maintainer's decisions on the plan's section 5: (1) an ESP8266 on ESPHome with no backup and no record keeps stopping; (2) and (4) an ESP32 whose installer cannot read it stops an unattended run unless --no-backup was given, checked at each write-over step; (3) an ESP32 on an ESPHome that is not this tool's, with no record, stops at the firmware choice; (5) a kind that only its own backup brings back, going without one: said at the go-ahead, still allowed; (6) an ESP8266 with eWeLink out of reach keeps stopping. (7) the report field without_backup is added, as every fallback has one. Building starts once fw-liberator-gw7 has landed.",
+      "timestamp": "2027-01-01T10:11:08Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The policy for going back without a backup is one function per chip",
   "type": "task",
-  "updated_at": "2027-01-01T06:33:09Z"
+  "updated_at": "2027-01-01T10:11:08Z"
 }
