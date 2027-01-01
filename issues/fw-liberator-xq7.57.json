@@ -17,11 +17,15 @@
     {
       "text": "2027-01-01: independent review: no privacy leak, in this kind or in the meters already on main (POW R2 and POW read in their code, the POW R3 by earlier research). Held until its page is complete on safety: the relay may stay off after a readout, and a home whose router is behind it may stay dark until the supply is cut upstream. Also to record: two EARU templates have the relay and LED pins the other way round. For the maintainer: a warning on the tool's screen, and a lower default for its overload limit (now 14490 W).",
       "timestamp": "2027-01-01T06:54:30Z"
+    },
+    {
+      "text": "2027-01-01: its page is complete on safety now, each step checked in the emulator (0e58b996d, a branch of its own), in a second review. A readout left the relay as it was at each power-on state; with the router gone part-way the installer stays until the power is cut, and then the power-on state decides. Two EARU templates with the pins the other way round are recorded: a board photograph or a pin check comes before Testers wanted, and so does where 3.5.0 keeps its inching. Waits for the maintainer's decision on a warning on the tool's screen.",
+      "timestamp": "2027-01-01T08:27:41Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "PSF-X67: what device it is, and Readout wanted if the ESP8266 route fits",
   "type": "research",
-  "updated_at": "2027-01-01T06:54:30Z"
+  "updated_at": "2027-01-01T08:27:41Z"
 }
