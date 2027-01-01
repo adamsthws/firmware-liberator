@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2027-01-01T09:51:53Z",
@@ -11,8 +11,8 @@
     "espressif"
   ],
   "priority": 3,
-  "status": "open",
+  "status": "in_progress",
   "title": "Three small bugs of the survey: an empty MAC, the ESP8266's run record, and one run too many",
   "type": "bug",
-  "updated_at": "2027-01-01T09:51:53Z"
+  "updated_at": "2027-01-01T09:52:35Z"
 }
