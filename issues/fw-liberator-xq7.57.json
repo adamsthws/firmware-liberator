@@ -13,11 +13,15 @@
     {
       "text": "2027-01-01: PSF-X67 is Coolkit's name for the electronics of DIN rail switches with a meter that several makers sell. A kind of its own, sonoff-psf-x67, Readout wanted, on the same branch (09f6407be), in review. Its firmware keeps its daily energy history where the scrub would have let it through: those sectors are now erased in the copy. It may feed a whole home, so its page warns of a power cut of some minutes.",
       "timestamp": "2027-01-01T06:26:14Z"
+    },
+    {
+      "text": "2027-01-01: independent review: no privacy leak, in this kind or in the meters already on main (POW R2 and POW read in their code, the POW R3 by earlier research). Held until its page is complete on safety: the relay may stay off after a readout, and a home whose router is behind it may stay dark until the supply is cut upstream. Also to record: two EARU templates have the relay and LED pins the other way round. For the maintainer: a warning on the tool's screen, and a lower default for its overload limit (now 14490 W).",
+      "timestamp": "2027-01-01T06:54:30Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "PSF-X67: what device it is, and Readout wanted if the ESP8266 route fits",
   "type": "research",
-  "updated_at": "2027-01-01T06:26:14Z"
+  "updated_at": "2027-01-01T06:54:30Z"
 }
