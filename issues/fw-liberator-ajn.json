@@ -1,0 +1,19 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T00:58:58Z",
+  "description": "The fault suites ask Docker through tools/repo/emulator_harness.py, bounded, and tell Docker's failure from a device's (fw-liberator-34s). The checks that are not fault suites still call docker themselves, several with no time limit, so a Docker that stops answering hangs them, and a failed call can read as a failed check.\n\nWhere: tools/repo/emulator_check.py and helper_checks.py; tools/espressif/emulator/board.py, public_devices.py, update_check.py and helper_check.py, and esp8266/check.py and esp8266/update_check.py; tools/beken/emulator/helper_check.py and pin_trace.py.\n\nTo do: move these calls onto emulator_harness's wrappers, and settle one rule for the checks: each call bounded, a clean-up never raising and saying what failed, and \"could not be checked\", with an exit status that is not a pass, kept apart from \"failed\". A call that lasts as long as a run (a watch) keeps a bound of its own. Found while planning fw-liberator-34s.\n\nDone when: none of these files runs docker except through emulator_harness, the rule is in docs/testing.md, and unit tests cover Docker silent and Docker missing on each check. Landed on main.\n",
+  "id": "fw-liberator-ajn",
+  "labels": [
+    "beken",
+    "emulator",
+    "espressif",
+    "repo"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "The device checks' Docker calls are bounded, and say could not be checked where Docker fails",
+  "type": "task",
+  "updated_at": "2027-01-01T00:58:58Z"
+}
