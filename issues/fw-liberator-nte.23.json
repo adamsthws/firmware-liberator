@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T22:31:03Z",
+  "description": "Seen 2027-01-01, once: a MINIR4's emulator check in a proof stopped on the way from Sonoff's firmware to Tasmota at \"Verifying conversion\": \"device cut the connection off\", after the step had found the template missing and given it again. Run again at once it passed, and nothing on the branch changes that step. The test machine had had 293 MB of memory left some minutes before; that it was the load is not shown. It was among the first runs on the emulator image of fw-liberator-uzy. Done when: the cause is known and fixed, or the step does not stop for it.",
+  "id": "fw-liberator-nte.23",
+  "labels": [
+    "emulator",
+    "espressif"
+  ],
+  "parent": "fw-liberator-nte",
+  "priority": 3,
+  "status": "open",
+  "title": "Flake: a MINIR4's conversion stops as it is verified, the device cutting the connection off",
+  "type": "bug",
+  "updated_at": "2027-01-01T22:31:03Z"
+}
