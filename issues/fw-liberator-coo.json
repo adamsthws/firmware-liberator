@@ -17,11 +17,15 @@
     {
       "text": "2027-01-01: fix round 1 (c09e5b9da): all six findings fixed; a dry run sends the website nothing either. Unit suite passes (10288 tests). In the emulator three dry runs of an S20 left on the installer leave its flash and journal as they were, one of them naming the stage a run does next, and two whole conversions go through. Review round 2: normal runs unchanged, request by request and step by step; one should-fix: a dry readout that fails for a reason of its own, a Beken device on its reader, ends as a dry run and hides the reason. Fix round 2 started.",
       "timestamp": "2027-01-01T00:13:47Z"
+    },
+    {
+      "text": "2027-01-01: landed on main, 5733d07c9. Eight ways a dry run could write to a device or restart it, on all three families, are held, each transport letting through only what is known to ask; a new function that opens a connection of its own fails a test until it is held or listed with why not. A dry run sends the website nothing, names the stage a run does next, and one that fails for a reason of its own says it and exits as a run does. Three review rounds; normal readouts give the same output as main in 14 scenarios. Unit suite passes (10295 tests). Emulator: dry runs on devices left part way on all three families leave the flash as it was; four of the eight ways are shown by unit tests alone. Left: a dry readout of a device whose Sonoff firmware is too old does not say so; a dry run still leaves a run record on the computer, which the next run may take for its own.",
+      "timestamp": "2027-01-01T00:40:29Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "A dry run (--dry-run) never writes to a device nor restarts it",
   "type": "bug",
-  "updated_at": "2027-01-01T00:13:47Z"
+  "updated_at": "2027-01-01T00:40:29Z"
 }
