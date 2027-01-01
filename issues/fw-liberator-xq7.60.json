@@ -18,11 +18,15 @@
     {
       "text": "2027-01-01: independent review: no blocking bug; a made-up name with a space reaches no third person, and the three names hold up. Being tightened: single spaces between words alone, none at the end and none in a firmware model; no page links a public log that shows an owner's keys; and one odd name no longer refuses an owner's whole sign-up, if that is a small change.",
       "timestamp": "2027-01-01T12:33:41Z"
+    },
+    {
+      "text": "2027-01-01: the review's points are fixed (4c1a83a60 to 6073ee21d), in a second review. A space stands between two words alone, and never in a firmware model; an oddly named device is left out of a sign-up and the rest are taken; no page links a thread or file that shows keys.",
+      "timestamp": "2027-01-01T14:20:17Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "Sonoff Pow, Slampher RF, Sonoff 4CH and eWeLink's other older names are read out as the devices they are",
   "type": "feature",
-  "updated_at": "2027-01-01T12:33:41Z"
+  "updated_at": "2027-01-01T14:20:17Z"
 }
