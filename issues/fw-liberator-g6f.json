@@ -16,11 +16,15 @@
     {
       "text": "29 Dec 2026, one more example, from fw-liberator-0cj: where a run's device is now was decided by DeviceFinder.poll, which looks at the MAC, and by the many steps that used the recorded address as it was. Twelve steps could reach another device. One check for every run carried on (routes.hold_to_its_device) replaced two special cases.",
       "timestamp": "2026-12-29T02:15:40Z"
+    },
+    {
+      "text": "1 Jan 2027: the survey is attached (survey-g6f.md), made at main 70e694c76: 5 bugs today, 14 merges worth doing, 5 questions for phase C's core with a table of the paired scenario bodies, 28 places left apart with their reasons, 13 unconfirmed. Issues for the bugs and merges wait for the maintainer's word.",
+      "timestamp": "2027-01-01T01:28:24Z"
     }
   ],
   "priority": 4,
   "status": "in_progress",
   "title": "Each question the tool asks in more than one place is answered by one shared rule",
   "type": "research",
-  "updated_at": "2027-01-01T01:13:06Z"
+  "updated_at": "2027-01-01T01:28:24Z"
 }
