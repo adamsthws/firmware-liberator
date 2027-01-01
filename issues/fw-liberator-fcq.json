@@ -49,11 +49,15 @@
     {
       "text": "FLAKE 2027-01-01 | repo.test_remote_tree BackupTests.test_stop_ends_a_batch... | test VM (4 cores, loaded) | 31e4c8dd1 (fw-liberator-xq7.54) | 137 where 143 is wanted; passed 3 of 3 alone",
       "timestamp": "2027-01-01T11:12:03Z"
+    },
+    {
+      "text": "FLAKE 2027-01-01 | repo.test_remote_tree test_stop_ends_a_batch... | test VM (4 cores, loaded) | 0d68a1fc2 (fw-liberator-xq7.60) | 137 where 143 is wanted; passed alone and in the next whole run. The fourth in two days: its 20 s limit is too short on a loaded machine",
+      "timestamp": "2027-01-01T11:59:55Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "test_remote_tree's stop test sometimes sees 137 where 143 is wanted",
   "type": "bug",
-  "updated_at": "2027-01-01T11:12:03Z"
+  "updated_at": "2027-01-01T11:59:55Z"
 }
