@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-08T12:41:19Z",
@@ -9,8 +9,8 @@
     "repo"
   ],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "The test suite fails if a test wrote into the real repository or its .venv",
   "type": "task",
-  "updated_at": "2026-12-08T12:41:19Z"
+  "updated_at": "2027-01-01T03:05:54Z"
 }
