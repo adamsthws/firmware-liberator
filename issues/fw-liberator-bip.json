@@ -14,11 +14,15 @@
     {
       "text": "Plan attached (plan.md, for this and fw-liberator-pou); its commits 4 and 5 are this issue's. Decided: the interlock allowance is by kind (question 3); a fan's speed buttons stay with fan_problem (question 4). Built after fw-liberator-gw7 lands, as both change the ESP8266 and Beken checks.",
       "timestamp": "2027-01-01T06:40:06Z"
+    },
+    {
+      "text": "2027-01-01: fw-liberator-gw7 has landed; build started (plan.md, commits 4 and 5).",
+      "timestamp": "2027-01-01T15:33:41Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Emulator check: press each button and check its own relay, not only Button1 and relay 1",
   "type": "task",
-  "updated_at": "2027-01-01T10:11:22Z"
+  "updated_at": "2027-01-01T15:33:41Z"
 }
