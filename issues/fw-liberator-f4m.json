@@ -15,11 +15,15 @@
     {
       "text": "1 Jan 2027: built, one commit: fault_verdicts.corrupt_commands gives the commands that put the filters on and take them off, for every suite; the one difference, whose qdisc it is, is a parameter. One rule for how many packets: one in 20 of a transfer, every other one where the step has moved nothing. FEW_PACKETS is gone, as the rule covers its steps; only F4 on Espressif changes, from one in 20 to one in 2. Unit suite and lint pass. The review is under way; it lands after fw-liberator-34s.",
       "timestamp": "2027-01-01T05:42:30Z"
+    },
+    {
+      "text": "1 Jan 2027: first review: no bugs, one should-fix, 2 nits, all put right: a filter that will not go on now ends the commands there, and the Espressif suite notes the fault as not applied, as Beken's does. Before, a still step was then NO-TRAFFIC, which a batch takes as done. Rebased onto fw-liberator-34s. A last look at this, the whole unit suite and the emulator proof are to come; the proof waits for room on the test machines.",
+      "timestamp": "2027-01-01T05:51:35Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "The corrupt fault's tc commands are built in one place for both engines",
   "type": "task",
-  "updated_at": "2027-01-01T05:42:30Z"
+  "updated_at": "2027-01-01T05:51:35Z"
 }
