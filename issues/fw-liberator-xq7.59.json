@@ -13,11 +13,15 @@
     {
       "text": "2027-01-01: SONOFF is the first Sonoff Basic's original product model: every such record found has the Basic's uiid (14), and Itead gave the Basic and the RF one schematic. The Basic's kind takes it on branch fw-liberator-xq7.59/names (dd3338028), in review, so an owner of one can send a readout, after an update in the eWeLink app where it is older than 3.4.0.",
       "timestamp": "2027-01-01T06:26:13Z"
+    },
+    {
+      "text": "2027-01-01: independent review: sound; nothing found against SONOFF being the Basic. Lands with the RF Bridge's names once one sentence there is added, apart from the PSF-X67.",
+      "timestamp": "2027-01-01T06:54:30Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "SONOFF: a device whose product model eWeLink gives as SONOFF alone is read out, or told why not",
   "type": "research",
-  "updated_at": "2027-01-01T06:26:13Z"
+  "updated_at": "2027-01-01T06:54:30Z"
 }
