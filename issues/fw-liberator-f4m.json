@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-07T23:48:43Z",
@@ -12,8 +12,8 @@
   ],
   "parent": "fw-liberator-n4q",
   "priority": 3,
-  "status": "open",
+  "status": "in_progress",
   "title": "The corrupt fault's tc commands are built in one place for both engines",
   "type": "task",
-  "updated_at": "2026-12-08T00:06:12Z"
+  "updated_at": "2027-01-01T05:09:00Z"
 }
