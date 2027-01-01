@@ -13,11 +13,15 @@
     {
       "text": "2027-01-01: Sonoff's 5 V relay board, Readout wanted on branch fw-liberator-xq7.55/re5v1c (7c3df51db), in review, not landed. Its emulator check passes 18 of 18 on 3.8.2 and 3.7.6. In 8 readouts begun with the relay open it stayed open, with inching set or not; with the power-on state on and no inching, a power cut closes it as power returns. Its page tells owners to disconnect a gate, door or lock first.",
       "timestamp": "2027-01-01T04:17:25Z"
+    },
+    {
+      "text": "2027-01-01: independent review: no code bug, and every row of the relay table matches its trace. Before it lands: more runs on 3.7.6, the version real ones report, with the relay closed at the start; claims kept to what was run; and the tool's line 'At the end you switch it off and on', out of date since the tool restarts the device itself, corrected in a commit of its own. For the maintainer: whether a gate warning goes on the tool's screen.",
+      "timestamp": "2027-01-01T05:24:22Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "RE5V1C: listed, then Readout wanted, its readout proven in the emulator",
   "type": "feature",
-  "updated_at": "2027-01-01T04:17:25Z"
+  "updated_at": "2027-01-01T05:24:22Z"
 }
