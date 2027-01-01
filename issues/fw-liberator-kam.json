@@ -25,11 +25,15 @@
     {
       "text": "2027-01-01, maintainer: the stopped run is finished without asking, after --new and \"Start a new conversion\" too, said in one line; the other-computer case has its own issue, fw-liberator-9fg. To be built next.",
       "timestamp": "2027-01-01T16:54:59Z"
+    },
+    {
+      "text": "2027-01-01: build started, by plan.md (the run carried on by this computer's record) and the maintainer's decisions.",
+      "timestamp": "2027-01-01T20:50:59Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "ESP32: a run stopped as Tasmota is set up is finished by the next one, its settings included",
   "type": "bug",
-  "updated_at": "2027-01-01T16:54:59Z"
+  "updated_at": "2027-01-01T20:50:59Z"
 }
