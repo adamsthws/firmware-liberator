@@ -30,11 +30,15 @@
     {
       "text": "1 Jan 2027: first review: 1 bug, 2 should-fix, 3 nits; a fix round is under way. The bug: Espressif's status for a device, with no results named, took its ids from the device but its results from whichever batch wrote last. Also: a skip.txt that is not UTF-8 skipped nothing without a word, and the parity test did not see 'list quick' listing everything, nor an option taken but not passed on. About 60 command lines on each suite gave the same results before and after, but for the changes meant.",
       "timestamp": "2027-01-01T03:52:00Z"
+    },
+    {
+      "text": "1 Jan 2027: the first review's findings are all fixed. Espressif's status for a device reads that device's own results, or says it has none; an unreadable skip.txt is said once; ids files saved by PowerShell (UTF-16 or UTF-8 with a byte order mark) are read; the parity test holds 'list quick' and that each shared option reaches its handler on each suite. Lists unchanged byte for byte; unit suite and lint pass. The re-review is under way; then a short emulator proof.",
+      "timestamp": "2027-01-01T04:15:38Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Both fault suites share one command line and exit meanings, held by a parity test",
   "type": "task",
-  "updated_at": "2027-01-01T03:52:00Z"
+  "updated_at": "2027-01-01T04:15:38Z"
 }
