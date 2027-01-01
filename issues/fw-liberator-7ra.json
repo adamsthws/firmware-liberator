@@ -12,9 +12,15 @@
     "openbeken",
     "upstream"
   ],
+  "comments": [
+    {
+      "text": "2027-01-01, maintainer: go ahead, with the patch and the pull request.",
+      "timestamp": "2027-01-01T23:49:36Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "OpenBeken never loses its settings as an update ends",
   "type": "bug",
-  "updated_at": "2027-01-01T23:49:35Z"
+  "updated_at": "2027-01-01T23:49:36Z"
 }
