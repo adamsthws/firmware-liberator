@@ -28,11 +28,15 @@
     {
       "text": "1 Jan 2027: second review: no bugs, two should-fix (a doc example that was not so, a missing test), fixed. The emulator proof is under way.",
       "timestamp": "2027-01-01T00:35:08Z"
+    },
+    {
+      "text": "1 Jan 2027: the emulator proof passed on all three suites: 0 with a made-up id said and left out; 0 again with nothing to run; 2, and no emulator started, for a file of only made-up ids; 1 naming the scenario whose emulator was stopped from outside, then 0 once it was run again (Espressif, Beken); 143 and no 'not done' line when stopped (ESP8266). The same batch on the code before exits 0 with a scenario undone. Ctrl-C and skip.txt are held by unit tests alone. Rebased onto main; the whole unit suite is running on the result.",
+      "timestamp": "2027-01-01T01:37:20Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "Both engines' fault-suite batches use the same exit status",
   "type": "bug",
-  "updated_at": "2027-01-01T00:35:08Z"
+  "updated_at": "2027-01-01T01:37:20Z"
 }
