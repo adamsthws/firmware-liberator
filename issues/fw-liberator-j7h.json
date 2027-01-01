@@ -10,9 +10,15 @@
     "emulator",
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "1 Jan 2027: all three were real and are fixed, a commit each. The ESP8266's record of its run now asks the installer whether Sonoff's firmware is whole, as it is written and as a run is carried on, and two lines of the log that were not true for an ESP8266 are put right. Unit suite and lint pass; the review is under way.",
+      "timestamp": "2027-01-01T10:44:32Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "Three small bugs of the survey: an empty MAC, the ESP8266's run record, and one run too many",
   "type": "bug",
-  "updated_at": "2027-01-01T09:52:35Z"
+  "updated_at": "2027-01-01T10:44:32Z"
 }
