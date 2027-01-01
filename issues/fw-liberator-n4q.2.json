@@ -76,11 +76,15 @@
     {
       "text": "First step landed: 1f3908a64, d1a638058, f448fd09e. tools/repo/engine.py is the one interface to an emulated device, engine_bekensim.py its adapter for bekensim; the Beken and ESP8266 suites and their checks use it.\nProof (before a rebase that left the adapters unchanged): six Beken and four ESP8266 fault scenarios, four device checks and the ESP8266 and Beken update checks, a power cut at a flash write included, all as usual at the first run. Whole unit suite and lint pass on the landed commit.\nNot seen in an emulator, held by unit tests alone: Docker giving no answer to a look at the pins or the router.\nNext: QEMU's adapter and the Espressif suite (in proof), then the devices' checks and attended runs (in review).",
       "timestamp": "2027-01-01T18:17:26Z"
+    },
+    {
+      "text": "Second step landed: c01bfb8e9. tools/repo/engine_qemu.py is QEMU's adapter, and the Espressif fault suite uses it.\nProof on that commit: eight fault scenarios (seven on the S60, one on the POW Elite), each fault seen to take hold; the TH Elite's, DualR3's (motor) and S60's (update) checks. Two S1 scenarios took 13% longer than earlier runs, and the same on the commit before, so not from this. QEMU killed on purpose in a batch: told as the emulator's failure (OOM-KILLED for SIGKILL, EMULATOR-STOPPED for SIGSEGV), and the batch ended in order. Whole unit suite and lint pass.\nNext: the devices' checks and attended runs, reviewed and through the unit suite, to be proved on the new emulator image of fw-liberator-uzy.",
+      "timestamp": "2027-01-01T18:57:55Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Both emulator engines are driven through one control interface",
   "type": "task",
-  "updated_at": "2027-01-01T18:17:26Z"
+  "updated_at": "2027-01-01T18:57:55Z"
 }
