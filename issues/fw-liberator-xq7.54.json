@@ -42,11 +42,15 @@
     {
       "text": "2027-01-01: 39056f5f1 changed build_vendor_ota.py, an input of the ESP32-C3 bridge's build, so update_firmware.py inputs calls that build out of date, which would stop a release. Being built again; the bytes are meant to come out the same.",
       "timestamp": "2027-01-01T13:15:12Z"
+    },
+    {
+      "text": "2027-01-01: the ESP32-C3 bridge built again came out byte for byte as it was; its new inputs' hash is on main as 921a66a51, and update_firmware.py inputs exits 0.",
+      "timestamp": "2027-01-01T13:33:58Z"
     }
   ],
   "priority": 3,
   "status": "closed",
   "title": "SPM-Main: whether its ESP32 takes the Espressif route, beside its second chip's firmware",
   "type": "feature",
-  "updated_at": "2027-01-01T13:15:12Z"
+  "updated_at": "2027-01-01T13:33:58Z"
 }
