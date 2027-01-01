@@ -17,11 +17,15 @@
     {
       "text": "2027-01-01: independent review: sound; nothing found against SONOFF being the Basic. Lands with the RF Bridge's names once one sentence there is added, apart from the PSF-X67.",
       "timestamp": "2027-01-01T06:54:30Z"
+    },
+    {
+      "text": "2027-01-01: landed on main as ef6bbde01 (not pushed), after two reviews, every suite passing. A SONOFF on ITA-GZ1-GL is read out as the Basic it is; one older than 3.4.0 is told to update first.",
+      "timestamp": "2027-01-01T08:47:18Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "SONOFF: a device whose product model eWeLink gives as SONOFF alone is read out, or told why not",
   "type": "research",
-  "updated_at": "2027-01-01T06:54:30Z"
+  "updated_at": "2027-01-01T08:47:18Z"
 }
