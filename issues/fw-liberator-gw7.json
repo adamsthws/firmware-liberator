@@ -8,9 +8,15 @@
   "labels": [
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "2027-01-01: planned (plan.md, attached), with fw-liberator-6vk as one change. Tasmota loads its settings before it drives any pin, and W1 writes that record already, but on Tasmota's default module. Decided: W1's record holds the kind's template, module and own settings, so the POW R3's GPIO12 is never driven low; better than the done-when asks. W2 checks them at Tasmota's first answer and gives them by command where the record was not taken, which is reported and told nightly; F4 does so again and no longer resets the settings (Reset 4), on the ESP8266 alone: those defaults are what the record was made from, held by a test at each new Tasmota. A templated Tasmota still under its interim name is part way. Of the ESP8266 kinds only the POW R3 has a relay the default module drives on; the iFan02 has its key lines read without SetOption1 (6vk).",
+      "timestamp": "2027-01-01T01:04:33Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "POW R3: on the way to Tasmota the load is on no longer than its firmware's first start",
   "type": "feature",
-  "updated_at": "2027-01-01T00:52:38Z"
+  "updated_at": "2027-01-01T01:04:33Z"
 }
