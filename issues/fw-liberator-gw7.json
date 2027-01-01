@@ -12,11 +12,15 @@
     {
       "text": "2027-01-01: planned (plan.md, attached), with fw-liberator-6vk as one change. Tasmota loads its settings before it drives any pin, and W1 writes that record already, but on Tasmota's default module. Decided: W1's record holds the kind's template, module and own settings, so the POW R3's GPIO12 is never driven low; better than the done-when asks. W2 checks them at Tasmota's first answer and gives them by command where the record was not taken, which is reported and told nightly; F4 does so again and no longer resets the settings (Reset 4), on the ESP8266 alone: those defaults are what the record was made from, held by a test at each new Tasmota. A templated Tasmota still under its interim name is part way. Of the ESP8266 kinds only the POW R3 has a relay the default module drives on; the iFan02 has its key lines read without SetOption1 (6vk).",
       "timestamp": "2027-01-01T01:04:33Z"
+    },
+    {
+      "text": "2027-01-01: built with fw-liberator-6vk, rebased on main (2165775a4, three commits). In the emulator, POW R3 by way of lite: on main GPIO12 is low, the load on, for 154 to 164 s (three runs); now it is never low from Tasmota's first start to the run's own relay check, and after a power cut is let go for 0.7 to 1.8 s as power returns. The iFan02's SetOption1 is on from Tasmota's first answer, where on main it was first seen 177 s later. W1's record holds the kind's template and settings, held by a test to records read from Tasmota 16.0.0 itself; F4 gives only what is missing. Found on the way: LedTable, which the B1 uses, is unknown to lite. 26 of 26 of the S20's power cuts at W1, W2 and F4 pass. Unit suite passes (10365 tests, before the rebase). Review round 1 started.",
+      "timestamp": "2027-01-01T03:58:40Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "POW R3: on the way to Tasmota the load is on no longer than its firmware's first start",
   "type": "feature",
-  "updated_at": "2027-01-01T01:04:33Z"
+  "updated_at": "2027-01-01T03:58:40Z"
 }
