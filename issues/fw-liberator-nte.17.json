@@ -10,9 +10,15 @@
     "repo"
   ],
   "parent": "fw-liberator-nte",
+  "comments": [
+    {
+      "text": "FLAKE 2027-01-01 | repo.test_fault_points InEmulatorTests.test_a_signal_that_reaches_no_run_is_said | test VM (4 cores, loaded) | 63b063f27 (fw-liberator-uzy) | failed in the repo suite at -j 1; to be run again with the whole suite before that branch lands",
+      "timestamp": "2027-01-01T14:09:52Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "Flake: test_fault_points' test_a_signal_that_reaches_no_run_is_said fails in a full suite",
   "type": "bug",
-  "updated_at": "2026-12-31T12:53:11Z"
+  "updated_at": "2027-01-01T14:09:52Z"
 }
