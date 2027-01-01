@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T09:51:50Z",
+  "description": "Parsers that accept different things (run): `hostsys.normalise_mac` (pads `1:2:3:4:5:6`, takes 12 hex, passes\nrubbish through: B2), `run_record.mac_sha256` (:151) and `report_data.device_hash` (:149) (strip every\nnon-hex character, refuse the unpadded form; two copies), `anonymise.mac_bytes` (:158), `records.MAC_RE`\n(:48; refuses 12 hex, so `cli.py:633` refuses a `--device-mac` that `normalise_mac` would take). Five loops\ncompare `staMac`: `account.by_mac` (:52), `account.device_id` (:511), `report.py:207-216`,\n`routes/espressif/identity.py:121`, `readout_device.py:87/120`. No bug beyond B2: inputs are normalised at the\nedges, and a mismatch errs safe (`run_record.mismatch` :289 refuses a device's own record, never takes\nanother's). Merge: `hostsys.canonical_mac(text) -\u003e str | None` (strict) under `normalise_mac`;\n`account.record_by_mac(devices, mac)`. Saves about 35 lines. Risk low; the hashes must not change. Done when:\n`staMac` is compared in one function, the hashes of the made-up MAC are unchanged, and tests cover 12 hex, no\nMAC and an unsupported kind.\n\nFrom the survey attached to fw-liberator-g6f (survey-g6f.md, M5), made at main 70e694c76: line numbers are that commit's, and paths without a folder are under tools/autoflash/. E is tools/espressif/emulator/fault_suite.py, B tools/beken/emulator/fault_suite.py, X tools/espressif/emulator/esp8266/fault_suite.py, FV tools/repo/fault_verdicts.py; a U with a number is in the survey's list of things not confirmed.",
+  "id": "fw-liberator-e16",
+  "labels": [
+    "beken",
+    "espressif",
+    "ewelink"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "One MAC parser, and one look-up of the account's record of a MAC",
+  "type": "task",
+  "updated_at": "2027-01-01T09:51:50Z"
+}
