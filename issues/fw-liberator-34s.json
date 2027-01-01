@@ -22,11 +22,15 @@
     {
       "text": "1 Jan 2027: built, five commits; unit suite and lint pass. Different from the plan: the cloud watcher's streak of errors ends at the end of a good pass, not its start, as a bug later in the pass would have kept it going for ever; once a scenario's row is written, a late helper's error goes to its log only (Silence.close), so there is never a second row; Silence's unused 'also' is gone. The review is under way.",
       "timestamp": "2027-01-01T00:35:07Z"
+    },
+    {
+      "text": "1 Jan 2027: first review: 2 bugs, 2 should-fix, 4 nits; a fix round is under way. The bugs: a Docker failure in the Espressif injector's watch inside the emulator was noted only as 'not applied', so the scenario was still judged (Beken's in_emulator has the same gap where the exec fails rather than hangs); and the cloud watcher's 300 s counted time spent queueing for a turn. Also: Beken's running() took a failed inspect for 'not running'.",
+      "timestamp": "2027-01-01T00:43:30Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The older emulator paths fail the same way the fault suites now do",
   "type": "task",
-  "updated_at": "2027-01-01T00:35:07Z"
+  "updated_at": "2027-01-01T00:43:30Z"
 }
