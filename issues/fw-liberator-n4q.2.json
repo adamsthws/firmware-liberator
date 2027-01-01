@@ -68,11 +68,15 @@
     {
       "text": "1 Jan 2027: the third step is built: emulator_check, public_devices, the attended engines, the update and helper checks and the Home Assistant check go through the adapters, and a test fails where any other file under tools/ names the emulators' own commands, paths or container names, its exceptions listed with their reasons. Calls that could hang are bounded at 60 s. Unit suite and lint pass; the review is under way.",
       "timestamp": "2027-01-01T17:43:12Z"
+    },
+    {
+      "text": "1 Jan 2027: the third step's review: no bugs, 5 should-fix, 4 nits. 'Done when' is met in substance, once the holding test's exceptions are listed in full and it is exact about what it forbids. The longer stop cannot fail a check that passed, and should cost about 2 s each; that the Home Assistant check no longer follows AUTOFLASH_CAPTURES for the log is a correction, as emu.sh never writes it there. A fix round is under way.",
+      "timestamp": "2027-01-01T17:52:30Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Both emulator engines are driven through one control interface",
   "type": "task",
-  "updated_at": "2027-01-01T17:43:12Z"
+  "updated_at": "2027-01-01T17:52:30Z"
 }
