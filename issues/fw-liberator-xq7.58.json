@@ -13,11 +13,15 @@
     {
       "text": "2027-01-01: RFBRIDGE is an older name of the RF Bridge 433 (uiid 28, the same firmware model); its kind takes it, and RF_BRIDGE, on the same branch (6656398ed), in review. One on 1.1.0 is told to update in the eWeLink app first.",
       "timestamp": "2027-01-01T06:26:13Z"
+    },
+    {
+      "text": "2027-01-01: landed on main as 09dc03313 (not pushed), after two reviews. RFBRIDGE and RF_BRIDGE are the RF Bridge 433; the page and docs/readouts.md warn that the update an old one needs may lose its taught remotes. For the maintainer: the same warning in the tool's own update message.",
+      "timestamp": "2027-01-01T08:47:19Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "RFBRIDGE: what the product eWeLink calls RFBRIDGE is, and how one on 1.1.0 is read out",
   "type": "research",
-  "updated_at": "2027-01-01T06:26:13Z"
+  "updated_at": "2027-01-01T08:47:19Z"
 }
