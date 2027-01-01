@@ -26,11 +26,15 @@
     {
       "text": "1 Jan 2027: the last review: no bugs; two wordings put right: a log line said Sonoff's firmware is still whole on a Beken device, where it is its data that can still be backed up; and the docs and changelog now say what differs on an ESP8266 and a POW. Left as it is: where the device's MAC is not known yet, a backup on this computer is not found, which errs on the careful side. Rebased onto main; the whole unit suite is running, and it lands then.",
       "timestamp": "2027-01-01T12:03:40Z"
+    },
+    {
+      "text": "Landed on main 1 Jan 2027: f0df01f4a, 63141256c and b02154ed7. 'Done when' is met: each is fixed, with a test that fails without it.",
+      "timestamp": "2027-01-01T12:16:10Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "Three small bugs of the survey: an empty MAC, the ESP8266's run record, and one run too many",
   "type": "bug",
-  "updated_at": "2027-01-01T12:03:40Z"
+  "updated_at": "2027-01-01T12:16:10Z"
 }
