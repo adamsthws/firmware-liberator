@@ -21,11 +21,15 @@
     {
       "text": "2027-01-01: tried on real Windows (Server 2025, Python 3.12, French keyboard; the classic console, Windows Terminal's console and the pseudo-console): 27 of 32 cases right, and the a-grave fault is real: a-grave, n, Enter went ahead. Fixed by one reader of the console's keys, at every question and password: 32 of 32. Passwords with that letter were losing it and the key after it. Rebased, tip fb0c25ba3; a last short review, then it lands. Not tried: the Windows Terminal app itself, a key pressed by hand, macOS.",
       "timestamp": "2027-01-01T01:58:44Z"
+    },
+    {
+      "text": "2027-01-01: landed on main, a13bae8e2. 'Go ahead (Y/n)': Enter, y or yes goes ahead, PROCEED still taken; n, no and q stop, pressed early too; after any other early key only a typed y or yes goes ahead. Mended with it: on Windows a-grave swallowed the key after it at every question and password; a window closed at any question is a stop. Tried on a real pseudo-terminal, on real Windows (32 cases in four console set-ups, before the closed-window rule was made one for all questions) and in the emulator on all three families. Unit suite passes (10422 tests). Not tried: macOS, the Windows Terminal app itself. tools/espressif/flash_readout.py still asks for its own word.",
+      "timestamp": "2027-01-01T03:05:49Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The go-ahead before the risky step takes Enter, y or yes, not the typed word PROCEED",
   "type": "feature",
-  "updated_at": "2027-01-01T01:58:44Z"
+  "updated_at": "2027-01-01T03:05:49Z"
 }
