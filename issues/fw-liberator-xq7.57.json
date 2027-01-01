@@ -9,9 +9,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "2027-01-01: PSF-X67 is Coolkit's name for the electronics of DIN rail switches with a meter that several makers sell. A kind of its own, sonoff-psf-x67, Readout wanted, on the same branch (09f6407be), in review. Its firmware keeps its daily energy history where the scrub would have let it through: those sectors are now erased in the copy. It may feed a whole home, so its page warns of a power cut of some minutes.",
+      "timestamp": "2027-01-01T06:26:14Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "PSF-X67: what device it is, and Readout wanted if the ESP8266 route fits",
   "type": "research",
-  "updated_at": "2027-01-01T01:21:50Z"
+  "updated_at": "2027-01-01T06:26:14Z"
 }
