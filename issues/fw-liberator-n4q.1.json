@@ -50,11 +50,15 @@
     {
       "text": "1 Jan 2027: the emulator proof passed on all three suites: prep, starts --check, batches with the options before and after the command and a made-up id, status and report by device, the wrong command lines (2, nothing started), Ctrl-C on Espressif (130, its emulators gone) and a whole S61 device check. Not tried in an emulator: a TERM stop, and Espressif's share and spread. Seen, older than this: 'status --ids FILE' counts an id the suite does not have as still to run, where batch leaves it out. Rebased onto main; the whole unit suite is running on the result.",
       "timestamp": "2027-01-01T06:41:14Z"
+    },
+    {
+      "text": "Landed on main 1 Jan 2027: 731e6e4c5, 2256dc455, 9c594e511, ce7d94a6e and e53557de9. 'Done when' is met: one parser and one main, the exit meanings shared and in docs/testing.md, and a parity test that fails where a suite drifts.",
+      "timestamp": "2027-01-01T06:55:35Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Both fault suites share one command line and exit meanings, held by a parity test",
   "type": "task",
-  "updated_at": "2027-01-01T06:41:14Z"
+  "updated_at": "2027-01-01T06:55:35Z"
 }
