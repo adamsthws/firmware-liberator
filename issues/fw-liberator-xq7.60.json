@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T10:10:45Z",
+  "description": "eWeLink's older records give some devices a product model other than the one their kind takes, as SONOFF is the Basic and RFBRIDGE the RF Bridge 433 (fw-liberator-xq7.59, .58). Seen in public records, and taken by no kind: Slampher RF, Sonoff Pow, Pow_R2, Sonoff THS, Sonoff 4CH, Sonoff 4CH Pro, B1_R2; on the PSF-X67's firmware model PSF-B67-GL, BN-G1 and ZJSB9-80 J. None has been sent in a readout yet; any may be by now (tools/repo/database.py, readouts.py unlisted). For each: which device it is, by its uiid, firmware model and sources; whether its kind takes it as it is, or it is another revision with other pins; and that no other device is taken for it. tests/autoflash/test_kinds.py holds several of these as no Basic, which stays true. devices/sonoff-basic/research.md, The name SONOFF, says how it was done for that one. Done when: each name is taken by its kind, with its source on the page and a test, or its page or devices/README.md says why not.",
+  "id": "fw-liberator-xq7.60",
+  "labels": [
+    "espressif",
+    "ewelink"
+  ],
+  "parent": "fw-liberator-xq7",
+  "priority": 3,
+  "status": "open",
+  "title": "Sonoff Pow, Slampher RF, Sonoff 4CH and eWeLink's other older names are read out as the devices they are",
+  "type": "feature",
+  "updated_at": "2027-01-01T10:10:45Z"
+}
