@@ -3,6 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2027-01-01T10:10:46Z",
+  "defer_until": "2027-04-01",
   "description": "Its meter is a BL0942 on UART2 at 4800 baud. Its factory calibration has the S61's form, but this firmware divides by b/1e6 where the S61's multiplies, so the S61's code must not be reused as it is; the a and c terms are not tried. Its rating is 32 A by Sonoff and 10 A by one manual: settle the overload limit from a real one's label. An owner's power readings on OpenBeken never worked. Done when: both firmwares read the meter in the emulator to what Sonoff's reports, calibration carried, and the limits are sourced.",
   "id": "fw-liberator-tsy.2",
   "labels": [
@@ -12,8 +13,8 @@
   ],
   "parent": "fw-liberator-tsy",
   "priority": 3,
-  "status": "open",
+  "status": "deferred",
   "title": "BASIC-1GSP: its BL0942 is read on OpenBeken and ESPHome, with Sonoff's calibration and limits for its rating",
   "type": "feature",
-  "updated_at": "2027-01-01T10:10:46Z"
+  "updated_at": "2027-01-01T10:10:49Z"
 }
