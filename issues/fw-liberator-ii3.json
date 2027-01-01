@@ -12,11 +12,15 @@
     {
       "text": "1 Jan 2027: built: one rule, asked at A5, again just before the installer is sent, and at R1. A backup that cannot be written back is left alone and treated as none: the run goes on by the no-backup way, as Beken's does, and the go-ahead box says so while the person can still stop; where that way is not open it stops with nothing written. Worse than first read: from Tasmota, R1 checked only for one Sonoff app, so a backup of the wrong size or table could have been written. Unit suite and lint pass; the review is under way.",
       "timestamp": "2027-01-01T10:31:06Z"
+    },
+    {
+      "text": "1 Jan 2027: first review: 1 bug, 11 should-fix, 3 nits. The rule itself is sound: no healthy backup tried was refused, but for a failed read and a damaged efuse.bin. Most of the findings came of one choice, to go on without an unfit backup: the settings and the calibration lost without the person having decided it, unattended or on a run begun on the installer. Changed: an unfit backup stops the run, as on the ESP8266, before anything is written or at R1 on the installer, and the message gives the two ways on: another copy of the backup in its place, or the backup moved somewhere safe and the run begun again, which goes back without one. The bug (C3 went on over Sonoff's firmware where the kept backup's table is wrong) goes with it.",
+      "timestamp": "2027-01-01T10:37:58Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "An Espressif backup that cannot be written back is refused before the firmware being left is replaced",
   "type": "bug",
-  "updated_at": "2027-01-01T10:31:06Z"
+  "updated_at": "2027-01-01T10:37:58Z"
 }
