@@ -11,9 +11,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-n4q",
+  "comments": [
+    {
+      "text": "1 Jan 2027: built, one commit: fault_verdicts.run_kind picks the kind from the run's record, else the suite's device, for every suite. Four more meter questions moved to it: the Espressif known miss, public_devices' check, Beken's 'meter not asked' note and OpenBeken's calibration. Unit suite and lint pass. The review is under way.",
+      "timestamp": "2027-01-01T02:00:24Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Both fault suites judge the meter by the run record's kind",
   "type": "task",
-  "updated_at": "2027-01-01T01:28:27Z"
+  "updated_at": "2027-01-01T02:00:24Z"
 }
