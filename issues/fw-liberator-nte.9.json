@@ -89,11 +89,15 @@
     {
       "text": "FLAKE 2026-12-31 | repo.test_saved_wifi Esp8266Tests.test_a_config_that_names_several_still_starts_on_its_own | test VM (8 cores, shared, busy) | 64f975a07 (fw-liberator-d8l) | 'building starts: still running after 45 s'; passed in the next full round",
       "timestamp": "2027-01-01T01:34:59Z"
+    },
+    {
+      "text": "FLAKE 2027-01-01 | test_sonoff RestartedFromUser1Tests and RestartedFromUser2Tests (r1_is_tried_again), test_carried_on AnothersAddressTests (3), test_settings_after_a_cut Esp8266Cuts: past 60 s; test_hostsys SweepTests over its 1 s | test VM (4 cores, load average 14 to 17) | 2602e4473 (fw-liberator-mdw) | all pass on a quieter machine with --timeout 180",
+      "timestamp": "2027-01-01T03:05:51Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flake: unit tests over their time on a loaded test machine",
   "type": "bug",
-  "updated_at": "2027-01-01T01:34:59Z"
+  "updated_at": "2027-01-01T03:05:51Z"
 }
