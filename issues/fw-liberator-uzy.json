@@ -39,11 +39,15 @@
     {
       "text": "2027-01-01: the M5's fix is offered upstream, lcgamboa/qemu #38, approved by the maintainer. fw-liberator-nb8.2 looks at it before the push of main.",
       "timestamp": "2027-01-01T20:43:53Z"
+    },
+    {
+      "text": "2027-01-01: landed on main as 0ac62eef6: lcgamboa/qemu #38 is in docs/upstream-contributions.md, and the upstream check watches it. Repository tests (3,362) and lint pass.",
+      "timestamp": "2027-01-01T20:46:10Z"
     }
   ],
   "priority": 2,
   "status": "closed",
   "title": "The Espressif emulator's QEMU pin moves past lcgamboa's merged fixes and our patches drop",
   "type": "task",
-  "updated_at": "2027-01-01T20:43:53Z"
+  "updated_at": "2027-01-01T20:46:10Z"
 }
