@@ -68,11 +68,15 @@
     {
       "text": "2027-01-01: the research children are closed (1y7, .25, .29, .48). Today's results: M5 1, 2 and 3-gang and the Slampher R2 are Readout wanted; the NSPanel and ZBBridge stay Not supported yet, each page saying what would change that. Left open: .51, for the reply on GitHub #39, and .27 (ZBBridge-P), which needs a real gateway.",
       "timestamp": "2027-01-01T01:11:24Z"
+    },
+    {
+      "text": "2027-01-01, maintainer: no devices are in hand (no BASIC2, NSPanel or ZBBridge-P), so nothing can wait on a bench trial; real devices are owners'. Building the ZBBridge's route is held off for now. Every model in the readouts, reports, accounts and asked-for devices was compared with the kinds and devices/listed.json: eight that the tool may reach had no issue and now have one, as children here. Seen too, and left out: Zigbee devices (S60ZBTPG, SNZB-02B, SNZB-02P, SNZB-05P, SNZB-06P24, TRV-ZBT, ZBMICRO), a camera (GK-200MP2-B), the NSPanel Pro (NSPANEL120PB, Android) and 0185, no product.",
+      "timestamp": "2027-01-01T01:20:42Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "Every reachable listed device is Readout wanted, one device at a time",
   "type": "epic",
-  "updated_at": "2027-01-01T01:11:24Z"
+  "updated_at": "2027-01-01T01:20:42Z"
 }
