@@ -18,11 +18,15 @@
     {
       "text": "2027-01-01: fw-liberator-gw7 has landed; build started (plan.md, commits 4 and 5).",
       "timestamp": "2027-01-01T15:33:41Z"
+    },
+    {
+      "text": "2027-01-01: built (3748da032, two commits). Every button a kind's pins name is pressed, each its own relay and no other, by one rule for every family and firmware. In the emulator so far: Dual R2 and TX 2-gang (with --interlock) on Sonoff's firmware, Tasmota and ESPHome; M5 2-gang and 3-gang on Tasmota and ESPHome, whose later buttons had never been pressed (on an image with fw-liberator-uzy's change, as today's cannot run an M5). No wiring fault found. 10,697 unit tests pass. Review round 1 started.",
+      "timestamp": "2027-01-01T16:43:30Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Emulator check: press each button and check its own relay, not only Button1 and relay 1",
   "type": "task",
-  "updated_at": "2027-01-01T15:33:41Z"
+  "updated_at": "2027-01-01T16:43:30Z"
 }
