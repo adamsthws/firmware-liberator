@@ -11,9 +11,15 @@
     "espressif",
     "tasmota"
   ],
+  "comments": [
+    {
+      "text": "2027-01-01: planned once: the name given last, as on the ESP8266, by one shared setting-up step. It costs one more restart in each ESP32 conversion and leaves ESPHome (I2, K2) and OpenBeken (K1), which have the same gap, by reading, with no name to move. Being weighed against it: the next run finishes what this computer's record says the stopped run did not, one mechanism for every firmware.",
+      "timestamp": "2027-01-01T10:22:19Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "ESP32: a run stopped as Tasmota is set up is finished by the next one, its settings included",
   "type": "bug",
-  "updated_at": "2027-01-01T10:11:23Z"
+  "updated_at": "2027-01-01T10:22:19Z"
 }
