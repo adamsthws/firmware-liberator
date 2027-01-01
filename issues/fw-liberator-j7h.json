@@ -22,11 +22,15 @@
     {
       "text": "1 Jan 2027: the review's findings are fixed. In the emulator an ESP8266 converted by both routes with the extra record write in place, and a run stopped after L1 and carried on without this computer's records converted and said what is true, with and without a backup here. Unit suite and lint pass; a last review is under way.",
       "timestamp": "2027-01-01T11:58:19Z"
+    },
+    {
+      "text": "1 Jan 2027: the last review: no bugs; two wordings put right: a log line said Sonoff's firmware is still whole on a Beken device, where it is its data that can still be backed up; and the docs and changelog now say what differs on an ESP8266 and a POW. Left as it is: where the device's MAC is not known yet, a backup on this computer is not found, which errs on the careful side. Rebased onto main; the whole unit suite is running, and it lands then.",
+      "timestamp": "2027-01-01T12:03:40Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "Three small bugs of the survey: an empty MAC, the ESP8266's run record, and one run too many",
   "type": "bug",
-  "updated_at": "2027-01-01T11:58:19Z"
+  "updated_at": "2027-01-01T12:03:40Z"
 }
