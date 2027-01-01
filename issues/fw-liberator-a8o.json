@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T09:51:53Z",
+  "description": "E:4351 (a `flash.bin` exists and each is 4 MiB: no hash), B:2445 (each region's SHA-256 as the manifest\nsays), X:1187 (size and SHA-256 as its manifest says), for FAIL-BAD-BACKUP at diskfull. E's passes a 4 MiB\nfile of wrong bytes (read; none seen). Merge: `FV.backup_whole(records, family)` over the tool's own\nmanifests; the ESP32's size-only rule stays, said beside it, until B1's fix gives its backup a hash to hold\nit to. Saves about 20 lines; risk none.\n\nDone when: one function answers it for every family from the tool's own manifests, the ESP32's weaker rule gone or explained beside it, and a test holds that wrong bytes of the right size are found wherever there is a hash.\n\nFrom the survey attached to fw-liberator-g6f (survey-g6f.md, M14), made at main 70e694c76: line numbers are that commit's, and paths without a folder are under tools/autoflash/. E is tools/espressif/emulator/fault_suite.py, B tools/beken/emulator/fault_suite.py, X tools/espressif/emulator/esp8266/fault_suite.py, FV tools/repo/fault_verdicts.py; a U with a number is in the survey's list of things not confirmed.",
+  "id": "fw-liberator-a8o",
+  "labels": [
+    "beken",
+    "emulator",
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "Whether a backup is whole is asked by one rule in every fault suite",
+  "type": "task",
+  "updated_at": "2027-01-01T09:51:53Z"
+}
