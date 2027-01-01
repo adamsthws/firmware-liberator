@@ -17,11 +17,15 @@
     {
       "text": "2027-01-01: independent review: no code bug, and every row of the relay table matches its trace. Before it lands: more runs on 3.7.6, the version real ones report, with the relay closed at the start; claims kept to what was run; and the tool's line 'At the end you switch it off and on', out of date since the tool restarts the device itself, corrected in a commit of its own. For the maintainer: whether a gate warning goes on the tool's screen.",
       "timestamp": "2027-01-01T05:24:22Z"
+    },
+    {
+      "text": "2027-01-01: the review's points are fixed (e2494519e, 6d118be55), in a second review. Every combination of relay, inching and power-on state was run on 3.8.2 and 3.7.6, and both behave alike: an open relay stays open. A 1 s pulse that the restart cuts into lasted about 15 s in the emulator, as long as the installer ran. Waits for the maintainer's decision on a warning on the tool's screen.",
+      "timestamp": "2027-01-01T07:41:35Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "RE5V1C: listed, then Readout wanted, its readout proven in the emulator",
   "type": "feature",
-  "updated_at": "2027-01-01T05:24:22Z"
+  "updated_at": "2027-01-01T07:41:35Z"
 }
