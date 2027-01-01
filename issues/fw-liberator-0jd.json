@@ -39,11 +39,15 @@
     {
       "text": "2027-01-01: emulator proof on 779436479: a Dual R3 with either meter reads right on ESPHome and Tasmota, relay and motor builds (six motor copies and meters); one 3.3.0 converted to Tasmota with a BL0939 reads 0 V, and its meter after this tool is run on it; a run killed in the middle of the look, carried on and begun anew; neither meter answering, said by the run, its relays working; an owner's calibration kept with both. No relay moved while the meter was looked for: GPIO27 and GPIO14 never high in 19,881 and 21,826 looks (relay and motor), the longest gap 58 ms but for about half a second at each of five restarts, when the emulated chip is down. A MINIR4's readout failed once, fw-liberator-nte.13. Left: the CSE7761's way back to Sonoff's.",
       "timestamp": "2027-01-01T18:44:45Z"
+    },
+    {
+      "text": "2027-01-01: landed: e90bc42ae, 11e4bf276, 2a43a3aee. The proof is complete (the CSE7761's way back too), and a Dual R3 with a BL0939 checked again on the merged code; 10,789 unit and 491 website tests pass. Left open for: the calibration (fw-liberator-0jd.1), and, once a release has this, the reply on GitHub #38, drafted for the maintainer first. Not seen on a real unit with a BL0939.",
+      "timestamp": "2027-01-01T19:13:23Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Dual R3 with a BL0939 meter reports its readings on ESPHome and Tasmota",
   "type": "feature",
-  "updated_at": "2027-01-01T18:44:45Z"
+  "updated_at": "2027-01-01T19:13:23Z"
 }
