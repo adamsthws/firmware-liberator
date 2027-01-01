@@ -11,9 +11,15 @@
     "espressif",
     "repo"
   ],
+  "comments": [
+    {
+      "text": "1 Jan 2027: what is left here once fw-liberator-n4q.2's third step lands (fw-liberator-n4q.2/checks). Raw Docker calls: emulator_check.py, taken_in_app's exec, motor_in_app's on_board, motor_problem's soft and hold, all unbounded; helper_checks.py, stop_container (bounded, by a rule of its own), which both helper checks use; Espressif update_check.py, on_computer (bounded, a bare TimeoutExpired); Espressif helper_check.py, its docker run; Beken helper_check.py, running()'s docker ps, unbounded; pin_trace.py, a docker exec -i that lasts as long as its watch. Through the emulators' scripts: both bekensim helper checks' run(), and Instance.sh in esp8266/check.py and the Beken update_check.py. board.py, public_devices.py, esp8266/check.py and esp8266/update_check.py have no raw Docker call left. 'Could not be checked' told from 'failed' is still to be built everywhere.",
+      "timestamp": "2027-01-01T17:43:13Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "The device checks' Docker calls are bounded, and say could not be checked where Docker fails",
   "type": "task",
-  "updated_at": "2027-01-01T00:58:58Z"
+  "updated_at": "2027-01-01T17:43:13Z"
 }
