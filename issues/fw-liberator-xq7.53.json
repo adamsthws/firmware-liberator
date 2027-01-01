@@ -2,6 +2,7 @@
   "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2027-01-01T02:38:26Z",
   "created": "2027-01-01T01:20:37Z",
   "description": "Seen in a first stage (2026-12-20): product SAWF-08P, firmware model SN-ESP32D0-AQM-01 1.1.5, offered 1.1.5 (one file, SHA-256 189bb2234572...). FlashDumps has it as SONOFF_AirGuard-SAWF-08P_(FWSENSOR-AQM01-AQM-ESP32DOWDR2V3), an air quality sensor by its name. To find out: what is in it, whether its updater takes one record, whether it starts in the emulator, its flash table, and which firmware could run it. Done when: it has its page and status, with sources for its pins or saying they are inferred, and its readout is shown in the emulator; or its page says why it cannot be.",
   "id": "fw-liberator-xq7.53",
@@ -20,8 +21,8 @@
     }
   ],
   "priority": 3,
-  "status": "in_progress",
+  "status": "closed",
   "title": "SAWF-08P (AirGuard): whether its ESP32 takes the Espressif route, and Readout wanted if it does",
   "type": "feature",
-  "updated_at": "2027-01-01T02:38:25Z"
+  "updated_at": "2027-01-01T02:38:26Z"
 }
