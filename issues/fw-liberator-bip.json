@@ -22,11 +22,15 @@
     {
       "text": "2027-01-01: built (3748da032, two commits). Every button a kind's pins name is pressed, each its own relay and no other, by one rule for every family and firmware. In the emulator so far: Dual R2 and TX 2-gang (with --interlock) on Sonoff's firmware, Tasmota and ESPHome; M5 2-gang and 3-gang on Tasmota and ESPHome, whose later buttons had never been pressed (on an image with fw-liberator-uzy's change, as today's cannot run an M5). No wiring fault found. 10,697 unit tests pass. Review round 1 started.",
       "timestamp": "2027-01-01T16:43:30Z"
+    },
+    {
+      "text": "2027-01-01: review round 1 (3748da032): one bug: each button is pressed twice running from relays that are off, so one that also turns another relay off passes, and the interlock allowance is never used. Should-fix: the relay pressed is not read again after the wait; a fan kind's other relays are not watched; and the plan's reason for leaving out the iFan02's later keys (that each sets a speed, several relays at once) is not so: each toggles one line. That decision is open again. Fix round 1 started.",
+      "timestamp": "2027-01-01T16:49:01Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Emulator check: press each button and check its own relay, not only Button1 and relay 1",
   "type": "task",
-  "updated_at": "2027-01-01T16:43:30Z"
+  "updated_at": "2027-01-01T16:49:01Z"
 }
