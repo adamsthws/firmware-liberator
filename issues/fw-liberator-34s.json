@@ -28,11 +28,15 @@
     {
       "text": "1 Jan 2027: first review: 2 bugs, 2 should-fix, 4 nits; a fix round is under way. The bugs: a Docker failure in the Espressif injector's watch inside the emulator was noted only as 'not applied', so the scenario was still judged (Beken's in_emulator has the same gap where the exec fails rather than hangs); and the cloud watcher's 300 s counted time spent queueing for a turn. Also: Beken's running() took a failed inspect for 'not running'.",
       "timestamp": "2027-01-01T00:43:30Z"
+    },
+    {
+      "text": "1 Jan 2027: every finding of the first review is fixed. One place (emulator_harness.watch_answer) now says for both engines why a watch in the emulator ended without an answer, by the container's listing, id and start time. So a watch that dies by itself in an emulator still up is a HARNESS-ERROR, where it was 'not applied'. Queueing for a cloud turn no longer counts as failing. Two more reads that took a failed Docker answer for 'gone' are fixed (emulator_harness.stop, Beken's computer_address). Unit suite and lint pass. The re-review is next, then the emulator proof on both engines.",
+      "timestamp": "2027-01-01T01:08:56Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The older emulator paths fail the same way the fault suites now do",
   "type": "task",
-  "updated_at": "2027-01-01T00:59:01Z"
+  "updated_at": "2027-01-01T01:08:56Z"
 }
