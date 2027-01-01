@@ -12,6 +12,12 @@
     "openbeken"
   ],
   "parent": "fw-liberator-tsy",
+  "comments": [
+    {
+      "text": "2027-01-01, maintainer: waits for a real BASIC-1GSP's readout. Take it up as soon as one comes in; the date is only so that it is looked at again.",
+      "timestamp": "2027-01-01T10:10:48Z"
+    }
+  ],
   "priority": 3,
   "status": "deferred",
   "title": "A latching relay works on a Beken chip: OpenBeken's driver and the shared ESPHome config pulse P24 and P26",
