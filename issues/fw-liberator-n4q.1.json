@@ -14,9 +14,15 @@
     "repo"
   ],
   "parent": "fw-liberator-n4q",
+  "comments": [
+    {
+      "text": "1 Jan 2027: fw-liberator-goj has landed (1655c523d). tools/repo/fault_batch.py is the place to extend: it holds the exit statuses, asked(), ended() and command_first(), and the Beken runner's add_options defines each command's options once. To take in here: 'starts FILE' drops ids the suite does not have without saying so, and an ids file that does not exist ends in a traceback. 'spread --devices A B' cannot have its command after the option.",
+      "timestamp": "2027-01-01T02:22:01Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Both fault suites share one command line and exit meanings, held by a parity test",
   "type": "task",
-  "updated_at": "2027-01-01T00:59:00Z"
+  "updated_at": "2027-01-01T02:22:01Z"
 }
