@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-31T17:01:50Z",
@@ -10,8 +10,8 @@
     "openbeken"
   ],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "OpenBeken opens a network of its own when it cannot join the Wi-Fi",
   "type": "feature",
-  "updated_at": "2026-12-31T17:01:50Z"
+  "updated_at": "2027-01-01T00:40:30Z"
 }
