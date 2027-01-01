@@ -24,11 +24,15 @@
     {
       "text": "2027-01-01: fix round 1 (b5d70d74a, rebased): all nine findings fixed. A real lite 16.0.0, its settings erased, answers the iFan02's and the iFan04's template with BASE 18 for 44 and 71: on lite the pins, name and modules are what is held, all of it on the full build; both converted, where the old code stopped three runs. F4 gives the name last. Found with it: a run begun anew on a part-way Tasmota took it for one in a person's use and skipped inching, interlock and the rest without a word; it is set up now. Code for an earlier release taken out. The S20's F4 power cuts pass, 8 of 8. Unit suite passes (10469 tests). Left, older than this: the ESP32's F4 gives its name before inching too. Review round 2 started.",
       "timestamp": "2027-01-01T06:15:54Z"
+    },
+    {
+      "text": "2027-01-01: review round 2 (b5d70d74a): no bug, all nine findings resolved. Two should-fix: a run begun anew on a part-way Tasmota takes inching and interlock from the device's first backup, not from what the stopped run read off it, older where the owner changed them since; and one missed answer is reported as settings given by command. Fix round 2 started, then the proof.",
+      "timestamp": "2027-01-01T06:27:12Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "POW R3: on the way to Tasmota the load is on no longer than its firmware's first start",
   "type": "feature",
-  "updated_at": "2027-01-01T06:15:54Z"
+  "updated_at": "2027-01-01T06:27:12Z"
 }
