@@ -32,11 +32,15 @@
     {
       "text": "1 Jan 2027: the emulator proof passed on all three suites: 0 with a made-up id said and left out; 0 again with nothing to run; 2, and no emulator started, for a file of only made-up ids; 1 naming the scenario whose emulator was stopped from outside, then 0 once it was run again (Espressif, Beken); 143 and no 'not done' line when stopped (ESP8266). The same batch on the code before exits 0 with a scenario undone. Ctrl-C and skip.txt are held by unit tests alone. Rebased onto main; the whole unit suite is running on the result.",
       "timestamp": "2027-01-01T01:37:20Z"
+    },
+    {
+      "text": "Landed on main 1 Jan 2027: 1655c523d. Left for fw-liberator-n4q.1: 'starts FILE' drops ids the suite does not have without saying so, and an ids file that does not exist ends in a traceback.",
+      "timestamp": "2027-01-01T02:22:00Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "Both engines' fault-suite batches use the same exit status",
   "type": "bug",
-  "updated_at": "2027-01-01T01:37:20Z"
+  "updated_at": "2027-01-01T02:22:00Z"
 }
