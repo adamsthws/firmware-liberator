@@ -21,11 +21,15 @@
     {
       "text": "2027-01-01: its page is complete on safety now, each step checked in the emulator (0e58b996d, a branch of its own), in a second review. A readout left the relay as it was at each power-on state; with the router gone part-way the installer stays until the power is cut, and then the power-on state decides. Two EARU templates with the pins the other way round are recorded: a board photograph or a pin check comes before Testers wanted, and so does where 3.5.0 keeps its inching. Waits for the maintainer's decision on a warning on the tool's screen.",
       "timestamp": "2027-01-01T08:27:41Z"
+    },
+    {
+      "text": "2027-01-01: the second review's points are fixed (be5836139), in a last check. Seen in the emulator: a power cut just as the updater chooses the installer needs the power switched off and on twice, the relay off and its button dead in between; the page says so. A made-up history in each sector not the app's was gone from the copy in all but boot.bin's own, which the firmware was not seen to write. Waits for the maintainer's decision on a warning on the tool's screen.",
+      "timestamp": "2027-01-01T09:43:39Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "PSF-X67: what device it is, and Readout wanted if the ESP8266 route fits",
   "type": "research",
-  "updated_at": "2027-01-01T08:27:41Z"
+  "updated_at": "2027-01-01T09:43:39Z"
 }
