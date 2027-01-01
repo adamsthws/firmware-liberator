@@ -10,9 +10,15 @@
     "repo"
   ],
   "parent": "fw-liberator-nte",
+  "comments": [
+    {
+      "text": "2027-01-01: again, once: test_a_default_route_that_cannot_be_put_back_leaves_nothing_for_the_next_join saw 1 where 10 is wanted, in the espressif/beken/checks/ewelink part with -j 2, on a test machine also running the repo part and several emulators. The same commit passed the whole part shortly before; its branch changes nothing this test uses.",
+      "timestamp": "2027-01-01T08:14:02Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "Flake: ComputerWifiTests gets exit status 1 where a join given no address should end with 10",
   "type": "bug",
-  "updated_at": "2026-12-31T22:38:50Z"
+  "updated_at": "2027-01-01T08:14:02Z"
 }
