@@ -36,11 +36,15 @@
     {
       "text": "1 Jan 2027: the look at the last fix found it half done: 1 bug, 1 should-fix, 3 nits. Where the restart was made but its answer lost, a try made before Sonoff's firmware answers ended the run saying the installer must be sent again, though the way back had succeeded (nothing is harmed; running again finds it done). And an installer of a release before 5.0.0 is replaced in the slot that holds Sonoff's whole firmware before the backup is asked about. Both older than this change, both in its way: being fixed.",
       "timestamp": "2027-01-01T12:47:08Z"
+    },
+    {
+      "text": "1 Jan 2027: the emulator proof, part one, on the commit before the fix now being made. Passed: the attended scenario, both its runs (stopped at A5 with the message whole on the screen, then back without the backup); and on a BASICR4, an installer with Sonoff's firmware whole beside it and an unfit backup restarts into it, its app, calibration and identity unchanged. Failed: the same on an S60 whose backup's partition table is damaged: C3 stops first, blaming the device's memory layout, as it reads the table from the backup. Nothing is written and switching the device off and on starts Sonoff's firmware, but the run should get there itself. Being fixed in the same round; the rest of the proof runs on the final commit.",
+      "timestamp": "2027-01-01T13:15:21Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "An Espressif backup that cannot be written back is refused before the firmware being left is replaced",
   "type": "bug",
-  "updated_at": "2027-01-01T12:47:08Z"
+  "updated_at": "2027-01-01T13:15:21Z"
 }
