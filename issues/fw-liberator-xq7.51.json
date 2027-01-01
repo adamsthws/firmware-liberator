@@ -32,11 +32,15 @@
     {
       "text": "2026-12-31: the review's points are fixed (e599f5fa0), now in a second review. reply-39-v2.md, attached, replaces the first draft.",
       "timestamp": "2027-01-01T00:13:23Z"
+    },
+    {
+      "text": "2027-01-01: landed on main as 865ccc8e9 (not pushed): Readout wanted, after two reviews. Repository tests and lint pass on it, and the full unit suite, website tests and emulator check before the last wording. Left here: the reply on GitHub #39 (reply-39-v3.md, attached, replaces the earlier drafts), once the website is deployed (fw-liberator-nb8.1), a release carries the device and the maintainer approves it.",
+      "timestamp": "2027-01-01T00:22:21Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Slampher R2 (Slampher_RF): listed, then Readout wanted, its readout proven in the emulator",
   "type": "feature",
-  "updated_at": "2027-01-01T00:13:23Z"
+  "updated_at": "2027-01-01T00:22:21Z"
 }
