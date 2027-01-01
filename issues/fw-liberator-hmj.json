@@ -37,11 +37,15 @@
     {
       "text": "2027-01-01: built (b46f393d0). OpenBeken patched: a computer on its access point no longer counts as its own connection; 7 joins with no crash, where 5 of 5 crashed, and OpenBeken's own main the same, 2 runs of 2 without it and 0 of 2 with it. Offered upstream: https://github.com/openshwprojects/OpenBK7231T_App/pull/2378. In the emulator an S61 opens its network 124 s after the power is back, closes it after 603 s, opens none once joined. Review round 1: no bug. Should-fix: with two saved networks OpenBeken stops changing between them after about 30 s, so the network tried may be the one that is not there (main's OpenBeken too, by source and a model); a docs sentence on the SDK's retries; and a web password asked for though right. Fix round 1 started.",
       "timestamp": "2027-01-01T20:39:25Z"
+    },
+    {
+      "text": "2027-01-01: fix round 1 done (be057031d). The two-network fault is real, on main too: this project's driver saves a second network where it cannot tell which is the newest, and OpenBeken stops changing between them: an S61 whose router was back at 58 s was still off it 400 s later. The driver now begins a try every 15 s where two are saved, and it joined 1 to 5 s after the router was back. Also fixed, each in its own commit: a right web password called wrong at K1, and the end check never sending OpenBeken its web password, both on main. Seen once in 7 moves to ESPHome and back, cause not known: OpenBeken's settings lost ('Config crc or ident mismatch'). Review round 2 follows.",
+      "timestamp": "2027-01-01T22:13:10Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "OpenBeken opens a network of its own when it cannot join the Wi-Fi",
   "type": "feature",
-  "updated_at": "2027-01-01T20:39:25Z"
+  "updated_at": "2027-01-01T22:13:10Z"
 }
