@@ -9,9 +9,15 @@
     "beken"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "2027-01-01: Readout wanted on branch fw-liberator-xq7.52/basic-1gsp (f71b8d2b4), in review, not landed. It is the Basic DIN Rail: a latching relay (a pulse of about 50 ms on P24 for on, on P26 for off), button P9, LEDs P6 and P8, a BL0942 meter on UART2, read from its 1.0.5 and seen in the emulator; the Basic Gen5's pages had its relay wrong and are corrected. Its emulator check exits 0. Left towards Testers wanted: a latching relay on a Beken chip in OpenBeken and ESPHome, the BL0942 and its calibration (which divides where the S61's multiplies), and a BL0942 on UART2 in bekensim.",
+      "timestamp": "2027-01-01T04:13:06Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "BASIC-1GSP: listed, then Readout wanted, on the Beken route its sibling the Basic Gen5 takes",
   "type": "feature",
-  "updated_at": "2027-01-01T01:21:47Z"
+  "updated_at": "2027-01-01T04:13:06Z"
 }
