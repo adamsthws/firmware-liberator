@@ -68,11 +68,15 @@
     {
       "text": "1 Jan 2027: the gate run found a regression and was stopped for it. Four failures made on purpose again did what they should. Of the small lists, 111 of 114 Espressif, 46 of 62 Beken and 10 of 101 ESP8266 scenarios had run, every healthy verdict as before (one old release's run failed on a download, and passed four times after). But a healthy Beken batch stopped itself: a container another command was removing already is listed as running for a moment, and was taken for one that could not be removed, since Docker's words are no longer read. Fixed: remove() looks again, for up to 30 s. The race made on purpose failed 3 times in 20 before and 0 in 60 now. Being reviewed; the rest of the lists, all of Beken's and the ESP8266's again, is running on the fixed code, on main as it is now.",
       "timestamp": "2027-01-01T08:09:55Z"
+    },
+    {
+      "text": "1 Jan 2027: the removal fix was reviewed: no bugs, 3 optional nits, taken: two more tests and a line in the commit message. Nothing that runs has changed since the gate run began, so its results stand.",
+      "timestamp": "2027-01-01T08:14:51Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The older emulator paths fail the same way the fault suites now do",
   "type": "task",
-  "updated_at": "2027-01-01T08:09:55Z"
+  "updated_at": "2027-01-01T08:14:51Z"
 }
