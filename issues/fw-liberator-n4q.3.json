@@ -18,9 +18,15 @@
     "repo"
   ],
   "parent": "fw-liberator-n4q",
+  "comments": [
+    {
+      "text": "1 Jan 2027: input for the plan is in survey-g6f.md, attached to fw-liberator-g6f, section 3. Not every pair is one: safe mode, bad image, readout, backup_whole, recover, the Person and the end-of-scenario judge have different rules on the two sides, and so has the run budget. Merging those moves verdicts, so each needs a decision first.",
+      "timestamp": "2027-01-01T01:28:25Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "One fault core runs every fault suite's scenarios",
   "type": "task",
-  "updated_at": "2027-01-01T00:59:00Z"
+  "updated_at": "2027-01-01T01:28:25Z"
 }
