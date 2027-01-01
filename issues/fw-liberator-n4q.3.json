@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fw-liberator-n4q.2"
+  ],
   "blocks": [],
   "created": "2027-01-01T00:58:45Z",
   "description": "Phase C of the one-harness plan (fw-liberator-n4q, whose comments hold the study and the list of duplicated pieces). The Espressif suite and the Beken runner (which also runs the ESP8266's suite) each have their own fault injection, batch, stand-in person and scenario bodies.\n\nTo build: fault_core.py, holding\n- the scenario generator, sid() and the lists;\n- inject() over Engine, one fault vocabulary;\n- the Person;\n- the batch, its workers and main(), on tools/repo/fault_batch.py (fw-liberator-goj) and the shared parser (fw-liberator-n4q.1);\n- list gate, starts and the saved_starts.ensure call;\n- the two watches in the emulator (Espressif's Scenario.watch, Beken's Instance.in_emulator), which fw-liberator-34s leaves as two loops;\n- the scenario bodies that come in pairs (safe mode, own build, bad image, readout, all readouts) and their helpers. They are paired by name and shape only: compare each pair's bodies first.\n\nEach family's fault_suite.py keeps its tables, prep, STARTS and makers, and what really differs, each with its reason.\n\nLand it in steps, each behind the unit tests and the gate, and with no other engine change going on at the same time. The survey in fw-liberator-g6f comes first, as it may name questions answered by two rules that the core should answer once.\n\nProof: per scenario id, the same verdict, fired and readings before and after (fault_compare.py): the small gate at each step, the full lists and the attended suites at the end.\n\nThe study's estimate: 3 to 4 weeks, about one of them suite time.\n\nDone when: no fault, batch, person or paired scenario is written twice, all three suites run on the core, and the full lists compare equal or with each difference explained. Landed on main.",
@@ -16,5 +18,5 @@
   "status": "open",
   "title": "One fault core runs every fault suite's scenarios",
   "type": "task",
-  "updated_at": "2027-01-01T00:58:45Z"
+  "updated_at": "2027-01-01T00:58:59Z"
 }

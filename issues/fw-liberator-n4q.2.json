@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fw-liberator-n4q.3"
+  ],
   "created": "2027-01-01T00:58:44Z",
   "description": "Phase B of the one-harness plan (fw-liberator-n4q, whose first comment holds the study and the target shape). Today QEMU and bekensim are driven by two vocabularies over two transports, with two log formats and three device supervisors.\n\nTo build:\n- engine.py: an Engine protocol: power (on, off, cut), router (off, on with a password), gpio, read_outputs, uart, clock (hold, free), cut_at, outcome.\n- Two adapters: QEMU (QMP and the supervisor's files, from the Espressif board.py, device and device-supervisor) and bekensim (its DeviceControl client, from Beken's device_bekensim.py).\n- One supervisor file protocol for power, router, joins and buttons, for both engines.\n- One device-outcome line, worded alike, written by both supervisors.\n- A new router password on QEMU: its 0002 patch has none. Either a small QEMU patch, or \"not on this engine\" said beside the adapter. cut_at on QEMU is fw-liberator-jyc: until then the adapter says it has none.\n\nMind: what changes under the emulators' container/ or patches/ folders means a new emulator image everywhere. Put such changes into one image rebuild.\n\nIf it proves too much: share only the pure Python and leave supervision per engine (the study's M2 alternative), and say so here.\n\nProof: emulator_check.py on every device; the parity gate's small lists before and after, the router and deviceoff scenarios above all; each difference run twice more and explained.\n\nThe study's estimate: 1.5 to 2 weeks.\n\nDone when: all three fault suites drive their devices only through Engine, one supervisor protocol and one outcome line serve both engines, each difference left is one adapter method with its reason beside it, and the gate shows the same verdicts or each difference explained. Landed on main.",
   "id": "fw-liberator-n4q.2",
@@ -16,5 +18,5 @@
   "status": "open",
   "title": "Both emulator engines are driven through one control interface",
   "type": "task",
-  "updated_at": "2027-01-01T00:58:44Z"
+  "updated_at": "2027-01-01T00:58:59Z"
 }
