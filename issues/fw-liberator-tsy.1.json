@@ -3,6 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2027-01-01T10:10:46Z",
+  "defer_until": "2027-04-01",
   "description": "The BASIC-1GSP's relay is put on by a pulse of about 50 ms on P24 and off by one on P26, and keeps its place without power. OpenBeken has a Bridge driver an owner used with 20 ms pulses, whose relay came on by itself after restarts; devices/shared-esphome/latching-relay.yaml pulses 75 ms by delay() in a lambda, which does not compile on a Beken chip (fw-liberator-1o1). Neither pin may ever be held on. At start-up, copy Sonoff's own behaviour, tabled in devices/sonoff-basic-1gsp/research.md. Done when: both firmwares switch it in the emulator with pulses alone, each power-on state and inching as Sonoff's, and a test fails if either pin is held.",
   "id": "fw-liberator-tsy.1",
   "labels": [
@@ -12,8 +13,8 @@
   ],
   "parent": "fw-liberator-tsy",
   "priority": 3,
-  "status": "open",
+  "status": "deferred",
   "title": "A latching relay works on a Beken chip: OpenBeken's driver and the shared ESPHome config pulse P24 and P26",
   "type": "feature",
-  "updated_at": "2027-01-01T10:10:46Z"
+  "updated_at": "2027-01-01T10:10:48Z"
 }
