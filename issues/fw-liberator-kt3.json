@@ -12,11 +12,15 @@
     {
       "text": "2027-01-01: built (34d30f7fe): a run looks at the repository as it begins and ends - git's config and hooks, .venv's programs, and new reflog lines by a made-up address, as every test's git has - and fails, naming the file and the tests running then. Review round 1: nothing serious; 2026-12-07 replayed is caught whole. Should-fix: a run stopped by Ctrl-C says nothing; an identity in the repository's own config hides a test's commit; three writes of others' tools would fail a run falsely. Fix round 1 started.",
       "timestamp": "2027-01-01T04:20:46Z"
+    },
+    {
+      "text": "2027-01-01: landed on main, c3d1c8036. A run of the unit suite looks at the repository it is run from as it begins and ends, or is stopped: the git settings a throwaway repository has (core.bare, worktree, hooksPath, sshCommand, user, commit, tag, gpg, init), whether .venv's Python, bw and jq are still programs, and new reflog lines by the tests' own made-up address. It fails naming the file and the tests running then. What others do there meanwhile fails nothing. 2026-12-07 replayed is caught. Unit suite passes (10445 tests). Not seen: listed at the top of tests/nothing_outside.py. Not tried: Windows, macOS.",
+      "timestamp": "2027-01-01T05:21:30Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The test suite fails if a test wrote into the real repository or its .venv",
   "type": "task",
-  "updated_at": "2027-01-01T04:20:46Z"
+  "updated_at": "2027-01-01T05:21:30Z"
 }
