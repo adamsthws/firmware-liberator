@@ -36,11 +36,15 @@
     {
       "text": "1 Jan 2027: second review: 1 bug, 3 should-fix, 3 nits; a second fix round is under way. The bug: undo() could raise a KeyError for a fault with no first moment whose emulator went down under its watch, which the new helper threads would have made the scenario's error. Nothing was found that writes a second row, waits without a bound, or raises from a clean-up otherwise.",
       "timestamp": "2027-01-01T01:32:47Z"
+    },
+    {
+      "text": "1 Jan 2027: every finding of the second review is fixed; unit suite and lint pass. A watch in the emulator that dies of its own bug stays a HARNESS-ERROR marked as Docker's, as its exit status cannot be told from a failed docker exec's; the docs say so and the error carries its trace. The third review is under way.",
+      "timestamp": "2027-01-01T02:03:19Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The older emulator paths fail the same way the fault suites now do",
   "type": "task",
-  "updated_at": "2027-01-01T01:32:47Z"
+  "updated_at": "2027-01-01T02:03:19Z"
 }
