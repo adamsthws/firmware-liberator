@@ -18,11 +18,15 @@
     {
       "text": "1 Jan 2027: first review: no bugs, 2 should-fix, 3 nits, all on the ESP8266's record: an installer that did not answer was read as 'Sonoff's firmware is gone'; and the log's line on going back from this computer does not look for a backup this computer has. A fix round is under way, with a small emulator proof after it. The other two bugs need nothing more.",
       "timestamp": "2027-01-01T11:01:02Z"
+    },
+    {
+      "text": "1 Jan 2027: the review's findings are fixed. In the emulator an ESP8266 converted by both routes with the extra record write in place, and a run stopped after L1 and carried on without this computer's records converted and said what is true, with and without a backup here. Unit suite and lint pass; a last review is under way.",
+      "timestamp": "2027-01-01T11:58:19Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "Three small bugs of the survey: an empty MAC, the ESP8266's run record, and one run too many",
   "type": "bug",
-  "updated_at": "2027-01-01T11:01:02Z"
+  "updated_at": "2027-01-01T11:58:19Z"
 }
