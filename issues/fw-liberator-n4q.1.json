@@ -38,11 +38,15 @@
     {
       "text": "1 Jan 2027: second review: no bugs, 2 should-fix, 1 nit. Status with no results named still read whichever device's batch wrote last on the bekensim suites, and on Espressif with no device given. Decided: on every suite, status reads the folder report reads, and the lookup of the newest results goes.",
       "timestamp": "2027-01-01T04:20:11Z"
+    },
+    {
+      "text": "1 Jan 2027: the second review's findings are fixed: report and status read one folder, the suite's own by its settings, on all three suites, and the newest-results lookup is gone (13 fewer lines in tools/ this round). After a batch with --device or --stub-cloud, status needs the same options. Unit suite and lint pass; the third review is under way.",
+      "timestamp": "2027-01-01T04:42:24Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Both fault suites share one command line and exit meanings, held by a parity test",
   "type": "task",
-  "updated_at": "2027-01-01T04:20:11Z"
+  "updated_at": "2027-01-01T04:42:24Z"
 }
