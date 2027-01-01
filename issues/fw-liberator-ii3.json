@@ -70,11 +70,15 @@
     {
       "text": "1 Jan 2027: the emulator proof passed, on the commit before the last fixes: an installer with Sonoff's firmware whole beside it and the backup's partition table damaged restarts into it, on an S60 and a BASICR4, its app, calibration and identity unchanged; the attended scenario, both runs; a BASICR4 gone from Tasmota to ESPHome and cut short on its way back; R1's 147 cuts and faults on the two (one the brick that is expected); five plain ways back with healthy backups, an ESP8266's among them; and three attended scenarios. Seen, and by reading older than this: after such a cut, the installer moved to the other half of the flash came up with no Wi-Fi, and the person had to join its network. Rebased onto main. What the last fixes touch is being proved now, and the unit suite run again.",
       "timestamp": "2027-01-01T17:15:16Z"
+    },
+    {
+      "text": "Landed on main 1 Jan 2027: 722bc5d6a and 98fd4efc0. What the last fixes touch was proved on the final commit: nine scenarios on an S60 and an S61 passed, two of them with the device back on ESPHome and the installer sent again; and a send made to fail stopped the run by its own error, tried three times, without a word of Sonoff's firmware being back. In no emulator run did the device come back on Sonoff's firmware while the installer was looked for: that stop, and a Beken device's N4 done by it, are held by unit tests alone. 'Done when' is met.",
+      "timestamp": "2027-01-01T17:59:45Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "An Espressif backup that cannot be written back is refused before the firmware being left is replaced",
   "type": "bug",
-  "updated_at": "2027-01-01T17:15:16Z"
+  "updated_at": "2027-01-01T17:59:45Z"
 }
