@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T01:20:38Z",
+  "description": "Seen in a first stage (2026-12-30): product RE5V1C, firmware model PSF-B01-GL 3.7.6, offered 3.8.2, the same two files as the S26R2's. Taken to be Sonoff's 5 V relay module with an ESP8285, by its name; not looked up yet. That firmware's pins are known (docs/espressif-research.md, The S26R2's build and its pins). Done when: it has its page and status, with sources for its pins or saying they are inferred, and its readout is shown in the emulator; or its page says why it cannot be.",
+  "id": "fw-liberator-xq7.55",
+  "labels": [
+    "espressif"
+  ],
+  "parent": "fw-liberator-xq7",
+  "priority": 3,
+  "status": "open",
+  "title": "RE5V1C: listed, then Readout wanted, its readout proven in the emulator",
+  "type": "feature",
+  "updated_at": "2027-01-01T01:20:38Z"
+}
