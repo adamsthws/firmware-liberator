@@ -18,11 +18,15 @@
     {
       "text": "1 Jan 2027: fw-liberator-goj has landed (1655c523d). tools/repo/fault_batch.py is the place to extend: it holds the exit statuses, asked(), ended() and command_first(), and the Beken runner's add_options defines each command's options once. To take in here: 'starts FILE' drops ids the suite does not have without saying so, and an ids file that does not exist ends in a traceback. 'spread --devices A B' cannot have its command after the option.",
       "timestamp": "2027-01-01T02:22:01Z"
+    },
+    {
+      "text": "1 Jan 2027: the plan is attached (plan-n4q1.md). Its questions are settled as it recommends: spread takes --devices MAC,MAC as one word; --help exits 0, and a wrong command gets a short error and 2; Espressif's share and status take --device and --kind; share stays strict about ids the suite lacks; the bekensim suites' device stays an environment setting until phase C.",
+      "timestamp": "2027-01-01T02:33:14Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Both fault suites share one command line and exit meanings, held by a parity test",
   "type": "task",
-  "updated_at": "2027-01-01T02:22:10Z"
+  "updated_at": "2027-01-01T02:33:14Z"
 }
