@@ -31,11 +31,15 @@
     {
       "text": "The experiment passed, both halves: on the emulated ESP32-C3 and ESP32, the helper, Tasmota, ESPHome and Sonoff's own firmware join a WPA2 network, get a lease and carry TCP, with no cipher in the model; they join again after the router restarts, and are refused while its password is another. The scan reads WPA2, WPA2/WPA3 and WPA3 alone rightly. What was found is in docs/espressif-research.md (landing now); the throwaway patch is attached (fm7-e0.patch, against the fork's 1d913c1).\nChanges to the plan: message 1 is sent with hostapd's timing (again after 100 ms, then each second, four in all, then reason 15), or a wrong password is not told as one; the MIC's room is taken off each frame from the device, as QEMU stops otherwise; a mixed network needs SAE and protected management frames, so it stays fw-liberator-tbr's. The patch is now expected at 650 to 850 lines.\nNext: the plan's steps 1 to 3, on one image.",
       "timestamp": "2027-01-01T23:10:16Z"
+    },
+    {
+      "text": "The experiment's findings are on main: 751e5bba8. Steps 1 to 3 are being built.",
+      "timestamp": "2027-01-01T23:22:11Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "One access-point interface serves both engines: open, WPA2 with a password that changes, WPA3 advertised",
   "type": "feature",
-  "updated_at": "2027-01-01T23:10:16Z"
+  "updated_at": "2027-01-01T23:22:11Z"
 }
