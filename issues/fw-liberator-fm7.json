@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-07T23:24:34Z",
@@ -18,8 +18,8 @@
     }
   ],
   "priority": 3,
-  "status": "open",
+  "status": "in_progress",
   "title": "One emulated access point serves both engines, with open, WPA2, mixed and WPA3",
   "type": "feature",
-  "updated_at": "2026-12-08T00:48:58Z"
+  "updated_at": "2027-01-01T06:07:45Z"
 }
