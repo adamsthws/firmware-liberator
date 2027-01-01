@@ -8,9 +8,15 @@
   "labels": [
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "1 Jan 2027: built: one rule, asked at A5, again just before the installer is sent, and at R1. A backup that cannot be written back is left alone and treated as none: the run goes on by the no-backup way, as Beken's does, and the go-ahead box says so while the person can still stop; where that way is not open it stops with nothing written. Worse than first read: from Tasmota, R1 checked only for one Sonoff app, so a backup of the wrong size or table could have been written. Unit suite and lint pass; the review is under way.",
+      "timestamp": "2027-01-01T10:31:06Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "An Espressif backup that cannot be written back is refused before the firmware being left is replaced",
   "type": "bug",
-  "updated_at": "2027-01-01T09:52:34Z"
+  "updated_at": "2027-01-01T10:31:06Z"
 }
