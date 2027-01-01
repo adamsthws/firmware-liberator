@@ -15,11 +15,15 @@
     {
       "text": "2027-01-01: planned once: the name given last, as on the ESP8266, by one shared setting-up step. It costs one more restart in each ESP32 conversion and leaves ESPHome (I2, K2) and OpenBeken (K1), which have the same gap, by reading, with no name to move. Being weighed against it: the next run finishes what this computer's record says the stopped run did not, one mechanism for every firmware.",
       "timestamp": "2027-01-01T10:22:19Z"
+    },
+    {
+      "text": "Plan attached (plan.md): the next run finishes what this computer's record says the stopped one did not, for Tasmota, ESPHome and OpenBeken on every chip: about 100 new lines, none moved, no extra restart. The done-when's 'a test fails where the name is given before them' becomes 'a test fails where a run begun anew on a device whose run on this computer stopped in its arrival step ends with nothing to convert', as no name is moved. Added to the plan: such a run never makes F4's Reset 4 on a device found converted, as a renamed device, or one late answer, would otherwise have its owner's settings wiped. No limit by age. Waiting on the maintainer: whether it is done unasked after --new, and an issue of its own for another computer.",
+      "timestamp": "2027-01-01T10:26:20Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "ESP32: a run stopped as Tasmota is set up is finished by the next one, its settings included",
   "type": "bug",
-  "updated_at": "2027-01-01T10:22:19Z"
+  "updated_at": "2027-01-01T10:26:20Z"
 }
