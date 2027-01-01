@@ -35,11 +35,15 @@
     {
       "text": "1 Jan 2027: third review: no bugs, 3 should-fix, 3 nits. No healthy scenario was found that would now fail. Missed still: a settings scenario's opening readout on the bekensim suites, the first run of an 'elsewhere' scenario, and FAIL-WRONG-KIND among the verdicts an emulator stop never excuses. As each round found another run missed, the next asks the question as each run ends, if that proves simpler, rather than gathering records afterwards.",
       "timestamp": "2027-01-01T03:37:02Z"
+    },
+    {
+      "text": "1 Jan 2027: the third review's findings are fixed by asking the question as each run ends, at the one place in each suite every run passes, with no gathering of records afterwards. Unit suite and lint pass; the fourth review is under way. Seen on the way, older than this and not touched: FAIL-UNEXPECTED is still gathered at a scenario's end on both engines, so an unforeseen error in the first run of an 'elsewhere' scenario, whose records are moved first, goes unseen.",
+      "timestamp": "2027-01-01T03:58:52Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Both fault suites judge the meter by the run record's kind",
   "type": "task",
-  "updated_at": "2027-01-01T03:37:02Z"
+  "updated_at": "2027-01-01T03:58:52Z"
 }
