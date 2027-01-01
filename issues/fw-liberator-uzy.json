@@ -22,11 +22,15 @@
     {
       "text": "2027-01-01: independent review: nothing wrong with the image, the archive (made again, the same hash) or the patches. The steps to publish are attached (maintainer-steps.md). The branch is not to be pushed by itself: that would publish every unpushed commit of main before fw-liberator-nb8 folds them. Publishing the archive alone lets it land; the image follows with the next push of main. The quick fault list was not run: for the maintainer whether it is before the landing or before the release.",
       "timestamp": "2027-01-01T13:56:17Z"
+    },
+    {
+      "text": "2027-01-01, maintainer: the small cover is accepted for this image; the whole quick lists are run later, after the harness work (fw-liberator-n4q), before the release. When the archive is published and the branch lands is agreed with that work first, as its second step compares runs on the present image: asked.",
+      "timestamp": "2027-01-01T16:27:37Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The Espressif emulator's QEMU pin moves past lcgamboa's merged fixes and our patches drop",
   "type": "task",
-  "updated_at": "2027-01-01T13:56:17Z"
+  "updated_at": "2027-01-01T16:27:37Z"
 }
