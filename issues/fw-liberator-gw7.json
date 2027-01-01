@@ -40,11 +40,15 @@
     {
       "text": "2027-01-01: the proof's power cuts have ended: 122 on 62c488d94 (W1 and W2, probed and unprobed; outdated\u003etasmota; the way back to Sonoff's), 99 PASS, 23 EXPECTED-BRICK, all in windows docs/espressif-research.md names already, none failed. Left before landing: the iFan04's watch, and the MINIR4's check compared with main's.",
       "timestamp": "2027-01-01T13:19:25Z"
+    },
+    {
+      "text": "Landed: 3c3fade1d, d924f1f70, 61d907afb. Tasmota on an ESP8266 first starts on settings that hold its kind's template, module and own settings; a run stopped as it is set up is finished by the next one; and the emulator check watches the relays and settings all the way to Tasmota. Proven in the emulator: whole checks of the POW R3, iFan02, iFan04, B1, Dual R2 and 4CH Pro R3; L1 and RF Bridge 433 by lite with the record erased; an S20 and a Dual R2 stopped at F4 and begun anew; 122 power cuts, 99 recovered, 23 in windows already known to brick; an S61 and a MINIR4. The watch fails as it must on a POW R3 written without its template (relay on for 26 s). 10,688 unit and 490 website tests pass.",
+      "timestamp": "2027-01-01T15:33:11Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "POW R3: on the way to Tasmota the load is on no longer than its firmware's first start",
   "type": "feature",
-  "updated_at": "2027-01-01T13:19:25Z"
+  "updated_at": "2027-01-01T15:33:11Z"
 }
