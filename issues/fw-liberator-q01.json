@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T09:51:51Z",
+  "description": "`routes/espressif/sonoff_firmware.py:96 offered`, `:135 first_to_pass` (the ESP8266 reuses them,\n`routes/esp8266/sonoff.py:1033-1067`) against `routes/beken/images.py:151-238, :384`, the chain written again.\nDiffers: \"neither has it now\" is `errors.Transient`, the step tried again, on Espressif and the ESP8266\n(`espressif/sonoff.py:57`), but `NothingWritten`, not tried again, on Beken (`images.py:393`): an outage as\nN4 or O2 needs the file stops a Beken run where the others try again. The cache key given to\n`source.fetched_first` has three shapes. Merge: Beken onto `first_to_pass` with its own check. Saves about 40\nlines; risk low. Done when: one function walks the sources, and a test runs \"offered passes\", \"offered\nrefused, copy passes\" and \"neither reachable\" through each family with the same class of stop.\n\nFrom the survey attached to fw-liberator-g6f (survey-g6f.md, M8), made at main 70e694c76: line numbers are that commit's, and paths without a folder are under tools/autoflash/. E is tools/espressif/emulator/fault_suite.py, B tools/beken/emulator/fault_suite.py, X tools/espressif/emulator/esp8266/fault_suite.py, FV tools/repo/fault_verdicts.py; a U with a number is in the survey's list of things not confirmed.",
+  "id": "fw-liberator-q01",
+  "labels": [
+    "beken",
+    "espressif",
+    "ewelink"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "One chain finds Sonoff's official firmware: eWeLink's offer, else the public copy",
+  "type": "task",
+  "updated_at": "2027-01-01T09:51:51Z"
+}
