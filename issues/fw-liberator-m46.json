@@ -12,11 +12,15 @@
     {
       "text": "Paths moved since this was filed: bw's installer and pin are now tools/repo/pinned/beadwork.py and tools/repo/pinned/beadwork.json (one folder for every pinned program, with jq beside it; shared install logic in tools/repo/pinned/release.py). The check belongs where it serves both pinned programs (bw and jq), e.g. in release.py and the wrappers in tools/repo/bin/.",
       "timestamp": "2026-12-08T13:52:43Z"
+    },
+    {
+      "text": "2027-01-01: landed on main, 37eec900c. The wrappers of bw and jq run the program only where its SHA-256 is one the pin, or another commit's pin, names; else one line says how to install it again, exit 1, nothing on stdout. A pass is noted by the program's and the pin's inode, size, mtime and ctime, so a call costs about 2 ms more; another commit's release is run and said so each time. Two reviews found no false refusal and no false pass. Unit suite passes (10465 tests, one known flake rerun). Left: the Stop hook's own sync says nothing where it is refused; the next bw command does. Not tried: macOS, Git Bash.",
+      "timestamp": "2027-01-01T06:25:14Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "bw refuses to run when the installed binary is not the pinned release",
   "type": "task",
-  "updated_at": "2027-01-01T05:21:31Z"
+  "updated_at": "2027-01-01T06:25:14Z"
 }
