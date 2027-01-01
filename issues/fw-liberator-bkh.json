@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [
     "fw-liberator-ii3"
   ],
@@ -12,8 +12,8 @@
     "espressif"
   ],
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "A damaged Sonoff backup, or an older installer, never costs the last good copy of Sonoff's firmware",
   "type": "bug",
-  "updated_at": "2027-01-01T16:45:29Z"
+  "updated_at": "2027-01-01T17:59:53Z"
 }
