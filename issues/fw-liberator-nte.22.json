@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T20:50:58Z",
+  "description": "Seen 2027-01-01, once: RateLimitTests (tests/autoflash/test_readout.py) failed in a full unit run on a test machine shared with other suites and emulators, on a branch that changes nothing it tests; three runs of it alone passed. The failing test's own words were not kept. To find: whether it goes by a clock that a loaded machine stretches. Done when: the cause is known and the test no longer fails for load, or a later sighting with its output says otherwise.",
+  "id": "fw-liberator-nte.22",
+  "labels": [
+    "repo"
+  ],
+  "parent": "fw-liberator-nte",
+  "priority": 3,
+  "status": "open",
+  "title": "Flake: RateLimitTests fails once in a full suite, and passes alone",
+  "type": "bug",
+  "updated_at": "2027-01-01T20:50:58Z"
+}
