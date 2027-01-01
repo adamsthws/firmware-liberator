@@ -39,11 +39,15 @@
     {
       "text": "2027-01-01: fitted over fw-liberator-bkh (e4d2eaa88, on main 1f68a91dc): kept_backup is the one rule for a backup's fitness, asked at C3 and B4 and again at each step that writes over Sonoff's firmware. 10,907 unit and 492 website tests pass. A gap found on main too: after D5 alone, with no backup on this computer, C3 keeps a partial one and S1 or I1 may write over Sonoff's whole app. The final review looks at it.",
       "timestamp": "2027-01-01T23:20:55Z"
+    },
+    {
+      "text": "2027-01-01: final review (e4d2eaa88): of 4,032 sequences driven on the ESP32's stand-in one kind still loses Sonoff's whole firmware, main's too: stopped after D5 and gone on with where the backup is not (another computer, the folder gone), the read made there is kept as a partial backup though Sonoff's app is whole in it. Decided: kept as the full backup it is, and the run goes on. Also decided: a missing backup, as an unfit one, stops a run only while Sonoff's firmware is whole; the stop before D5 names the way that takes a fresh backup; a way back that needs no backup is not stopped for one. Fix round 2 follows.",
+      "timestamp": "2027-01-01T23:50:49Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The policy for going back without a backup is one function per chip",
   "type": "task",
-  "updated_at": "2027-01-01T23:20:55Z"
+  "updated_at": "2027-01-01T23:50:49Z"
 }
