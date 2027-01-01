@@ -52,11 +52,15 @@
     {
       "text": "1 Jan 2027: agreed with the session that has fw-liberator-uzy: its new Espressif emulator image lands right after this issue's second step (QEMU's adapter), which is proved against results from the present image, and before the third step's proof, which needs no 'before'. fw-liberator-fm7's patches then stack on that image.",
       "timestamp": "2027-01-01T16:28:05Z"
+    },
+    {
+      "text": "1 Jan 2027: the second step is built: engine_qemu.py, and the Espressif suite, emulator_check's and the update check's buttons and pins on it. 17 of its calls are held by a test on Docker's own command line - command, time limit, whether a failure is noted, what silence does - which passes on the code before as well. Unit suite and lint pass; on top of the first step's final commits; the review is under way.",
+      "timestamp": "2027-01-01T16:29:33Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Both emulator engines are driven through one control interface",
   "type": "task",
-  "updated_at": "2027-01-01T16:28:05Z"
+  "updated_at": "2027-01-01T16:29:33Z"
 }
