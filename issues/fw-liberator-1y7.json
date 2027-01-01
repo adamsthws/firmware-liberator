@@ -2,6 +2,7 @@
   "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2027-01-01T01:11:24Z",
   "created": "2026-12-08T00:05:52Z",
   "description": "The M5 (1C/2C/3C) stock firmware goes quiet in the emulator and never starts Wi-Fi. Pin levels and eWeLink model numbers did not move it; a non-Matter M5 readout would help. Done when: the cause is known and the route goes on, or the reason it cannot is recorded. Moved from the maintainers' notes (sweep of 2026-12-07).",
   "id": "fw-liberator-1y7",
@@ -37,8 +38,8 @@
     }
   ],
   "priority": 3,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Know what the M5 waits for after `factory?`, so its route can go on",
   "type": "research",
-  "updated_at": "2027-01-01T01:11:23Z"
+  "updated_at": "2027-01-01T01:11:24Z"
 }
