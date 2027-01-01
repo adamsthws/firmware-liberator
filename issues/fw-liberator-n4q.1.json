@@ -46,11 +46,15 @@
     {
       "text": "1 Jan 2027: third review: no bugs, nothing to fix before the proof, 2 nits, both put right (a test now holds that the ESP8266's report has its brick windows' lines; a docstring on --kind). 'Done when' is met but for the proof and the landing. Rebased onto fw-liberator-qml's commit; touched tests and lint pass there. The short emulator proof is under way. It lands after fw-liberator-qml and before fw-liberator-34s.",
       "timestamp": "2027-01-01T05:04:08Z"
+    },
+    {
+      "text": "1 Jan 2027: the emulator proof passed on all three suites: prep, starts --check, batches with the options before and after the command and a made-up id, status and report by device, the wrong command lines (2, nothing started), Ctrl-C on Espressif (130, its emulators gone) and a whole S61 device check. Not tried in an emulator: a TERM stop, and Espressif's share and spread. Seen, older than this: 'status --ids FILE' counts an id the suite does not have as still to run, where batch leaves it out. Rebased onto main; the whole unit suite is running on the result.",
+      "timestamp": "2027-01-01T06:41:14Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Both fault suites share one command line and exit meanings, held by a parity test",
   "type": "task",
-  "updated_at": "2027-01-01T05:04:08Z"
+  "updated_at": "2027-01-01T06:41:14Z"
 }
