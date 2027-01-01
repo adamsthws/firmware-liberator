@@ -2,6 +2,7 @@
   "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2027-01-01T10:24:27Z",
   "created": "2027-01-01T01:20:39Z",
   "description": "Seen in a first stage (2026-12-12), in accounts and asked for once: product VT-5003-1, firmware model PSF-B01-GL 3.8.2, offered 3.8.2, the same two files as the S26R2's. Not a Sonoff by its name: another maker's device on Sonoff's firmware. To find out: who makes it, what it switches, its board and pins, and whether the tool should take another maker's device. Done when: it has its page and status, with sources for its pins or saying they are inferred, and its readout is shown in the emulator; or its page says why it cannot be.",
   "id": "fw-liberator-xq7.56",
@@ -24,7 +25,7 @@
     }
   ],
   "priority": 3,
-  "status": "in_progress",
+  "status": "closed",
   "title": "VT-5003-1: what device it is, and Readout wanted if the ESP8266 route fits",
   "type": "research",
   "updated_at": "2027-01-01T10:24:27Z"
