@@ -27,11 +27,15 @@
     {
       "text": "1 Jan 2027: second review: no bugs, 4 should-fix, 2 nits. The approach holds: no healthy conversion was found that records another kind. But only a scenario's last conversion was held to the rule, so a readout, or an earlier run, that took the device for another kind slipped by. A second fix round puts the question once to every run of a scenario.",
       "timestamp": "2027-01-01T03:05:40Z"
+    },
+    {
+      "text": "1 Jan 2027: the second review's findings are fixed: fault_verdicts.kind_problem is asked for every run of a scenario, readouts included, on all three suites, by the device check and by public_devices, with a verdict of its own, FAIL-WRONG-KIND. Not covered, and the docs say so: the Beken and ESP8266 update checks, no_backup.py, the attended suite, and runs that record no kind. Unit suite and lint pass; the third review is under way.",
+      "timestamp": "2027-01-01T03:32:07Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Both fault suites judge the meter by the run record's kind",
   "type": "task",
-  "updated_at": "2027-01-01T03:05:40Z"
+  "updated_at": "2027-01-01T03:32:07Z"
 }
