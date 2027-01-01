@@ -8,9 +8,15 @@
   "labels": [
     "repo"
   ],
+  "comments": [
+    {
+      "text": "2027-01-01: built (34d30f7fe): a run looks at the repository as it begins and ends - git's config and hooks, .venv's programs, and new reflog lines by a made-up address, as every test's git has - and fails, naming the file and the tests running then. Review round 1: nothing serious; 2026-12-07 replayed is caught whole. Should-fix: a run stopped by Ctrl-C says nothing; an identity in the repository's own config hides a test's commit; three writes of others' tools would fail a run falsely. Fix round 1 started.",
+      "timestamp": "2027-01-01T04:20:46Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "The test suite fails if a test wrote into the real repository or its .venv",
   "type": "task",
-  "updated_at": "2027-01-01T03:05:54Z"
+  "updated_at": "2027-01-01T04:20:46Z"
 }
