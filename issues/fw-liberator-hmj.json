@@ -29,11 +29,15 @@
     {
       "text": "2027-01-01, maintainer: yes, patch OpenBeken, and open the pull request there too. The patch is carried here (OPENBEKEN_PATCHES) until a release holds it. To be built next, from the branch's two work-in-progress commits.",
       "timestamp": "2027-01-01T16:54:59Z"
+    },
+    {
+      "text": "2027-01-01: build started again, with a patch of OpenBeken.",
+      "timestamp": "2027-01-01T18:38:28Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "OpenBeken opens a network of its own when it cannot join the Wi-Fi",
   "type": "feature",
-  "updated_at": "2027-01-01T16:54:59Z"
+  "updated_at": "2027-01-01T18:38:28Z"
 }
