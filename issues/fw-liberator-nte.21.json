@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-01T20:36:09Z",
+  "description": "FLAKE 2027-01-01 | sonoff\u003etasmota:S1:readdress-new | a test machine | ec66a5b23 | EMULATOR-RESTARTED, its run Converted and verdict_before_restart PASS; docker events show one create and one start. Passed on a rerun.\n\nCause, reproduced: emulator_harness.container_identity is the container's id and its StartedAt, which Docker gives as 0001-01-01T00:00:00Z from the container's making to its start, 0.2 to 0.8 s later and longer on a busy machine. A look of the run's poll in that gap takes that for the suite's own start, and the next look, with the real time, for another start, from outside.\n\nFix: a container made and not started yet is not known (None), as one started between the two calls already is; the next look sees it.\n\nDone when: that look is no restart, held by a test through EmulatorStarts. Landed on main.",
+  "id": "fw-liberator-nte.21",
+  "labels": [
+    "emulator"
+  ],
+  "parent": "fw-liberator-nte",
+  "priority": 3,
+  "status": "open",
+  "title": "Flake: EMULATOR-RESTARTED with no restart, the container looked at between its making and its start",
+  "type": "bug",
+  "updated_at": "2027-01-01T20:36:09Z"
+}
