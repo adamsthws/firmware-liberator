@@ -14,11 +14,15 @@
     {
       "text": "FLAKE 2027-01-01 | repo.test_fault_points InEmulatorTests.test_a_signal_that_reaches_no_run_is_said | test VM (4 cores, loaded) | 63b063f27 (fw-liberator-uzy) | failed in the repo suite at -j 1; to be run again with the whole suite before that branch lands",
       "timestamp": "2027-01-01T14:09:52Z"
+    },
+    {
+      "text": "Cause found and fixed in 907c38345 (branch fw-liberator-nte/victims, to land with the next landing): the crash test's process had the same marker in every run of the tests, so two side by side killed each other's; the signal test could look before its process's command line was there. Eight runs at a time: 25 of 40 failed before, none of 40 after.",
+      "timestamp": "2027-01-02T06:34:00Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flake: test_fault_points' test_a_signal_that_reaches_no_run_is_said fails in a full suite",
   "type": "bug",
-  "updated_at": "2027-01-01T14:09:52Z"
+  "updated_at": "2027-01-02T06:34:00Z"
 }
