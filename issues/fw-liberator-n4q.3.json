@@ -50,11 +50,15 @@
     {
       "text": "2 Jan 2027: third and fourth steps landed, e39144063 to e0583e39b: after a fault three further runs at most in every suite, a device switched off and on waited for until it is up, what each further run is told (--new, --replace-own-build), whether a backup is whole, a refused image sent again by the run it was spoilt in, back on Sonoff's firmware and working, a readout judged in one order.\nProof: 526 scenarios over the S60, POW Elite, S61 and S20 on the emulators: 513 PASS, 13 EXPECTED-BRICK, no verdict other than before; one stopped in the old release's own run before the code under test, and passed on rerun. After the rebase onto fw-liberator-fm7's interface, 27 more, among them those of a run stopped as its firmware arrives: all PASS, the first further run alone begun anew. Whole unit suite and lint pass on the landed commit.\nFifth step (one batch, every suite) is built and reviewed; sixth (fault injection, the watch, the person, safe mode, own build) is built and in review. They share one gate.\nFound on the way, the same on main before this: esp8266/fault_suite.py check stops with an AttributeError (LIGHT_SEEN, relay_pins; emulator_check.py sonoff-s20 works); the POW's (ESP8266) saved starts are not made, tasmota\u003esonoff's and unprobed\u003etasmota's write tables being stale.",
       "timestamp": "2027-01-02T16:42:29Z"
+    },
+    {
+      "text": "Correction to the comment before: of the 526 scenarios 514 were PASS and 12 EXPECTED-BRICK (not 513 and 13).",
+      "timestamp": "2027-01-02T16:42:47Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "One fault core runs every fault suite's scenarios",
   "type": "task",
-  "updated_at": "2027-01-02T16:42:29Z"
+  "updated_at": "2027-01-02T16:42:47Z"
 }
