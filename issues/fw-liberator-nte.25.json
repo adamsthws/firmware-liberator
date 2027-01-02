@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-02T11:07:01Z",
+  "description": "FLAKE 2027-01-02 | helper_check (esp32) --only security retry, 'its own raised again, saying when' | test VM | 5a5483e66 | the bridge did not raise its own network again within the check's 60 s\n\nSeen: the helper logged 'still no home network; the bridge's own again', then the driver's 'NAN WiFi stop'; 'AP ready' never came. In two reruns of the same commit it came within 20 ms of chip time.\n\nWhere it stalled: in plat_wifi_own, between the driver's stop and its start returning, or in QEMU under it. Not known which: that run's serial log went with the check's temporary folder.\n\nWhen it is looked into: keep the folder of a check that fails, so the next occurrence can be explained. If the helper itself can hang there, it is a real bug on a device, not a flake.\n\nDone when: the cause is known and fixed, or it has not been seen for some months.",
+  "id": "fw-liberator-nte.25",
+  "labels": [
+    "emulator"
+  ],
+  "parent": "fw-liberator-nte",
+  "priority": 4,
+  "status": "open",
+  "title": "Flake: an ESP32 bridge in QEMU does not raise its own network again within 60 s",
+  "type": "bug",
+  "updated_at": "2027-01-02T11:07:01Z"
+}
