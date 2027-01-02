@@ -43,11 +43,15 @@
     {
       "text": "2027-01-01: final review (e4d2eaa88): of 4,032 sequences driven on the ESP32's stand-in one kind still loses Sonoff's whole firmware, main's too: stopped after D5 and gone on with where the backup is not (another computer, the folder gone), the read made there is kept as a partial backup though Sonoff's app is whole in it. Decided: kept as the full backup it is, and the run goes on. Also decided: a missing backup, as an unfit one, stops a run only while Sonoff's firmware is whole; the stop before D5 names the way that takes a fresh backup; a way back that needs no backup is not stopped for one. Fix round 2 follows.",
       "timestamp": "2027-01-01T23:50:49Z"
+    },
+    {
+      "text": "2027-01-02: fix round 2 (5a4422626, on main 8094a58f4): a flash read after D5 alone is kept as the full backup it is: D5 replaces only the bootloader, which no way back writes. Driven again: no sequence loses Sonoff's firmware, and of 4,032 on the ESP32 none stops for nothing. In the emulator an S60 and a BASICR4 stopped after D5 with their backups gone were converted, and went back to Sonoff's firmware from the backup made then. A backup missing and one unfit stop a run alike, only while that firmware is whole. 10,931 unit and 492 website tests pass. A short review, then the proof.",
+      "timestamp": "2027-01-02T01:09:53Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The policy for going back without a backup is one function per chip",
   "type": "task",
-  "updated_at": "2027-01-01T23:50:49Z"
+  "updated_at": "2027-01-02T01:09:53Z"
 }
