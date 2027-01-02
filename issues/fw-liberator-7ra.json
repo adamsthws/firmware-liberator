@@ -28,11 +28,15 @@
     {
       "text": "2027-01-02: counted in fw-liberator-hmj's proof: 1 loss in 30 moves of an S61 to ESPHome and back in the emulator, its web password and name gone, 'Config crc or ident mismatch' at the next start. Between 'Rebooting in 1 seconds' and the restart that round's log alone has two of OpenBeken's once-a-second lines, the other 29 one: its timer's task had run there once more. That fits a save of the timer's meeting the update's, and does not show it.",
       "timestamp": "2027-01-02T00:32:45Z"
+    },
+    {
+      "text": "Attached: save-collision-model.c, a small C model of OpenBeken's two saves of its settings meeting: the one its timer makes, and the one made as an update ends. Run with the timer's save put in at each of 3586 points of the other, 3568 (points 16 to 3583) leave settings that fail their checksum, which OpenBeken then takes for none and starts at its defaults. So nearly any overlap loses them; how seldom it is seen (1 in 30 round trips) is how seldom the two overlap at all. It is a model of the code as read, not a log of a device.",
+      "timestamp": "2027-01-02T11:04:36Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "OpenBeken never loses its settings as an update ends",
   "type": "bug",
-  "updated_at": "2027-01-02T00:32:45Z"
+  "updated_at": "2027-01-02T11:04:36Z"
 }
