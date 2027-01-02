@@ -81,11 +81,15 @@
     {
       "text": "2027-01-02: fitted onto main 5513e476b (29bab365b). New code came with it for a stopped run behind a repeater, which had a run ask the device one thing more wherever this computer has run another device: taken out again, so that what lands is what was proven; the docs say that case is not covered.",
       "timestamp": "2027-01-02T09:32:35Z"
+    },
+    {
+      "text": "Landed: 1e1e43630, b9d680c32, ad85c0c79, 13926e253. A run stopped as its new firmware was being set up is finished by the next one, on Tasmota, ESPHome and OpenBeken, without asking, in one line; what had been given is not touched, what had not is given unless the owner set it, and Continue goes by the same rule. One late answer no longer has a Dual R3's motor run the wrong way. 11,053 unit and 493 website tests pass; what landed is the tool's code as proven in the emulator. Not covered, as the docs say: another computer or no records (fw-liberator-9fg), and a device that a repeater shows by another MAC.",
+      "timestamp": "2027-01-02T10:04:07Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "ESP32: a run stopped as Tasmota is set up is finished by the next one, its settings included",
   "type": "bug",
-  "updated_at": "2027-01-02T09:32:35Z"
+  "updated_at": "2027-01-02T10:04:07Z"
 }
