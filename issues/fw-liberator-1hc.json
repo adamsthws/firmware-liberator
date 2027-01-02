@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-02T16:58:28Z",
+  "description": "The emulators can put one device behind a Wi-Fi repeater (fw-liberator-26x, `tools/repo/repeater_hop.py`), not two at once: the fault suites stand in for the second with its saved records on the computer. So never seen run: two live devices that the network shows by one MAC, at two addresses.\n\n**What that would show that records cannot:** the finder choosing between two live addresses with one MAC, as each restarts and changes its address; both converted at the same time from one computer (each run's lock, servers and ports); a run taking an answer, an update request or an eWeLink discovery from the wrong one; two installers' own networks up together.\n\n**What is known:**\n- The hop is `tc` (`flower` and `pedit`) on the device's `tap0`, put there by `docker exec`, with no emulator image input changed. It changes the Ethernet source and the ARP sender, and sends frames for the repeater's MAC on to the device.\n- Each emulator runs one device in its own container with its own router, so two must be joined. The ESP8266 and Beken ones have `tap0` on a bridge, `br0`, with the computer a container of its own, and `tools/repo/device-net.sh` is not an image input: the easier place to begin. The Espressif one has the computer on `tap0` itself, one QEMU in each container: harder.\n- With both behind one MAC the way back cannot go by MAC alone: what goes to the repeater's MAC must be sent to the device whose IP address it is for, and the repeater must answer ARP for both.\n- The repeater's own address, which shows the same MAC too, belongs here if it is not done by then.\n- Two emulators run at once for each scenario: memory and cores on the test machines.\n\nDone when: two emulated devices of one family, and two of different ones, run at once behind one repeater's MAC; each is converted and taken back while the other is up, one after the other and both at once, each known as itself with its own backup; and the docs say what was seen.",
+  "id": "fw-liberator-1hc",
+  "labels": [
+    "emulator"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "Two live emulated devices behind one Wi-Fi repeater",
+  "type": "task",
+  "updated_at": "2027-01-02T16:58:28Z"
+}
