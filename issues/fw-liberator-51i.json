@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-02T11:04:35Z",
+  "description": "In the emulator an OpenBeken device (S61) now and then does not switch its relay on a press of its button while it is looking for its Wi-Fi. Not seen on a real device, and not known whether the firmware, the emulator or the check is at fault. Older than our own-network driver: without it, as many are missed.\n\n**Counts**, presses held 0.3 s. Of 60 each: 4 missed with the router gone and the own network open, 6 with the router gone and no own network, 1 on the Wi-Fi. In another run 8 of 8 followed with the router 45 s gone, and 52 of 54 at 5 minutes. In a proof run two checks noted \"a press was not followed\" and passed on a further press.\n\n**How it is judged:** `pressed` in `tools/repo/esphome_updates.py` (3 presses, 10 s to follow), the hold `HELD` in `emulator_check`.\n\n**In OpenBeken** (`src/new_pins.c`): buttons are read in a quick tick each 25 ms (`PIN_TMR_DURATION`), a press counts after 75 ms (`BTN_DEBOUNCE_MS`), summed from the ms since the last tick; a short press is `buttonShortPress * 100` ms.\n\n**Possible causes, none checked:**\n1. The quick tick is held up during the SDK's Wi-Fi scan (about every 6 s with the router gone), so a press of 0.3 s gives under 75 ms of samples. Would be real on a device too.\n2. The relay moved and the check, which reads the device's page, missed it: the page is slow in a scan.\n3. The emulator itself stalls in a scan, as a real chip would not.\n\n**A parallel:** the S60's ESPHome (ESP32-C3) missed 33 of 175 presses of 0.1 s and 1 of 175 of 0.3 s with its own network open, about 13 s apart, which is as often as it scans; none of 60 with it closed (`docs/espressif-research.md`, its own-network section). That points at 1.\n\n**To do:** log each scan's start and end beside each press; read the button and relay pins in the emulator, not the page; log the gaps between quick ticks; vary the hold (0.1, 0.3, 0.6, 1 s). Missed presses inside scans with long tick gaps mean 1 or 3; a relay pin that moved means 2. Telling 1 from 3 takes a real S61 with its router off: ask the maintainer first. Then fix where the fault is: OpenBeken (a pull request upstream, or our patch), the emulator, or the check. `docs/beken-research.md` has what is known, in its account of presses while the router is gone.\n\nRelated: fw-liberator-nte.4 and fw-liberator-nte.14 (Tasmota's and motors' presses).\n\nDone when: the cause is shown by a log of pins and ticks, not inferred; if it is the firmware's, a press of 0.3 s is followed every time in 60 with the router gone; if the emulator's or the check's, that is fixed and the same 60 pass; and the docs say which it was.",
+  "id": "fw-liberator-51i",
+  "labels": [
+    "beken",
+    "emulator",
+    "openbeken"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "OpenBeken follows every button press while it looks for its Wi-Fi",
+  "type": "bug",
+  "updated_at": "2027-01-02T11:04:35Z"
+}
