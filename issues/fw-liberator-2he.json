@@ -13,11 +13,15 @@
     {
       "text": "2027-01-02: nobackup\u003esonoff:R2:outage-30 has passed in the harness work's gate, on 5513e476b's tool code with harness changes only. R1:deviceoff-1 and R2:deviceoff-1 are on that gate's list too, still to run. The other 43 are on no list.",
       "timestamp": "2027-01-02T11:10:02Z"
+    },
+    {
+      "text": "2027-01-02: R1:deviceoff-1, R2:deviceoff-1 and R2:outage-30 have all passed (S60) in the harness work's run, on 5513e476b's tool code with harness changes only. 43 are left; none of them is on that run's list.",
+      "timestamp": "2027-01-02T14:53:20Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "The ESP32 no-backup way back's 46 fault scenarios not yet run are run",
   "type": "task",
-  "updated_at": "2027-01-02T11:10:02Z"
+  "updated_at": "2027-01-02T14:53:20Z"
 }
