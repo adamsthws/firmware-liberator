@@ -53,11 +53,15 @@
     {
       "text": "2027-01-02: review round 3 (b94e4f520): an unbroken run matches main's in all 51 cases, and 4,752 cases of a motor's setup stopped and stopped again are clean. One bug, on main too: one late answer to Template on a Dual R3 whose motor is reversed skips turning its direction, unsaid. Two should-fix, both on that motor too: a direction not turned where its owner changed any other pin, and a line on timing the travel dropped. Fix round 3 started; main's bug gets its own commit.",
       "timestamp": "2027-01-02T01:49:45Z"
+    },
+    {
+      "text": "2027-01-02: fix round 3 done (451eab7f2): a template not answered is asked again for 30 s, then the step stops, safe to do again; three more places were misled the same way. 10,979 unit tests pass. A quick review, then the proof.",
+      "timestamp": "2027-01-02T02:26:06Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "ESP32: a run stopped as Tasmota is set up is finished by the next one, its settings included",
   "type": "bug",
-  "updated_at": "2027-01-02T01:49:45Z"
+  "updated_at": "2027-01-02T02:26:06Z"
 }
