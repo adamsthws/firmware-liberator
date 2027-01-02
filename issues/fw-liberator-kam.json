@@ -37,11 +37,15 @@
     {
       "text": "2027-01-02: fix round 1 (7be9819e3, on main 751e5bba8): the guard goes by the simpler rule: a part recorded as given is never touched again; one not reached is given unless the owner set something in it, which is then left whole and said. All three bugs and four should-fix of the review have a test. The code is not shorter (+573 -82). 10,941 unit and 492 website tests pass; the S60's runs with its owner's changes between, and a reversed Dual R3 stopped before its motor part, pass in the emulator. Review round 2 follows.",
       "timestamp": "2027-01-02T00:10:29Z"
+    },
+    {
+      "text": "2027-01-02: review round 2 (7be9819e3): two bugs, both on a Dual R3 that drives a motor and was stopped before its motor part: a template its owner set back to plain is reversed again, and one motor setting of the owner's leaves the others, its travel times too, not given and not said. Also: an unbroken F4 asks the device more than main's does. Decided: an unbroken run sends exactly what main's sends; the motor part goes setting by setting, its safety ones always given; a template is reversed only where this try puts one back. Fix round 2 started.",
+      "timestamp": "2027-01-02T00:21:41Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "ESP32: a run stopped as Tasmota is set up is finished by the next one, its settings included",
   "type": "bug",
-  "updated_at": "2027-01-02T00:10:29Z"
+  "updated_at": "2027-01-02T00:21:41Z"
 }
