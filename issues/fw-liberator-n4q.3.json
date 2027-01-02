@@ -42,11 +42,15 @@
     {
       "text": "Third step, one limit of three further runs after a fault and one way to recover between them, in all three suites: built, through three reviews and the unit suite; its emulator run waits for the second step's gate. Of some 23,000 kept rows one passing one needed a fourth further run, for a reason of the harness's own, now gone. A run that hangs before any fault has come is a failure in every suite. Fourth step begun: back on Sonoff's firmware, and the bad image, by one rule each.",
       "timestamp": "2027-01-02T04:11:29Z"
+    },
+    {
+      "text": "Second step landed, 0aa5bdedf to e91a7d259: what judges a scenario's end is one ordered list, fault_core.END, for the three suites. New to a suite: FAIL-NOT-JOINED, FAIL-ASKED-AGAIN, FAIL-BACKUP-LINE, FAIL-IDENTITY and LEFTOVER on the Beken and ESP8266 suites; FAIL-NOT-LATEST on every Espressif conversion, and the identity there with a backup too. Evidence that is missing is a failure.\nProof: the small gate and 30 more scenarios the new checks reach, 418 in all over the S60, POW Elite, S61 and S20: 403 PASS and 15 EXPECTED-BRICK at the first attempt. Each new check was shown to fail with its behaviour broken, as it was built. The last whole gate has no POW Elite rows, so that device was compared with older ones: 97 the same, 13 with none. Whole unit suite and lint pass.\nLeft to fw-liberator-55g: FAIL-BACKUP-RESTARTED and FAIL-NOT-WHOLE on the ESP8266.\nThe third step (one limit on further runs) and the fourth (back on Sonoff's firmware, and a refused image) are built on it and share one gate, next.",
+      "timestamp": "2027-01-02T06:25:29Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "One fault core runs every fault suite's scenarios",
   "type": "task",
-  "updated_at": "2027-01-02T04:11:29Z"
+  "updated_at": "2027-01-02T06:25:29Z"
 }
