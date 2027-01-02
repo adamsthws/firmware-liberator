@@ -24,11 +24,15 @@
     {
       "text": "2027-01-01, maintainer: not to be started now. The build above was stopped before anything was written. For whoever takes it, read by source only, at OpenBeken's main dafaf3c3, and to be checked: CFG_Save_IfThereArePendingChanges (new_cfg.c) has no lock round its counter, checksum and write; Main_OnEverySecond saves whenever OTA_GetProgress() is -1, and after g_saveCfgAfter and g_reset; hal_ota_bk7231.c and hal_ota_bk_armino.c reset the progress before their last save, and hal_ota_mt7687.c looks alike; HAL_Configuration_SaveConfigMemory has a mutex, but round the write alone. So two shapes of fix: reset the progress after the last save, or guard the whole of the save, as the web page's and the timer's can meet too. Nobody was found to have reported it there. fw-liberator-hmj's proof counts how often it happens in 20 or more moves; its result goes here.",
       "timestamp": "2027-01-01T23:53:07Z"
+    },
+    {
+      "text": "2027-01-02: counted in fw-liberator-hmj's proof: 1 loss in 30 moves of an S61 to ESPHome and back in the emulator, its web password and name gone, 'Config crc or ident mismatch' at the next start. Between 'Rebooting in 1 seconds' and the restart that round's log alone has two of OpenBeken's once-a-second lines, the other 29 one: its timer's task had run there once more. That fits a save of the timer's meeting the update's, and does not show it.",
+      "timestamp": "2027-01-02T00:32:45Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "OpenBeken never loses its settings as an update ends",
   "type": "bug",
-  "updated_at": "2027-01-01T23:53:07Z"
+  "updated_at": "2027-01-02T00:32:45Z"
 }
