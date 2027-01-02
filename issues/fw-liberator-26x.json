@@ -21,11 +21,15 @@
     {
       "text": "Plan attached (plan.md), by reading the code; nothing in it was run. The root: device_mac means both which device it is and what the network shows at its address. The plan makes it the device's own MAC from adoption, set in one place, and finds 11 more cases of the same root. Its open questions are with the maintainer. Begun meanwhile, as it waits on none of them: its commit 1, the repeater in the emulators, with today's failures recorded.",
       "timestamp": "2027-01-02T11:09:05Z"
+    },
+    {
+      "text": "Commit 1 is built (6002a53b0, branch fw-liberator-26x, not landed: its scenarios are in every list and nearly all fail until the fix is in, so it lands with the fix). A repeater works on all three emulators, by tc on the device's tap0 from outside the images. How today's tool ends in each case is in that commit's docs/testing.md, \"A device behind a Wi-Fi repeater\". What it changes in the plan:\n\n- Worst seen, Beken: another device's backup under the repeater's MAC is silently taken for this one's (\"backed up already\"), none of its own is kept, and the other's device.json is written over. Another device's run of another kind had an S61 converted as a Basic Gen5.\n- \"Nothing to convert\" (case 1) was never seen. From Sonoff's firmware the run stops sooner; on a move no step files the run anew, so the next run finds it, under the repeater's MAC.\n- A case the plan lacks: an ESP8266's Tasmota names its own MAC as it fetches an update (x-ESP8266-STA-MAC), and ota_push.is_for holds that to device_mac, so the update is refused (403) behind a repeater. Seen at U7; L2, W2 and U5 by the code.\n- Beken moves behind a repeater with nothing planted keep no backup: \"The data read names another device\".\n- The plan's four facts: safeboot says no MAC (its hostname ends in the last three bytes), nor does Tasmota minimal (by its source) or the mover; ESPHome's device info does on LibreTiny too; Sonoff's discovery names the device id through the repeater on the S60 and S20, the emulated S61's answers none at all.\n\nNot done yet: case 7 (the repeater's own address), an address typed by a person, Windows, readouts behind a repeater, the three whole suites without one.",
+      "timestamp": "2027-01-02T14:39:16Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "A device behind a Wi-Fi repeater is known as itself, its runs and its backup found",
   "type": "bug",
-  "updated_at": "2027-01-02T11:09:05Z"
+  "updated_at": "2027-01-02T14:39:16Z"
 }
