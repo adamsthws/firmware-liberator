@@ -59,11 +59,15 @@
     {
       "text": "2027-01-02: review round 4 (fc6130577): one bug, the branch's own: where the chip's MAC is not the one the run knows (behind a repeater, carried on from another computer, or none known over a VPN), the backup is kept under the one and looked for under the other, so the run stops for want of it, and --new does the same. One should-fix: with part of a backup in the folder and Sonoff's firmware no longer whole, main's partial backup is no longer kept. Fix round 4 started; the emulator proof of the other cases goes on.",
       "timestamp": "2027-01-02T03:47:05Z"
+    },
+    {
+      "text": "2027-01-02: emulator proof on fc6130577. Passing: an S60 and a BASICR4 stopped after D5 with their backups gone, converted, and back on Sonoff's firmware from the backup made then; an unfit backup and one with a part missing stop the run, and the words followed to the letter lead on; a backup damaged between two steps stops an S60, a BASICR4 and an S20 with Sonoff's firmware whole and on the Wi-Fi after a power cycle; the ESP8266's and Beken's suites and the attended runs. main, the same damage: goes on, exit 0, writes over Sonoff's firmware, and the S20 does not come back on it. One failure, the suite's own: the verdict asks a whole backup of moves cut at D5 too, where a partial one is right. Being mended with round 4's fixes; the cases they touch are run again.",
+      "timestamp": "2027-01-02T05:41:07Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The policy for going back without a backup is one function per chip",
   "type": "task",
-  "updated_at": "2027-01-02T03:47:05Z"
+  "updated_at": "2027-01-02T05:41:07Z"
 }
