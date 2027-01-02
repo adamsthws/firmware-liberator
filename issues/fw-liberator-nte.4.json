@@ -9,9 +9,15 @@
     "emulator"
   ],
   "parent": "fw-liberator-nte",
+  "comments": [
+    {
+      "text": "FLAKE 2027-01-02 | emulator check, BASICR4, 'tasmota follows its button: relay 1 stayed on with its button pressed (GPIO9)' | test VM, Tasmota's LoadAvg 19 | 6bd125f0a (fw-liberator-fm7/image) | a press missed on a loaded machine, here by a relay's button and not a motor's; the whole check passed when run again on another machine, same image.",
+      "timestamp": "2027-01-02T10:01:05Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "Flake: the emulator check's motor steps press a button once, and a missed press fails them",
   "type": "bug",
-  "updated_at": "2026-12-28T16:34:50Z"
+  "updated_at": "2027-01-02T10:01:05Z"
 }
