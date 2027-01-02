@@ -9,9 +9,15 @@
     "emulator",
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "2 Jan 2027: seen on an open network too, on both chips: unpatched, a ping of 1455 bytes is not answered and one of 1472 ends QEMU. The fix is patch 0003 on main (9a260eeac), made to stand alone; it also holds an over-long guest frame to the buffer it is read into, which was only read in the code.",
+      "timestamp": "2027-01-02T10:16:46Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "A large packet does not stop lcgamboa's QEMU: a fix offered upstream",
   "type": "task",
-  "updated_at": "2027-01-01T23:45:39Z"
+  "updated_at": "2027-01-02T10:16:46Z"
 }
