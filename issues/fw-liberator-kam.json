@@ -57,11 +57,15 @@
     {
       "text": "2027-01-02: fix round 3 done (451eab7f2): a template not answered is asked again for 30 s, then the step stops, safe to do again; three more places were misled the same way. 10,979 unit tests pass. A quick review, then the proof.",
       "timestamp": "2027-01-02T02:26:06Z"
+    },
+    {
+      "text": "2027-01-02: review round 4 (451eab7f2): one more late answer read as a no: Interlock or ShutterRelay1 as a run begins, after which an update turns the motor to the direction last known from Sonoff's firmware (main too). And with a sensor on a wall switch's pin a reversed motor goes to ESPHome as not reversed (main too). Decided: every question about a motor goes by one way of asking that tells an answer from none, with one table test over all of them. Fix round 4 started.",
+      "timestamp": "2027-01-02T02:29:12Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "ESP32: a run stopped as Tasmota is set up is finished by the next one, its settings included",
   "type": "bug",
-  "updated_at": "2027-01-02T02:26:06Z"
+  "updated_at": "2027-01-02T02:29:12Z"
 }
