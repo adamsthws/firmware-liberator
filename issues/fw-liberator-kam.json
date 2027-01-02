@@ -73,11 +73,15 @@
     {
       "text": "2027-01-02: review round 6 (2933d224f): lands whole, no split: nothing wrong found in the motor part, and with up to one answer in ten lost no run of a Dual R3 as two relays stopped as it began. One should-fix, rare: a second try of F4 resets the settings and leaves the notes that its parts were given; a run stopped just then would be finished without them. One line and a test, then the emulator proof.",
       "timestamp": "2027-01-02T04:59:00Z"
+    },
+    {
+      "text": "2027-01-02: emulator proof on 845598c62, all passing the first time: a run stopped as Tasmota, ESPHome or OpenBeken was being set up, finished by the next one, begun anew and by Continue, its owner's changes between kept, on an S60, TH Elite, S20 and S61; a Dual R3 with a reversed motor on Tasmota and ESPHome ends the right way round with its travel times; a 4CH with interlock; whole checks of the Dual R3 (relays, way back, motor, each with both meters), S60, S20, S61, MINIR4 and TH Elite 16A, and two updates. main loses the inching, and by Continue the owner's names, timer, rule, calibration and broker. Not shown there: that both motor outputs are never on together in a run finished so, as no relay moved in those runs. Being fitted onto fw-liberator-pfr, which lands first.",
+      "timestamp": "2027-01-02T08:30:58Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "ESP32: a run stopped as Tasmota is set up is finished by the next one, its settings included",
   "type": "bug",
-  "updated_at": "2027-01-02T04:59:00Z"
+  "updated_at": "2027-01-02T08:30:58Z"
 }
