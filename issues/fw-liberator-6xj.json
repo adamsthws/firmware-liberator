@@ -17,11 +17,15 @@
     {
       "text": "2 Jan 2027: first review and its fix round done; the fixes are in review (ce372d6cd and b21c15de7 on the branch, not landed). Found: the ESP8266 hears what a network asks only before it joins, so a word its survey missed was never learnt, and the host test's fake radio hid that. Now a survey that hears nothing is made again before the station joins, 3 in all. It cannot listen once joined: the SDK's promiscuous mode disconnects the station (read in its library). Left: on the ESP8266 a network that comes up only after those surveys is joined with its word unknown, said in the helper's ESP8266 README. Also fixed: on LibreTiny a hidden network's scan result had no name to match, so the joined access point is now matched by address (read in the source, not seen), and a short window in which the address of the network before could be taken for a join.",
       "timestamp": "2027-01-02T13:34:06Z"
+    },
+    {
+      "text": "2 Jan 2027: the shared check can still fail now and then on the ESP32 and ESP32-C3 at its WPA3 step, with the wrong reason said for details that did not join. That is fw-liberator-mfj, not this issue: the word for what the network asks was right. Second review done; a fix round is under way for the ESP8266's way back home after details that did not join, which made one survey only, and for networks with a hidden name.",
+      "timestamp": "2027-01-02T13:49:37Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The helper keeps what security the home network asks, however often it is asked",
   "type": "bug",
-  "updated_at": "2027-01-02T13:34:06Z"
+  "updated_at": "2027-01-02T13:49:37Z"
 }
