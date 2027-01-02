@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-02T10:54:28Z",
+  "description": "A repeater may show the computer its own MAC for every device behind it. Since fw-liberator-pfr a backup step files a run and its backup under the chip's own MAC once it has it, which is right, but what comes later may look under the MAC the network shows:\n\n1. A run stopped as its new firmware was being set up (fw-liberator-kam) is not found by the next one, which says there is nothing to convert. A fix was built, with tests, and taken out before landing as it was neither reviewed nor proven: it asked the device its MAC wherever this computer had run any other device. To be brought back, asking only where the run would otherwise end with nothing to convert.\n2. A way back to Sonoff's firmware begun on Tasmota or ESPHome stops for want of a backup that is on this computer under the chip's MAC; since pfr the stop says where it looked and how to go on with --device-mac. The device can say its MAC itself.\n3. Two devices behind one repeater, where a backup of the first lies under the repeater's MAC: the second stops and its owner is told to move that backup away, after which the first does not find it.\n4. Runs still filed under the repeater's MAC (Beken; an ESP32 with --no-backup) can be taken for another device's behind it.\n\nDone when: each of the four is right with two devices behind one repeater, in every order, on each family it can meet, in unit tests and in the emulator, which needs a way to show the computer another MAC; an ordinary run, no repeater, sends and asks what it does today; and the docs' two lines on what is not covered go.",
+  "id": "fw-liberator-26x",
+  "labels": [
+    "beken",
+    "espressif"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "A device behind a Wi-Fi repeater is known as itself, its runs and its backup found",
+  "type": "bug",
+  "updated_at": "2027-01-02T10:54:28Z"
+}
