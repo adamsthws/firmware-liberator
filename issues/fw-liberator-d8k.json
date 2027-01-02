@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-02T11:04:35Z",
+  "description": "An ESP8266 running ESPHome sometimes restarts as it is given Wi-Fi details on its setup page (captive portal). Nothing is lost: the details are saved by then, and each time it restarted and joined. But the person sees the page fail, and a restart is a crash. It is ESPHome's own, in the releases too, so the fix belongs upstream.\n\n**Cause, by reading ESPHome** (the same in 2026.10.0, 2026.11.3 and its dev branch on 2027-01-02). `handle_wifisave` in `captive_portal.cpp` has, under `#ifdef USE_ESP8266`, a direct call of `wifi::global_wifi_component-\u003esave_wifi_sta(...)` with the comment that the chip is single-threaded; every other chip gets `this-\u003edefer(...)`. The handler runs in the async TCP (SYS) context. `save_wifi_sta` in `wifi_component.cpp` saves, calls `global_preferences-\u003esync()`, `set_sta` and `connect_soon_()`; the last, in the COOLDOWN state, calls `retry_connect()`, which ends in a `yield()`, not allowed in that context.\n\n**Seen in the emulator.** S20, 2027-01-01: `Panic core_esp8266_main.cpp:191 __yield`, which fits the above. Another end, \"unmapped instruction fetch\" just after joining, may or may not be the same fault: 2 of 19 runs (TX 2-gang, S20) on 2026.10.0; 0 of 5 on 2026.11.3; 1 of 8 on our build with the own network, 2 of 8 on the one before it; once more in the fault suite's `moved-network`.\n\n**Likely fix, not tried:** use `defer` on the ESP8266 too, dropping the `#ifdef`. Check that the strings are captured by value, as on the other chips; that the page's answer (200) still goes out; and that the component's loop is running to do deferred work (it uses `disable_loop`). Deferring only `connect_soon_` is the smaller change, but flash writes from that context are no better.\n\n**Work.** Two searches found no ESPHome issue or pull request on it; search again. Make the panic happen on purpose first: give the details while the device is in COOLDOWN. Then count, before and after, at least 20 each, in COOLDOWN and out of it, keeping the two kinds of crash apart; if \"unmapped instruction fetch\" stays after the fix it is another fault and gets its own issue. Prepare a pull request, not a report; the maintainer approves its text before it is opened. Then its row in `docs/upstream-contributions.md` and a check in `tools/repo/upstream_integration/`. Whether our builds carry the patch until a release has it is the maintainer's decision. What is known is in `docs/espressif-research.md`, its ESPHome own-network section and the crash notes after it.\n\nDone when: details given on the page in COOLDOWN restart the device in none of 20 tries where they did before; the pull request is open, recorded and checked for; and the docs say what was found.",
+  "id": "fw-liberator-d8k",
+  "labels": [
+    "esphome",
+    "espressif",
+    "upstream"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "An ESP8266's ESPHome does not restart as it is given Wi-Fi details on its page",
+  "type": "bug",
+  "updated_at": "2027-01-02T11:04:35Z"
+}
