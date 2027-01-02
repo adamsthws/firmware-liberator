@@ -10,9 +10,15 @@
     "repo"
   ],
   "parent": "fw-liberator-nte",
+  "comments": [
+    {
+      "text": "Cause found and fixed in 907c38345 (branch fw-liberator-nte/victims, to land with the next landing): the crash test's process had the same marker in every run of the tests, so two side by side killed each other's; the signal test could look before its process's command line was there. Eight runs at a time: 25 of 40 failed before, none of 40 after.",
+      "timestamp": "2027-01-02T06:34:00Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "Flake: test_fault_points' test_a_crash_kills_the_tool_never_the_watch errors on a busy computer",
   "type": "bug",
-  "updated_at": "2027-01-02T06:32:53Z"
+  "updated_at": "2027-01-02T06:34:00Z"
 }
