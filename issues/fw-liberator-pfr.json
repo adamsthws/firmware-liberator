@@ -55,11 +55,15 @@
     {
       "text": "2027-01-02: fix round 3 done (fc6130577): both unasked stops are out, main's behaviour back; a backup folder with only part of a backup in it stops a run before anything is read, is left as it is, and the words lead on. Driven again: no sequence loses Sonoff's firmware. 10,931 unit and 492 website tests pass. A quick review and the emulator proof started.",
       "timestamp": "2027-01-02T03:43:35Z"
+    },
+    {
+      "text": "2027-01-02: review round 4 (fc6130577): one bug, the branch's own: where the chip's MAC is not the one the run knows (behind a repeater, carried on from another computer, or none known over a VPN), the backup is kept under the one and looked for under the other, so the run stops for want of it, and --new does the same. One should-fix: with part of a backup in the folder and Sonoff's firmware no longer whole, main's partial backup is no longer kept. Fix round 4 started; the emulator proof of the other cases goes on.",
+      "timestamp": "2027-01-02T03:47:05Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The policy for going back without a backup is one function per chip",
   "type": "task",
-  "updated_at": "2027-01-02T03:43:35Z"
+  "updated_at": "2027-01-02T03:47:05Z"
 }
