@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-02T06:32:53Z",
+  "description": "FLAKE 2027-01-02 | tests.repo.test_fault_points, test_a_crash_kills_the_tool_never_the_watch | the development computer | 8d1987b36 | an ERROR where two commits' tests ran side by side; passed 3 of 3 alone.\nFLAKE 2027-01-02 | the same test | the development computer | a33801330 | an ERROR with five test runs side by side; passed when run again.\n\nBoth on a computer busy with other test runs. Its error text was not kept: keep it at the next.\n\nDone when: its cause is known and the test holds on a busy computer. Landed on main.",
+  "id": "fw-liberator-nte.24",
+  "labels": [
+    "emulator",
+    "repo"
+  ],
+  "parent": "fw-liberator-nte",
+  "priority": 3,
+  "status": "open",
+  "title": "Flake: test_fault_points' test_a_crash_kills_the_tool_never_the_watch errors on a busy computer",
+  "type": "bug",
+  "updated_at": "2027-01-02T06:32:53Z"
+}
