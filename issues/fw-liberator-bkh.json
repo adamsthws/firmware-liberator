@@ -19,11 +19,15 @@
     {
       "text": "Landed: d0fa4ecf4 (a conversion stops at an unfit backup while Sonoff's firmware is whole), 1ccf6cd2d (no identity is kept from one), 443fb01e5 (an earlier release's installer gives way to Sonoff's firmware first), 7e3bd51c1 (a device that keeps leaving the installer stops the run).\nProof in the emulator (the S60, and the S20 for the ESP8266; stub cloud): the new attended scenario backup-changed-from-sonoff; by hand, a damaged backup after D5 alone, beside the installers 4.4.7 and 4.4.4, beside 4.4.4 with Sonoff's app spoilt, and at the ESP8266's B4. Each stop left the app slots as they were, and its message followed led out. Six conversions and ways back with a healthy backup pass. Whole unit suite and lint pass.\nUnit tests alone: 1ccf6cd2d and 7e3bd51c1. Not tried: a real device, another Espressif kind, and putting another copy of the backup in place.\nStill to come before this closes: fw-liberator-pfr, which asks the same rule at each step that writes over Sonoff's firmware, for a backup damaged later in a run.",
       "timestamp": "2027-01-01T21:26:01Z"
+    },
+    {
+      "text": "2 Jan 2027: the last part is on main with fw-liberator-pfr (5513e476b): the backup on the disk is asked for its fitness at every step that writes over Sonoff's firmware, on a first try, a retry and a run carried on. In the emulator a backup damaged between two steps stopped an S60, a BASICR4 and an S20 with Sonoff's firmware whole. All three gaps are closed on main.",
+      "timestamp": "2027-01-02T08:32:32Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "A damaged Sonoff backup, or an older installer, never costs the last good copy of Sonoff's firmware",
   "type": "bug",
-  "updated_at": "2027-01-01T21:26:01Z"
+  "updated_at": "2027-01-02T08:32:32Z"
 }
