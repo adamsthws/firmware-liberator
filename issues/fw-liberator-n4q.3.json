@@ -34,11 +34,15 @@
     {
       "text": "First step landed: 7de8c060d (ESPHome's API: a bound on a message and a number), 028b0b2a0, d27c31ecd, 1f68a91dc. tools/repo/fault_core.py holds what was one rule in two or three suites: a scenario's id and record, the readout lists, how the device is asked, a fault noted or signalled, a readout's other side.\nEvery list compared equal before and after (55,349 scenarios, every kind). Proof: 22 fault scenarios and three attended readouts over the three suites pass in their usual times. Whole unit suite and lint pass. By unit tests alone: a locked API or an answer that is no ESPHome's is the device's ordinary no, and sent code that fails is the harness's error.\nSecond step, one list that judges a scenario's end, is built and in review.",
       "timestamp": "2027-01-01T22:51:52Z"
+    },
+    {
+      "text": "Second step, one list that judges a scenario's end in all three suites: built, and through three reviews. The first found three places where a failure would have passed or been hidden; fixed, and the old judges compared with the new over some 150,000 made-up rows, none of which went from a failure to a pass. Its gate is running: the small lists and the scenarios its new checks reach. Third step begun on top: one limit on the runs after a fault, and one way to recover between them.",
+      "timestamp": "2027-01-02T01:18:10Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "One fault core runs every fault suite's scenarios",
   "type": "task",
-  "updated_at": "2027-01-01T22:51:52Z"
+  "updated_at": "2027-01-02T01:18:10Z"
 }
