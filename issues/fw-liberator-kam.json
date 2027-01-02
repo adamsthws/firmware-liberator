@@ -65,11 +65,15 @@
     {
       "text": "2027-01-02: fix round 4 (13fe7aad1): every question about a motor goes by one way of asking that tells an answer from none; its table test has 232 failures on the tip before, none now. Review round 5: one bug, new in it: our ESPHome's relay build closes the connection where it is asked for a cover it does not have, which is now taken for no answer, so that a Dual R3 used as two relays would be stopped at every update and move. Seen by ESPHome's source, not run; the tests' stand-in answers 404. Fix round 5 started, by what a real one answers in the emulator.",
       "timestamp": "2027-01-02T03:50:07Z"
+    },
+    {
+      "text": "2027-01-02: fix round 5 done (2933d224f). In the emulator our ESPHome's relay build closes the connection where it is asked for a motor's cover, and answers its page: that, twice, is now told as no cover, and silence is asked again. The stand-ins in the tests answer as the real one was seen to. A Dual R3 as two relays, with its way back, and one with a motor pass whole. 10,991 unit tests pass. Review round 6, which also says whether the motor part lands with the rest or by itself later.",
+      "timestamp": "2027-01-02T04:53:13Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "ESP32: a run stopped as Tasmota is set up is finished by the next one, its settings included",
   "type": "bug",
-  "updated_at": "2027-01-02T03:50:07Z"
+  "updated_at": "2027-01-02T04:53:13Z"
 }
