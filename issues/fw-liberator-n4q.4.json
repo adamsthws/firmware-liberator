@@ -14,9 +14,15 @@
     "repo"
   ],
   "parent": "fw-liberator-n4q",
+  "comments": [
+    {
+      "text": "Held: the user asked (2027-01-02) for all work to pause once phase C (fw-liberator-n4q.3) has landed. Do not start this phase until they say so.",
+      "timestamp": "2027-01-02T10:40:22Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "One emulated network serves both engines: router, addresses and the computer's stand-ins",
   "type": "task",
-  "updated_at": "2027-01-01T09:51:56Z"
+  "updated_at": "2027-01-02T10:40:22Z"
 }
