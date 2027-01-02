@@ -9,9 +9,15 @@
     "emulator",
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "2027-01-02: nobackup\u003esonoff:R2:outage-30 has passed in the harness work's gate, on 5513e476b's tool code with harness changes only. R1:deviceoff-1 and R2:deviceoff-1 are on that gate's list too, still to run. The other 43 are on no list.",
+      "timestamp": "2027-01-02T11:10:02Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "The ESP32 no-backup way back's 46 fault scenarios not yet run are run",
   "type": "task",
-  "updated_at": "2027-01-02T11:04:34Z"
+  "updated_at": "2027-01-02T11:10:02Z"
 }
