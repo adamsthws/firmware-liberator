@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
   "created": "2027-01-02T10:54:28Z",
@@ -10,7 +10,7 @@
     "espressif"
   ],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "A device behind a Wi-Fi repeater is known as itself, its runs and its backup found",
   "type": "bug",
   "updated_at": "2027-01-02T10:54:28Z"
