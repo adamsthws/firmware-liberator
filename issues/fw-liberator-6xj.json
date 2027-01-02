@@ -9,9 +9,15 @@
     "beken",
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "2 Jan 2027: built, in review (branch fw-liberator-6xj/one-scan, not landed). The cause was as written: with the old helpers the BK7238 and the ESP8266 lost the word again in the emulators. Decision: rather than a lock round two scans, the station's watch alone scans, as soon as it is joined, and /status never does; just joined, /status waits at most 10 s for the word. A scan that finds nothing is made again, 3 in all, and never wipes a known word; the word is forgotten when the station is set to join again. The helpers of all four chips are built again, still 5.0.0. The ESP8266's grew past a flash sector, so Tasmota stages it from 0xAF000: calculated, to be seen in the proof. The shared check that asks /status while the helper joins is a patch for after fw-liberator-fm7's steps 4 and 5 land; this issue stays open until then.",
+      "timestamp": "2027-01-02T11:59:06Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "The helper keeps what security the home network asks, however often it is asked",
   "type": "bug",
-  "updated_at": "2027-01-02T10:37:47Z"
+  "updated_at": "2027-01-02T11:59:06Z"
 }
