@@ -41,11 +41,15 @@
     {
       "text": "2027-01-02: review round 2 (7be9819e3): two bugs, both on a Dual R3 that drives a motor and was stopped before its motor part: a template its owner set back to plain is reversed again, and one motor setting of the owner's leaves the others, its travel times too, not given and not said. Also: an unbroken F4 asks the device more than main's does. Decided: an unbroken run sends exactly what main's sends; the motor part goes setting by setting, its safety ones always given; a template is reversed only where this try puts one back. Fix round 2 started.",
       "timestamp": "2027-01-02T00:21:41Z"
+    },
+    {
+      "text": "2027-01-02: fix round 2 done (ab8dd1e2d): an unbroken run sends and asks exactly what main's does, held by a test over 51 kinds and motors; the motor part goes setting by setting. 10,970 unit and 492 website tests pass. One decision of mine was wrong and is replaced: F4 gives the plain template first and the motor part turns it, so on a run stopped between the two plain wiring is the run's own, and leaving it has the motor run the wrong way. It is turned, and said.",
+      "timestamp": "2027-01-02T01:16:49Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "ESP32: a run stopped as Tasmota is set up is finished by the next one, its settings included",
   "type": "bug",
-  "updated_at": "2027-01-02T00:21:41Z"
+  "updated_at": "2027-01-02T01:16:49Z"
 }
