@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-02T10:36:02Z",
+  "description": "The helper (5.0.0, one core for every chip) can lose the security of the home network it has joined, as /status and its log say it: the word is empty until it joins again.\n\nSeen in fw-liberator-fm7's shared check of every kind of network, with /status asked every 3 s as the helper joined with details it was given: the BK7238 lost the word on both lines, the ESP8266 on the home line. The ESP32 and ESP32-C3 run the same code and did not show it.\n\nCause, read in the code: try_given scans as it joins with the details given, and the first /status (status_text) scans too, in another task; one of the two then finds nothing. Written down in docs/espressif-research.md, with fw-liberator-fm7's steps 4 and 5.\n\nWhat it could do, inferred and not seen: the tool takes an empty word as not known, so it would not refuse Tasmota on a network offering WPA3 alone, which Tasmota cannot join.\n\nTo do: one scan at a time, and a word once known kept for as long as the helper is on that network; a host test that runs the two together; the same on every chip. It needs new helper builds (tools/repo/update_firmware.py), and a new version only if the present one has been released.\n\nBefore fw-liberator-fm7's end-to-end test of that refusal, which would otherwise meet it.\n\nDone when: /status asked as often as you like while the helper joins never loses the word, held by a host test and by the shared check asking so on every chip. Landed on main.",
+  "id": "fw-liberator-6xj",
+  "labels": [
+    "beken",
+    "espressif"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "The helper keeps what security the home network asks, however often it is asked",
+  "type": "bug",
+  "updated_at": "2027-01-02T10:36:02Z"
+}
