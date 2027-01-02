@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-02T11:04:33Z",
+  "description": "An OpenBeken device that has two networks saved, and is sent off the one it joined in its first ~11 seconds, can stay off Wi-Fi until its power is cut. By reading and a model of the code; not seen in the emulator or on a device. Older than our own-network driver: OpenBeken alone does the same.\n\n**When.** Two networks saved, the second not there (our driver itself sets OpenBeken's second network where it cannot tell which of two was saved last: `autoflash_find_last`). The device joins the first at about 7 s, the router sends it off at about 9 s, and is back later. Rare: the router must send the device off. One that merely vanishes is noticed some 20 s later, which is late enough to be safe.\n\n**Why.** In `tools/beken/openbeken/drv_autoflash.c`, `autoflash_work_own_network` has `joined = joined || autoflash_on_the_wifi();`, which latches at any second, also while OpenBeken's own `CheckForSSID12_Switch` is still changing between the two (to about second 30). Once latched the driver begins no tries of its own, taking it that OpenBeken stays with the network it joined. But OpenBeken then tries the first at 14, 20 and 26 s, changes to the absent second at 32 s, and never changes back: each failed scan (about every 6 s) sets its reconnect countdown to 15 again after second 29. The device's own network stays shut too, as it has joined once.\n\n**The model** (attached, two-networks-model.md): with a loss told at seconds 8 to 11 the device never comes back; with any later loss, to second 60, it does.\n\n**Fix, tried in the model only:**\n\n    const int on = autoflash_on_the_wifi();\n    joined = joined || (on \u0026\u0026 g_secondsElapsed \u003e= AUTOFLASH_TRIES_FROM_S);\n\nand pass `on`, not `joined`, to `own_network_step`, which latches by itself. In the model the case above is then back at 134 s, no loss at seconds 7 to 60 leaves it away, and a loss at 1000 s goes as it does today.\n\n**To settle:** whether a short early join may then let the own network open at 120 s. `own_network.h` says it does not open once the device has joined since it was switched on; its own latch should keep it shut. Confirm with a test.\n\n**Work:** see it fail in the emulator first (a router that sends the device off at ~9 s, two networks saved, the second absent). A test in `test_openbeken_first_start.py` (joins at 5, loses at 9: the tries go on). Rebuild the four OpenBeken images. Correct `docs/beken-research.md` (\"Once it has joined one it stays with that... By a model of the code, not seen\") and `tools/beken/openbeken/README.md`.\n\nDone when: a device with two networks saved, sent off the first at any second from its first join on, comes back to whichever is there without its power being cut, shown in the emulator to fail before and pass after; its own network still does not open once it has joined; and the docs say what was seen.",
+  "id": "fw-liberator-vcq",
+  "labels": [
+    "beken",
+    "openbeken"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "An OpenBeken device with two networks saved, sent off the first in its first seconds, comes back to it",
+  "type": "bug",
+  "updated_at": "2027-01-02T11:04:33Z"
+}
