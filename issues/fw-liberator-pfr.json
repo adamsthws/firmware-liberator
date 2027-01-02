@@ -67,11 +67,15 @@
     {
       "text": "2027-01-02: fix round 4 done (00b775259): where a device's backup lies is asked in one place, by the MAC the run is filed under, then the one it knows; main's partial backup is kept again; the suite's judge asks a whole backup at D5 on routes from Sonoff's firmware alone. 10,938 unit and 492 website tests pass. A quick review, and the cases it touches run again in the emulator.",
       "timestamp": "2027-01-02T05:55:45Z"
+    },
+    {
+      "text": "2027-01-02: review round 5 (00b775259): one bug, unlikely and not to be undone, main's too: on an ESP8266 what is taken for the chip's MAC comes from the computer's neighbour table, and behind a repeater is the repeater's, the same for each device behind it. So a second S20's run takes the first's backup for its own and writes over Sonoff's firmware without one. Decided: a backup that names another chip is another device's, by the one rule for a backup's fitness, and a MAC counts as the chip's only where the installer's chip id agrees. Fix round 5 started.",
+      "timestamp": "2027-01-02T06:00:24Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The policy for going back without a backup is one function per chip",
   "type": "task",
-  "updated_at": "2027-01-02T05:55:45Z"
+  "updated_at": "2027-01-02T06:00:24Z"
 }
