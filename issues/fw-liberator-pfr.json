@@ -51,11 +51,15 @@
     {
       "text": "2027-01-02: review round 3 (5a4422626): no bug. No sequence loses Sonoff's firmware; an earlier backup is never replaced or moved; the advice after D5 with an unfit backup leads to a fit one in all 568 cases driven. Three should-fix: two are in stops the last round added unasked, which go out again, main's behaviour standing there; one is real: an earlier backup folder that holds the flash and not the eFuses has the run say it saved one, and then ask for --new for ever. Fix round 3 started.",
       "timestamp": "2027-01-02T01:29:59Z"
+    },
+    {
+      "text": "2027-01-02: fix round 3 done (fc6130577): both unasked stops are out, main's behaviour back; a backup folder with only part of a backup in it stops a run before anything is read, is left as it is, and the words lead on. Driven again: no sequence loses Sonoff's firmware. 10,931 unit and 492 website tests pass. A quick review and the emulator proof started.",
+      "timestamp": "2027-01-02T03:43:35Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The policy for going back without a backup is one function per chip",
   "type": "task",
-  "updated_at": "2027-01-02T01:29:59Z"
+  "updated_at": "2027-01-02T03:43:35Z"
 }
