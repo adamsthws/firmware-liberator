@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-02T11:04:34Z",
+  "description": "fw-liberator-pfr changed the way back to Sonoff's firmware for a device with no backup on the computer (ESP32, `nobackup\u003esonoff`): which steps ask for a backup, and the app put together from eWeLink's copy or the public one with the identity kept on the device. Its fault suite has 52 scenarios beside the put-back ones. Six were run on the final code and passed: R1@90:outage-30, R1:cancel-new, R1:crash-1, R1:deviceoff-5, R2:crash-1, R2:deviceoff-5. All 18 put-back scenarios passed too. These 46 were not run; nothing is known to be wrong with them.\n\n**First:** see whether the fault suite's gate has run them on `main` since (commit 5513e476b or later), and take those off the list. A scenario allows three further runs after its fault.\n\n**Most worth running first**, as they meet the changed code most: crash-180, cancel-continue and cancel-new, the ctrlc ones, readdress-new, second-run.\n\n**How:** `tools/espressif/emulator/fault_suite.py list` names them; put the ids below in a file and give it to its `batch`, from a saved start, one emulator for each core at most (`docs/emulator.md`). Expect hours. Take a failure apart before running it again: a flake is logged under fw-liberator-nte, a real one fixed here or given its own issue.\n\nThe ids, each after `nobackup\u003esonoff:`\n\n    R1@10:crash-1\n    R1@10:deviceoff-1\n    R1@10:outage-30\n    R1@90:crash-1\n    R1@90:deviceoff-1\n    R1:cancel-continue\n    R1:corrupt-once\n    R1:crash-180\n    R1:ctrlc-apart\n    R1:ctrlc-countdown\n    R1:ctrlc-once\n    R1:deviceoff-1\n    R1:deviceoff-180\n    R1:deviceoff-30\n    R1:double-deviceoff-1\n    R1:double-outage-30\n    R1:hangup-continue\n    R1:outage-120\n    R1:outage-15\n    R1:outage-180\n    R1:outage-30\n    R1:outage-5\n    R1:pcoff-120\n    R1:pcoff-30\n    R1:readdress-new\n    R1:second-run\n    R1:sleep-120\n    R1:sleep-600\n    R1:weak-60\n    R2:cancel-continue\n    R2:cancel-new\n    R2:crash-180\n    R2:ctrlc-once\n    R2:deviceoff-1\n    R2:deviceoff-180\n    R2:deviceoff-30\n    R2:hangup-continue\n    R2:outage-120\n    R2:outage-15\n    R2:outage-180\n    R2:outage-30\n    R2:outage-5\n    R2:pcoff-120\n    R2:pcoff-30\n    R2:sleep-600\n    R2:weak-60\n\nDone when: each of the 46 has passed on a `main` that holds 5513e476b, or its failure is explained and fixed or has an issue of its own.",
+  "id": "fw-liberator-2he",
+  "labels": [
+    "emulator",
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "The ESP32 no-backup way back's 46 fault scenarios not yet run are run",
+  "type": "task",
+  "updated_at": "2027-01-02T11:04:34Z"
+}
