@@ -35,11 +35,15 @@
     {
       "text": "The experiment's findings are on main: 751e5bba8. Steps 1 to 3 are being built.",
       "timestamp": "2027-01-01T23:22:11Z"
+    },
+    {
+      "text": "Steps 1 to 3, the image, passed their gate: the 13 Espressif device checks, and the small lists of the S60 (115) and POW Elite (110) with nothing worse than before and the same times; on both chips WPA2 joined and refused, the password changed and put back, WPA3 alone seen, the station leaving and joining, and a large ping on an open network. They land after fw-liberator-kam. Steps 4 and 5, one interface for both engines and a check of every kind of network on every chip, are built and in a fix round.",
+      "timestamp": "2027-01-02T10:01:06Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "One access-point interface serves both engines: open, WPA2 with a password that changes, WPA3 advertised",
   "type": "feature",
-  "updated_at": "2027-01-01T23:22:11Z"
+  "updated_at": "2027-01-02T10:01:06Z"
 }
