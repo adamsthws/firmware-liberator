@@ -8,9 +8,15 @@
   "labels": [
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "2 Jan 2027, from fw-liberator-fm7's shared check, which gives each emulated helper a right and a wrong password on each kind of network:\n- ESP8266: a wrong password reads 'not joined', without 'the password may be wrong' (reasons 204, then 205). bekensim's access point repeats message 1 each second and then says nothing, where hostapd sends the station away, which is likely why.\n- BK7238: on a network it cannot join for its security (WPA3 alone, and WPA2/WPA3, where it always tries SAE) it reads 'refused, the password may be wrong', though the password is right. The emulated access point runs no SAE, so a real WPA2/WPA3 router may join it.\n- ESP32 and ESP32-C3: a wrong password is told as one; WPA3 alone reads 'not joined'.",
+      "timestamp": "2027-01-02T08:19:42Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "A wrong Wi-Fi password is always told as one by the helper",
   "type": "bug",
-  "updated_at": "2027-01-01T23:45:37Z"
+  "updated_at": "2027-01-02T08:19:42Z"
 }
