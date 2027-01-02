@@ -17,11 +17,15 @@
     {
       "text": "What is known of cases 1 to 3, from building and reviewing fw-liberator-pfr and fw-liberator-kam, so none of it need be found again.\n\n**Case 2, the way back (ESP8266).** B4 files the backup under the chip's MAC. A new run back from Tasmota or ESPHome takes `device_mac` from the computer's neighbour table: the repeater's. `helper.file_under_chip` runs at N1 and B4, and at A5 only for a run begun on the installer. So it stops at A5, with nothing written, saying three things that are not so: no backup; no identity on the device (it is dropped as another chip's); no record in the account (it was asked for by the repeater's MAC).\n- Half tried: `helper.file_under_chip(ctx, found)` in `esp8266/sonoff.reached`, before `keep_record`. R1 then writes the backup back.\n- Not tried: at A5/L2, take the device's own word. Tasmota's Status 5 has `StatusNET.Mac`, which `detect._tasmota` already reads and drops; ESPHome's name ends in the chip id.\n- No test has it: `test_two_devices_behind_one_repeater_...` goes back with `source=\"installer\"` only.\n\n**Case 3.** About 15 lines in `runs.py` and `records.py`, tried, keep the second device's backup under its own chip's MAC with no stop. Only unreleased builds can have filed an ESP8266's backup under a repeater's MAC: v3.3.0 has no ESP8266 route. An ESP8266's chip id comes from the MAC its installer joins with, so the two cannot disagree.\n\n**Case 1, the code taken out.** `source.mac_said` asked the device its MAC (Tasmota's Status 5; `mac` in ESPHome's `device_info`; `mac` in OpenBeken's info); `device_runs`/`DeviceFinder` looked by `runs.macs_of`; `hand_over` took the MAC shown. Its flaw: it asked whenever this computer had run any other device. It should ask only where the run would otherwise say there is nothing to convert.\n\n**Docs to change:** the repeater sentence under \"Not covered\" in `docs/technical-details.md`, and the words in `without_backup.LOOKED_IN`.",
       "timestamp": "2027-01-02T11:04:37Z"
+    },
+    {
+      "text": "Plan attached (plan.md), by reading the code; nothing in it was run. The root: device_mac means both which device it is and what the network shows at its address. The plan makes it the device's own MAC from adoption, set in one place, and finds 11 more cases of the same root. Its open questions are with the maintainer. Begun meanwhile, as it waits on none of them: its commit 1, the repeater in the emulators, with today's failures recorded.",
+      "timestamp": "2027-01-02T11:09:05Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "A device behind a Wi-Fi repeater is known as itself, its runs and its backup found",
   "type": "bug",
-  "updated_at": "2027-01-02T11:04:37Z"
+  "updated_at": "2027-01-02T11:09:05Z"
 }
