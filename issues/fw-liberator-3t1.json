@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-02T11:04:34Z",
+  "description": "An ESP8266 device whose run to Tasmota stopped in W1 or W2, which its owner then set up and used, loses some of their settings if they later run the tool and choose \"Continue\". Seen in tests with stand-ins for an S20 and a Dual R2. The same device begun anew (`--new`) keeps all of it and the tool says so. Every other stop, and every other family, was put right by fw-liberator-kam; this is the case it left, and the docs say so.\n\n**What is lost.** F4 writes the run's settings over: the inching time (one changed or removed comes back), interlock, PowerOnState, the template, the fallback module, DeviceName, SetOption65 and SetOption127. MQTT, rules and timers stay, as nothing is reset. The screen mentions only inching and interlock, as \"carried across\".\n\n**Why.** W1 is `step_write` and W2 `step_started` in `tools/autoflash/routes/esp8266/tasmota.py`. What a run had given is known only if `since_stopped.carry_on` found it at its arrival: every step before the arrival steps done. Cut off in W1 or W2, the device goes on by itself to the full Tasmota, but the run never saw that, so `given_before` is None and F4 takes it for a device nobody has touched.\n\n**Likely fix, not tried:** `since_stopped.carry_on(ctx, seen=True)` where W1 and W2 find the full Tasmota already running on a run carried on. `step_write` in `tools/autoflash/routes/esp8266/esphome.py` does exactly this, under `if getattr(ctx, \"run_resumed\", False)`; `at_arrival(state, seen)` counts a step that was attempted as done. Mind: W2 has its own `give_kind` and the update from Tasmota lite to full, so lite running is not \"seen\", only the full one is; and a device its owner has not touched must still be given everything.\n\n**How it was shown.** A stand-in with Hostname at the interim name, DeviceName \"Freezer\", PulseTime1 130, PowerOnState 1, SetOption127 off, SetOption65 on, a renamed template, Interlock on; the run stopped in W1 and, apart, in W2; then continued.\n\n**Tests:** both of those, and each setting by itself; the untouched device; lite still running. Emulator: a fault-suite scenario on the lines of `sonoff\u003etasmota:W2@...:crash-1-then-owners-continued` for an ESP8266, one for W1 too, seen to fail first.\n\n**Docs:** the sentence in `docs/technical-details.md` under \"Not covered\", \"An ESP8266 device whose run stopped before it had seen the full Tasmota start has the run's settings given over yours if you choose to continue it\", goes.\n\nDone when: an ESP8266 stopped in W1 or W2 and then set up by its owner keeps every setting of theirs on \"Continue\", and the run's end says what was left; one not touched is given all it is today; both shown in the emulator; and that sentence is gone from the docs.",
+  "id": "fw-liberator-3t1",
+  "labels": [
+    "espressif",
+    "tasmota"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "Continue on an ESP8266 stopped in W1 or W2 keeps the settings its owner made since",
+  "type": "bug",
+  "updated_at": "2027-01-02T11:04:34Z"
+}
