@@ -43,11 +43,15 @@
     {
       "text": "Steps 1 to 3 landed, 5700c483b to 1427042ff: a WPA2 home network whose password can change, WPA3 alone advertised, a station that leaves and joins, all off by default, and a large packet that no longer stops QEMU. The new image's tag is fca2c2978a2ca1cb; it is built on one test machine and is published by the image workflow at the next push.",
       "timestamp": "2027-01-02T10:16:45Z"
+    },
+    {
+      "text": "2 Jan 2027: steps 4 and 5 landed, the shared interface: 57b36f222, 3f22909de, d47443a49, 1ebd39c83.\n- Both emulators' access points answer one interface (router off, on, a password, a kind of security), and say when a switch was refused: no fault suite or check counts a switch that did not happen.\n- helper_check.py --only security: each kind of home network on every chip, with a right and a wrong password. emu.sh --wifi-security.\n- The ESP8266 bridge's build no longer has an emulator script among its inputs (tools/repo/sha256.sh); rebuilt, its four files are the same bytes.\nProof: --only security 5 times on each of four chips: all pass but 1 of 5 on the ESP32, which is the helper's own bug, fw-liberator-mfj. Conversions, and the router as a fault, on one device of each engine. Whole unit suite and lint pass on the landed commit.\nNot proven on an emulator: --from with a password, the refusal of --wifi-security on a kept device.\nLeft: steps 6 to 8 (attended situations for the ESP32, the WPA3-only refusal end to end after fw-liberator-6xj, docs and closing). Paused at the maintainer's request once fw-liberator-n4q.3 has landed.",
+      "timestamp": "2027-01-02T14:52:58Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "One access-point interface serves both engines: open, WPA2 with a password that changes, WPA3 advertised",
   "type": "feature",
-  "updated_at": "2027-01-02T10:16:45Z"
+  "updated_at": "2027-01-02T14:52:58Z"
 }
