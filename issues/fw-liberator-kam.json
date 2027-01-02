@@ -49,11 +49,15 @@
     {
       "text": "2027-01-02: a reversed motor stopped before its motor part now ends the right way round on Tasmota and ESPHome, begun anew, in the emulator (b94e4f520); the end of the run says the direction was set and how to have it the other way. 10,971 unit tests pass. Review round 3 started.",
       "timestamp": "2027-01-02T01:42:21Z"
+    },
+    {
+      "text": "2027-01-02: review round 3 (b94e4f520): an unbroken run matches main's in all 51 cases, and 4,752 cases of a motor's setup stopped and stopped again are clean. One bug, on main too: one late answer to Template on a Dual R3 whose motor is reversed skips turning its direction, unsaid. Two should-fix, both on that motor too: a direction not turned where its owner changed any other pin, and a line on timing the travel dropped. Fix round 3 started; main's bug gets its own commit.",
+      "timestamp": "2027-01-02T01:49:45Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "ESP32: a run stopped as Tasmota is set up is finished by the next one, its settings included",
   "type": "bug",
-  "updated_at": "2027-01-02T01:42:21Z"
+  "updated_at": "2027-01-02T01:49:45Z"
 }
