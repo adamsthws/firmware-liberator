@@ -9,9 +9,15 @@
     "beken",
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "2027-01-02, maintainer: go ahead, thoroughly: proven, not cut to land sooner.",
+      "timestamp": "2027-01-02T10:54:29Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "A device behind a Wi-Fi repeater is known as itself, its runs and its backup found",
   "type": "bug",
-  "updated_at": "2027-01-02T10:54:28Z"
+  "updated_at": "2027-01-02T10:54:29Z"
 }
