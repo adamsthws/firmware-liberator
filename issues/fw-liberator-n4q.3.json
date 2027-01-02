@@ -38,11 +38,15 @@
     {
       "text": "Second step, one list that judges a scenario's end in all three suites: built, and through three reviews. The first found three places where a failure would have passed or been hidden; fixed, and the old judges compared with the new over some 150,000 made-up rows, none of which went from a failure to a pass. Its gate is running: the small lists and the scenarios its new checks reach. Third step begun on top: one limit on the runs after a fault, and one way to recover between them.",
       "timestamp": "2027-01-02T01:18:10Z"
+    },
+    {
+      "text": "Third step, one limit of three further runs after a fault and one way to recover between them, in all three suites: built, through three reviews and the unit suite; its emulator run waits for the second step's gate. Of some 23,000 kept rows one passing one needed a fourth further run, for a reason of the harness's own, now gone. A run that hangs before any fault has come is a failure in every suite. Fourth step begun: back on Sonoff's firmware, and the bad image, by one rule each.",
+      "timestamp": "2027-01-02T04:11:29Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "One fault core runs every fault suite's scenarios",
   "type": "task",
-  "updated_at": "2027-01-02T01:18:10Z"
+  "updated_at": "2027-01-02T04:11:29Z"
 }
