@@ -16,11 +16,15 @@
     {
       "text": "2 Jan 2027: the cause on the ESP32 and ESP32-C3, shown with a scratch helper that logs every disconnect reason.\n- ESP-IDF's reasons alternate for the whole of a try: 15, 205, 15, 205... with a wrong WPA2 password; 202, 205, 202, 205... on a network of WPA3 alone. try_given says whichever came last when its 20 s are up, so a 205 (told as plain 'not joined') hides the reason before it.\n- On WPA3 alone the try ends about 0.2 s after a 205, so a slightly slower run says 'refused, the password may be wrong' instead. With a wrong password the margin is about 1 s (both worked out from logs; that second flip has not been seen in a run).\n- The ESP8266 has the same rule and its 205 follows a 204: likely the cause there too, not shown.\nA way to mend it: a 205 never replaces a more specific reason of the same try. The emulator checks' expected words then change: NOT_JOINED_HERE for the ESP32 and ESP32-C3, and probably WRONG_PASSWORD_HERE for the ESP8266.\nUntil then helper_check.py --only security fails now and then on the ESP32 at WPA3 (1 run in 5, and 1 in 2 seen by another session). The check is right to.",
       "timestamp": "2027-01-02T13:49:24Z"
+    },
+    {
+      "text": "2 Jan 2027: taken on by the session that has fw-liberator-6xj, as the maintainer asked. The build starts when 6xj's present fix round is handed back, on top of that branch: both change helper_core.c and remake the same helper builds. The emulator checks' expected words change once fw-liberator-fm7's shared check is on main.",
+      "timestamp": "2027-01-02T13:51:08Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "A wrong Wi-Fi password is always told as one by the helper",
   "type": "bug",
-  "updated_at": "2027-01-02T13:51:07Z"
+  "updated_at": "2027-01-02T13:51:08Z"
 }
