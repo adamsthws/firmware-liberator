@@ -59,11 +59,15 @@
     {
       "text": "2027-01-02: emulator proof on 6abd2fd88: every case passes the first time. An S61's OpenBeken opens its network 124 s after the power is back and closes it after 602 s, its ESPHome at 123 and 602 s; the five attended scenarios; the fault suite's OpenBeken check and K1's fallback; whole checks of the S61, BASIC-1GS and an Orb Socket. main's OpenBeken fails the check, as none of its own comes.",
       "timestamp": "2027-01-02T00:32:44Z"
+    },
+    {
+      "text": "Landed: 00e0f6dcb, 404569c23, d32e79f37, 83cde3b07, 8094a58f4. 10,905 unit and 491 website tests pass. OpenBeken's patch is carried until a release holds it: https://github.com/openshwprojects/OpenBK7231T_App/pull/2378, with its row in docs/upstream-contributions.md and a check that says when the pin has it. Shown in the emulator alone, not on a real device. Presses of the button missed now and then while it looks for the Wi-Fi (4 of 60 with its network open, 6 of 60 without) are in docs/beken-research.md, cause not known.",
+      "timestamp": "2027-01-02T00:43:35Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "OpenBeken opens a network of its own when it cannot join the Wi-Fi",
   "type": "feature",
-  "updated_at": "2027-01-02T00:32:44Z"
+  "updated_at": "2027-01-02T00:43:35Z"
 }
