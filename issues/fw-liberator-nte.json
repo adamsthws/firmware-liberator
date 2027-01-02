@@ -309,11 +309,15 @@
     {
       "text": "FLAKE 2026-12-29 | Beken fault suite's NewRecordTests.test_a_reset_forgets_an_earlier_scenarios_restart_and_its_router_log | test VM, unit suite -j 2, once | esp8266-checked-upload, before its last tip | 60 != 0; passes alone. Likely, not proven: it uses Instance(2) and reads the real Docker log of another run's emulator 2 on the same machine.",
       "timestamp": "2026-12-29T02:04:48Z"
+    },
+    {
+      "text": "FLAKE 2027-01-02 | tasmota\u003eesphome:start:legacy-v1.2.0 (S60) | test VM | aa466eed3 | the old release's own run stopped at stage 13, connection refused, before the code under test ran; passed on rerun, and in 7 kept runs before. Seen once; no child made yet",
+      "timestamp": "2027-01-02T13:49:25Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flaky tests and scenarios: a child issue for each type",
   "type": "task",
-  "updated_at": "2026-12-29T02:04:48Z"
+  "updated_at": "2027-01-02T13:49:25Z"
 }
