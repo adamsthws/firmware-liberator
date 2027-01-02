@@ -6,6 +6,7 @@
   "blocks": [
     "fw-liberator-9fg"
   ],
+  "closed_at": "2027-01-02T10:04:08Z",
   "created": "2027-01-01T10:11:07Z",
   "description": "On an ESP32, F4 (step_configure in tools/autoflash/routes/espressif/tasmota.py) gives Tasmota its template and its own name first (configure_tasmota), and only then sets it up for a motor, sets the dry contact to follow its relay, carries over the inching and interlock set in Sonoff's firmware, calibrates the meter and sets SetOption56. That name marks a device as converted. So where a run stops between the two (the computer sleeps, the power goes, Ctrl-C) and the next is begun anew rather than carried on, the device looks finished: those settings are not given and nothing says so. A relay meant to switch itself off after a time then stays on.\n\nFound by reading, building fw-liberator-gw7, which fixes the same on the ESP8266: there the name goes last, and a Tasmota still under its interim name is part way, set up by the next run as the stopped one would have. Follow that, in shared code where the two are alike. Look too at a Tasmota without its template on an ESP32 ('untemplated'), which is taken for one that came from Tasmota, so nothing is carried over and nothing is said; a Tasmota in a person's use must keep its owner's settings.\n\nDone when: an ESP32 whose run is stopped at any point of F4 and begun anew ends with the settings an unbroken run gives it, or the end of the run says which it did not get; a test fails where the name is given before them; a fault scenario stops a run there on a device with inching, seen to fail on today's code; and a Tasmota in use keeps what its owner set.",
   "id": "fw-liberator-kam",
@@ -88,8 +89,8 @@
     }
   ],
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "ESP32: a run stopped as Tasmota is set up is finished by the next one, its settings included",
   "type": "bug",
-  "updated_at": "2027-01-02T10:04:07Z"
+  "updated_at": "2027-01-02T10:04:08Z"
 }
