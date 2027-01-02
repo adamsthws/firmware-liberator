@@ -83,11 +83,15 @@
     {
       "text": "2027-01-02: final tip 5513e476b: a way back that finds no backup says which folder it looked in, and how to name the device's own MAC behind a repeater, followed in a test. The whole suite and the emulator cases the last rounds touch are running on it; then it lands.",
       "timestamp": "2027-01-02T07:11:40Z"
+    },
+    {
+      "text": "Landed: b98c4f1be, 07c8cbd3e, 55242e9cf, bc3c3dc53, 0097060b2, 16b704107, a5755e7d8, 5513e476b. Whether a run may write over Sonoff's firmware without a backup, and how a device goes back without one, is decided in one module for every chip (routes/without_backup.py), by the backup on the disk, judged by one rule (kept_backup) at every step that writes over it. Proven in the emulator on an S60, BASICR4, S20 and S61; 10,965 unit and 492 website tests pass; 16,640 sequences driven, none loses Sonoff's firmware. On main before it, a backup damaged part way let a run write over that firmware, and an S20 did not come back on it. Not run in the emulator: a repeater, which the unit tables hold, and 43 of 52 nobackup\u003esonoff scenarios. Left as it was: behind a repeater, a way back begun on Tasmota or ESPHome does not find a backup kept under the chip's own MAC by itself; the stop says where it looked and what to do.",
+      "timestamp": "2027-01-02T08:32:12Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The policy for going back without a backup is one function per chip",
   "type": "task",
-  "updated_at": "2027-01-02T07:11:40Z"
+  "updated_at": "2027-01-02T08:32:12Z"
 }
