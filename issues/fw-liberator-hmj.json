@@ -55,11 +55,15 @@
     {
       "text": "2027-01-01: review round 3: one should-fix, rare and the same on main (joined and sent off again within about 11 s of a start, with two networks saved and the other not there): the docs say it, the code stays. Emulator proof started on 6abd2fd88, with 20 or more moves to ESPHome and back to count how often OpenBeken's settings are lost.",
       "timestamp": "2027-01-01T23:31:16Z"
+    },
+    {
+      "text": "2027-01-02: emulator proof on 6abd2fd88: every case passes the first time. An S61's OpenBeken opens its network 124 s after the power is back and closes it after 602 s, its ESPHome at 123 and 602 s; the five attended scenarios; the fault suite's OpenBeken check and K1's fallback; whole checks of the S61, BASIC-1GS and an Orb Socket. main's OpenBeken fails the check, as none of its own comes.",
+      "timestamp": "2027-01-02T00:32:44Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "OpenBeken opens a network of its own when it cannot join the Wi-Fi",
   "type": "feature",
-  "updated_at": "2027-01-01T23:49:35Z"
+  "updated_at": "2027-01-02T00:32:44Z"
 }
