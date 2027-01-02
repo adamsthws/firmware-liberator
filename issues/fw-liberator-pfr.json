@@ -79,11 +79,15 @@
     {
       "text": "2027-01-02: review round 6 (6715cd35f): no bug, and no ordinary ESP8266 is stopped for its MAC, as the chip id comes from the MAC the installer joins with. One should-fix, in words: a way back from Tasmota or ESPHome behind a repeater stops with nothing written, as on main, and no longer names the folder it looked in. Only the words are put back. Left as it is on main: that such a way back does not find a backup kept under the chip's own MAC by itself.",
       "timestamp": "2027-01-02T06:54:58Z"
+    },
+    {
+      "text": "2027-01-02: final tip 5513e476b: a way back that finds no backup says which folder it looked in, and how to name the device's own MAC behind a repeater, followed in a test. The whole suite and the emulator cases the last rounds touch are running on it; then it lands.",
+      "timestamp": "2027-01-02T07:11:40Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The policy for going back without a backup is one function per chip",
   "type": "task",
-  "updated_at": "2027-01-02T06:54:58Z"
+  "updated_at": "2027-01-02T07:11:40Z"
 }
