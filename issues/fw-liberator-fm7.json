@@ -39,11 +39,15 @@
     {
       "text": "Steps 1 to 3, the image, passed their gate: the 13 Espressif device checks, and the small lists of the S60 (115) and POW Elite (110) with nothing worse than before and the same times; on both chips WPA2 joined and refused, the password changed and put back, WPA3 alone seen, the station leaving and joining, and a large ping on an open network. They land after fw-liberator-kam. Steps 4 and 5, one interface for both engines and a check of every kind of network on every chip, are built and in a fix round.",
       "timestamp": "2027-01-02T10:01:06Z"
+    },
+    {
+      "text": "Steps 1 to 3 landed, 5700c483b to 1427042ff: a WPA2 home network whose password can change, WPA3 alone advertised, a station that leaves and joins, all off by default, and a large packet that no longer stops QEMU. The new image's tag is fca2c2978a2ca1cb; it is built on one test machine and is published by the image workflow at the next push.",
+      "timestamp": "2027-01-02T10:16:45Z"
     }
   ],
   "priority": 3,
   "status": "in_progress",
   "title": "One access-point interface serves both engines: open, WPA2 with a password that changes, WPA3 advertised",
   "type": "feature",
-  "updated_at": "2027-01-02T10:01:06Z"
+  "updated_at": "2027-01-02T10:16:45Z"
 }
