@@ -97,11 +97,15 @@
     {
       "text": "FLAKE 2027-01-01 | test_carried_on AnothersAddressTests its_own_off_the_run_stops_espressif (also two others of that class), test_settings_after_a_cut (Esp8266Cuts, EspressifCuts) | test VM (4 cores, load 10 to 20) | 09f6407be, 888b63ced | past the 60 s limit in the autoflash suite; each passed alone or in the next whole run",
       "timestamp": "2027-01-01T06:26:14Z"
+    },
+    {
+      "text": "FLAKE 2027-01-02 | unit suite: test_carried_on and test_settings_after_a_cut | the 4-core test machine, load 6 to 8 | d10e3dc87 (branch fw-liberator-6xj/one-scan, before its rebase) | two full runs, three errors each, all 60 s time-outs and not all the same tests; both modules passed run alone, and the suite passed on the rebased commits",
+      "timestamp": "2027-01-02T15:39:44Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "Flake: unit tests over their time on a loaded test machine",
   "type": "bug",
-  "updated_at": "2027-01-01T06:26:14Z"
+  "updated_at": "2027-01-02T15:39:44Z"
 }
