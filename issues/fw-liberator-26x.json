@@ -29,11 +29,15 @@
     {
       "text": "Commit 1 reviewed: 3 bugs, 5 should-fixes and 5 nits, all in how its scenarios are judged and tested, all fixed (89d9b839a, on 1ebd39c83; unit tests and lint pass). Another's backup taken for this device's is now caught by the MAC inside the data, whether or not its files were touched. The scenarios run again ended in the same verdicts. New: an S61 on its way back is given the Sonoff image of the other device's backup as its own, and stops at K3. Left: to be moved onto the one shared inject() of fw-liberator-n4q.3 once that is on main, and then a fresh review of both.",
       "timestamp": "2027-01-02T16:47:37Z"
+    },
+    {
+      "text": "2027-01-02, the maintainer's answers to the plan's open questions:\n1. Yes: some runs may make an extra read-only request or more at the start to learn the device's own MAC.\n2. Yes: on Sonoff's firmware, where nothing on the network says which address is the device, stop with nothing changed and say to turn LAN Control on or join the router directly.\n3. 4.0.0 breaks with 3.x: nothing is kept for carrying on a conversion an earlier version began. Keep the code lean. So the plan's \"a run carried on that an earlier release began\" goes, with its question of two devices. A device's original backup is another matter, as it cannot be made again: one an earlier version filed under a repeater's MAC is still found, read where it lies and never moved, only where the data in it is this device's.\n4. Yes: one live device and another's saved records are proof enough here; two live devices have an issue of their own.\nQuestion 5 (the ESP8266 installer's /info) goes as the plan recommends: left as it is. Case 15, a device that cannot say its MAC with two candidates, goes as recommended too: stop, name both, and take --device-mac.",
+      "timestamp": "2027-01-02T16:58:27Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "A device behind a Wi-Fi repeater is known as itself, its runs and its backup found",
   "type": "bug",
-  "updated_at": "2027-01-02T16:47:37Z"
+  "updated_at": "2027-01-02T16:58:27Z"
 }
