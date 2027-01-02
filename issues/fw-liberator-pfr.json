@@ -71,11 +71,15 @@
     {
       "text": "2027-01-02: review round 5 (00b775259): one bug, unlikely and not to be undone, main's too: on an ESP8266 what is taken for the chip's MAC comes from the computer's neighbour table, and behind a repeater is the repeater's, the same for each device behind it. So a second S20's run takes the first's backup for its own and writes over Sonoff's firmware without one. Decided: a backup that names another chip is another device's, by the one rule for a backup's fitness, and a MAC counts as the chip's only where the installer's chip id agrees. Fix round 5 started.",
       "timestamp": "2027-01-02T06:00:24Z"
+    },
+    {
+      "text": "2027-01-02: fix round 5 done (6715cd35f, on main e91a7d259): an ESP8266's MAC counts as the chip's only where it agrees with the installer's chip id, and a backup that names another chip is refused. In the emulator an S20 that finds another S20's backup under the MAC its run sees stops with Sonoff's firmware whole. 16,640 sequences driven, no loss; 10,963 unit tests pass. Espressif, whose MAC is read from the eFuses, and Beken, from the factory record, do not have the fault. A quick review.",
+      "timestamp": "2027-01-02T06:48:31Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The policy for going back without a backup is one function per chip",
   "type": "task",
-  "updated_at": "2027-01-02T06:00:24Z"
+  "updated_at": "2027-01-02T06:48:31Z"
 }
