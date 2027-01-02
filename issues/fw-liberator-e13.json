@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2027-01-02T11:04:33Z",
+  "description": "A run notes each part of a device's set-up as given once the device confirms it. Tasmota confirms at once but writes its settings to flash only each second (SaveData 1). If the device and the computer both lose power within about a second of a confirmation, the device starts without that setting while the run has it noted: the run, carried on, never gives a noted part again and says it was set up. By reading the code; not seen.\n\n**Where.** `tools/autoflash/since_stopped.py`, `part()`: it writes the part to `DONE` in the run's inputs; a run carried on at its arrival returns what is noted without asking the device. Both must fail: with the computer alone the device saves a second later; with the device alone the run is still going.\n\n**Tried and taken out:** sending Tasmota's `SaveData` each time a part is noted. It added 1 to 5 commands to every conversion, and a single lost answer to one then failed the step: on an S60's F4 it went from 15 to 21 commands, and single lost answers that were fatal from 2 to 8. An unbroken run is to send exactly what it does today; `tests/autoflash/test_unbroken_arrival.py` holds it to that.\n\n**Suggested:** cost nothing unless a run is carried on. Note the time beside each part. On a run carried on, read back from the device the parts noted in the last few seconds before the stop (or just the last one), and treat one found at its firmware's default as not given. `theirs()` already holds the comparison needed: as the run gives it, as the firmware has it where nobody set it, or else its owner's. An owner's own value must stay and be said. One that an owner put back to the default on purpose cannot be told from a lost one, so keep the window short. A run carried on weeks later has no fresher evidence: the noted time against the last thing the run recorded is what counts, not the time of day now.\n\n**Also look at:** the same question for ESPHome (how often it writes its preferences) and OpenBeken (its save timer; see fw-liberator-7ra for what else can go wrong with its save).\n\n**Tests:** part noted, device at the default, carried on: given. Part noted, owner's own value: kept and said. Noted long before the stop, at the default: left. Emulator: device and tool both cut within a second of a part's confirmation, on an Espressif and a Beken Tasmota; seen to fail first.\n\nDone when: a device and computer that both lose power just after a setting is confirmed end, once the run is carried on, with that setting or with a line saying it is not there; an unbroken run sends exactly the commands it does today.",
+  "id": "fw-liberator-e13",
+  "labels": [
+    "beken",
+    "espressif",
+    "tasmota"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "A setting confirmed just before the device and the computer lose power is given by the run carried on",
+  "type": "bug",
+  "updated_at": "2027-01-02T11:04:33Z"
+}
