@@ -21,11 +21,15 @@
     {
       "text": "2 Jan 2027: the shared check can still fail now and then on the ESP32 and ESP32-C3 at its WPA3 step, with the wrong reason said for details that did not join. That is fw-liberator-mfj, not this issue: the word for what the network asks was right. Second review done; a fix round is under way for the ESP8266's way back home after details that did not join, which made one survey only, and for networks with a hidden name.",
       "timestamp": "2027-01-02T13:49:37Z"
+    },
+    {
+      "text": "2 Jan 2027: second fix round done, rebased on main with fw-liberator-fm7's shared check (17c50ef18, 0cf01f3ee, 4a2d0d09d; not landed, in a third review). The ESP8266's repeated survey moved from the core into its own survey_esp8266.c, so every way onto the network has it, the way back home after a wrong password included. It hears a network with a hidden name too (read, not seen). The screen said the installer's own network goes for up to 20 s: now 30, which holds on every chip (26.3 s seen on the ESP8266, 27.8 s at most by calculation). The shared check asks /status about once a second as the helper joins, and passed on all four chips, one run each; with the older BK7238 helper it fails, as it should. Still to come: the full proof, with the ESP8266 staged from 0xAF000.",
+      "timestamp": "2027-01-02T15:39:44Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The helper keeps what security the home network asks, however often it is asked",
   "type": "bug",
-  "updated_at": "2027-01-02T13:49:37Z"
+  "updated_at": "2027-01-02T15:39:44Z"
 }
