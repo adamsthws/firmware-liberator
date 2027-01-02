@@ -45,11 +45,15 @@
     {
       "text": "2027-01-02: fix round 2 done (ab8dd1e2d): an unbroken run sends and asks exactly what main's does, held by a test over 51 kinds and motors; the motor part goes setting by setting. 10,970 unit and 492 website tests pass. One decision of mine was wrong and is replaced: F4 gives the plain template first and the motor part turns it, so on a run stopped between the two plain wiring is the run's own, and leaving it has the motor run the wrong way. It is turned, and said.",
       "timestamp": "2027-01-02T01:16:49Z"
+    },
+    {
+      "text": "2027-01-02: a reversed motor stopped before its motor part now ends the right way round on Tasmota and ESPHome, begun anew, in the emulator (b94e4f520); the end of the run says the direction was set and how to have it the other way. 10,971 unit tests pass. Review round 3 started.",
+      "timestamp": "2027-01-02T01:42:21Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "ESP32: a run stopped as Tasmota is set up is finished by the next one, its settings included",
   "type": "bug",
-  "updated_at": "2027-01-02T01:16:49Z"
+  "updated_at": "2027-01-02T01:42:21Z"
 }
